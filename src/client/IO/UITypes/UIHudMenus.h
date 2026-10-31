@@ -41,7 +41,7 @@ namespace jrc
         Button::State button_pressed(uint16_t id) override;
 
     private:
-        enum Buttons : uint16_t { KEYSETTING, QUIT };
+        enum Buttons : uint16_t { KEYSETTING, QUIT, HPSETTING };
         Texture background_top;
         Texture background_tile;
         Texture background_bottom;

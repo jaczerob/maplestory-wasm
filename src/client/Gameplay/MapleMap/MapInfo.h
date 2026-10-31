@@ -48,6 +48,8 @@ namespace jrc
         bool inrange(Point<int16_t> position, bool upwards) const;
         bool felloff(int16_t y, bool downwards) const;
         int16_t get_x() const;
+        int16_t top() const { return y1; }
+        int16_t bottom() const { return y2; }
 
     private:
         int16_t x;
@@ -68,6 +70,7 @@ namespace jrc
         std::string get_bgm() const;
         Range<int16_t> get_walls() const;
         Range<int16_t> get_borders() const;
+        const std::vector<Ladder>& get_ladders() const { return ladders; }
 
         // Find a setat the player's position.
         Optional<const Seat> findseat(Point<int16_t> position) const;

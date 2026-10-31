@@ -17,6 +17,7 @@
 //////////////////////////////////////////////////////////////////////////////
 #include "Afterimage.h"
 
+#include "../../Data/SkillData.h"
 #include "../../Util/Misc.h"
 
 #include "nlnx/nx.hpp"
@@ -29,8 +30,7 @@ namespace jrc
         nl::node src;
         if (skill_id > 0)
         {
-            std::string strid = string_format::extend_id(skill_id, 7);
-            src = nl::nx::skill[strid.substr(0, 3) + ".img"]["skill"][strid]["afterimage"][name][stance_name];
+            src = SkillData::source(skill_id)["afterimage"][name][stance_name];
         }
 
         if (!src)

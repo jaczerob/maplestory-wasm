@@ -6,6 +6,7 @@
 
 #include "../../Net/Packets/GameplayPackets.h"
 #include "../../Net/Packets/MessagingPackets.h"
+#include "../../Gameplay/Stage.h"
 
 #include "UIParty.h"
 #include "UIStatusMessenger.h"
@@ -131,7 +132,9 @@ namespace jrc
                 return;
             }
 
-            if (!handle_party_command(msg))
+            if (AutoBattle::command(msg))
+                send_line(Stage::get().toggle_autobattle() ? "Auto-battle enabled." : "Auto-battle disabled (requires a living character on a ground map).", YELLOW);
+            else if (!handle_party_command(msg))
             {
                 send_chat_message(msg);
             }

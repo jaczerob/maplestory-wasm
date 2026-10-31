@@ -16,6 +16,7 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #include "UI.h"
+#include "../Gameplay/Stage.h"
 
 #include "UIStateLogin.h"
 #include "UIStateGame.h"
@@ -174,6 +175,7 @@ namespace jrc
 
     void UI::send_focus(int focused)
     {
+        Stage::get().set_foreground(focused != 0);
         if (focused)
         {
             Sound::set_sfxvolume(Setting<SFXVolume>::get().load());

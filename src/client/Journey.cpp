@@ -143,7 +143,9 @@ namespace jrc
             return;
         }
 
-        int64_t elapsed = Timer::get().stop();
+        Stage::get().set_foreground(!EM_ASM_INT({ return document.hidden || !document.hasFocus(); }));
+        // Hidden tabs must not replay a backlog of automated gameplay on return.
+        int64_t elapsed = std::min<int64_t>(Timer::get().stop(), 100000);
 
         for (accumulator += elapsed; accumulator >= timestep; accumulator -= timestep)
             update();

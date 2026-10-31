@@ -199,7 +199,7 @@ namespace jrc
         for (int16_t i = 0; i < size; ++i)
         {
             int32_t skill_id = recv.read_int();
-            int32_t cooltime = recv.read_short();
+            uint16_t cooltime = static_cast<uint16_t>(recv.read_short());
             player.add_cooldown(skill_id, cooltime);
         }
     }

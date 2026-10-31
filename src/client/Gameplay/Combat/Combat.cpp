@@ -19,6 +19,7 @@
 
 #include "../../Character/SkillId.h"
 #include "../../Data/SkillData.h"
+#include "../../Data/WeaponData.h"
 #include "../../IO/KeyAction.h"
 #include "../../IO/Messages.h"
 #include "../../Net/Packets/AttackAndSkillPackets.h"
@@ -130,6 +131,42 @@ namespace jrc
         }
     }
 
+    bool Combat::can_use_move(int32_t move_id)
+    {
+        return player.can_attack() && (!is_teleport_skill(move_id) || teleport_cooldown == 0) &&
+            player.can_use(get_move(move_id)) == SpecialMove::FBR_NONE;
+    }
+
+    bool Combat::can_hit(int32_t move_id, int32_t oid)
+    {
+        const SpecialMove& move = get_move(move_id);
+        if (!move.is_attack())
+            return false;
+        Attack attack = player.prepare_attack(move.is_skill());
+        attack.toleft = mobs.get_mob_body_position(oid).x() < attack.origin.x();
+        move.apply_stats(player, attack);
+        if (attack.type == Attack::CLOSE && (move_id == 0 || SkillData::get(move_id).get_stats(player.get_skilllevel(move_id)).range.empty()))
+        {
+            const auto& weapon = WeaponData::get(player.get_look().get_equips().get_weapon());
+            const auto level = weapon.get_equipdata().get_reqstat(Maplestat::LEVEL) / 10;
+            const nl::node source = nl::nx::character["Afterimage"][weapon.get_afterimage() + ".img"][level];
+            bool first = true;
+            for (const nl::node stance : source)
+            {
+                if (!stance["lt"] || !stance["rb"])
+                    continue;
+                const Rectangle<int16_t> range(stance);
+                // Stay inside every weapon swing's bounds before starting a random basic attack.
+                attack.range = first ? range : Rectangle<int16_t>(std::max(attack.range.l(), range.l()),
+                    std::min(attack.range.r(), range.r()), std::max(attack.range.t(), range.t()), std::min(attack.range.b(), range.b()));
+                first = false;
+            }
+            if (first)
+                return false;
+        }
+        return mobs.in_range(oid, attack.get_range());
+    }
+
     void Combat::apply_move(const SpecialMove& move)
     {
         if (move.is_attack())
@@ -192,6 +229,11 @@ namespace jrc
         return skillid == SkillId::TELEPORT_FP
             || skillid == SkillId::IL_TELEPORT
             || skillid == SkillId::PRIEST_TELEPORT;
+    }
+
+    bool Combat::is_movement_skill(int32_t skillid)
+    {
+        return is_teleport_skill(skillid) || skillid == SkillId::FLASH_JUMP;
     }
 
     bool Combat::apply_teleport(const SpecialMove& move)

@@ -83,6 +83,7 @@ namespace jrc
 
     void Player::respawn(Point<int16_t> pos, bool uw)
     {
+        summons.clear();
         recovery_clock.reset();
         set_position(pos.x(), pos.y());
         underwater = uw;
@@ -574,6 +575,34 @@ namespace jrc
         return buffs[stat].value > 0;
     }
 
+    bool Player::has_active_skill(int32_t skillid) const
+    {
+        for (const Buff& buff : buffs.values())
+            if (buff.skillid == skillid)
+                return true;
+        for (const auto& summon : summons)
+            if (summon.second == skillid)
+                return true;
+        return false;
+    }
+
+    void Player::add_summon(int32_t oid, int32_t skillid)
+    {
+        summons[oid] = skillid;
+    }
+
+    void Player::remove_summon(int32_t oid)
+    {
+        auto found = summons.find(oid);
+        if (found == summons.end())
+            return;
+        const int32_t skillid = found->second;
+        summons.erase(found);
+        for (Buff& buff : buffs.values())
+            if (buff.skillid == skillid && (buff.stat == Buffstat::SUMMON || buff.stat == Buffstat::PUPPET))
+                buff = {};
+    }
+
     void Player::change_skill(int32_t skill_id, int32_t skill_level,
         int32_t masterlevel, int64_t expiration) {
 
@@ -588,7 +617,10 @@ namespace jrc
 
     void Player::add_cooldown(int32_t skill_id, int32_t cooltime)
     {
-        cooldowns[skill_id] = cooltime;
+        if (cooltime <= 0)
+            cooldowns.erase(skill_id);
+        else
+            cooldowns[skill_id] = std::chrono::steady_clock::now() + std::chrono::seconds(cooltime);
     }
 
     bool Player::has_cooldown(int32_t skill_id) const
@@ -599,7 +631,7 @@ namespace jrc
             return false;
         }
 
-        return iter->second > 0;
+        return iter->second > std::chrono::steady_clock::now();
     }
 
     void Player::change_level(uint16_t level)

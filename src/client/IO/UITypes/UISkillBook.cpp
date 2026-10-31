@@ -309,7 +309,7 @@ namespace jrc
             int32_t skill_level = skillbook.get_level(skill_id);
             if (skill_level > 0)
             {
-                Stage::get().get_combat().use_move(skill_id);
+                Stage::get().send_key(KeyType::SKILL, skill_id, true);
             }
         }
     }

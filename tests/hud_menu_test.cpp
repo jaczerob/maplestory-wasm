@@ -5,6 +5,8 @@
 #include "client/IO/UITypes/UIHudMenus.h"
 #include "client/Graphics/GraphicsGL.h"
 #include "client/Audio/Audio.h"
+#include "client/Configuration.h"
+#include "client/IO/UITypes/UINotice.h"
 #include "nlnx/nx.hpp"
 
 #include <algorithm>
@@ -15,6 +17,7 @@ namespace
     using namespace jrc;
     std::vector<KeyAction::Id> actions;
     uint64_t press_id = 0;
+    Textfield* focused_field = nullptr;
 
     class ProbeMainMenu : public UIMainMenu
     {
@@ -42,6 +45,7 @@ namespace
     public:
         explicit ProbeSystemMenu(Point<int16_t> anchor) : UISystemMenu(anchor) {}
         Point<int16_t> location() const { return position; }
+        Point<int16_t> size() const { return dimension; }
         Point<int16_t> button_center(uint16_t id) const
         {
             const auto bounds = buttons.at(id)->bounds(position);
@@ -68,6 +72,9 @@ namespace jrc
     UI::UI() : cursor_press_id(0), enabled(true), quitted(false) {}
     void UI::send_menu(KeyAction::Id action) { actions.push_back(action); }
     void UI::quit() { quitted = true; }
+    void UI::focus_textfield(Textfield* field) { focusedtextfield = field; focused_field = field; }
+    void UI::blur_textfield(Textfield*) { focusedtextfield = {}; }
+    void UI::remove_textfield() { focusedtextfield = {}; }
     uint64_t UI::get_cursor_press_id() const { return press_id; }
     Keyboard::Keyboard() {}
     Cursor::Cursor() : state(IDLE), hide_counter(0) {}
@@ -98,7 +105,7 @@ TEST_CASE("HUD menus use native popup artwork at stable opacity and dock anchors
     CHECK(menu.size().x() == 79);
     CHECK(menu.location().y() + menu.size().y() == 532);
     CHECK(system.location().x() == 721);
-    CHECK(system.location().y() + 75 == 532);
+    CHECK(system.location().y() + system.size().y() == 532);
 
     test_support::draws.clear();
     menu.draw(0.1f);
@@ -135,10 +142,10 @@ TEST_CASE("HUD menus use native popup artwork at stable opacity and dock anchors
     REQUIRE(top);
     REQUIRE(bottom);
     CHECK(top->bounds.t() == system.location().y());
-    CHECK(bottom->bounds.t() == system.location().y() + 34);
+    CHECK(bottom->bounds.b() == system.location().y() + system.size().y());
     CHECK(top->opacity == 1.0f);
     CHECK(bottom->opacity == 1.0f);
-    CHECK_FALSE(find_draw(system_tile_id));
+    CHECK(find_draw(system_tile_id));
     test_support::snapshot(test_support::artifact("hud-system-menu.ppm"), 800, 600);
 
     test_support::draws.clear();
@@ -192,4 +199,28 @@ TEST_CASE("System menu opens key settings and closes")
     CHECK(menu.send_cursor(true, key_setting).handled);
     CHECK((actions == std::vector<KeyAction::Id>{KeyAction::KEYCONFIG}));
     CHECK_FALSE(menu.is_active());
+}
+
+TEST_CASE("The shared auto HP setting starts at 50 percent and validates changes")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    PetHPThreshold defaults;
+    CHECK(defaults.load() == 50);
+    Setting<PetHPThreshold>::get().save(50);
+    UIEnterNumber prompt("Auto HP threshold (%)", [](int32_t value)
+        { Setting<PetHPThreshold>::get().save(static_cast<uint8_t>(value)); }, 0, 100, 50);
+    REQUIRE(focused_field);
+    for (const auto& invalid : {"101", "-1", "garbage"})
+    {
+        focused_field->change_text(invalid);
+        prompt.send_key(KeyAction::RETURN, true, false);
+        CHECK(prompt.is_active());
+        CHECK(Setting<PetHPThreshold>::get().load() == 50);
+    }
+    focused_field->change_text("30");
+    prompt.send_key(KeyAction::RETURN, true, false);
+    CHECK_FALSE(prompt.is_active());
+    CHECK(Setting<PetHPThreshold>::get().load() == 30);
+    Setting<PetHPThreshold>::get().save(50);
 }

@@ -215,6 +215,11 @@ namespace jrc
         SFXVolume() : ByteEntry("SFXVolume", "50") {}
     };
 
+    struct PetHPThreshold : public Configuration::ByteEntry
+    {
+        PetHPThreshold() : ByteEntry("PetHPThreshold", "50") {}
+    };
+
     // Wether to save the last used account name.
     struct SaveLogin : public Configuration::BoolEntry
     {

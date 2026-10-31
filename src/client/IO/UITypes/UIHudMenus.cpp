@@ -5,6 +5,7 @@
 #include "../Components/MapleButton.h"
 
 #include "../../Constants.h"
+#include "../../Configuration.h"
 #include "nlnx/nx.hpp"
 
 #include <algorithm>
@@ -18,7 +19,7 @@ namespace jrc
         constexpr int16_t BOTTOM_HEIGHT = 41;
         constexpr int16_t BUTTON_HEIGHT = 25;
         constexpr int16_t MAIN_BUTTONS = 5;
-        constexpr int16_t SYSTEM_BUTTONS = 2;
+        constexpr int16_t SYSTEM_BUTTONS = 3;
         constexpr int16_t main_height = MAIN_BUTTONS * BUTTON_HEIGHT + 24;
         constexpr int16_t system_height = std::max<int16_t>(
             TOP_HEIGHT + BOTTOM_HEIGHT, SYSTEM_BUTTONS * BUTTON_HEIGHT + 24);
@@ -99,6 +100,7 @@ namespace jrc
 
         buttons[KEYSETTING] = std::make_unique<MapleButton>(src["BtKeySetting"], 8, 8);
         buttons[QUIT] = std::make_unique<MapleButton>(src["BtGameQuit"], 8, 8 + BUTTON_HEIGHT);
+        buttons[HPSETTING] = std::make_unique<MapleButton>(src["BtGameOption"], 8, 8 + 2 * BUTTON_HEIGHT);
 
         dimension = { PANEL_WIDTH, system_height };
         set_default_position(popup_position(anchor, system_height));
@@ -117,6 +119,11 @@ namespace jrc
                 if (yes)
                     UI::get().quit();
             });
+            break;
+        case HPSETTING:
+            UI::get().emplace<UIEnterNumber>("Auto HP threshold (%). Auto-battle heals at or below this HP. 0 disables healing.",
+                [](int32_t value) { Setting<PetHPThreshold>::get().save(static_cast<uint8_t>(value)); },
+                0, 100, std::min<int32_t>(100, Setting<PetHPThreshold>::get().load()));
             break;
         default:
             break;

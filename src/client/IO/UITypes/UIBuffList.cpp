@@ -18,9 +18,8 @@
 #include "UIBuffList.h"
 
 #include "../../Data/ItemData.h"
-#include "../../Util/Misc.h"
+#include "../../Data/SkillData.h"
 
-#include "nlnx/nx.hpp"
 #include "nlnx/node.hpp"
 
 namespace jrc
@@ -35,8 +34,7 @@ namespace jrc
 
         if (buffid >= 0)
         {
-            std::string strid = string_format::extend_id(buffid, 7);
-            nl::node src = nl::nx::skill[strid.substr(0, 3) + ".img"]["skill"][strid];
+            nl::node src = SkillData::source(buffid);
             icon = src["icon"];
         }
         else

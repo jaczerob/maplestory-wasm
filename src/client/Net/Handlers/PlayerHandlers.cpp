@@ -282,9 +282,26 @@ namespace jrc
     void AddCooldownHandler::handle(InPacket& recv) const
     {
         int32_t skill_id = recv.read_int();
-        int16_t cooltime = recv.read_short();
+        uint16_t cooltime = static_cast<uint16_t>(recv.read_short());
 
         Stage::get().get_player().add_cooldown(skill_id, cooltime);
+    }
+
+    void SpawnSummonHandler::handle(InPacket& recv) const
+    {
+        const int32_t owner = recv.read_int();
+        const int32_t oid = recv.read_int();
+        const int32_t skillid = recv.read_int();
+        if (Stage::get().is_player(owner))
+            Stage::get().get_player().add_summon(oid, skillid);
+    }
+
+    void RemoveSummonHandler::handle(InPacket& recv) const
+    {
+        const int32_t owner = recv.read_int();
+        const int32_t oid = recv.read_int();
+        if (Stage::get().is_player(owner))
+            Stage::get().get_player().remove_summon(oid);
     }
 
 

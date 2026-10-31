@@ -20,6 +20,8 @@
 #include "../Audio/Audio.h"
 #include "../IO/KeyAction.h"
 #include "../IO/Messages.h"
+#include "../IO/UI.h"
+#include "../Configuration.h"
 #include "../Net/Packets/GameplayPackets.h"
 #include "../Net/Packets/AttackAndSkillPackets.h"
 #include "../Util/Misc.h"
@@ -75,12 +77,14 @@ namespace jrc
 
     void Stage::loadplayer(const CharEntry& entry)
     {
+        autobattle.stop(player);
         player = entry;
         playable = player;
     }
 
     void Stage::clear()
     {
+        autobattle.stop(player);
         state = INACTIVE;
         mapid = 0;
         effect = MapEffect();
@@ -171,6 +175,10 @@ namespace jrc
         mobs.update(physics);
         chars.update(physics);
         drops.update(physics);
+        if (foreground && !is_intro_input_locked())
+            autobattle.update(player, combat, mobs, physics, mapinfo, UI::get().get_keyboard(), Setting<PetHPThreshold>::get().load());
+        else if (autobattle.active())
+            autobattle.suspend(player);
         player.update(physics);
         if (is_intro_input_locked())
         {
@@ -253,6 +261,7 @@ namespace jrc
         Portal::WarpInfo warpinfo = portals.find_warp_at(playerpos);
         if (warpinfo.intramap)
         {
+            autobattle.stop(player);
             Point<int16_t> spawnpoint = portals.get_portal_by_name(warpinfo.toname);
             Point<int16_t> startpos   = physics.get_y_below(spawnpoint);
             player.respawn(startpos, mapinfo.is_underwater());
@@ -301,7 +310,8 @@ namespace jrc
         {
         case KeyAction::UP:
             check_ladders(true);
-            check_portals();
+            if (!autobattle.active())
+                check_portals();
             break;
         case KeyAction::DOWN:
             check_ladders(false);
@@ -407,6 +417,9 @@ namespace jrc
             }
         }
 
+        if (down && AutoBattle::manual_control(type, action))
+            autobattle.stop(player);
+
         switch (type)
         {
         case KeyType::ACTION:
@@ -441,7 +454,8 @@ namespace jrc
             break;
         }
         case KeyType::SKILL:
-            combat.use_move(action);
+            if (down)
+                combat.use_move(action);
             break;
         case KeyType::ITEM:
             player.use_item(action);
@@ -457,6 +471,18 @@ namespace jrc
     Cursor::State Stage::send_cursor(bool pressed, Point<int16_t> position)
     {
         return npcs.send_cursor(pressed, position, camera.position());
+    }
+
+    bool Stage::toggle_autobattle()
+    {
+        return state == ACTIVE && playable && autobattle.toggle(player);
+    }
+
+    void Stage::set_foreground(bool value)
+    {
+        foreground = value;
+        if (!value && autobattle.active())
+            autobattle.suspend(player);
     }
 
     bool Stage::is_player(int32_t cid) const

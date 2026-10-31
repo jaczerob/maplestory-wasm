@@ -85,6 +85,7 @@ namespace jrc
         bool is_passive() const;
         // Return wether the skill is an attack skill.
         bool is_attack() const;
+        static nl::node source(int32_t id);
         // Return wether this skill is invisible in the skill book ui.
         bool is_invisible() const;
         // Return the default masterlevel.

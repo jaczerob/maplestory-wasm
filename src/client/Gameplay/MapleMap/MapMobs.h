@@ -58,6 +58,9 @@ namespace jrc
 
         // Check if the mob with the specified oid exists.
         bool contains(int32_t oid) const;
+        bool is_alive(int32_t oid) const;
+        bool in_range(int32_t oid, const Rectangle<int16_t>& range) const;
+        std::vector<int32_t> alive_by_distance(Point<int16_t> origin) const;
         // Return the id of the first mob who collides with the object.
         int32_t find_colliding(const MovingObject& moveobj) const;
         // Create an attack by the specified mob.
@@ -70,7 +73,7 @@ namespace jrc
         Point<int16_t> get_mob_head_position(int32_t oid) const;
 
     private:
-        std::vector<int32_t> find_closest(Rectangle<int16_t> range, Point<int16_t> origin, uint8_t mobcount) const;
+        std::vector<int32_t> find_closest(Rectangle<int16_t> range, Point<int16_t> origin, size_t mobcount) const;
 
         MapObjects mobs;
 

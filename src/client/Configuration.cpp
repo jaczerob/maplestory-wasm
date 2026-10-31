@@ -31,6 +31,7 @@ namespace jrc
         settings.emplace<FontPathBold>();
         settings.emplace<BGMVolume>();
         settings.emplace<SFXVolume>();
+        settings.emplace<PetHPThreshold>();
         settings.emplace<SaveLogin>();
         settings.emplace<DefaultAccount>();
         settings.emplace<DefaultWorld>();

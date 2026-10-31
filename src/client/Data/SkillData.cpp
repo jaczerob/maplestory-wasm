@@ -17,7 +17,6 @@
 //////////////////////////////////////////////////////////////////////////////
 #include "SkillData.h"
 
-#include "../Character/SkillId.h"
 #include "../Util/Misc.h"
 
 #include <unordered_set>
@@ -31,7 +30,7 @@ namespace jrc
     {
         // Locate sources
         std::string strid = string_format::extend_id(id, 7);
-        nl::node src = nl::nx::skill[strid.substr(0, 3) + ".img"]["skill"][strid];
+        nl::node src = source(id);
         nl::node strsrc = nl::nx::string["Skill.img"][strid];
 
 
@@ -83,82 +82,48 @@ namespace jrc
         element = src["elemAttr"].get_string();
         reqweapon = Weapon::by_value(100 + (int32_t)src["weapon"]);
         masterlevel = static_cast<int32_t>(stats.size());
-        passive = (id % 10000) / 1000 == 0;
         flags = flags_of(id);
+        passive = (id % 10000) / 1000 == 0 && !(flags & ATTACK);
         invisible = src["invisible"].get_bool();
+    }
+
+    nl::node SkillData::source(int32_t id)
+    {
+        const std::string strid = string_format::extend_id(id, 7);
+        return nl::nx::skill[strid.substr(0, strid.size() - 4) + ".img"]["skill"][strid];
     }
 
     int32_t SkillData::flags_of(int32_t id) const
     {
-        static const std::unordered_map<int32_t, int32_t> skill_flags =
-        {
-            // Beginner
-            { SkillId::THREE_SNAILS, ATTACK },
-            // Warrior
-            { SkillId::POWER_STRIKE, ATTACK },
-            { SkillId::SLASH_BLAST, ATTACK },
-            // Fighter
-            // Page
-            // Crusader
-            { SkillId::SWORD_PANIC, ATTACK },
-            { SkillId::AXE_PANIC, ATTACK },
-            { SkillId::SWORD_COMA, ATTACK },
-            { SkillId::AXE_COMA, ATTACK },
-            // Hero
-            { SkillId::RUSH_HERO, ATTACK },
-            { SkillId::BRANDISH, ATTACK },
-            // Page
-            // White Knight
-            { SkillId::CHARGE, ATTACK },
-            // Paladin
-            { SkillId::RUSH_PALADIN, ATTACK },
-            { SkillId::BLAST, ATTACK },
-            { SkillId::HEAVENS_HAMMER, ATTACK },
-            // Spearman
-            // Dragon Knight
-            { SkillId::DRAGON_BUSTER, ATTACK },
-            { SkillId::DRAGON_FURY, ATTACK },
-            { SkillId::PA_BUSTER, ATTACK },
-            { SkillId::PA_FURY, ATTACK },
-            { SkillId::SACRIFICE, ATTACK },
-            { SkillId::DRAGONS_ROAR, ATTACK },
-            // Dark Knight
-            { SkillId::RUSH_DK, ATTACK },
-            // Mage
-            { SkillId::ENERGY_BOLT, ATTACK | RANGED },
-            { SkillId::MAGIC_CLAW, ATTACK | RANGED },
-            // F/P Mage
-            { SkillId::SLOW_FP, ATTACK },
-            { SkillId::FIRE_ARROW, ATTACK | RANGED },
-            { SkillId::POISON_BREATH, ATTACK | RANGED },
-            // F/P ArchMage
-            { SkillId::EXPLOSION, ATTACK },
-            { SkillId::POISON_BREATH, ATTACK },
-            { SkillId::SEAL_FP, ATTACK },
-            { SkillId::ELEMENT_COMPOSITION_FP, ATTACK | RANGED },
-            //
-            { SkillId::FIRE_DEMON, ATTACK },
-            { SkillId::PARALYZE, ATTACK | RANGED },
-            { SkillId::METEOR_SHOWER, ATTACK },
-            // Rogue
-            { SkillId::DISORDER, ATTACK },
-            { SkillId::LUCKY_SEVEN, ATTACK | RANGED },
-            // Hermit / Night Lord
-            { SkillId::DRAIN, ATTACK },
-            { SkillId::AVENGER, ATTACK | RANGED },
-            { SkillId::TRIPLE_THROW, ATTACK | RANGED },
-            // Chief Bandit / Shadower
-            { SkillId::ASSAULTER, ATTACK },
-            { SkillId::BAND_OF_THIEVES, ATTACK },
-            { SkillId::ASSASSINATE, ATTACK },
-            { SkillId::BOOMERANG_STEP, ATTACK }
+        // Only direct attacks use attack packets; areas, summons, Slow and Seal use SPECIAL_MOVE.
+        static const std::unordered_set<int32_t> attacks = {
+            // Beginner variants.
+            1000, 10001000, 20001000,
+            // Warriors.
+            1001004, 1001005, 1111003, 1111004, 1111005, 1111006, 1111008, 1121006, 1121008,
+            1211002, 1221007, 1221009, 1221011, 1311001, 1311002, 1311003, 1311004, 1311005, 1311006, 1321003,
+            // Magicians, including Heal's undead-damage attack.
+            2001004, 2001005, 2101004, 2101005, 2111002, 2111006, 2121001, 2121003, 2121006, 2121007,
+            2201004, 2201005, 2211002, 2211003, 2211006, 2221001, 2221003, 2221006, 2221007,
+            2301002, 2301005, 2311004, 2321001, 2321007, 2321008,
+            // Bowmen.
+            3001004, 3001005, 3101005, 3111003, 3111004, 3111006, 3121003, 3121004,
+            3201005, 3211003, 3211004, 3211006, 3221001, 3221003, 3221007,
+            // Thieves.
+            4001002, 4001334, 4001344, 4101005, 4111004, 4111005, 4121007,
+            4201004, 4211002, 4211004, 4211006, 4221001, 4221007,
+            // Pirates; Burst Fire is an active attack despite its passive-style ID.
+            5001001, 5001002, 5001003, 5101002, 5101003, 5101004, 5111002, 5111004,
+            5121001, 5121002, 5121004, 5121005, 5121007, 5201001, 5201004, 5201006,
+            5210000, 5211004, 5211005, 5221003, 5221004, 5221007, 5221008, 5221009,
+            // Cygnus Knights and Aran's direct charge attack.
+            11001002, 11001003, 11101002, 11111002, 11111003, 11111004, 11111006,
+            12001003, 12101002, 12101006, 12111003, 12111006,
+            13001003, 13101002, 13101005, 13111001, 13111002, 13111006, 13111007,
+            14001004, 14101006, 14111001, 14111002, 14111005,
+            15001001, 15001002, 15101003, 15101005, 15111001, 21100002
         };
-
-        auto iter = skill_flags.find(id);
-        if (iter == skill_flags.end())
-            return NONE;
-
-        return iter->second;
+        return attacks.count(id) ? ATTACK : NONE;
     }
 
     bool SkillData::is_passive() const

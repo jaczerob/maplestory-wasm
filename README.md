@@ -153,6 +153,25 @@ Open **http://localhost:8000** after the containers are up.
 
 ---
 
+## Auto-battle
+
+Enter `/autobattle` or `/ab` in chat to toggle auto-battle on the current map.
+The client cycles through distinct skills on the eight quick slots, skips unavailable
+skills, and falls back to a legal basic attack. Existing buffs, summons, and toggles
+are not recast while active. Quick-slot binding changes take effect immediately.
+
+System menu → Game Options opens the shared auto HP percentage setting. Healing
+skills use this threshold (default 50%; 0 disables healing).
+
+Manual movement, jumping, or attacking disables auto-battle. Chat and other UI
+remain available. Switching away from the game pauses automation; death, map or
+channel changes, and disconnects clear it. The browser must remain in the foreground.
+
+Navigation uses ordinary walking, jumping, dropping, ropes, and ladders. Swimming,
+flying, and movement-skill routes are outside this version. Takeoff sampling can miss
+narrow jump windows; unreachable or stalled targets are skipped. Skill execution and
+server validation use the existing gameplay protocol.
+
 ## Client Tests
 
 Run the self-contained native suite with `./scripts/run_tests.sh`. Use

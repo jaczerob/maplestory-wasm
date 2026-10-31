@@ -39,6 +39,7 @@
 #include "../Gameplay/Physics/Physics.h"
 
 #include "../Util/Randomizer.h"
+#include <chrono>
 
 
 namespace jrc
@@ -108,6 +109,9 @@ namespace jrc
         void cancel_buff(Buffstat::Id stat);
         /// Return wether the buff is active.
         bool has_buff(Buffstat::Id stat) const;
+        bool has_active_skill(int32_t skillid) const;
+        void add_summon(int32_t oid, int32_t skillid);
+        void remove_summon(int32_t oid);
 
         /// Change a skill.
         void change_skill(int32_t skill_id, int32_t level, int32_t masterlevel, int64_t expiration);
@@ -186,7 +190,8 @@ namespace jrc
         ActiveBuffs active_buffs;
         PassiveBuffs passive_buffs;
 
-        std::unordered_map<int32_t, int32_t> cooldowns;
+        std::unordered_map<int32_t, std::chrono::steady_clock::time_point> cooldowns;
+        std::unordered_map<int32_t, int32_t> summons;
 
         std::map<KeyAction::Id, bool> keysdown;
 

@@ -120,6 +120,8 @@ namespace jrc
 
         // Mapobject
         SPAWN_PET  = 168,
+        SPAWN_SUMMON = 175,
+        REMOVE_SUMMON = 176,
         CHAR_MOVED = 185,
 
         // Attack
@@ -227,6 +229,8 @@ namespace jrc
         emplace<RECALCULATE_STATS, RecalculateStatsHandler>();
         emplace<UPDATE_SKILL, UpdateSkillHandler>();
         emplace<ADD_COOLDOWN, AddCooldownHandler>();
+        emplace<SPAWN_SUMMON, SpawnSummonHandler>();
+        emplace<REMOVE_SUMMON, RemoveSummonHandler>();
         emplace<ADMIN_RESULT, AdminResultHandler>();
 
         // Messaging handlers

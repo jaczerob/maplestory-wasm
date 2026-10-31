@@ -147,16 +147,18 @@ namespace jrc
     }
 
     std::vector<int32_t> MapMobs::find_closest(Rectangle<int16_t> range,
-        Point<int16_t> origin, uint8_t mobcount) const {
+        Point<int16_t> origin, size_t mobcount) const {
 
-        std::multimap<uint16_t, int32_t> distances;
+        std::multimap<double, int32_t> distances;
         for (const auto& mmo : mobs)
         {
             const Mob* mob = static_cast<const Mob*>(mmo.second.get());
             if (mob && mob->is_alive() && mob->is_in_range(range))
             {
                 int32_t oid = mob->get_oid();
-                uint16_t distance = mob->get_body_position().distance(origin);
+                const double dx = static_cast<double>(mob->get_body_position().x()) - origin.x();
+                const double dy = static_cast<double>(mob->get_body_position().y()) - origin.y();
+                const double distance = dx * dx + dy * dy;
                 distances.emplace(distance, oid);
             }
         }
@@ -177,6 +179,23 @@ namespace jrc
     bool MapMobs::contains(int32_t oid) const
     {
         return mobs.contains(oid);
+    }
+
+    bool MapMobs::is_alive(int32_t oid) const
+    {
+        auto mob = mobs.get(oid);
+        return mob && static_cast<const Mob&>(*mob).is_alive();
+    }
+
+    bool MapMobs::in_range(int32_t oid, const Rectangle<int16_t>& range) const
+    {
+        auto mob = mobs.get(oid);
+        return mob && static_cast<const Mob&>(*mob).is_alive() && static_cast<const Mob&>(*mob).is_in_range(range);
+    }
+
+    std::vector<int32_t> MapMobs::alive_by_distance(Point<int16_t> origin) const
+    {
+        return find_closest({-32768, 32767, -32768, 32767}, origin, mobs.size());
     }
 
     int32_t MapMobs::find_colliding(const MovingObject& moveobj) const

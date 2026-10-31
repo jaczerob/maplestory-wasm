@@ -42,12 +42,13 @@ namespace jrc
         Range<int16_t> get_walls() const;
         // Returns the topmost and bottommost platform positions of the map.
         Range<int16_t> get_borders() const;
+        const std::unordered_map<uint16_t, Foothold>& get_footholds() const { return footholds; }
+        uint16_t get_fhid_below(double fx, double fy) const;
+        const Foothold& get_fh(uint16_t fhid) const;
 
     private:
-        uint16_t get_fhid_below(double fx, double fy) const;
         double get_wall(uint16_t fhid, bool left, double fy) const;
         double get_edge(uint16_t fhid, bool left) const;
-        const Foothold& get_fh(uint16_t fhid) const;
 
         std::unordered_map<uint16_t, Foothold> footholds;
         std::unordered_multimap<int16_t, uint16_t> footholdsbyx;

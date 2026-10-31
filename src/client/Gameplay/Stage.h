@@ -20,6 +20,7 @@
 #include "Spawn.h"
 
 #include "Combat/Combat.h"
+#include "AutoBattle.h"
 #include "MapleMap/MapInfo.h"
 #include "MapleMap/MapEffect.h"
 #include "MapleMap/MapTilesObjs.h"
@@ -69,6 +70,8 @@ namespace jrc
 
         // Send key input to the stage.
         void send_key(KeyType::Id keytype, int32_t keycode, bool pressed);
+        bool toggle_autobattle();
+        void set_foreground(bool value);
         // Send mouse input to the stage.
         Cursor::State send_cursor(bool pressed, Point<int16_t> position);
 
@@ -138,6 +141,8 @@ namespace jrc
         MapEffect effect;
 
         Combat combat;
+        AutoBattle autobattle;
+        bool foreground = true;
         int32_t pending_intro_warp_mapid;
         int32_t pending_intro_warp_delay_ms;
     };

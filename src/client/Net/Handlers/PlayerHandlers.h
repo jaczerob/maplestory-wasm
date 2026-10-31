@@ -37,6 +37,16 @@ namespace jrc
         void handle(InPacket& recv) const override;
     };
 
+    class SpawnSummonHandler : public PacketHandler
+    {
+        void handle(InPacket& recv) const override;
+    };
+
+    class RemoveSummonHandler : public PacketHandler
+    {
+        void handle(InPacket& recv) const override;
+    };
+
 
     // Parses skill macros.
     class SkillMacrosHandler : public PacketHandler

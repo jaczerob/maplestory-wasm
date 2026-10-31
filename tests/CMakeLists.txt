@@ -113,6 +113,10 @@ add_library(test_nx STATIC
     "${REPO_DIR}/src/nlnx/bitmap.cpp" "${CLIENT}/includes/lz4.c")
 target_link_libraries(test_nx PUBLIC test_options)
 client_test(nx_split_test unit test_nx)
+client_test(navigation_test unit test_nx)
+target_sources(navigation_test PRIVATE "${CLIENT}/Gameplay/Physics/Navigation.cpp"
+    "${CLIENT}/Gameplay/Physics/Physics.cpp" "${CLIENT}/Gameplay/Physics/FootholdTree.cpp"
+    "${CLIENT}/Gameplay/Physics/Foothold.cpp" "${CLIENT}/Gameplay/MapleMap/MapInfo.cpp")
 
 if(TEST_ASSETS)
     foreach(asset Character Etc Item Map Mob Npc Quest Reactor Skill String UI UI_83)
@@ -195,9 +199,27 @@ if(TEST_ASSETS)
         "${CLIENT}/IO/Components/Gauge.cpp" "${CLIENT}/Character/ExpTable.cpp"
         "${CLIENT}/Data/SkillData.cpp" "${CLIENT}/Graphics/Geometry.cpp")
     client_test(mob_foothold_assets_test assets test_asset_client test_asset_support)
+    client_test(autobattle_test assets test_texture_capture test_asset_client test_asset_support)
+    file(GLOB AUTOBATTLE_COMBAT_SOURCES "${CLIENT}/Gameplay/Combat/*.cpp")
+    target_sources(autobattle_test PRIVATE ${AUTOBATTLE_COMBAT_SOURCES}
+        "${CLIENT}/Gameplay/AutoBattle.cpp" "${CLIENT}/Gameplay/Physics/Navigation.cpp"
+        "${CLIENT}/Gameplay/Physics/Physics.cpp" "${CLIENT}/Gameplay/Physics/FootholdTree.cpp"
+        "${CLIENT}/Gameplay/MapleMap/MapInfo.cpp" "${CLIENT}/Gameplay/MapleMap/MapMobs.cpp"
+        "${CLIENT}/Gameplay/MapleMap/MapObjects.cpp" "${CLIENT}/Gameplay/MapleMap/MapChars.cpp"
+        "${CLIENT}/Gameplay/MapleMap/MapReactors.cpp" "${CLIENT}/Gameplay/MapleMap/Mob.cpp" "${CLIENT}/Gameplay/Spawn.cpp"
+        "${CLIENT}/Character/Player.cpp" "${CLIENT}/Character/PlayerStates.cpp" "${CLIENT}/Character/Char.cpp"
+        "${CLIENT}/Character/OtherChar.cpp" "${CLIENT}/Character/SkillBook.cpp"
+        "${CLIENT}/Character/MonsterBook.cpp" "${CLIENT}/Character/CharEffect.cpp"
+        "${CLIENT}/Character/ActiveBuffs.cpp" "${CLIENT}/Character/PassiveBuffs.cpp" "${CLIENT}/Character/Buff.cpp"
+        "${CLIENT}/Character/Look/Afterimage.cpp" "${CLIENT}/Character/Look/PetLook.cpp"
+        "${CLIENT}/Graphics/EffectLayer.cpp" "${CLIENT}/Graphics/Geometry.cpp"
+        "${CLIENT}/IO/Components/ChatBalloon.cpp" "${CLIENT}/IO/Components/Charset.cpp"
+        "${CLIENT}/IO/Keyboard.cpp" "${CLIENT}/Data/SkillData.cpp" "${CLIENT}/Data/BulletData.cpp"
+        "${CLIENT}/Configuration.cpp" "${CLIENT}/IO/Components/MapleFrame.cpp")
     target_sources(mob_foothold_assets_test PRIVATE "${CLIENT}/Gameplay/Physics/Physics.cpp" "${CLIENT}/Gameplay/Physics/FootholdTree.cpp")
     client_test(hud_menu_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/UITypes/UIHudMenus.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp")
+    target_sources(hud_menu_test PRIVATE "${CLIENT}/Configuration.cpp" "${CLIENT}/IO/Components/Textfield.cpp")
     client_test(npc_chat_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(npc_chat_test PRIVATE "${CLIENT}/IO/UITypes/UINpcTalk.cpp"
         "${CLIENT}/Gameplay/MapleMap/MapNpcs.cpp" "${CLIENT}/Gameplay/MapleMap/MapObjects.cpp")
