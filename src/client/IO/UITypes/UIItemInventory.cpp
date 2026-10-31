@@ -215,6 +215,11 @@ namespace jrc
 
         if (tab != oldtab)
         {
+            if (newtab == oldtab || newtab == tab)
+            {
+                newtab = InventoryType::NONE;
+                newslot = 0;
+            }
             slotrange.first = 1;
             slotrange.second = 24;
 
@@ -461,9 +466,9 @@ namespace jrc
             return Point<int16_t>(10, 28);
         case InventoryType::USE:
             return Point<int16_t>(42, 28);
-        case InventoryType::SETUP:
-            return Point<int16_t>(74, 28);
         case InventoryType::ETC:
+            return Point<int16_t>(74, 28);
+        case InventoryType::SETUP:
             return Point<int16_t>(105, 28);
         case InventoryType::CASH:
             return Point<int16_t>(138, 28);
