@@ -34,6 +34,7 @@ namespace jrc
         cash = src["cash"].get_bool();
         tradeblock = src["tradeBlock"].get_bool();
         slots = src["tuc"];
+        recovery = src["recovery"].get_real(1.0);
         reqstats.clear();
         reqstats[Maplestat::LEVEL] = src["reqLevel"];
         reqstats[Maplestat::JOB] = src["reqJob"];
@@ -167,6 +168,11 @@ namespace jrc
     uint8_t EquipData::get_slots() const
     {
         return slots;
+    }
+
+    float EquipData::get_recovery() const
+    {
+        return recovery;
     }
 
     Equipslot::Id EquipData::get_eqslot() const

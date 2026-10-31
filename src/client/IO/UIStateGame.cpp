@@ -220,6 +220,15 @@ namespace jrc
             return;
         }
 
+        if (type == KeyType::ACTION && action == KeyAction::NPCCHAT)
+        {
+            if (auto talk = UI::get().get_element<UINpcTalk>(); talk && (talk->is_active() || !pressed))
+            {
+                talk->send_key(action, pressed, escape);
+                return;
+            }
+        }
+
         switch (type)
         {
         case KeyType::MENU:

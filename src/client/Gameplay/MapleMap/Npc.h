@@ -49,6 +49,8 @@ namespace jrc
 
         // Check wether this is a server-sided npc.
         bool isscripted() const;
+        // Check whether this NPC requires mouse interaction.
+        bool is_mouse_only() const;
         // Check if the npc is in range of the cursor.
         bool inrange(Point<int16_t> cursorpos, Point<int16_t> viewpos) const;
 

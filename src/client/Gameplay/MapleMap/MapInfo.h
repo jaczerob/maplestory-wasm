@@ -64,6 +64,7 @@ namespace jrc
         MapInfo();
 
         bool is_underwater() const;
+        float get_recovery() const;
         std::string get_bgm() const;
         Range<int16_t> get_walls() const;
         Range<int16_t> get_borders() const;
@@ -82,6 +83,7 @@ namespace jrc
         std::string streetname;
         std::string mapmark;
         bool swim;
+        float recovery = 1.0f;
         bool town;
         bool hideminimap;
         Range<int16_t> mapwalls;

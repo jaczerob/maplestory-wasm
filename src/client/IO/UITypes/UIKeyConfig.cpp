@@ -102,6 +102,7 @@ namespace jrc
           dirty(false)
     {
         nl::node src = nl::nx::ui["UIWindow.img"]["KeyConfig"];
+        nl::node button_src = nl::nx::ui["UIWindow2.img"]["KeyConfig"];
         icon = src["icon"];
 
         Texture bg1 = Texture(src["backgrnd"]);
@@ -115,16 +116,11 @@ namespace jrc
 
         Point<int16_t> bgdim = Texture(src["backgrnd"]).get_dimensions();
         buttons[CLOSE] = std::make_unique<MapleButton>(close, Point<int16_t>(bgdim.x() - 12, 9));
-        buttons[CANCEL] = std::make_unique<MapleButton>(src["BtCancel"]);
-        buttons[DEFAULT] = std::make_unique<MapleButton>(src["BtDefault"]);
-        buttons[DELETE] = std::make_unique<MapleButton>(src["BtDelete"]);
-        buttons[KEYSETTING] = std::make_unique<MapleButton>(src["BtQuickSlot"]);
-        buttons[OK] = std::make_unique<MapleButton>(src["BtOK"]);
-        english_button_labels[CANCEL] = Text(Text::A11M, Text::CENTER, Text::WHITE, "Cancel");
-        english_button_labels[DEFAULT] = Text(Text::A11M, Text::CENTER, Text::WHITE, "Default");
-        english_button_labels[DELETE] = Text(Text::A11M, Text::CENTER, Text::WHITE, "Delete");
-        english_button_labels[KEYSETTING] = Text(Text::A11M, Text::CENTER, Text::WHITE, "Quick Slot");
-        english_button_labels[OK] = Text(Text::A11M, Text::CENTER, Text::WHITE, "OK");
+        buttons[CANCEL] = std::make_unique<MapleButton>(button_src["BtCancel"]);
+        buttons[DEFAULT] = std::make_unique<MapleButton>(button_src["BtDefault"]);
+        buttons[DELETE] = std::make_unique<MapleButton>(button_src["BtDelete"]);
+        buttons[KEYSETTING] = std::make_unique<MapleButton>(button_src["BtQuickSlot"]);
+        buttons[OK] = std::make_unique<MapleButton>(button_src["BtOK"]);
 
         dimension = bgdim;
         dragarea = { bgdim.x(), 20 };
@@ -138,7 +134,6 @@ namespace jrc
     void UIKeyConfig::draw(float alpha) const
     {
         UIElement::draw(alpha);
-        draw_english_button_labels();
 
         for (const auto& kv : staged_mappings)
         {
@@ -167,25 +162,6 @@ namespace jrc
             {
                 kv.second->draw(position + pit->second);
             }
-        }
-    }
-
-    void UIKeyConfig::draw_english_button_labels() const
-    {
-        for (const auto& kv : english_button_labels)
-        {
-            auto bit = buttons.find(kv.first);
-            if (bit == buttons.end() || !bit->second)
-            {
-                continue;
-            }
-
-            Rectangle<int16_t> rect = bit->second->bounds(position);
-            Point<int16_t> center(
-                static_cast<int16_t>((rect.l() + rect.r()) / 2),
-                static_cast<int16_t>((rect.t() + rect.b()) / 2 + 2)
-            );
-            kv.second.draw(center);
         }
     }
 

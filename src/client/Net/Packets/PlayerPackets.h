@@ -27,6 +27,20 @@
 
 namespace jrc
 {
+    // Reports natural HP/MP recovery. Opcode: HEAL_OVER_TIME(0x59)
+    class HealOverTimePacket : public OutPacket
+    {
+    public:
+        HealOverTimePacket(int16_t hp, int16_t mp, uint8_t flags) : OutPacket(HEAL_OVER_TIME)
+        {
+            write_time();
+            write_int(0x1400);
+            write_short(hp);
+            write_short(mp);
+            write_byte(static_cast<int8_t>(flags));
+        }
+    };
+
     // Requests a stat increase by spending ap.
     // Opcode: SPEND_AP(87)
     class SpendApPacket : public OutPacket

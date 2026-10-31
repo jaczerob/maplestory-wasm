@@ -24,8 +24,21 @@
 
 #include "../../Net/Packets/NpcInteractionPackets.h"
 
+#include <cstdint>
+#include <limits>
+
 namespace jrc
 {
+    namespace
+    {
+        bool interact_with_npc(Npc& npc)
+        {
+            if (!QuestDelivery::offer_quests(npc.get_id(), npc.get_oid(), npc.isscripted()))
+                TalkToNPCPacket(npc.get_oid()).dispatch();
+            return true;
+        }
+    }
+
     void MapNpcs::draw(Layer::Id layer, double viewx, double viewy, float alpha) const
     {
         npcs.draw(layer, viewx, viewy, alpha);
@@ -104,11 +117,7 @@ namespace jrc
                 {
                     // Body and marker hit tests intentionally share the same
                     // conversation entry point.
-                    if (!QuestDelivery::offer_quests(npc->get_id(), npc->get_oid(), npc->isscripted()))
-                    {
-                        TalkToNPCPacket(npc->get_oid())
-                            .dispatch();
-                    }
+                    interact_with_npc(*npc);
                     return Cursor::IDLE;
                 }
                 else
@@ -118,5 +127,32 @@ namespace jrc
             }
         }
         return Cursor::IDLE;
+    }
+
+    bool MapNpcs::interact_nearest(Point<int16_t> position)
+    {
+        Npc* nearest = nullptr;
+        int64_t nearest_distance = std::numeric_limits<int64_t>::max();
+        for (auto& entry : npcs)
+        {
+            auto* npc = static_cast<Npc*>(entry.second.get());
+            if (!npc || !npc->is_active() || npc->is_mouse_only())
+                continue;
+
+            const Point<int16_t> npc_position = npc->get_position();
+            const int64_t dx = npc_position.x() - position.x();
+            const int64_t dy = npc_position.y() - position.y();
+            const int64_t distance = dx * dx + dy * dy;
+            if (distance < nearest_distance)
+            {
+                nearest = npc;
+                nearest_distance = distance;
+            }
+        }
+
+        if (!nearest)
+            return false;
+
+        return interact_with_npc(*nearest);
     }
 }

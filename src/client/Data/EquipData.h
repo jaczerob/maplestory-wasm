@@ -47,6 +47,7 @@ namespace jrc
         int16_t get_defstat(Equipstat::Id stat) const;
         // Returns base upgrade slots for this equip.
         uint8_t get_slots() const;
+        float get_recovery() const;
         // Returns the equip slot.
         Equipslot::Id get_eqslot() const;
         // Returns the category name.
@@ -67,6 +68,7 @@ namespace jrc
         std::string type;
         Equipslot::Id eqslot;
         uint8_t slots;
+        float recovery = 1.0f;
         bool cash;
         bool tradeblock;
     };

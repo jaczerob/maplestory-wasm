@@ -37,13 +37,13 @@
 #include "../Template/TimedQueue.h"
 #include "../Template/Singleton.h"
 
-
 namespace jrc
 {
     class Stage : public Singleton<Stage>
     {
     public:
         Stage();
+        static Stage& get();
 
         void init();
 

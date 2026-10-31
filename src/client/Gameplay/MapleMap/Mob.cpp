@@ -216,7 +216,6 @@ namespace jrc
         dying        = false;
         dead         = false;
         fading       = false;
-        awaitdeath   = false;
         this->stance = STAND;
         set_stance(stancebyte);
         flydirection = STRAIGHT;
@@ -510,7 +509,7 @@ namespace jrc
 
     void Mob::send_movement(Point<int16_t> start, std::vector<Movement>&& in_movements)
     {
-        if (control)
+        if (control || !is_alive())
         {
             return;
         }
@@ -584,11 +583,7 @@ namespace jrc
             active = false;
             break;
         case 1:
-            dying = true;
-            if (awaitdeath)
-            {
-                apply_death();
-            }
+            apply_death();
             break;
         case 2:
             fading = true;
@@ -719,7 +714,6 @@ namespace jrc
         });
 
         update_movement();
-        awaitdeath = false;
 
         return result;
     }
@@ -769,7 +763,6 @@ namespace jrc
             set_stance(HIT);
 
             update_movement();
-            awaitdeath = true;
         }
     }
 

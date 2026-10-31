@@ -306,7 +306,10 @@ namespace jrc
 
             if (mapping.type)
             {
-                state->send_key(mapping.type, mapping.action, pressed, escape);
+                const bool repeat_npcchat = pressed && is_key_down[keycode] &&
+                    mapping.type == KeyType::ACTION && mapping.action == KeyAction::NPCCHAT;
+                if (!repeat_npcchat)
+                    state->send_key(mapping.type, mapping.action, pressed, escape);
             }
             else if (pressed && keycode == GLFW_KEY_P)
             {

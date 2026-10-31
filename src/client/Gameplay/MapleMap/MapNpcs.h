@@ -43,6 +43,8 @@ namespace jrc
 
         // Send mouse input to clickable npcs.
         Cursor::State send_cursor(bool pressed, Point<int16_t> position, Point<int16_t> viewpos);
+        // Interact with the active NPC closest to the player.
+        bool interact_nearest(Point<int16_t> position);
 
         MapObjects* get_npcs()
         {

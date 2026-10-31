@@ -1444,9 +1444,11 @@ job      int     Character's job ID (server verifies)
 
 ```
 Field    Type   Notes
-[skip]   byte[4] Timestamp
+timestamp int   Current client timestamp
+constant  int   0x00001400
 hpGain   short  HP healed
 mpGain   short  MP healed
+flags    byte   Bit 0: Endure recovery; bit 1: sitting
 ```
 
 Server validates and applies the heal with anti-cheat checks.

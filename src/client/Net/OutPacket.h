@@ -91,6 +91,7 @@ namespace jrc
         MAGIC_ATTACK  = 46,
         DAMAGE_REACTOR = 0xCD,
         TAKE_DAMAGE   = 48,
+        HEAL_OVER_TIME = 0x59,
 
         // Messaging
         GENERAL_CHAT = 49,

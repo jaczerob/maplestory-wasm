@@ -104,6 +104,8 @@ client_test(ui_login_order_test unit)
 target_sources(ui_login_order_test PRIVATE "${CLIENT}/IO/UIStateLogin.cpp" "${CLIENT}/IO/Components/Textfield.cpp")
 client_test(job_requirements_test unit)
 client_test(npc_menu_test unit)
+client_test(recovery_packet_test unit)
+client_test(facing_protocol_test unit)
 
 add_library(test_nx STATIC
     "${REPO_DIR}/src/nlnx/nx.cpp" "${REPO_DIR}/src/nlnx/node.cpp"
@@ -176,6 +178,10 @@ if(TEST_ASSETS)
     endforeach()
     client_test(reactor_assets_test assets test_texture_capture test_asset_client test_asset_support)
     client_test(mob_animation_assets_test assets test_texture_capture test_asset_client test_asset_support)
+    client_test(mob_lifecycle_test assets test_texture_capture test_asset_client test_asset_support)
+    target_sources(mob_lifecycle_test PRIVATE "${CLIENT}/Gameplay/MapleMap/Mob.cpp"
+        "${CLIENT}/Graphics/EffectLayer.cpp" "${CLIENT}/Gameplay/Physics/Physics.cpp"
+        "${CLIENT}/Gameplay/Physics/FootholdTree.cpp")
     client_test(icon_mapping_test assets test_texture_capture test_asset_client test_asset_support)
     client_test(quickslot_ui_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(quickslot_ui_test PRIVATE "${CLIENT}/IO/UITypes/UIQuickSlot.cpp" "${CLIENT}/IO/Keyboard.cpp")
@@ -190,4 +196,7 @@ if(TEST_ASSETS)
     target_sources(mob_foothold_assets_test PRIVATE "${CLIENT}/Gameplay/Physics/Physics.cpp" "${CLIENT}/Gameplay/Physics/FootholdTree.cpp")
     client_test(hud_menu_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/UITypes/UIHudMenus.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp")
+    client_test(npc_chat_test assets test_texture_capture test_asset_client test_asset_support)
+    target_sources(npc_chat_test PRIVATE "${CLIENT}/IO/UITypes/UINpcTalk.cpp"
+        "${CLIENT}/Gameplay/MapleMap/MapNpcs.cpp" "${CLIENT}/Gameplay/MapleMap/MapObjects.cpp")
 endif()

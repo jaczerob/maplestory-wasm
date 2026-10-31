@@ -48,6 +48,7 @@ namespace jrc
         hideminimap = info["hideMinimap"].get_bool();
         mapmark = info["mapMark"].get_string();
         swim = info["swim"].get_bool();
+        recovery = info["recovery"].get_real(1.0);
         town = info["town"].get_bool();
 
         for (auto seat : src["seat"])
@@ -66,6 +67,11 @@ namespace jrc
     bool MapInfo::is_underwater() const
     {
         return swim;
+    }
+
+    float MapInfo::get_recovery() const
+    {
+        return recovery;
     }
 
     std::string MapInfo::get_bgm() const

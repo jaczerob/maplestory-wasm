@@ -19,6 +19,7 @@
 #include "PlayerStates.h"
 
 #include "../Constants.h"
+#include "../Data/SkillData.h"
 #include "../Data/EquipData.h"
 #include "../Data/WeaponData.h"
 #include "../IO/UI.h"
@@ -26,6 +27,9 @@
 #include "../IO/UITypes/UINotice.h"
 #include "../Net/Packets/GameplayPackets.h"
 #include "../Net/Packets/InventoryPackets.h"
+#include "../Net/Packets/PlayerPackets.h"
+
+#include <algorithm>
 
 namespace jrc
 {
@@ -79,6 +83,7 @@ namespace jrc
 
     void Player::respawn(Point<int16_t> pos, bool uw)
     {
+        recovery_clock.reset();
         set_position(pos.x(), pos.y());
         underwater = uw;
         keysdown.clear();
@@ -219,8 +224,74 @@ namespace jrc
         Char::draw(viewx, viewy, alpha);
     }
 
+    void Player::update_recovery()
+    {
+        const Job& job = stats.get_job();
+        const bool warrior = job.can_use(1000000);
+        const bool thief = job.can_use(4100002) || job.can_use(4200001);
+        const int32_t endurance = job.can_use(4100002) ? 4100002 :
+            job.can_use(4200001) ? 4200001 : 1000002;
+        const int32_t endurance_level = get_skilllevel(endurance);
+        int32_t endurance_hp = 0, endurance_mp = 0, endurance_time = 0;
+        if (endurance_level > 0)
+        {
+            const auto& endurance_stats = SkillData::get(endurance).get_stats(endurance_level);
+            endurance_hp = endurance_stats.hp;
+            endurance_mp = endurance_stats.mp;
+            endurance_time = endurance_stats.time;
+        }
+        const bool resting = !is_dead() && !attacking && !look.is_alerted();
+        const bool enduring = ladder && endurance_level > 0 && endurance_time > 0;
+        const uint32_t interval = enduring ? endurance_time * 1000u :
+            warrior && get_skilllevel(1000000) > 0 ? 5000u : 10000u;
+        const int32_t current_hp = stats.get_stat(Maplestat::HP);
+        const int32_t current_mp = stats.get_stat(Maplestat::MP);
+        const int32_t max_hp = stats.get_total(Equipstat::HP);
+        const int32_t max_mp = stats.get_total(Equipstat::MP);
+        if (recovery_clock.update(Constants::TIMESTEP, resting,
+            current_hp < max_hp || current_mp < max_mp, interval))
+        {
+            int32_t hp_bonus = 0;
+            int32_t mp_bonus = 0;
+            if (warrior)
+            {
+                const int32_t level = get_skilllevel(1000000);
+                if (level > 0) hp_bonus += SkillData::get(1000000).get_stats(level).hp;
+            }
+            if (thief && endurance_level > 0)
+            {
+                hp_bonus += endurance_hp;
+                mp_bonus += endurance_mp;
+            }
+            if (job.can_use(2000000))
+                mp_bonus += get_skilllevel(2000000) * get_level() / 10;
+            for (int32_t skill : {1110000, 11110000, 1210000})
+            {
+                const int32_t level = get_skilllevel(skill);
+                if (level > 0 && job.can_use(skill))
+                    mp_bonus += SkillData::get(skill).get_stats(level).mp;
+            }
+
+            float rate = recovery_rate;
+            if (recovery_rate > 1.0f)
+            {
+                const int32_t overall = inventory.get_item_id(InventoryType::EQUIPPED, Equipslot::TOP);
+                if (overall && EquipData::get(overall).get_type() == "OVERALL")
+                    rate *= EquipData::get(overall).get_recovery();
+            }
+            const bool sitting = state == SIT;
+            const int16_t hp = recovery_gain(10, hp_bonus, rate, current_hp, max_hp, sitting);
+            const int16_t mp = recovery_gain(3, mp_bonus, rate, current_mp, max_mp, sitting);
+            if (hp == 0 && mp == 0)
+                return;
+            const uint8_t flags = (enduring ? 1 : 0) | (sitting ? 2 : 0);
+            HealOverTimePacket(hp, mp, flags).dispatch();
+        }
+    }
+
     int8_t Player::update(const Physics& physics)
     {
+        update_recovery();
         if (state == DIED)
         {
             Char::update(physics, 1.0f);
@@ -246,7 +317,7 @@ namespace jrc
             }
         }
 
-        uint8_t stancebyte = flip ? state : state + 1;
+        uint8_t stancebyte = Movement::stance_byte(state, flip);
         Movement newmove(phobj, stancebyte);
         bool needupdate = lastmove.hasmoved(newmove);
         if (needupdate)
@@ -584,6 +655,12 @@ namespace jrc
             set_state(ldr->is_ladder() ? Char::LADDER : Char::ROPE);
             set_direction(false);
         }
+    }
+
+    void Player::set_recovery_rate(float rate)
+    {
+        recovery_rate = rate;
+        recovery_clock.reset();
     }
 
     float Player::get_walkforce() const

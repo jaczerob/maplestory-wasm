@@ -9,7 +9,6 @@
 
 #include "../../Character/Inventory/Inventory.h"
 #include "../../Character/SkillBook.h"
-#include "../../Graphics/Text.h"
 
 #include <map>
 #include <memory>
@@ -72,7 +71,6 @@ namespace jrc
         Keyboard::Mapping staged_mapping(int32_t key) const;
         KeyConfig::Key key_by_position(Point<int16_t> cursorpos) const;
         int32_t unbound_action_by_position(Point<int16_t> cursorpos) const;
-        void draw_english_button_labels() const;
 
         bool is_action_mapping(const Keyboard::Mapping& mapping) const;
         static KeyType::Id action_type(int32_t action);
@@ -91,7 +89,6 @@ namespace jrc
         std::map<int32_t, std::unique_ptr<Icon>> skill_icons;
         std::map<int32_t, std::unique_ptr<Icon>> item_icons;
         std::set<int32_t> bound_actions;
-        std::map<uint16_t, Text> english_button_labels;
 
         bool dirty;
 

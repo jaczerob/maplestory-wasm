@@ -156,6 +156,11 @@ namespace jrc
         return scripted;
     }
 
+    bool Npc::is_mouse_only() const
+    {
+        return mouseonly;
+    }
+
     void Npc::set_quest_marker(Questlog::NpcMarker marker)
     {
         if (quest_marker == marker)

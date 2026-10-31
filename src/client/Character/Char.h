@@ -22,7 +22,7 @@ namespace jrc
     {
     public:
         /// Player states which determine animation and state.
-        /// Values are used in movement packets (add 1 if facing left).
+        /// Values are used in movement packets (add 1 if facing right).
         enum State : int8_t
         {
             WALK   = 2,

@@ -26,6 +26,7 @@
 #include "../../Constants.h"
 #include "../../Data/ItemData.h"
 #include "../../Gameplay/Stage.h"
+#include "../KeyAction.h"
 #include "../../Graphics/GraphicsGL.h"
 #include "../../Net/Packets/NpcInteractionPackets.h"
 #include "../../Net/Packets/QuestPackets.h"
@@ -905,8 +906,26 @@ namespace jrc
 
     }
 
-    void UINpcTalk::send_key(int32_t, bool pressed, bool escape)
+    void UINpcTalk::send_key(int32_t keycode, bool pressed, bool escape)
     {
+        if (keycode == KeyAction::NPCCHAT)
+        {
+            if (pressed && active)
+            {
+                if (dialogue_mode == DialogueMode::SELECTION && buttons[OK]->is_active())
+                    button_pressed(OK);
+                else if (buttons[YES]->is_active())
+                    button_pressed(YES);
+                else if (buttons[NEXT]->is_active())
+                    button_pressed(NEXT);
+                else if (buttons[OK]->is_active())
+                    button_pressed(OK);
+                else if (end_confirms_dialogue)
+                    button_pressed(END);
+            }
+            return;
+        }
+
         if (!pressed || !escape)
         {
             return;

@@ -45,6 +45,11 @@ namespace jrc
         mapid = 0;
     }
 
+    Stage& Stage::get()
+    {
+        return Singleton<Stage>::get();
+    }
+
     void Stage::init()
     {
         drops.init();
@@ -102,6 +107,7 @@ namespace jrc
         backgrounds = MapBackgrounds(src["back"]);
         physics     = Physics(src["foothold"]);
         mapinfo     = MapInfo(src, physics.get_fht().get_walls(), physics.get_fht().get_borders());
+        player.set_recovery_rate(mapinfo.get_recovery());
         portals     = MapPortals(src["portal"], mapid);
         // Keep any effect injected during the fade transition (e.g. intro Scene packets).
         // `clear()` already resets stale effects before starting a map change.
@@ -375,6 +381,13 @@ namespace jrc
 
     void Stage::send_key(KeyType::Id type, int32_t action, bool down)
     {
+        if (type == KeyType::ACTION && action == KeyAction::NPCCHAT)
+        {
+            if (down && state == ACTIVE && playable && !player.is_dead() && !is_intro_input_locked())
+                npcs.interact_nearest(player.get_position());
+            return;
+        }
+
         if (state != ACTIVE || !playable)
         {
             return;

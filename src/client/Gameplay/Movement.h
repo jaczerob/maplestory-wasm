@@ -22,6 +22,17 @@ namespace jrc
 {
     struct Movement
     {
+        static uint8_t stance_byte(uint8_t state, bool facing_right)
+        {
+            return facing_right ? state + 1 : state;
+        }
+
+        static uint8_t state_from_stance(uint8_t stance, bool& facing_right)
+        {
+            facing_right = stance % 2 == 1;
+            return stance - static_cast<uint8_t>(facing_right);
+        }
+
         enum Type
         {
             NONE,

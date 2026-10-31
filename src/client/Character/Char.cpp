@@ -5,6 +5,7 @@
 
 #include "../Constants.h"
 #include "../Data/WeaponData.h"
+#include "../Gameplay/Movement.h"
 #include "../Util/Misc.h"
 
 #include "nlnx/nx.hpp"
@@ -231,15 +232,9 @@ namespace jrc
 
     void Char::set_state(uint8_t statebyte)
     {
-        if (statebyte % 2 == 1)
-        {
-            set_direction(false);
-            statebyte -= 1;
-        }
-        else
-        {
-            set_direction(true);
-        }
+        bool facing_right;
+        statebyte = Movement::state_from_stance(statebyte, facing_right);
+        set_direction(facing_right);
 
         Char::State newstate = by_value(statebyte);
         set_state(newstate);
