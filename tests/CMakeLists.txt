@@ -224,6 +224,8 @@ if(TEST_ASSETS)
     client_test(hud_menu_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/UITypes/UIHudMenus.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp")
     target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/UITypes/UIGameOptions.cpp")
+    target_sources(hud_menu_test PRIVATE "${CLIENT}/Net/Handlers/PlayerHandlers.cpp"
+        "${CLIENT}/Net/Handlers/Helpers/GameSettingsParser.cpp")
     target_sources(hud_menu_test PRIVATE "${CLIENT}/Configuration.cpp" "${CLIENT}/IO/Components/Textfield.cpp")
     client_test(npc_chat_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(npc_chat_test PRIVATE "${CLIENT}/IO/UITypes/UINpcTalk.cpp"

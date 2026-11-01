@@ -16,40 +16,29 @@ namespace jrc
         constexpr int16_t right(int row) { return row < 2 ? 172 : 218; }
     }
 
-    UIGameOptions::UIGameOptions() : draft(GameSettings::load()),
-        status(Text::A11M, Text::LEFT, Text::BLACK), loaded(GameSettings::ready)
+    UIGameOptions::UIGameOptions() : draft(GameSettings::load()), loaded(GameSettings::ready)
     {
         const auto src = nl::nx::ui["UIWindow2.img"]["OptionMenu"];
         background = {Texture(src["backgrnd"]), Texture(src["backgrnd2"]), Texture(src["backgrnd3"])};
         thumb = Texture(src["scroll"]["0"]);
         check = Texture(src["check"]);
-        buttons[OK] = std::make_unique<MapleButton>(src["BtOK"], 0, -340);
-        buttons[CANCEL] = std::make_unique<MapleButton>(src["BtCancle"], 0, -340);
-        dimension = {283, 218};
+        buttons[OK] = std::make_unique<MapleButton>(src["BtOK"], 0, -356);
+        buttons[CANCEL] = std::make_unique<MapleButton>(src["BtCancle"], 0, -356);
+        dimension = {283, 202};
         set_default_position({static_cast<int16_t>((Constants::viewwidth() - dimension.x()) / 2),
             static_cast<int16_t>((Constants::viewheight() - dimension.y()) / 2)});
-        describe();
-        if (!loaded)
+        if (!loaded && !GameSettings::loading)
         {
-            pending = true;
-            if (!GameSettings::loading)
-            {
-                GameSettings::loading = true;
-                GameSettingsPacket().dispatch();
-            }
+            GameSettings::loading = true;
+            GameSettingsPacket().dispatch();
         }
-    }
-
-    void UIGameOptions::describe()
-    {
-        status.change_text(loaded ? "" : "Loading account settings...");
     }
 
     void UIGameOptions::draw(float) const
     {
         // Keep the original pixels and frame while omitting unused option rows.
         const int sections[][3] = {{0, 22, 0}, {142, 202, 22}, {262, 322, 82},
-            {382, 412, 142}, {300, 316, 172}, {528, 558, 188}};
+            {382, 412, 142}, {528, 558, 172}};
         for (size_t section = 0; section < std::size(sections); ++section)
         {
             const auto& s = sections[section];
@@ -69,7 +58,6 @@ namespace jrc
         if (draft.bgm_muted) check.draw(position + Point<int16_t>(230, 32));
         if (draft.sfx_muted) check.draw(position + Point<int16_t>(230, 62));
         check.draw(position + Point<int16_t>(draft.minimap_simple ? 173 : 73, 154));
-        status.draw(position + Point<int16_t>(10, 174));
         UIWindow::draw(1.0f);
     }
 
@@ -77,13 +65,10 @@ namespace jrc
     {
         selected = row;
         draft.percent[row] = static_cast<uint8_t>(std::clamp(value, 0, 100));
-        describe();
     }
 
     UIElement::CursorResult UIGameOptions::send_window_cursor(bool down, Point<int16_t> cursor)
     {
-        if (pending)
-            return {Cursor::IDLE, true};
         const auto point = cursor - position;
         if (dragging_slider >= 0)
         {
@@ -117,7 +102,6 @@ namespace jrc
                         if (box == 0) draft.bgm_muted = !draft.bgm_muted;
                         if (box == 1) draft.sfx_muted = !draft.sfx_muted;
                         if (box >= 2) draft.minimap_simple = box == 3;
-                        describe();
                     }
                     return {Cursor::CANCLICK, true};
                 }
@@ -138,7 +122,7 @@ namespace jrc
 
     void UIGameOptions::send_key(int32_t key, bool pressed, bool escape)
     {
-        if (!pressed || pending) return;
+        if (!pressed || !active) return;
         if (escape) active = false;
         else if (key == KeyAction::RETURN) button_pressed(OK);
         else if (loaded)
@@ -152,40 +136,26 @@ namespace jrc
                 if (selected == 5) draft.sfx_muted = !draft.sfx_muted;
                 if (selected == 6) draft.minimap_simple = !draft.minimap_simple;
             }
-            describe();
         }
     }
 
     Button::State UIGameOptions::button_pressed(uint16_t id)
     {
-        if (pending) return Button::NORMAL;
-        if (id == CANCEL) active = false;
-        else if (id == OK)
+        if (!active) return Button::NORMAL;
+        if (id == OK && loaded)
         {
-            pending = true;
-            status.change_text(loaded ? "Saving account settings..." : "Loading account settings...");
-            if (loaded) GameSettingsPacket(draft).dispatch();
-            else
-            {
-                GameSettings::loading = true;
-                GameSettingsPacket().dispatch();
-            }
+            draft.store();
+            UI::get().apply_audio_settings();
+            active = false;
+            GameSettingsPacket(draft).dispatch();
         }
+        else if (id == OK || id == CANCEL) active = false;
         return Button::NORMAL;
     }
 
-    void UIGameOptions::received(bool success, bool saved)
+    void UIGameOptions::received()
     {
-        pending = false;
-        if (!success)
-            status.change_text("Unable to save/load. Click OK to retry.");
-        else if (saved)
-            active = false;
-        else
-        {
-            loaded = true;
-            draft = GameSettings::load();
-            describe();
-        }
+        loaded = true;
+        draft = GameSettings::load();
     }
 }

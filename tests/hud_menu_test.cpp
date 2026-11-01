@@ -8,6 +8,9 @@
 #include "client/Configuration.h"
 #include "client/IO/UITypes/UINotice.h"
 #include "client/IO/UITypes/UIGameOptions.h"
+#include "client/IO/UITypes/UIStatusBar.h"
+#include "client/Net/Handlers/PlayerHandlers.h"
+#include "client/Net/Packets/GameSettingsPackets.h"
 #include "client/Net/OutPacket.h"
 #include "client/Net/InPacket.h"
 #include "nlnx/nx.hpp"
@@ -22,6 +25,23 @@ namespace
     std::vector<std::vector<int8_t>> settings_packets;
     uint64_t press_id = 0;
     Textfield* focused_field = nullptr;
+    UIGameOptions* shown_options = nullptr;
+    int audio_updates = 0;
+
+    class OptionsState : public UIStateNull
+    {
+        UIElement* get(UIElement::Type type) override
+        {
+            return type == UIElement::GAMEOPTIONS ? shown_options : nullptr;
+        }
+    };
+
+    void receive_settings(const std::vector<int8_t>& bytes)
+    {
+        InPacket packet(bytes.data(), bytes.size());
+        const GameSettingsHandler handler;
+        static_cast<const PacketHandler&>(handler).handle(packet);
+    }
 
     class ProbeMainMenu : public UIMainMenu
     {
@@ -79,7 +99,9 @@ namespace jrc
     void GraphicsGL::drawtext(const DrawArgument&, const std::string&, const Text::Layout&, Text::Font,
         Text::Color, Text::Background, const Range<int16_t>*) {}
     ColorBox::ColorBox() : width(0), height(0), color(BLACK), opacity(0) {}
-    UI::UI() : cursor_press_id(0), enabled(true), quitted(false) {}
+    UI::UI() : state(std::make_unique<OptionsState>()), cursor_press_id(0), enabled(true), quitted(false) {}
+    void UI::apply_audio_settings() { ++audio_updates; }
+    void UIStatusbar::send_chatline(const std::string&, UIChatbar::LineType) {}
     void UI::send_menu(KeyAction::Id action) { actions.push_back(action); }
     void UI::quit() { quitted = true; }
     void UI::focus_textfield(Textfield* field) { focusedtextfield = field; focused_field = field; }
@@ -236,7 +258,7 @@ TEST_CASE("The shared auto HP setting starts at 50 percent and validates changes
     Setting<PetHPThreshold>::get().save(50);
 }
 
-TEST_CASE("Game options stage edits, preserve them after a failed save, and close after confirmation")
+TEST_CASE("Game options stage edits then apply and close without waiting for a save response")
 {
     using namespace jrc;
     test_support::NxFile ui("UI.nx", nl::nx::ui);
@@ -250,20 +272,51 @@ TEST_CASE("Game options stage edits, preserve them after a failed save, and clos
     test_support::snapshot(test_support::artifact("game-options.ppm"), 800, 600);
     options.send_key(KeyAction::RIGHT, true, false);
     CHECK(Setting<BGMVolume>::get().load() == 50);
+    const auto previous_audio_updates = audio_updates;
     options.send_key(KeyAction::RETURN, true, false);
     REQUIRE(settings_packets.size() == 1);
     InPacket packet(settings_packets[0].data(), settings_packets[0].size());
     CHECK(packet.read_short() == 480);
     CHECK(packet.read_byte() == 1);
     CHECK(packet.read_byte() == 51);
-    CHECK(Setting<BGMVolume>::get().load() == 50);
-    options.received(false, false);
-    CHECK(options.is_active());
-    options.send_key(KeyAction::RETURN, true, false);
-    CHECK(settings_packets.size() == 2);
-    CHECK(settings_packets[0] == settings_packets[1]);
-    options.received(true, true);
+    CHECK(Setting<BGMVolume>::get().load() == 51);
+    CHECK(audio_updates == previous_audio_updates + 1);
     CHECK_FALSE(options.is_active());
+    options.send_key(KeyAction::RETURN, true, false);
+    CHECK(settings_packets.size() == 1);
+}
+
+TEST_CASE("Late save responses cannot undo newer settings or close a reopened options panel")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    GameSettings{}.store();
+    GameSettings::ready = true;
+    settings_packets.clear();
+    UIGameOptions first;
+    first.send_key(KeyAction::RIGHT, true, false);
+    first.send_key(KeyAction::RETURN, true, false);
+    REQUIRE(settings_packets.size() == 1);
+    const auto old_save = settings_packets.front();
+    UIGameOptions second;
+    second.send_key(KeyAction::RIGHT, true, false);
+    second.send_key(KeyAction::RETURN, true, false);
+    CHECK(Setting<BGMVolume>::get().load() == 52);
+    UIGameOptions reopened;
+    shown_options = &reopened;
+    reopened.send_key(KeyAction::RIGHT, true, false);
+    const auto previous_audio_updates = audio_updates;
+    receive_settings({old_save.begin() + 2, old_save.end()});
+    CHECK(reopened.is_active());
+    CHECK(Setting<BGMVolume>::get().load() == 52);
+    CHECK(audio_updates == previous_audio_updates);
+    receive_settings({2});
+    CHECK(reopened.is_active());
+    CHECK(Setting<BGMVolume>::get().load() == 52);
+    reopened.send_key(KeyAction::RETURN, true, false);
+    CHECK_FALSE(reopened.is_active());
+    CHECK(Setting<BGMVolume>::get().load() == 53);
+    shown_options = nullptr;
 }
 
 TEST_CASE("Game options discard cancelled edits and clamp keyboard percentages")
@@ -291,7 +344,7 @@ TEST_CASE("Game options discard cancelled edits and clamp keyboard percentages")
     GameSettings{}.store();
 }
 
-TEST_CASE("Game options keep the volume when mute is toggled and permit retry after load failure")
+TEST_CASE("Game options keep the volume when muted and let users close after a load failure")
 {
     using namespace jrc;
     test_support::NxFile ui("UI.nx", nl::nx::ui);
@@ -305,7 +358,7 @@ TEST_CASE("Game options keep the volume when mute is toggled and permit retry af
     REQUIRE(settings_packets.size() == 1);
     CHECK(settings_packets[0][3] == 50);
     CHECK(settings_packets[0][5] == 1);
-    CHECK_FALSE(Setting<BGMMuted>::get().load());
+    CHECK(Setting<BGMMuted>::get().load());
 
     GameSettings::ready = false;
     GameSettings::loading = false;
@@ -313,12 +366,50 @@ TEST_CASE("Game options keep the volume when mute is toggled and permit retry af
     UIGameOptions loading;
     REQUIRE(settings_packets.size() == 1);
     CHECK(settings_packets[0].size() == 3);
-    loading.received(false, false);
+    loading.send_key(KeyAction::RIGHT, true, false);
+    receive_settings({2});
+    CHECK_FALSE(GameSettings::loading);
     loading.send_key(KeyAction::RETURN, true, false);
+    CHECK_FALSE(loading.is_active());
+    CHECK(settings_packets.size() == 1);
+    CHECK(Setting<BGMVolume>::get().load() == 50);
+    UIGameOptions retry;
     CHECK(settings_packets.size() == 2);
-    CHECK(loading.is_active());
+    retry.send_key(0, true, true);
+    CHECK_FALSE(retry.is_active());
     GameSettings::loading = false;
     GameSettings::ready = true;
+}
+
+TEST_CASE("Loaded account settings populate an open panel and malformed responses change nothing")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    GameSettings{}.store();
+    GameSettings::ready = false;
+    GameSettings::loading = false;
+    UIGameOptions options;
+    shown_options = &options;
+    for (const auto& invalid : {std::vector<int8_t>{3}, {2, 0}, {0, 30}, {1, 30}})
+    {
+        CHECK_THROWS_AS(receive_settings(invalid), PacketError);
+        CHECK(Setting<BGMVolume>::get().load() == 50);
+        CHECK_FALSE(GameSettings::ready);
+    }
+    auto response = GameSettingsPacket(GameSettings{{30, 40, 20, 10}, false, true, true}).data();
+    response.erase(response.begin(), response.begin() + 2);
+    response[0] = 0;
+    receive_settings(response);
+    CHECK(GameSettings::ready);
+    CHECK_FALSE(GameSettings::loading);
+    CHECK(options.is_active());
+    options.send_key(KeyAction::RIGHT, true, false);
+    options.send_key(KeyAction::RETURN, true, false);
+    CHECK_FALSE(options.is_active());
+    CHECK(Setting<BGMVolume>::get().load() == 31);
+    CHECK(Setting<MPThreshold>::get().load() == 10);
+    CHECK(Setting<MiniMapSimpleMode>::get().load());
+    shown_options = nullptr;
 }
 
 TEST_CASE("Game options mouse controls select mute and simple minimap and submit through OK")
@@ -341,11 +432,12 @@ TEST_CASE("Game options mouse controls select mute and simple minimap and submit
     test_support::draws.clear();
     options.draw(1.0f);
     test_support::snapshot(test_support::artifact("game-options-checked.ppm"), 800, 600);
-    CHECK_FALSE(options.send_cursor(true, options.location() + Point<int16_t>(119, 232)).handled);
-    click({119, 202});
+    CHECK_FALSE(options.send_cursor(true, options.location() + Point<int16_t>(119, 210)).handled);
+    click({119, 186});
     REQUIRE(settings_packets.size() == 1);
     CHECK(settings_packets[0][3] == 50);
     CHECK(settings_packets[0][5] == 1);
     CHECK(settings_packets[0][9] == 1);
-    CHECK_FALSE(Setting<MiniMapSimpleMode>::get().load());
+    CHECK(Setting<MiniMapSimpleMode>::get().load());
+    CHECK_FALSE(options.is_active());
 }

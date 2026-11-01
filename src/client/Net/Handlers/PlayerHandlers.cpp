@@ -23,6 +23,7 @@
 #include "../../IO/UITypes/UIBuffList.h"
 #include "../../IO/UITypes/UINotice.h"
 #include "../../IO/UITypes/UIStatsInfo.h"
+#include "../../IO/UITypes/UIStatusBar.h"
 #include "../../IO/UITypes/UISkillBook.h"
 #include "../../Net/Packets/GameplayPackets.h"
 #include "../../Gameplay/CashShop.h"
@@ -37,16 +38,24 @@ namespace jrc
         const auto result = static_cast<uint8_t>(recv.read_byte());
         if (result > 2 || (result == 2 && recv.length() != 0))
             throw PacketError("Invalid game settings response");
-        GameSettings::loading = false;
-        if (result != 2)
+        if (result == 2)
         {
-            const auto settings = parse_game_settings(recv);
+            GameSettings::loading = false;
+            if (auto statusbar = UI::get().get_element<UIStatusbar>())
+                statusbar->send_chatline("Unable to load or save account settings. Reopen Game Options to try again.", UIChatbar::RED);
+            return;
+        }
+        const auto settings = parse_game_settings(recv);
+        // Saves apply locally; a late acknowledgement must not replace newer edits.
+        if (result == 0)
+        {
+            GameSettings::loading = false;
             settings.store();
             GameSettings::ready = true;
             UI::get().apply_audio_settings();
+            if (auto options = UI::get().get_element<UIGameOptions>())
+                options->received();
         }
-        if (auto options = UI::get().get_element<UIGameOptions>())
-            options->received(result != 2, result == 1);
     }
 
     void KeymapHandler::handle(InPacket& recv) const
