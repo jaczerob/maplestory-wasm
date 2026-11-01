@@ -38,16 +38,19 @@ namespace jrc
         Point<int16_t> popup_position(Point<int16_t> anchor, int16_t height)
         {
             if (anchor.x() == 0 && anchor.y() == 0)
-                anchor = { static_cast<int16_t>(Constants::viewwidth() / 2), Constants::viewheight() };
+                anchor = { static_cast<int16_t>(Constants::viewwidth() / 2),
+                    static_cast<int16_t>(Constants::viewheight() - 46) };
 
             return {
                 static_cast<int16_t>(anchor.x() - PANEL_WIDTH / 2),
-                static_cast<int16_t>(Constants::viewheight() - 68 - height)
+                static_cast<int16_t>(anchor.y() - 22 - height)
             };
         }
     }
 
-    UIMainMenu::UIMainMenu(Point<int16_t> anchor) : UIWindow({1, 0})
+    UIMainMenu::UIMainMenu(Point<int16_t> popup_anchor) : UIWindow({1, 0}),
+        anchor(popup_anchor), screen_width(Constants::viewwidth()),
+        screen_height(Constants::viewheight()), centered_anchor(popup_anchor == Point<int16_t>())
     {
         nl::node src = nl::nx::ui["StatusBar2.img"]["mainBar"]["Menu"];
         background_top = Texture(src["backgrnd"]["0"]);
@@ -61,6 +64,18 @@ namespace jrc
         buttons[STATS] = std::make_unique<MapleButton>(src["BtStat"], 8, 8 + 4 * BUTTON_HEIGHT);
 
         dimension = { PANEL_WIDTH, main_height };
+        set_default_position(popup_position(anchor, main_height));
+    }
+
+    void UIMainMenu::update_screen(int16_t width, int16_t height)
+    {
+        if (centered_anchor)
+            anchor = {static_cast<int16_t>(width / 2), static_cast<int16_t>(height - 46)};
+        else
+            anchor += Point<int16_t>(static_cast<int16_t>(width - screen_width),
+                static_cast<int16_t>(height - screen_height));
+        screen_width = width;
+        screen_height = height;
         set_default_position(popup_position(anchor, main_height));
     }
 
@@ -92,7 +107,9 @@ namespace jrc
             active = false;
     }
 
-    UISystemMenu::UISystemMenu(Point<int16_t> anchor) : UIWindow({1, 0})
+    UISystemMenu::UISystemMenu(Point<int16_t> popup_anchor) : UIWindow({1, 0}),
+        anchor(popup_anchor), screen_width(Constants::viewwidth()),
+        screen_height(Constants::viewheight()), centered_anchor(popup_anchor == Point<int16_t>())
     {
         nl::node src = nl::nx::ui["StatusBar2.img"]["mainBar"]["System"];
         background_top = Texture(src["backgrnd"]["0"]);
@@ -104,6 +121,18 @@ namespace jrc
         buttons[HPSETTING] = std::make_unique<MapleButton>(src["BtGameOption"], 8, 8 + 2 * BUTTON_HEIGHT);
 
         dimension = { PANEL_WIDTH, system_height };
+        set_default_position(popup_position(anchor, system_height));
+    }
+
+    void UISystemMenu::update_screen(int16_t width, int16_t height)
+    {
+        if (centered_anchor)
+            anchor = {static_cast<int16_t>(width / 2), static_cast<int16_t>(height - 46)};
+        else
+            anchor += Point<int16_t>(static_cast<int16_t>(width - screen_width),
+                static_cast<int16_t>(height - screen_height));
+        screen_width = width;
+        screen_height = height;
         set_default_position(popup_position(anchor, system_height));
     }
 

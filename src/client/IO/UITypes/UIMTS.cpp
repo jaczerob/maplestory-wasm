@@ -1,4 +1,5 @@
 #include "UIMTS.h"
+#include "ShopLayout.h"
 
 #include "../Components/AreaButton.h"
 #include "../../Constants.h"
@@ -25,8 +26,7 @@ namespace jrc
           status(Text::A11M, Text::LEFT, Text::WHITE)
     {
         set_type(TYPE);
-        dimension = {800, 600};
-        update_screen(Constants::viewwidth(), Constants::viewheight());
+        dimension = {ShopLayout::WIDTH, ShopLayout::HEIGHT};
         buttons[EXIT] = std::make_unique<AreaButton>(Point<int16_t>(690, 548), Point<int16_t>(80, 28));
         buttons[PREVIOUS] = std::make_unique<AreaButton>(Point<int16_t>(318, 548), Point<int16_t>(50, 28));
         buttons[NEXT] = std::make_unique<AreaButton>(Point<int16_t>(430, 548), Point<int16_t>(50, 28));
@@ -44,29 +44,30 @@ namespace jrc
         }
         page_label.change_text("Page 1 / 1");
         update_page_controls();
+        update_screen(Constants::viewwidth(), Constants::viewheight());
     }
 
     void UIMTS::update_screen(int16_t width, int16_t height)
     {
-        position = {static_cast<int16_t>(std::max(0, (width - 800) / 2)),
-                    static_cast<int16_t>(std::max(0, (height - 600) / 2))};
+        position = ShopLayout::panel_position(width, height);
     }
 
     void UIMTS::draw(float alpha) const
     {
-        ColorBox(Constants::viewwidth(), Constants::viewheight(), Geometry::BLACK, 1).draw({0, 0});
+        ColorBox(Constants::viewwidth(), Constants::viewheight(), Geometry::BLACK, 1).draw({0, -Constants::VIEWYOFFSET});
         background.draw(position);
-        Text(Text::A18M, Text::CENTER, Text::BLACK, "Maple Trading System").draw(position + Point<int16_t>(400, 34));
+        const int16_t center = static_cast<int16_t>(dimension.x() / 2);
+        Text(Text::A18M, Text::CENTER, Text::BLACK, "Maple Trading System").draw(position + Point<int16_t>(center, 34));
         for (size_t i = 0; i < views.size(); ++i)
-            views[i].draw(position + Point<int16_t>(235 + i * 160, 50));
+            views[i].draw(position + Point<int16_t>(center - 165 + i * 160, 50));
         if (active_view == 0)
             for (size_t i = 0; i < categories.size(); ++i)
-                categories[i].draw(position + Point<int16_t>(98 + i * 120, 86));
+                categories[i].draw(position + Point<int16_t>(center - 302 + i * 120, 86));
         Text(Text::A11B, Text::LEFT, Text::BLACK, "Item", 0, false).draw(position + Point<int16_t>(70, 130));
         Text(Text::A11B, Text::LEFT, Text::BLACK, "Seller / Price / Fee", 0, false).draw(position + Point<int16_t>(360, 130));
         for (size_t i = 0; i < rows.size(); ++i)
         {
-            const auto y = static_cast<int16_t>(156 + i * 23);
+            const auto y = ShopLayout::mts_row_y(i);
             if (!rows[i].name.empty())
             {
                 rows[i].icon.draw({position + Point<int16_t>(42, y - 1), 0.65f, 0.65f});
@@ -74,12 +75,12 @@ namespace jrc
                 rows[i].details.draw(position + Point<int16_t>(360, y));
             }
         }
-        Text(Text::A11M, Text::LEFT, Text::WHITE, "< Prev").draw(position + Point<int16_t>(315, 554));
-        Text(Text::A11M, Text::LEFT, Text::WHITE, "Next >").draw(position + Point<int16_t>(426, 554));
-        page_label.draw(position + Point<int16_t>(400, 554));
-        balance_label.draw(position + Point<int16_t>(670, 34));
-        Text(Text::A11M, Text::LEFT, Text::WHITE, "Exit").draw(position + Point<int16_t>(714, 554));
-        status.draw(position + Point<int16_t>(42, 584));
+        Text(Text::A11M, Text::LEFT, Text::WHITE, "< Prev").draw(position + Point<int16_t>(center - 85, dimension.y() - 42));
+        Text(Text::A11M, Text::LEFT, Text::WHITE, "Next >").draw(position + Point<int16_t>(center + 26, dimension.y() - 42));
+        page_label.draw(position + Point<int16_t>(center, dimension.y() - 42));
+        balance_label.draw(position + Point<int16_t>(dimension.x() - 130, 34));
+        Text(Text::A11M, Text::LEFT, Text::WHITE, "Exit").draw(position + Point<int16_t>(dimension.x() - 86, dimension.y() - 42));
+        status.draw(position + Point<int16_t>(42, dimension.y() - 16));
         UIElement::draw(alpha);
     }
 

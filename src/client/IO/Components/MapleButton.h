@@ -27,6 +27,7 @@ namespace jrc
     {
     public:
         MapleButton(nl::node src, Point<int16_t> position);
+        MapleButton(nl::node src, Point<int16_t> position, Point<int16_t> size);
         MapleButton(nl::node src, int16_t x, int16_t y);
         MapleButton(nl::node src);
 
@@ -35,6 +36,7 @@ namespace jrc
 
     private:
         Texture textures[NUM_STATES];
+        Point<int16_t> size;
     };
 }
 

@@ -11,12 +11,13 @@ namespace jrc
         CursorResult send_cursor(bool down, Point<int16_t> cursorpos) final;
         bool remove_cursor(bool down, Point<int16_t> cursorpos) final;
         void update_screen(int16_t width, int16_t height) override;
+        Rectangle<int16_t> get_bounds() const { return {position, position + dimension}; }
 
     protected:
         explicit UIWindow(Point<int16_t> dragarea = {0, 20});
         std::optional<Rectangle<int16_t>> draw_bounds() const override
         {
-            return Rectangle<int16_t>(position, position + dimension);
+            return get_bounds();
         }
 
         // Custom controls run only when the window is not being dragged.
@@ -27,6 +28,7 @@ namespace jrc
 
         bool in_drag_area(Point<int16_t> cursorpos) const;
         void set_default_position(Point<int16_t> default_position);
+        void center_on_screen();
         void restore_position(Point<int16_t> saved_position);
         void keep_on_screen();
 

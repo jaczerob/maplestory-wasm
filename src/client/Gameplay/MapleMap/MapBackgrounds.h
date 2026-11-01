@@ -62,12 +62,12 @@ namespace jrc
 
         static int16_t woffset()
         {
-            return Constants::viewwidth() / 2;
+            return Constants::worldwidth() / 2;
         }
 
         static int16_t hoffset()
         {
-            return Constants::viewheight() / 2 - Constants::VIEWYOFFSET;
+            return Constants::worldheight() / 2 - Constants::VIEWYOFFSET;
         }
 
         Animation animation;
@@ -98,6 +98,5 @@ namespace jrc
     private:
         std::vector<Background> backgrounds;
         std::vector<Background> foregrounds;
-        bool black;
     };
 }

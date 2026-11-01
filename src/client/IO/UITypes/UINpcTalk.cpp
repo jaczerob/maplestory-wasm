@@ -818,32 +818,14 @@ namespace jrc
 
         scroll_offset = 0;
 
-        const auto layout = NpcDialogLayout::measure(get_dialogue_content_height(),
-            top.height(), fill.height(), bottom.height(), Constants::viewheight());
-        vtile = layout.tiles;
-        height = vtile * fill.height();
-        max_scroll = layout.max_scroll;
-
         for (auto& button : buttons)
         {
             button.second->set_active(false);
             button.second->set_state(Button::NORMAL);
         }
-        auto place_button = [&](Buttons id, int16_t x) {
-            int16_t footer_y = top.height() + height;
-            int16_t button_y = footer_y + std::max<int16_t>(0, (bottom.height() - buttons[id]->height()) / 2);
-            buttons[id]->set_position({ x, button_y });
-            buttons[id]->set_active(true);
-        };
+        auto activate_button = [&](Buttons id) { buttons[id]->set_active(true); };
 
-        int16_t right_edge = top.width() - BUTTON_MARGIN;
-        auto place_button_from_right = [&](Buttons id) {
-            right_edge -= buttons[id]->width();
-            place_button(id, right_edge);
-            right_edge -= BUTTON_GAP;
-        };
-
-        place_button(END, BUTTON_MARGIN);
+        activate_button(END);
         switch (dialogue_mode)
         {
         case DialogueMode::TEXT:
@@ -851,25 +833,25 @@ namespace jrc
             // Text-only NPC dialogue carries the Prev/Next flags in two trailing
             // bytes. When no flags are present the dialog expects a plain OK button.
             const auto navigation = NpcDialogLayout::navigation(style, has_navigation_flags);
-            if (navigation.next) place_button_from_right(NEXT);
-            if (navigation.ok) place_button_from_right(OK);
-            if (navigation.prev) place_button_from_right(PREV);
+            if (navigation.next) activate_button(NEXT);
+            if (navigation.ok) activate_button(OK);
+            if (navigation.prev) activate_button(PREV);
             break;
         }
         case DialogueMode::YES_NO:
         case DialogueMode::ACCEPT_DECLINE:
-            place_button_from_right(NO);
-            place_button_from_right(YES);
+            activate_button(NO);
+            activate_button(YES);
             break;
         case DialogueMode::SELECTION:
-            place_button_from_right(OK);
-            place_button_from_right(NEXT);
-            place_button_from_right(PREV);
+            activate_button(OK);
+            activate_button(NEXT);
+            activate_button(PREV);
             break;
         case DialogueMode::UNKNOWN:
             // Older scripts and some server variants use dialogue types that this
             // client does not model yet. Showing OK keeps the flow usable.
-            place_button_from_right(OK);
+            activate_button(OK);
             break;
         }
 
@@ -898,12 +880,59 @@ namespace jrc
 
         type = msgtype;
 
-        dimension = { top.width(), static_cast<int16_t>(top.height() + height + bottom.height()) };
-        set_default_position({
-            static_cast<int16_t>(Constants::viewwidth() / 2 - dimension.x() / 2),
-            static_cast<int16_t>(Constants::viewheight() / 2 - dimension.y() / 2)
-        });
+        update_layout();
+        center_on_screen();
 
+    }
+
+    void UINpcTalk::update_screen(int16_t, int16_t)
+    {
+        update_layout();
+        center_on_screen();
+    }
+
+    void UINpcTalk::update_layout()
+    {
+        const auto layout = NpcDialogLayout::measure(get_dialogue_content_height(),
+            top.height(), fill.height(), bottom.height(), Constants::viewheight());
+        vtile = layout.tiles;
+        height = vtile * fill.height();
+        max_scroll = layout.max_scroll;
+        scroll_offset = std::clamp(scroll_offset, 0, max_scroll);
+        dimension = { top.width(), static_cast<int16_t>(top.height() + height + bottom.height()) };
+
+        const int16_t button_y = static_cast<int16_t>(top.height() + height);
+        auto place_button = [&](Buttons id, int16_t x)
+        {
+            buttons[id]->set_position({x, static_cast<int16_t>(button_y +
+                std::max<int16_t>(0, (bottom.height() - buttons[id]->height()) / 2))});
+        };
+        if (buttons[END]->is_active())
+            place_button(END, BUTTON_MARGIN);
+
+        int16_t right_edge = top.width() - BUTTON_MARGIN;
+        auto place_button_from_right = [&](Buttons id)
+        {
+            if (!buttons[id]->is_active())
+                return;
+            right_edge -= buttons[id]->width();
+            place_button(id, right_edge);
+            right_edge -= BUTTON_GAP;
+        };
+        if (dialogue_mode == DialogueMode::SELECTION)
+        {
+            place_button_from_right(OK);
+            place_button_from_right(NEXT);
+            place_button_from_right(PREV);
+        }
+        else
+        {
+            place_button_from_right(NEXT);
+            place_button_from_right(OK);
+            place_button_from_right(PREV);
+            place_button_from_right(NO);
+            place_button_from_right(YES);
+        }
     }
 
     void UINpcTalk::send_key(int32_t keycode, bool pressed, bool escape)

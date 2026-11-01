@@ -28,6 +28,7 @@ namespace jrc
 
         void draw(const DrawArgument& args) const;
         void update(float target);
+        void set_width(int16_t value) { maximum = value > 3 ? value - 3 : 1; }
 
     private:
         Texture barfront;

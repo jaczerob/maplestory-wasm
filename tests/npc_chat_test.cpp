@@ -15,9 +15,11 @@
 #include "client/Gameplay/MapleMap/Npc.h"
 #include "client/Gameplay/QuestDelivery.h"
 #include "client/Net/OutPacket.h"
+#include "client/Constants.h"
 #include "nlnx/nx.hpp"
 
 #include <memory>
+#include <algorithm>
 #include <stdexcept>
 #include <vector>
 
@@ -25,6 +27,8 @@ namespace
 {
     std::vector<size_t> selected_options;
     std::vector<std::vector<int8_t>> sent_packets;
+    struct TextDraw { std::string text; jrc::Point<int16_t> position; int16_t clip_top; int16_t clip_bottom; jrc::Text::Color color; };
+    std::vector<TextDraw> text_draws;
 
     class Dialog : public jrc::UINpcTalk
     {
@@ -49,7 +53,10 @@ namespace jrc
     void Text::draw(const DrawArgument&) const {}
     void Text::change_text(const std::string& value) { text = value; }
     void Text::change_color(Color value) { color = value; }
-    void Text::draw_clipped(const DrawArgument&, Range<int16_t>) const {}
+    void Text::draw_clipped(const DrawArgument& args, Range<int16_t> clip) const
+    {
+        text_draws.push_back({text, args.getpos(), clip.first(), clip.second(), color});
+    }
 
     UI::UI() : cursor_press_id(0), enabled(true), quitted(false) {}
     uint64_t UI::get_cursor_press_id() const { return cursor_press_id; }
@@ -108,6 +115,83 @@ TEST_CASE("NPC chat ignores empty and inactive menu selections")
     talk.send_key(jrc::KeyAction::NPCCHAT, false, false);
     talk.send_key(jrc::KeyAction::NPCCHAT, true, false);
     CHECK(selected_options.empty());
+}
+
+TEST_CASE("NPC menu resize preserves selection and clamps scrolling to the new layout")
+{
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    test_support::NxFile npc("Npc.nx", nl::nx::npc);
+    test_support::NxFile strings("String.nx", nl::nx::string);
+    using namespace jrc;
+
+    Constants::set_viewsize(800, 600);
+    selected_options.clear();
+    Dialog talk;
+    std::vector<std::string> options;
+    for (int i = 0; i < 23; ++i)
+        options.push_back(i == 22 ? "LastChoice" : "Choice" + std::to_string(i));
+    talk.show_menu(2000, options, [](size_t option) { selected_options.push_back(option); }, "Choose");
+    talk.select_next();
+    talk.send_scroll(-1000);
+
+    Constants::set_viewsize(800, 280);
+    talk.update_screen(800, 280);
+    talk.send_scroll(-1000);
+    text_draws.clear();
+    talk.draw(1.0f);
+    auto last_choice = std::find_if(text_draws.begin(), text_draws.end(), [](const TextDraw& draw) {
+        return draw.text == "LastChoice";
+    });
+    REQUIRE(last_choice != text_draws.end());
+    CHECK(last_choice->position.y() >= last_choice->clip_top);
+    CHECK(last_choice->position.y() + 16 <= last_choice->clip_bottom);
+
+    Constants::set_viewsize(800, 600);
+    talk.update_screen(800, 600);
+    text_draws.clear();
+    talk.draw(1.0f);
+    last_choice = std::find_if(text_draws.begin(), text_draws.end(), [](const TextDraw& draw) {
+        return draw.text == "LastChoice";
+    });
+    REQUIRE(last_choice != text_draws.end());
+    CHECK(last_choice->position.y() >= last_choice->clip_top);
+    CHECK(last_choice->position.y() + 16 <= last_choice->clip_bottom);
+
+    talk.send_scroll(1000);
+    text_draws.clear();
+    talk.draw(1.0f);
+    const auto selected = std::find_if(text_draws.begin(), text_draws.end(), [](const TextDraw& draw) {
+        return draw.text == "Choice1";
+    });
+    REQUIRE(selected != text_draws.end());
+    CHECK(selected->color == Text::MEDIUMBLUE);
+
+    talk.send_key(KeyAction::NPCCHAT, true, false);
+    CHECK(selected_options == std::vector<size_t>{1});
+    talk.send_key(KeyAction::NPCCHAT, false, false);
+
+    sent_packets.clear();
+    talk.change_text(2000, 0, 0x0100, true, 0, "Next page");
+    talk.makeactive();
+    Constants::set_viewsize(800, 280);
+    talk.update_screen(800, 280);
+    bool next_visible = false;
+    for (int16_t y = 0; y < 280 && !next_visible; y += 2)
+    {
+        for (int16_t x = 400; x < 800; x += 2)
+        {
+            if (talk.send_cursor(false, {x, y}).state == Cursor::CANCLICK)
+            {
+                next_visible = true;
+                break;
+            }
+        }
+    }
+    CHECK(next_visible);
+    talk.send_key(KeyAction::NPCCHAT, true, false);
+    REQUIRE(sent_packets.size() == 1);
+    CHECK(sent_packets.back().back() == 1);
+    Constants::set_viewsize(800, 600);
 }
 
 TEST_CASE("NPC chat advances text, accepts a yes prompt, and completes client quest pages")

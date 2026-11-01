@@ -68,6 +68,7 @@ namespace
         }
         Point<int16_t> location() const { return position; }
         void suggest(Point<int16_t> p) { set_default_position(p); }
+        void center() { center_on_screen(); }
         void restore(Point<int16_t> p) { restore_position(p); }
         void resize(Point<int16_t> d) { dimension = d; keep_on_screen(); }
         int clicks = 0;
@@ -92,6 +93,9 @@ namespace
 TEST_CASE("Floating windows preserve dragging and reachable positions")
 {
     Constants::set_viewsize(800, 600);
+    Probe fresh;
+    fresh.center();
+    REQUIRE_MESSAGE((fresh.location() == Point<int16_t>(300, 250)), "A fresh window must center in the current logical viewport");
     Probe window;
     REQUIRE_MESSAGE((window.send_cursor(false, {110, 110}).state == Cursor::CANGRAB), "Title bar must advertise dragging");
     REQUIRE_MESSAGE((window.send_cursor(true, {110, 110}).handled), "Title bar must capture mouse down");
@@ -105,6 +109,8 @@ TEST_CASE("Floating windows preserve dragging and reachable positions")
     window.claim_everything = false;
     window.suggest({0, 0});
     REQUIRE_MESSAGE((window.location() == Point<int16_t>(410, 310)), "Content updates must not reset a moved window");
+    window.center();
+    REQUIRE_MESSAGE((window.location() == Point<int16_t>(410, 310)), "Centering must preserve a manually moved window");
     window.send_cursor(true, {590, 320});
     window.send_cursor(false, {590, 320});
     REQUIRE_MESSAGE((window.clicks == 1 && window.location() == Point<int16_t>(410, 310)), "Header buttons must remain clickable without moving the window");
@@ -129,4 +135,7 @@ TEST_CASE("Floating windows preserve dragging and reachable positions")
     REQUIRE_MESSAGE((window.location() == Point<int16_t>(75, 65)), "Saved positions must override default anchors");
     window.resize({500, 400});
     REQUIRE_MESSAGE((window.location() == Point<int16_t>(0, 0)), "Oversize windows must keep their header reachable");
+    window.restore({-500, -500});
+    REQUIRE_MESSAGE((window.location() == Point<int16_t>(0, 0)), "Offscreen saved positions must clamp immediately");
+    REQUIRE_MESSAGE((window.send_cursor(false, {10, 10}).state == Cursor::CANGRAB), "An oversized window must keep its title bar reachable");
 }

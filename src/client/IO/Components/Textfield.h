@@ -52,6 +52,7 @@ namespace jrc
         void add_string(const std::string& str);
 
         void set_state(State state);
+        void set_bounds(Rectangle<int16_t> bounds);
         void change_text(const std::string& text);
         void set_cryptchar(int8_t character);
 
@@ -67,14 +68,17 @@ namespace jrc
 
     private:
         void modifytext(const std::string&);
+        void update_visible_text();
         bool belowlimit() const;
 
         Text textlabel;
+        Text visiblelabel;
         std::string text;
         Text marker;
         bool showmarker;
         uint16_t elapsed;
         size_t markerpos;
+        size_t visible_start;
         Rectangle<int16_t> bounds;
         Point<int16_t> parentpos;
         size_t limit;

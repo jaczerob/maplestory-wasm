@@ -23,6 +23,8 @@
 
 #include "nlnx/nx.hpp"
 
+#include <limits>
+
 namespace jrc
 {
     Texture::Texture(nl::node src)
@@ -76,6 +78,28 @@ namespace jrc
         if (top < bottom && !args.get_color().invisible())
             DrawBounds::check({rect.l(), rect.r(), top, bottom}, DrawBounds::Kind::TEXTURE, bitmap.id());
         GraphicsGL::get().draw_clipped(bitmap, rect, args.get_color(), vertical);
+    }
+
+    void Texture::draw_region(const DrawArgument& args, Rectangle<int16_t> source) const
+    {
+        const int32_t left = source.l(), right = source.r();
+        const int32_t top = source.t(), bottom = source.b();
+        if (bitmap.id() == 0 || left < 0 || top < 0 || right <= left || bottom <= top ||
+            right > bitmap.width() || bottom > bitmap.height())
+            return;
+
+        const int32_t origin_x = static_cast<int32_t>(origin.x()) - left;
+        const int32_t origin_y = static_cast<int32_t>(origin.y()) - top;
+        if (origin_x < std::numeric_limits<int16_t>::min() || origin_x > std::numeric_limits<int16_t>::max() ||
+            origin_y < std::numeric_limits<int16_t>::min() || origin_y > std::numeric_limits<int16_t>::max())
+            return;
+        const Point<int16_t> region_origin{static_cast<int16_t>(origin_x), static_cast<int16_t>(origin_y)};
+        const Point<int16_t> region_size{
+            static_cast<int16_t>(right - left), static_cast<int16_t>(bottom - top)};
+        const auto rect = args.get_rectangle(region_origin, region_size);
+        if (!args.get_color().invisible())
+            DrawBounds::check(rect, DrawBounds::Kind::TEXTURE, bitmap.id());
+        GraphicsGL::get().draw_region(bitmap, rect, args.get_color(), source);
     }
 
     void Texture::shift(Point<int16_t> amount)

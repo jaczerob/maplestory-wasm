@@ -17,10 +17,17 @@
 //////////////////////////////////////////////////////////////////////////////
 #include "UIBuffList.h"
 
+#include "../UI.h"
+#include "UIMiniMap.h"
+#include "UIQuestTracker.h"
+
 #include "../../Data/ItemData.h"
 #include "../../Data/SkillData.h"
 
 #include "nlnx/node.hpp"
+
+#include <algorithm>
+#include <vector>
 
 namespace jrc
 {
@@ -46,8 +53,8 @@ namespace jrc
 
     void BuffIcon::draw(Point<int16_t> position, float alpha) const
     {
-        icon.draw({ position, opacity.get(alpha) });
-        cover.draw(position + Point<int16_t>(1, -31), alpha);
+        icon.draw({position + icon.get_origin(), opacity.get(alpha)});
+        cover.draw(position + Point<int16_t>(1, 1), alpha);
     }
 
     bool BuffIcon::update()
@@ -77,11 +84,35 @@ namespace jrc
 
     void UIBuffList::draw(float alpha) const
     {
-        Point<int16_t> icpos = position;
+        std::vector<Rectangle<int16_t>> reserved;
+        if (auto tracker = UI::get().get_element<UIQuestTracker>(); tracker && tracker->is_active())
+            reserved.push_back(tracker->get_bounds());
+        if (auto minimap = UI::get().get_element<UIMiniMap>(); minimap && minimap->is_active())
+            reserved.push_back(minimap->get_bounds());
+
+        int32_t width = Constants::viewwidth();
+        int32_t height = Constants::viewheight();
+        int32_t columns = std::max(1, (width - 50) / 36 + 1);
+        int32_t rows = std::max(1, (height - 72) / 36 + 1);
+        size_t slot = 0;
         for (auto& icon : icons)
         {
-            icon.second.draw(icpos, alpha);
-            icpos.shift_x(-32);
+            while (slot < static_cast<size_t>(columns * rows))
+            {
+                int32_t x = width - 50 - static_cast<int32_t>(slot % columns) * 36;
+                int32_t y = 40 + static_cast<int32_t>(slot / columns) * 36;
+                ++slot;
+                Rectangle<int16_t> bounds(
+                    static_cast<int16_t>(x), static_cast<int16_t>(x + 32),
+                    static_cast<int16_t>(y), static_cast<int16_t>(y + 32));
+                if (std::none_of(reserved.begin(), reserved.end(), [&bounds](const auto& area) {
+                    return bounds.overlaps(area);
+                }))
+                {
+                    icon.second.draw(bounds.getlt(), alpha);
+                    break;
+                }
+            }
         }
     }
 

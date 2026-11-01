@@ -186,6 +186,42 @@ TEST_CASE("HUD menus use native popup artwork at stable opacity and dock anchors
     test_support::snapshot(test_support::artifact("hud-main-menu.ppm"), 800, 600);
 }
 
+TEST_CASE("Open HUD menus track their dock anchors and stay on screen after resize")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    Constants::set_viewsize(800, 600);
+    ProbeMainMenu main({712, 554});
+    ProbeSystemMenu system({769, 554});
+
+    Constants::set_viewsize(1280, 720);
+    main.update_screen(1280, 720);
+    system.update_screen(1280, 720);
+
+    CHECK(main.location().x() == 1153);
+    CHECK(main.location().y() + main.size().y() == 652);
+    CHECK(system.location().x() == 1201);
+    CHECK(system.location().y() + system.size().y() == 652);
+    CHECK(main.location().x() >= 0);
+    CHECK(main.location().x() + main.size().x() <= 1280);
+    CHECK(system.location().x() >= 0);
+    CHECK(system.location().x() + system.size().x() <= 1280);
+
+    Constants::set_viewsize(640, 480);
+    main.update_screen(640, 480);
+    system.update_screen(640, 480);
+    CHECK(main.location().x() == 513);
+    CHECK(main.location().y() + main.size().y() == 412);
+    CHECK(system.location().x() == 561);
+    CHECK(system.location().y() + system.size().y() == 412);
+
+    ProbeMainMenu keyboard_menu;
+    CHECK(keyboard_menu.location().y() + keyboard_menu.size().y() == 412);
+    Constants::set_viewsize(1280, 720);
+    keyboard_menu.update_screen(1280, 720);
+    CHECK(keyboard_menu.location().y() + keyboard_menu.size().y() == 652);
+}
+
 TEST_CASE("Main menu dispatches one action per click and dismisses on Escape press")
 {
     using namespace jrc;

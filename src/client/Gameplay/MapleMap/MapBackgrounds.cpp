@@ -71,17 +71,17 @@ namespace jrc
         {
         case HTILED:
         case HMOVEA:
-            htile = Constants::viewwidth() / cx + 3;
+            htile = 2;
             break;
         case VTILED:
         case VMOVEA:
-            vtile = Constants::viewheight() / cy + 3;
+            vtile = 2;
             break;
         case TILED:
         case HMOVEB:
         case VMOVEB:
-            htile = Constants::viewwidth() / cx + 3;
-            vtile = Constants::viewheight() / cy + 3;
+            htile = 2;
+            vtile = 2;
             break;
         default:
             break;
@@ -109,8 +109,8 @@ namespace jrc
             return;
         }
 
-        int16_t draw_htile = htile > 1 ? static_cast<int16_t>(Constants::viewwidth() / cx + 3) : 1;
-        int16_t draw_vtile = vtile > 1 ? static_cast<int16_t>(Constants::viewheight() / cy + 3) : 1;
+        int32_t draw_htile = htile > 1 ? Constants::worldwidth() / cx + 3 : 1;
+        int32_t draw_vtile = vtile > 1 ? Constants::worldheight() / cy + 3 : 1;
 
         double x;
         if (moveobj.hmobile())
@@ -160,15 +160,13 @@ namespace jrc
         auto ix = static_cast<int16_t>(std::round(x));
         auto iy = static_cast<int16_t>(std::round(y));
 
-        int16_t tw = cx * draw_htile;
-        int16_t th = cy * draw_vtile;
-        for (int16_t tx = 0; tx < tw; tx += cx)
+        for (int32_t tx = 0; tx < cx * draw_htile; tx += cx)
         {
-            for (int16_t ty = 0; ty < th; ty += cy)
+            for (int32_t ty = 0; ty < cy * draw_vtile; ty += cy)
             {
                 animation.draw(
                     DrawArgument(
-                        Point<int16_t>(ix + tx, iy + ty),
+                        Point<int16_t>(static_cast<int16_t>(ix + tx), static_cast<int16_t>(iy + ty)),
                         flipped,
                         opacity / 255
                     ),
@@ -187,8 +185,6 @@ namespace jrc
 
     MapBackgrounds::MapBackgrounds(nl::node src)
     {
-        black = src["0"]["bS"].get_string().empty();
-
         int16_t no = 0;
         nl::node back = src[std::to_string(no)];
         while (back.size() > 0)
@@ -220,11 +216,7 @@ namespace jrc
 
     void MapBackgrounds::drawbackgrounds(double viewx, double viewy, float alpha) const
     {
-        if (black)
-        {
-            GraphicsGL::get()
-                .drawscreenfill(0.0f, 0.0f, 0.0f, 1.0f);
-        }
+        GraphicsGL::get().drawscreenfill(0.0f, 0.0f, 0.0f, 1.0f);
 
         for (auto& background : backgrounds)
         {

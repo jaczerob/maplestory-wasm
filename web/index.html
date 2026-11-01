@@ -10,22 +10,14 @@
             margin: 0;
             padding: 0;
             background-color: #000;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            height: 100vh;
-            width: 100vw;
-            overflow: hidden;
+            overflow: auto;
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
             color: #fff;
         }
 
         #container {
-            display: flex;
-            align-items: center;
-            justify-content: center;
             width: 100%;
-            height: 100%;
+            min-height: 100vh;
         }
 
         #canvas {
@@ -47,37 +39,10 @@
 
     <script>
         (function () {
-            const GAME_WIDTH = 800;
-            const GAME_HEIGHT = 600;
-
-            function syncCanvasResolution(canvas) {
-                if (canvas.width === GAME_WIDTH && canvas.height === GAME_HEIGHT) {
-                    return;
-                }
-
-                if (typeof Module !== 'undefined' && typeof Module.setCanvasSize === 'function') {
-                    Module.setCanvasSize(GAME_WIDTH, GAME_HEIGHT);
-                } else {
-                    canvas.width = GAME_WIDTH;
-                    canvas.height = GAME_HEIGHT;
-                }
-            }
-
-            function getFittedCanvasSize(viewW, viewH) {
-                if (viewW * GAME_HEIGHT <= viewH * GAME_WIDTH) {
-                    const width = Math.max(1, Math.floor(viewW));
-                    return {
-                        width,
-                        height: Math.max(1, Math.floor(width * GAME_HEIGHT / GAME_WIDTH))
-                    };
-                }
-
-                const height = Math.max(1, Math.floor(viewH));
-                return {
-                    width: Math.max(1, Math.floor(height * GAME_WIDTH / GAME_HEIGHT)),
-                    height
-                };
-            }
+            let runtimeReady = false;
+            let clientReady = false;
+            let lastMetrics = '';
+            let pendingResize;
 
             function fitCanvas() {
                 const canvas = document.getElementById('canvas');
@@ -85,22 +50,61 @@
                     return;
                 }
 
-                // Keep the render surface fixed and only scale it with CSS.
-                syncCanvasResolution(canvas);
-
-                const { width, height } = getFittedCanvasSize(window.innerWidth, window.innerHeight);
-
+                const availableWidth = Math.floor(document.documentElement.clientWidth || window.innerWidth);
+                const availableHeight = Math.floor(document.documentElement.clientHeight || window.innerHeight);
+                if (availableWidth <= 0 || availableHeight <= 0) return;
+                const width = Math.max(1280, availableWidth);
+                const height = Math.max(720, availableHeight);
+                let density = Math.min(window.devicePixelRatio || 1, 2,
+                    Math.sqrt(8294400 / (width * height)));
+                while (Math.round(width * density) * Math.round(height * density) > 8294400) {
+                    density -= 1 / Math.max(width, height);
+                }
+                const physicalWidth = Math.max(1, Math.round(width * density));
+                const physicalHeight = Math.max(1, Math.round(height * density));
+                const metrics = [width, height, density].join(':');
+                pendingResize = metrics !== lastMetrics ?
+                    { width, height, density, physicalWidth, physicalHeight, metrics } : null;
                 canvas.style.width = width + 'px';
                 canvas.style.height = height + 'px';
             }
 
             window.MapleWasmUI = {
-                applyScale: fitCanvas
+                applyScale: function () {
+                    clientReady = true;
+                    fitCanvas();
+                },
+                // Apply from the game loop; resize events can arrive during an Asyncify asset read.
+                flushResize: function () {
+                    if (!runtimeReady || !clientReady || !pendingResize) return;
+                    const size = pendingResize;
+                    pendingResize = null;
+                    lastMetrics = size.metrics;
+                    Module.setCanvasSize(size.physicalWidth, size.physicalHeight);
+                    Module.ccall('setViewportMetrics', null, ['number', 'number', 'number'],
+                        [size.width, size.height, size.density]);
+                    fitCanvas();
+                }
             };
 
             window.addEventListener('resize', fitCanvas);
             document.addEventListener('fullscreenchange', fitCanvas);
+            if (window.visualViewport) window.visualViewport.addEventListener('resize', fitCanvas);
+            let densityQuery;
+            function watchDensity() {
+                if (densityQuery) densityQuery.removeEventListener('change', densityChanged);
+                densityQuery = window.matchMedia('(resolution: ' + window.devicePixelRatio + 'dppx)');
+                densityQuery.addEventListener('change', densityChanged, { once: true });
+            }
+            function densityChanged() {
+                fitCanvas();
+                watchDensity();
+            }
+            watchDensity();
             fitCanvas();
+            window.MapleWasmUI.setRuntimeReady = function () {
+                runtimeReady = true;
+            };
         })();
 
         Module = {
@@ -144,8 +148,8 @@
 
             onRuntimeInitialized: function () {
                 console.log('[runtime] Initialized');
-                if (window.MapleWasmUI && window.MapleWasmUI.applyScale) {
-                    window.MapleWasmUI.applyScale();
+                if (window.MapleWasmUI && window.MapleWasmUI.setRuntimeReady) {
+                    window.MapleWasmUI.setRuntimeReady();
                 }
             },
 

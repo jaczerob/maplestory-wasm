@@ -25,7 +25,9 @@
 #include "../../Audio/Audio.h"
 #include "../../Console.h"
 #include "../../Graphics/Sprite.h"
+#include "../../Graphics/GraphicsGL.h"
 #include "../../Net/Packets/LoginPackets.h"
+#include "../../Constants.h"
 
 #include "nlnx/nx.hpp"
 
@@ -160,13 +162,17 @@ namespace jrc
             account.set_state(Textfield::FOCUSED);
         }
 
-        position = {0, 0};
+        position = {
+            static_cast<int16_t>((Constants::viewwidth() - 800) / 2),
+            static_cast<int16_t>((Constants::viewheight() - 600) / 2)
+        };
         dimension = {800, 600};
         active = true;
     }
 
     void UILogin::draw(float alpha) const
     {
+        GraphicsGL::get().drawscreenfill(0.0f, 0.0f, 0.0f, 1.0f);
         UIElement::draw(alpha);
 
         account.draw(position);
@@ -191,6 +197,12 @@ namespace jrc
 
         account.update(position);
         password.update(position);
+    }
+
+    void UILogin::update_screen(int16_t width, int16_t height)
+    {
+        position = { static_cast<int16_t>((width - dimension.x()) / 2),
+            static_cast<int16_t>((height - dimension.y()) / 2) };
     }
 
     void UILogin::login()

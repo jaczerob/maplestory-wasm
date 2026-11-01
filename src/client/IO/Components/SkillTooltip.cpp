@@ -145,6 +145,20 @@ namespace jrc
         if (skill_id == 0)
             return;
 
+        auto bounds = frame.bounds({176, height + 16}, 320, height);
+        bounds = tooltip_union(bounds, Rectangle<int16_t>(16, 16 + name.width(), 8, 8 + name.height()));
+        Point<int16_t> icon_pos(0, icon_offset);
+        bounds = tooltip_union(bounds, tooltip_texture_bounds(base, icon_pos + Point<int16_t>(12, 16)));
+        bounds = tooltip_union(bounds, tooltip_texture_bounds(icon,
+            DrawArgument(icon_pos + Point<int16_t>(22, 90), 2.0f, 2.0f)));
+        bounds = tooltip_union(bounds, tooltip_texture_bounds(cover, icon_pos + Point<int16_t>(12, 16)));
+        bounds = tooltip_union(bounds, Rectangle<int16_t>(102, 102 + desc.width(),
+            icon_offset + 12, icon_offset + 12 + desc.height()));
+        bounds = tooltip_union(bounds, Rectangle<int16_t>(12, 12 + leveldesc.width(),
+            icon_offset + level_offset + 12,
+            icon_offset + level_offset + 12 + leveldesc.height()));
+        pos = tooltip_position(pos, bounds);
+
         frame.draw(pos + Point<int16_t>(176, height + 16), 320, height);
         name.draw(pos + Point<int16_t>(16, 8));
 

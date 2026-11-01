@@ -21,6 +21,8 @@
 
 #include "../../Constants.h"
 
+#include <algorithm>
+
 
 namespace jrc
 {
@@ -29,9 +31,11 @@ namespace jrc
                          Text::Color color,
                          Rectangle<int16_t> bnd,
                          size_t lim)
-        : textlabel(font, alignment, color, "", 0, false), text(),
+        : textlabel(font, alignment, color, "", 0, false),
+          visiblelabel(font, alignment, color, "", 0, false), text(),
           marker(font, alignment, color, "|"),             markerpos(0),
-          bounds(bnd),                                     limit(lim),
+          visible_start(0),                                bounds(bnd),
+          limit(lim),
           crypt(0),                                        state(NORMAL)
         {}
 
@@ -49,12 +53,13 @@ namespace jrc
         Point<int16_t> absp = bounds.getlt() + parent;
         if (text.size() > 0)
         {
-            textlabel.draw(absp);
+            visiblelabel.draw(absp);
         }
 
-        if (state == FOCUSED && showmarker)
+        if (state == FOCUSED && showmarker && bounds.get_horizontal().length() >= marker.width())
         {
-            Point<int16_t> mpos = absp + Point<int16_t>(textlabel.advance(markerpos), -1);
+            Point<int16_t> mpos = absp + Point<int16_t>(
+                static_cast<int16_t>(textlabel.advance(markerpos) - textlabel.advance(visible_start)), -1);
             marker.draw(mpos);
         }
     }
@@ -93,7 +98,15 @@ namespace jrc
             {
                 UI::get().blur_textfield(this);
             }
+
+            update_visible_text();
         }
+    }
+
+    void Textfield::set_bounds(Rectangle<int16_t> new_bounds)
+    {
+        bounds = new_bounds;
+        update_visible_text();
     }
 
     void Textfield::set_enter_callback(std::function<void(std::string)> on_return)
@@ -181,6 +194,8 @@ namespace jrc
         default:
             break;
         }
+
+        update_visible_text();
     }
 
     void Textfield::add_string(const std::string& str)
@@ -210,6 +225,30 @@ namespace jrc
         }
 
         text = t;
+        update_visible_text();
+    }
+
+    void Textfield::update_visible_text()
+    {
+        const std::string& label = textlabel.get_text();
+        int16_t width = std::max<int16_t>(0, bounds.get_horizontal().length());
+        if (state == FOCUSED)
+            width = std::max<int16_t>(0, width - marker.width());
+
+        visible_start = 0;
+        while (visible_start < markerpos &&
+            textlabel.advance(markerpos) - textlabel.advance(visible_start) > width)
+        {
+            ++visible_start;
+        }
+
+        size_t visible_end = visible_start;
+        while (visible_end < label.size() &&
+            textlabel.advance(visible_end + 1) - textlabel.advance(visible_start) <= width)
+        {
+            ++visible_end;
+        }
+        visiblelabel.change_text(label.substr(visible_start, visible_end - visible_start));
     }
 
     Cursor::State Textfield::send_cursor(Point<int16_t> cursorpos, bool clicked)
@@ -260,11 +299,13 @@ namespace jrc
     {
         modifytext(t);
         markerpos = text.size();
+        update_visible_text();
     }
 
     void Textfield::set_cryptchar(int8_t c)
     {
         crypt = c;
+        modifytext(text);
     }
 
     bool Textfield::belowlimit() const

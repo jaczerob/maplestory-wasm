@@ -2,6 +2,7 @@
 
 #include "../UIWindow.h"
 #include "../Keyboard.h"
+#include "../../Graphics/Text.h"
 
 #include <map>
 
@@ -32,7 +33,7 @@ namespace jrc
 
         Keyboard& keyboard;
         Keyboard::Quickslots staged_keys;
-        std::map<uint8_t, Texture> key_labels;
+        std::map<uint8_t, Text> key_labels;
         int selected_slot = -1;
         bool dirty = false;
 

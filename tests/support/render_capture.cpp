@@ -26,7 +26,9 @@ namespace test_support
                 for (int x = std::max<int>(0, std::min(rect.l(), rect.r())); x < std::min<int>(width, std::max(rect.l(), rect.r())); ++x)
                 {
                     // Mirrored rectangles reverse sampling, not the buffer stride.
-                    const auto u = static_cast<size_t>(rect.r() > rect.l() ? x - rect.l() : rect.l() - 1 - x) * draw.bitmap.width() / span_x;
+                    const int source_right = draw.source_right ? draw.source_right : draw.bitmap.width();
+                    const auto u = draw.source_left + static_cast<size_t>(rect.r() > rect.l() ? x - rect.l() : rect.l() - 1 - x) *
+                        (source_right - draw.source_left) / span_x;
                     const int source_bottom = draw.source_bottom ? draw.source_bottom : draw.bitmap.height();
                     const auto v = draw.source_top + static_cast<size_t>(rect.b() > rect.t() ? y - rect.t() : rect.t() - 1 - y) *
                         (source_bottom - draw.source_top) / span_y;

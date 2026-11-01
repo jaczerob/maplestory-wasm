@@ -58,8 +58,8 @@ namespace jrc
 
         shufflekeys();
 
-        position = { 330, 160 };
         dimension = { 140, 280 };
+        center_on_screen();
         active = true;
     }
 
@@ -68,6 +68,11 @@ namespace jrc
         UIElement::draw(alpha);
 
         entry.draw(position + Point<int16_t>(15, 43));
+    }
+
+    void UISoftkey::update_screen(int16_t, int16_t)
+    {
+        center_on_screen();
     }
 
     Button::State UISoftkey::button_pressed(uint16_t id)

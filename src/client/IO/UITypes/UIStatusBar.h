@@ -21,7 +21,6 @@
 #include "../UIElement.h"
 #include "../Messages.h"
 
-#include "../Components/Charset.h"
 #include "../Components/Icon.h"
 #include "../Components/Gauge.h"
 #include "../Components/Textfield.h"
@@ -36,6 +35,7 @@
 #include <vector>
 #include <array>
 #include <map>
+#include <utility>
 
 namespace jrc
 {
@@ -81,6 +81,7 @@ namespace jrc
 
     private:
         void update_layout_position();
+        void update_stat_labels();
         void update_quickslot_icons();
         void draw_quickslot_icons() const;
         Rectangle<int16_t> quickslot_bounds() const;
@@ -107,7 +108,17 @@ namespace jrc
             BT_QSCLOSE
         };
 
-        static constexpr Point<int16_t> POSITION  = {  512, 590 };
+        static constexpr std::array<std::pair<Buttons, const char*>, 8> ICON_BUTTONS = {{
+            {BT_WHISPER, "BtChat"},
+            {BT_CALLGM, "BtClaim"},
+            {BT_CHARACTER, "BtCharacter"},
+            {BT_STATS, "BtStat"},
+            {BT_QUEST, "BtQuest"},
+            {BT_INVENTORY, "BtInven"},
+            {BT_EQUIPS, "BtEquip"},
+            {BT_SKILL, "BtSkill"}
+        }};
+
         static constexpr Point<int16_t> DIMENSION = { 1366, 80  };
         static constexpr time_t MESSAGE_COOLDOWN = 1'000;
 
@@ -117,21 +128,35 @@ namespace jrc
         EnumMap<Messages::Type, time_t> message_cooldowns;
 
         UIChatbar chatbar;
+        Texture gaugebackground;
+        Sprite notice;
+        int16_t right_offset = 0;
+        int16_t chat_width = 0;
+        int16_t identity_left = 0;
+        int16_t identity_width = 0;
+        int16_t gauge_width = 0;
+        int16_t gauge_left = 0;
+        int16_t hp_track_width = 0;
+        int16_t mp_track_width = 0;
         Gauge expbar;
         Gauge hpbar;
         Gauge mpbar;
-        Charset statset;
-        Charset levelset;
+        Text exptext;
+        Text hptext;
+        Text mptext;
+        Text leveltext;
         Text namelabel;
         Text joblabel;
         Animation hpanimation;
         Animation mpanimation;
+        Texture level_background;
+        Texture level_cover;
         Texture quickslot;
         bool quickslot_open = false;
         std::array<std::unique_ptr<Icon>, 8> quickslot_icons;
         std::array<Keyboard::Mapping, 8> quickslot_mappings;
         Keyboard::Quickslots displayed_quickslots{};
-        std::map<uint8_t, Texture> quickslot_key_labels;
+        std::map<uint8_t, Text> quickslot_key_labels;
         bool quickslot_icons_loaded = false;
     };
 }

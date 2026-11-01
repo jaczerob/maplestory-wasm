@@ -13,6 +13,7 @@ namespace jrc
         static constexpr bool TOGGLED = true;
 
         explicit UIMainMenu(Point<int16_t> anchor = {});
+        void update_screen(int16_t width, int16_t height) override;
         void send_key(int32_t keycode, bool pressed, bool escape) override;
         void draw(float alpha) const override;
 
@@ -24,6 +25,10 @@ namespace jrc
         Texture background_top;
         Texture background_tile;
         Texture background_bottom;
+        Point<int16_t> anchor;
+        int16_t screen_width;
+        int16_t screen_height;
+        bool centered_anchor;
     };
 
     class UISystemMenu : public UIWindow
@@ -34,6 +39,7 @@ namespace jrc
         static constexpr bool TOGGLED = true;
 
         explicit UISystemMenu(Point<int16_t> anchor = {});
+        void update_screen(int16_t width, int16_t height) override;
         void send_key(int32_t keycode, bool pressed, bool escape) override;
         void draw(float alpha) const override;
 
@@ -45,5 +51,9 @@ namespace jrc
         Texture background_top;
         Texture background_tile;
         Texture background_bottom;
+        Point<int16_t> anchor;
+        int16_t screen_width;
+        int16_t screen_height;
+        bool centered_anchor;
     };
 }

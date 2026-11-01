@@ -46,6 +46,7 @@ namespace jrc
 
         void draw(float alpha) const override;
         void update() override;
+        void update_screen(int16_t width, int16_t height) override;
 
         bool remove_window_cursor(bool clicked, Point<int16_t> cursorpos) override;
         CursorResult send_window_cursor(bool clicked, Point<int16_t> cursorpos) override;

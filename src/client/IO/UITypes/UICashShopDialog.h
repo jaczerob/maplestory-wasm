@@ -25,6 +25,7 @@ namespace jrc
                         const std::vector<Field>& fields, bool payment, Submit submit, int64_t cost = 0);
         void draw(float alpha) const override;
         void update() override;
+        void update_screen(int16_t width, int16_t height) override;
         void send_key(int32_t key, bool pressed, bool escape) override;
         CursorResult send_window_cursor(bool down, Point<int16_t> pos) override;
         Button::State button_pressed(uint16_t id) override;

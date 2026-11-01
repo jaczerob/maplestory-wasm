@@ -1,0 +1,2042 @@
+{
+  "baseline": "cbee22b",
+  "branch": "codex/responsive-viewport",
+  "file_schema": [
+    "path",
+    "role",
+    "inclusive_ranges",
+    "purpose"
+  ],
+  "shared_context": {
+    "from_slice": "03-text-density",
+    "files": [
+      [
+        "src/client/Constants.h",
+        "context",
+        "21-",
+        "Current shared metrics contract supplied after foundation integration."
+      ],
+      [
+        "src/client/Graphics/Text.h",
+        "context",
+        "21-",
+        "Current logical text interface supplied after font integration."
+      ]
+    ]
+  },
+  "slices": [
+    {
+      "id": "01-surface",
+      "title": "Surface metrics and pointer normalization",
+      "depends": [],
+      "goal": "Replace the fixed 800x600 browser surface with validated CSS/framebuffer/UI/world metrics, a single native/browser pointer boundary, and asset-safe browser input dispatch.",
+      "work": [
+        "Extend existing Constants/window state with explicit metrics; preserve UI logical viewwidth/viewheight and legacy set_viewsize test compatibility. Keep physical dimensions wide. Do not introduce a new rendering framework.",
+        "Replace fitCanvas/syncCanvasResolution with viewport-sized CSS plus a pixel-density-aware backing buffer. Deliver CSS size, backing size, and density to C++ coherently after runtime initialization. Handle zero sizes, repeated resize, density-only changes, browser zoom, and fullscreen transitions without resize recursion.",
+        "Jacob selected a minimum1280x720CSS game surface. Clamp browser sizing at that minimum and let smaller windows scroll from the surface's top-left; preserve usable viewport dimensions when scrollbars appear and correct pointer conversion after scrolling.",
+        "Use a deliberate JS-to-C++ signal if needed; setCanvasSize alone does not communicate CSS/density semantics. Preserve existing input guards, focus, config loading, and F11 behavior.",
+        "Normalize cursor movement and glfwGetCursorPos used by double-click detection through the same conversion. Preserve a displayed-pixel double-click tolerance; do not conflate native window coordinates with WASM backing coordinates.",
+        "Queue browser input and resize application while Asyncify may suspend asset reads; flush resize before polling and drain queued input after polling. Native input remains immediate, and interrupted closures must not replay or let a pending close terminate before dispatch.",
+        "Return the concrete shared metrics API, calibrated desktop scales/pixel budget, and a fresh header to the root before slice02. This slice establishes metrics; renderer pass behavior belongs to02."
+      ],
+      "facts": [
+        "index.html enforces800x600 and CSS-fits4:3; Window framebuffer callback repeats the restriction.",
+        "The local generated JourneyClient.js scales DOM mouse coordinates by backing-size/DOM-size and forwards them into GLFW callbacks. The current generated build is evidence to recheck after rebuilding, not a stable upstream API promise.",
+        "CMake already exports setCanvasSize, ccall, and cwrap; add only the particular native entrypoint required by the chosen signal."
+      ],
+      "files": [
+        [
+          "web/index.html",
+          "edit",
+          "1-",
+          "Canvas styles, minimum/overflow sizing lifecycle, runtime initialization and preserved script/config loader boundaries."
+        ],
+        [
+          "src/client/Constants.h",
+          "edit",
+          "21-",
+          "Existing mutable logical view state and setter."
+        ],
+        [
+          "src/client/IO/Window.cpp",
+          "edit",
+          "18-218,259-353,392-435,468-476",
+          "Pointer/framebuffer metrics, WASM input queuing, browser startup, safe event-loop resize/input drains, plus the exported viewport metrics callback."
+        ],
+        [
+          "src/client/IO/InputQueue.h",
+          "edit",
+          "1-31",
+          "Small ordered browser input queue; remove an event before invoking it so a suspension cannot replay it."
+        ],
+        [
+          "src/client/IO/Window.h",
+          "edit",
+          "21-",
+          "Window API and required persistent metrics/signal state."
+        ],
+        [
+          "src/client/CMakeLists.txt",
+          "conditional",
+          "1-50",
+          "Only add a specific exported callback if chosen; preserve pinned libraries and fonts."
+        ],
+        [
+          "tests/CMakeLists.txt",
+          "conditional",
+          "1-120",
+          "Register pure metrics/input behavior checks through existing client_test."
+        ],
+        [
+          "src/client/IO/UI.cpp",
+          "context",
+          "111-174",
+          "UI cursor forwarding, focus and double-click consume normalized UI coordinates."
+        ],
+        [
+          "src/client/IO/UI.h",
+          "context",
+          "21-106",
+          "Existing input methods."
+        ],
+        [
+          "src/client/Graphics/GraphicsGL.cpp",
+          "context",
+          "330-368",
+          "Current screen uniform and culling contract, owned by02."
+        ],
+        [
+          "src/client/Graphics/GraphicsGL.h",
+          "context",
+          "21-87",
+          "Current renderer public API."
+        ],
+        [
+          "src/client/Journey.cpp",
+          "context",
+          "95-123",
+          "Update/draw lifecycle and initial startup relationship."
+        ],
+        [
+          "tests/ui_window_test.cpp",
+          "context",
+          "1-",
+          "Existing Constants setters and positive/negative pointer expectations."
+        ],
+        [
+          "docs/testing.md",
+          "context",
+          "1-35,125-155",
+          "Local native test and registration conventions."
+        ]
+      ],
+      "new_tests": [
+        "tests/viewport_test.cpp",
+        "tests/viewport_canvas_test.js",
+        "tests/input_queue_test.cpp"
+      ],
+      "acceptance": [
+        "Positive: backing dimensions follow CSS size and effective density; density changes preserve apparent UI/world size; native and WASM pointers hit the same logical point.",
+        "Negative: zero/negative/nonfinite/oversized metrics do not narrow unsafely or divide by zero; repeated signals do not loop; movement/click/double-click conversions are not applied twice.",
+        "Browser: resize, zoom, display move and fullscreen enter/exit; pointer corners and center agree with visible controls. Confirm the rebuilt GLFW callback units."
+      ],
+      "checks": [
+        "node --check tests/viewport_canvas_test.js",
+        "node tests/viewport_canvas_test.js",
+        "./scripts/run_tests.sh -- -R viewport",
+        "WASM build and browser metrics/input inspection after02 integrates"
+      ]
+    },
+    {
+      "id": "02-render-spaces",
+      "title": "Ordered world and UI rendering",
+      "depends": [
+        "01-surface"
+      ],
+      "goal": "Render world and UI at independent logical sizes into one physical viewport, preserve culling/fades, and inverse-map world input.",
+      "work": [
+        "Use the01 metrics API. Distinguish world/UI projection for queued geometry and CPU screen culling; retain coordinates in logical units rather than upscaling a completed800x600 image.",
+        "Prefer tagged/ranged submissions in the existing command buffer. Clear once, submit ordered world/UI ranges, append fade once. Keep opacity1 and locked-scene behavior. Chunk at no more than16384quads with per-chunk unsigned-short indices and matching vertex offsets, preserving command order.",
+        "Bracket the Stage and UI submissions in Journey::draw. Move the entire Stage-owned MapEffect::draw submission into a Stage overlay entrypoint under the UI projection, preserving effects below HUD controls. Both its normal centered effect and its scene mode are screen-space; actor-attached effects remain in world space.",
+        "Convert UI logical cursor coordinates to the same world logical screen coordinates before Stage/NPC/quest-marker selection. Keep the legacy y offset consistent with rendering.",
+        "Preserve sprite origins, DrawArgument local scaling, actual Texture bounds, draw diagnostics, actor attachment ordering and native rendering."
+      ],
+      "facts": [
+        "GraphicsGL::flush clears the framebuffer and submits all quads once. Calling the current method once per projection would erase earlier content.",
+        "Texture draws cull against screen(); rectangles do not currently screen-cull, and text uses optional vertical clipping. Establish each operation's projection explicitly; preserve shader VIEWYOFFSET and matching screen top exactly once.",
+        "SetfieldHandlers locks a queued scene during fade and unlocks after stage reload; queues and atlas references must remain valid.",
+        "Stage::send_cursor reaches MapNpcs::send_cursor and Npc::inrange using a camera offset. No per-actor zoom edits are required for this transform."
+      ],
+      "files": [
+        [
+          "src/client/Graphics/GraphicsGL.cpp",
+          "edit",
+          "21-145,330-389,535-583,929-",
+          "Projection state, source-region sampling, culling, fills, queue lifecycle, ordered submission and index limits."
+        ],
+        [
+          "src/client/Graphics/GraphicsGL.h",
+          "edit",
+          "21-",
+          "Command/quad model, view-space state and public pass boundary."
+        ],
+        [
+          "src/client/Graphics/RenderBatch.h",
+          "edit",
+          "1-",
+          "Production allocation-free range/chunk planner added by02 and exercised by real flush."
+        ],
+        [
+          "src/client/Constants.h",
+          "edit",
+          "90-98",
+          "Shared UI-to-world pointer inversion used by Stage and behavior tests."
+        ],
+        [
+          "src/client/Journey.cpp",
+          "edit",
+          "21-50,115-123",
+          "World/overlay/UI submission boundaries."
+        ],
+        [
+          "src/client/IO/Window.cpp",
+          "conditional",
+          "438-445",
+          "Frame begin/end if clear/submission responsibilities move."
+        ],
+        [
+          "src/client/IO/Window.cpp",
+          "context",
+          "39-218,392-435,468-476",
+          "Current pointer mapping, framebuffer callbacks, safe resize/input queue boundaries and exported metrics signal from01; do not normalize again."
+        ],
+        [
+          "src/client/IO/UI.cpp",
+          "context",
+          "111-174",
+          "UI cursor storage/forwarding before Stage input dispatch."
+        ],
+        [
+          "src/client/IO/UI.cpp",
+          "context",
+          "53-61",
+          "UI pass also owns the software cursor and scrolling notice."
+        ],
+        [
+          "src/client/IO/UI.h",
+          "context",
+          "45-70",
+          "Public UI cursor API; preserve logical UI coordinates."
+        ],
+        [
+          "src/client/IO/UIStateGame.cpp",
+          "context",
+          "345-447",
+          "UI gets first pointer routing; unclaimed positions reach Stage in UI logical space."
+        ],
+        [
+          "src/client/IO/Cursor.cpp",
+          "context",
+          "21-97",
+          "Software cursor position and draw origin must agree with normalized input and projection."
+        ],
+        [
+          "src/client/Gameplay/Stage.cpp",
+          "edit",
+          "132-159,472-475",
+          "World draw versus screen overlay and world pointer conversion."
+        ],
+        [
+          "src/client/Gameplay/Stage.h",
+          "edit",
+          "21-100",
+          "Expose only the overlay boundary required by Journey."
+        ],
+        [
+          "tests/CMakeLists.txt",
+          "conditional",
+          "1-120,130-176",
+          "Register render-space behavior check if required."
+        ],
+        [
+          "src/client/Constants.h",
+          "context",
+          "21-",
+          "Fresh01/02 metrics and pointer contract."
+        ],
+        [
+          "src/client/IO/Window.h",
+          "context",
+          "21-",
+          "Window boundary contract."
+        ],
+        [
+          "src/client/Graphics/GraphicsGL.cpp",
+          "context",
+          "793-923",
+          "Text submission joins the same command buffer; actual font density belongs03."
+        ],
+        [
+          "src/client/Graphics/Texture.cpp",
+          "edit",
+          "21-",
+          "Validated pixel-region draw extension preserves canvas placement and source links for cropped HUD art."
+        ],
+        [
+          "src/client/Graphics/Texture.h",
+          "edit",
+          "21-",
+          "Source-region draw interface, shared with07 HUD composition."
+        ],
+        [
+          "src/client/Graphics/DrawArgument.h",
+          "context",
+          "21-",
+          "Local texture transforms must continue working."
+        ],
+        [
+          "src/client/Graphics/DrawBounds.h",
+          "context",
+          "1-",
+          "Logical diagnostic boundaries."
+        ],
+        [
+          "src/client/Net/Handlers/SetfieldHandlers.cpp",
+          "context",
+          "21-80",
+          "Map fade lock/unlock callers."
+        ],
+        [
+          "src/client/Gameplay/MapleMap/MapNpcs.cpp",
+          "context",
+          "109-121",
+          "NPC dispatch loop."
+        ],
+        [
+          "src/client/Gameplay/MapleMap/Npc.cpp",
+          "context",
+          "191-218",
+          "Body and quest marker pointer rectangles."
+        ],
+        [
+          "src/client/Gameplay/MapleMap/MapEffect.h",
+          "context",
+          "1-",
+          "Screen overlay API; internal reanchoring belongs04."
+        ],
+        [
+          "src/client/Gameplay/MapleMap/MapEffect.cpp",
+          "context",
+          "433-568",
+          "Screen-centered effects and scene overlay rendering."
+        ],
+        [
+          "tests/npc_quest_markers_test.cpp",
+          "verify",
+          "1-",
+          "NPC body/marker clicks use world/view offsets."
+        ],
+        [
+          "tests/support/texture_capture.cpp",
+          "conditional",
+          "1-",
+          "Capture selected source pixels without a GPU."
+        ],
+        [
+          "tests/support/render_capture.h",
+          "conditional",
+          "1-",
+          "Source-region capture record, preserving existing aggregate defaults."
+        ],
+        [
+          "tests/support/render_capture.cpp",
+          "conditional",
+          "1-",
+          "Diagnostic image sampling honors cropped source bounds."
+        ],
+        [
+          "tests/npc_buttons_test.cpp",
+          "verify",
+          "1-",
+          "Production linked Texture crop placement/stretch and invalid-region rejection."
+        ]
+      ],
+      "new_tests": [
+        "tests/render_spaces_test.cpp"
+      ],
+      "acceptance": [
+        "Positive: world and UI geometry keep proportions and independent sizes; culling and clipping agree with each projection; NPC body/quest markers are clickable.",
+        "Negative: second pass does not clear the world; fade appears once; no index wrap beyond16384quads; resize during a locked map transition does not lose or corrupt the retained frame.",
+        "Browser: tall/wide maps, viewport borders, transparency, actor equipment, UI overlays and fullscreen all preserve draw order."
+      ],
+      "checks": [
+        "./scripts/run_tests.sh -- -R render_spaces",
+        "./scripts/run_tests.sh --assets -- -R npc_quest_markers",
+        "WASM build and browser pass/fade checks"
+      ]
+    },
+    {
+      "id": "03-text-density",
+      "title": "Font density and cached logical text",
+      "depends": [
+        "01-surface",
+        "02-render-spaces"
+      ],
+      "goal": "Rasterize fonts at output density while keeping readable logical measurements, clipping and caret behavior.",
+      "work": [
+        "Use the established world/UI pass scales and framebuffer ratios to choose glyph raster sizes. Logical text size and raster density are different values.",
+        "Preserve public Text signatures where possible. Normalize glyph advances, bearings, quad sizes, line height and wrapping to the matching logical metrics.",
+        "Handle density/size changes for cached Text::Layout and static Text instances. Layout must not become stale when the same string is drawn after resize.",
+        "Choose the smallest safe atlas lifecycle for density changes. Preserve font/sprite packing regions, reused bitmap offsets, padding/filtering and locked-scene glyph references. Avoid resetting the whole sprite cache every resize event.",
+        "Keep sprites nearest sampled. Changing DrawArgument scaling alone cannot fix text because drawtext currently reads only position and color. Check textfield caret, password masking, formatted text, nametag backgrounds and clipped glyphs."
+      ],
+      "facts": [
+        "Fonts load once at11,12,13,18pixels. Text and sprites share a nearest-filtered8192x8192atlas.",
+        "The fragment shader distinguishes fonts by the atlas fontregion; a separate font texture, if chosen, also changes renderer sampling/submission paths.",
+        "Existing native tests replace many Text/GraphicsGL methods. compatibility.csv lists every discovered matching double; preserve signatures to avoid unnecessary fanout."
+      ],
+      "files": [
+        [
+          "src/client/Graphics/GraphicsGL.cpp",
+          "edit",
+          "21-",
+          "Font-related edits only; full current translation unit includes accepted02 queue/projection integration."
+        ],
+        [
+          "src/client/Graphics/GraphicsGL.h",
+          "edit",
+          "21-",
+          "Font/vertex data and rendering APIs; preserve accepted02 queue behavior."
+        ],
+        [
+          "src/client/Graphics/FontGlyph.h",
+          "edit",
+          "1-",
+          "Production FreeType metrics and padded supersampled coverage with focused native tests."
+        ],
+        [
+          "src/client/Graphics/TextDensity.h",
+          "edit",
+          "1-",
+          "Shared raster scale and clipped UV conversion."
+        ],
+        [
+          "src/client/Graphics/RenderBatch.h",
+          "context",
+          "1-",
+          "Accepted02 planner controls actual submission ordering/chunk bounds."
+        ],
+        [
+          "src/client/Graphics/Text.cpp",
+          "edit",
+          "21-",
+          "Cached measurements, changes and drawing."
+        ],
+        [
+          "src/client/Graphics/Text.h",
+          "edit",
+          "21-",
+          "Layout/Text state; default initialization must survive test doubles."
+        ],
+        [
+          "src/client/IO/Components/Textfield.cpp",
+          "conditional",
+          "28-75,215-305",
+          "Only if normalized text metrics require caret/hit adjustments."
+        ],
+        [
+          "tests/textfield_test.cpp",
+          "verify",
+          "1-",
+          "Positive/negative editing and caret behavior."
+        ],
+        [
+          "tests/CMakeLists.txt",
+          "conditional",
+          "1-120,130-176",
+          "Register focused text-density behavior check; do not pretend stubs testFreeType."
+        ],
+        [
+          "src/client/Constants.h",
+          "context",
+          "21-",
+          "Current density and logical view contract."
+        ],
+        [
+          "src/client/Graphics/DrawArgument.h",
+          "context",
+          "21-",
+          "Existing texture scale semantics."
+        ],
+        [
+          "src/client/Graphics/Texture.cpp",
+          "context",
+          "21-82",
+          "Pixel origin and drawing expectations."
+        ],
+        [
+          "src/client/IO/Components/Textfield.h",
+          "context",
+          "21-",
+          "Caret and textfield API."
+        ],
+        [
+          "src/client/IO/Components/NpcText.cpp",
+          "context",
+          "1-75",
+          "Formatted text consumers use measured height and advances."
+        ],
+        [
+          "src/client/IO/Components/QuestText.cpp",
+          "context",
+          "1-80",
+          "Cached Text composition and layout consumers."
+        ],
+        [
+          "tests/npc_dialog_test.cpp",
+          "context",
+          "1-75,115-145",
+          "Deterministic Text stubs and formatting behavior; retain compatibility."
+        ],
+        [
+          "tests/character_stats_test.cpp",
+          "context",
+          "1-100",
+          "Graphics/text double signatures and diagnostics."
+        ],
+        [
+          "src/client/CMakeLists.txt",
+          "context",
+          "1-50",
+          "Existing embedded fonts and FreeType dependency."
+        ]
+      ],
+      "new_tests": [
+        "tests/text_density_test.cpp",
+        "tests/font_glyph_test.cpp"
+      ],
+      "acceptance": [
+        "Positive: apparent text size remains stable when only DPR changes; widths/heights/advances, center/right alignment and caret agree with visible text.",
+        "Negative: same-string/static text refreshes after metric change; clipped top/bottom glyphs preserve UVs; missing glyph/font error behavior remains; atlas rebuild cannot reuse stale queued offsets.",
+        "Browser: inspect chat, NPC text, labels, nametags and static quick-slot text at fractional density, world zoom and UI scale. Prove actual FreeType output visually."
+      ],
+      "checks": [
+        "./scripts/run_tests.sh -- -R 'text_density|textfield'",
+        "./scripts/run_tests.sh --assets -- -R 'npc_dialog|character_stats'",
+        "WASM build and glyph-quality inspection"
+      ]
+    },
+    {
+      "id": "04-world",
+      "title": "World camera backgrounds and screen effects",
+      "depends": [
+        "02-render-spaces"
+      ],
+      "goal": "Use world logical view extents without changing map units, keep small maps/camera follow stable, and anchor screen effects correctly.",
+      "work": [
+        "Migrate camera and background tile/parallax calculations to world logical dimensions from01/02. Avoid per-actor scaling.",
+        "Define small-map centering and clamp on both axes during spawn and viewport changes. Preserve follow timing instead of accidentally changing it with viewwidth/viewheight.",
+        "Stage currently sets camera position before map bounds at respawn. Ensure the initial frame and resize use the final bounds coherently, without a visible jump.",
+        "Reanchor screen-space MapEffect content when UI logical dimensions change; preserve authored scene offsets, sound/animation timelines and input locks. Root02 already moves its submission into the UI projection.",
+        "Reuse existing background tiling and a simple fallback fill for uncovered scenery. Terrain/collision geometry stays unchanged; ugly background art is acceptable."
+      ],
+      "facts": [
+        "Camera follow step scales as12/viewdimension and pins small maps to one boundary rather than centering.",
+        "Background tiling already reevaluates repeat counts at draw time but currently uses UI/global dimensions.",
+        "MapEffect position/scene_origin cache screen dimensions in constructors. Actor names, HP bars, damage and attached effects are transform consumers unless a focused visibility check proves otherwise."
+      ],
+      "files": [
+        [
+          "src/client/Gameplay/Camera.cpp",
+          "edit",
+          "21-",
+          "World extent, follow timing, clamp, spawn and resize behavior."
+        ],
+        [
+          "src/client/Gameplay/Camera.h",
+          "edit",
+          "21-",
+          "Minimal state/API needed for resize and clamp."
+        ],
+        [
+          "src/client/Gameplay/MapleMap/MapBackgrounds.cpp",
+          "edit",
+          "21-",
+          "World extents for tiled/parallax backgrounds and fallback coverage."
+        ],
+        [
+          "src/client/Gameplay/MapleMap/MapBackgrounds.h",
+          "edit",
+          "21-",
+          "World half-size helpers."
+        ],
+        [
+          "src/client/Gameplay/MapleMap/MapEffect.cpp",
+          "edit",
+          "433-568",
+          "Screen-space origin/position lifecycle, preserve existing scene timing."
+        ],
+        [
+          "src/client/Gameplay/MapleMap/MapEffect.h",
+          "edit",
+          "1-",
+          "Minimal layout state needed to recompute screen anchors."
+        ],
+        [
+          "src/client/Gameplay/Stage.cpp",
+          "conditional",
+          "112-210",
+          "Camera initialization/update wiring only; preserve02 overlay boundary."
+        ],
+        [
+          "tests/CMakeLists.txt",
+          "conditional",
+          "1-130",
+          "Register focused camera behavior check."
+        ],
+        [
+          "src/client/Constants.h",
+          "context",
+          "21-",
+          "Current UI/world metric contract."
+        ],
+        [
+          "src/client/Gameplay/Stage.h",
+          "context",
+          "21-",
+          "Current world state, camera and accepted02 overlay integration."
+        ],
+        [
+          "src/client/Gameplay/MapleMap/MapInfo.cpp",
+          "context",
+          "21-73",
+          "Map wall/border units and legacy y offset."
+        ],
+        [
+          "src/client/Gameplay/MapleMap/MapTilesObjs.cpp",
+          "context",
+          "21-",
+          "Terrain consumes camera positions in unchanged map units."
+        ],
+        [
+          "src/client/IO/Components/Nametag.cpp",
+          "context",
+          "1-",
+          "Name labels use shared font/world transform."
+        ],
+        [
+          "src/client/IO/Components/ChatBalloon.cpp",
+          "context",
+          "21-",
+          "Actor speech composition and measurements."
+        ],
+        [
+          "src/client/Graphics/Geometry.cpp",
+          "context",
+          "99-138",
+          "Mob/monster HP bar transform consumer."
+        ],
+        [
+          "src/client/Gameplay/Combat/DamageNumber.cpp",
+          "context",
+          "21-140",
+          "Bitmap damage glyphs stay in world projection."
+        ],
+        [
+          "tests/npc_quest_markers_test.cpp",
+          "context",
+          "130-180",
+          "Existing pointer/view alignment checks."
+        ],
+        [
+          "tests/mob_animation_assets_test.cpp",
+          "context",
+          "1-",
+          "Existing asset animation compatibility example."
+        ]
+      ],
+      "new_tests": [
+        "tests/camera_test.cpp"
+      ],
+      "acceptance": [
+        "Positive: large maps follow and clamp at both edges; small maps center; spawn and resize settle immediately; follow timing is stable for different view extents.",
+        "Negative: zero/short bounds, large viewport, empty background sprites and resizing during an intro do not divide by zero, expose invalid terrain or desynchronize timing.",
+        "Browser: player/equipment alignment, mobs, nameplates, HP/damage, parallax, map edges and screen-centered effects remain visible."
+      ],
+      "checks": [
+        "./scripts/run_tests.sh -- -R camera",
+        "./scripts/run_tests.sh --assets -- -R 'mob_animation|npc_quest_markers'",
+        "Browser small-map/intro/edge review"
+      ]
+    },
+    {
+      "id": "05-ui-lifecycle",
+      "title": "UI resize delivery and floating windows",
+      "depends": [
+        "01-surface"
+      ],
+      "goal": "Deliver current UI dimensions to inactive and active panels and preserve reachable saved/default/manual window positions.",
+      "work": [
+        "Notify existing inactive elements when UI logical dimensions change, or refresh reliably on activation. Preserve active-only animation updates and captured/modal input routing.",
+        "This lifecycle slice can run alongside renderer work after01 because it keeps the existing logical UI/Text public interfaces. Do not edit renderer/font files or invent their pending APIs.",
+        "Reuse UIWindow set_default_position/keep_on_screen and manual-position semantics; make restore and resize lifecycle coherent without resetting user positions.",
+        "Replace ingame modal fixed400,240 defaults with current logical anchors through existing hooks. UIShop/UIStorage/UINotice need declarations and resize behavior, not rewrites of transaction logic.",
+        "Extract or reuse a layout-only NPC dialogue path for resize. set_dialogue currently reparses content and resets selection, hover and scroll; do not call it blindly on resize. Preserve live selection/scroll state, drag positions and footer actions while recomputing height/max_scroll and clamping the scroll offset.",
+        "An oversized window cannot fit just by clamping its top-left. Consume the foundation's calibrated minimum viewport/UI-scale policy, preserve title-bar access, and report any panel requiring a dedicated content change."
+      ],
+      "facts": [
+        "UIStateGame::update and UIStateLogin::update put resize notifications inside is_active.",
+        "New elements receive current dimensions on insertion. Game pre_add toggles retained elements without a fresh notification. Login pre_add destroys/recreates elements, but character-creation cancel directly calls makeactive on a retained character-selection scene.",
+        "UIWindow restore_position marks a manual position without immediately clamping. Default positions must not override a later manual drag.",
+        "UINpcTalk measures height in set_dialogue, which also resets live state; there is no existing layout-only resize hook. NpcDialogLayout is a static calculator. The NPC talk panel has selection/scroll controls, not a textfield caret."
+      ],
+      "files": [
+        [
+          "src/client/IO/UIStateGame.cpp",
+          "edit",
+          "132-155,580-626",
+          "Resize delivery and existing toggled-element lifecycle."
+        ],
+        [
+          "src/client/IO/UIStateLogin.cpp",
+          "edit",
+          "52-75,225-257",
+          "Login element resize delivery/activation."
+        ],
+        [
+          "src/client/IO/UIStateGame.h",
+          "context",
+          "21-",
+          "State containers, private screen dimensions and public insertion API."
+        ],
+        [
+          "src/client/IO/UIStateLogin.h",
+          "context",
+          "21-",
+          "Retained login state and public test seam."
+        ],
+        [
+          "src/client/IO/UIState.h",
+          "context",
+          "21-",
+          "Existing dispatcher/insertion interface."
+        ],
+        [
+          "src/client/IO/UIWindow.cpp",
+          "edit",
+          "1-",
+          "Restore, default anchors, clamping and resize callbacks."
+        ],
+        [
+          "src/client/IO/UIWindow.h",
+          "conditional",
+          "1-",
+          "Only the minimal shared anchor/state API needed by these panels."
+        ],
+        [
+          "src/client/IO/UITypes/UINotice.cpp",
+          "edit",
+          "21-91",
+          "Authored modal dimensions/default center; preserve response callbacks."
+        ],
+        [
+          "src/client/IO/UITypes/UINotice.h",
+          "edit",
+          "21-",
+          "Resize override/default-position surface for derived notices."
+        ],
+        [
+          "src/client/IO/UITypes/UIShop.cpp",
+          "edit",
+          "21-130",
+          "Constructor/default anchoring only; trading logic remains outside this slice."
+        ],
+        [
+          "src/client/IO/UITypes/UIShop.h",
+          "edit",
+          "21-85",
+          "Panel resize/position hook declaration."
+        ],
+        [
+          "src/client/IO/UITypes/UIStorage.cpp",
+          "edit",
+          "21-158",
+          "Constructor/default anchoring only; inventory transactions remain unchanged."
+        ],
+        [
+          "src/client/IO/UITypes/UIStorage.h",
+          "edit",
+          "21-85",
+          "Resize/position hook declaration."
+        ],
+        [
+          "src/client/IO/UITypes/UINpcTalk.cpp",
+          "edit",
+          "765-909",
+          "Separate layout from state initialization; preserve live dialog state on resize."
+        ],
+        [
+          "src/client/IO/UITypes/UINpcTalk.h",
+          "edit",
+          "1-",
+          "Existing layout methods and resize declaration."
+        ],
+        [
+          "tests/ui_window_test.cpp",
+          "verify",
+          "1-",
+          "Saved/manual/default/oversized drag behavior."
+        ],
+        [
+          "tests/ui_login_order_test.cpp",
+          "verify",
+          "1-",
+          "Production login dispatcher and modal input order."
+        ],
+        [
+          "tests/CMakeLists.txt",
+          "conditional",
+          "65-105,179-194,224-233",
+          "Register state resize behavior test; preserve isolated symbol stubs."
+        ],
+        [
+          "src/client/Constants.h",
+          "context",
+          "21-",
+          "UI logical dimensions from foundation."
+        ],
+        [
+          "src/client/IO/UI.h",
+          "context",
+          "110-135",
+          "Public insertion supplies initial screen dimensions."
+        ],
+        [
+          "src/client/IO/UIElement.h",
+          "context",
+          "21-",
+          "Virtual update_screen, activate and input contracts."
+        ],
+        [
+          "src/client/IO/UIElement.cpp",
+          "context",
+          "95-126",
+          "Default no-op update_screen and activation methods."
+        ],
+        [
+          "src/client/IO/UITypes/UICharCreation.cpp",
+          "context",
+          "268-282",
+          "Direct activation of retained character selection after creation cancel."
+        ],
+        [
+          "src/client/IO/UITypes/UINpcTalk.cpp",
+          "context",
+          "308-355,963-1002",
+          "Selection/scroll drawing and hit tests must keep live state after relayout."
+        ],
+        [
+          "src/client/IO/UIDragElement.h",
+          "context",
+          "1-",
+          "Saved-position adapter and settings behavior."
+        ],
+        [
+          "src/client/IO/Components/NpcDialogLayout.h",
+          "context",
+          "1-",
+          "Existing dialog height/row layout helper."
+        ],
+        [
+          "tests/npc_dialog_test.cpp",
+          "context",
+          "1-75,143-167",
+          "Existing layout stubs and oversized dialog behavior."
+        ],
+        [
+          "docs/ui-windows.md",
+          "context",
+          "1-",
+          "Existing window hierarchy and position semantics."
+        ]
+      ],
+      "new_tests": [],
+      "acceptance": [
+        "Positive: resize while panels are active/inactive; reopening gets fresh dimensions; manual positions survive content refresh; default modals center against current UI dimensions.",
+        "Negative: saved offscreen/negative positions and oversized windows keep a reachable title bar; resize does not activate hidden panels, update hidden animations, leak pointer capture or bypass modal controls.",
+        "NPC: long text, selection highlight, scroll position, footer actions and manually dragged dialogue remain usable after a smaller height."
+      ],
+      "checks": [
+        "./scripts/run_tests.sh -- -R 'ui_resize|ui_window|ui_login_order'",
+        "./scripts/run_tests.sh --assets -- -R 'npc_dialog|npc_chat|npc_buttons|hud_menu'",
+        "Browser resize with active/inactive/saved windows"
+      ]
+    },
+    {
+      "id": "06-edge-hud",
+      "title": "Chat buffs quests and notifications",
+      "depends": [
+        "05-ui-lifecycle"
+      ],
+      "goal": "Keep chat and edge HUD elements readable, anchored and nonoverlapping in UI logical space.",
+      "work": [
+        "Replace fixed chat500/502 bounds with one measured width used by background, text wrapping, textfield, buttons, slider and hit testing. Preserve chat commands/party actions.",
+        "Expose the smallest chat layout input for07 statusbar integration; existing set_position remains a compatibility surface unless genuinely insufficient.",
+        "Reanchor/wrap buff icons within available space and preserve icon/cooldown semantics. Coordinate top-right buffs with QuestTracker and map UI.",
+        "Reuse quest tracker/status messenger hooks. Recalculate reserved HUD heights/margins from the current layout where needed; preserve manually dragged positions and party invitation routing.",
+        "Keep scrolling notices covering the current logical width with readable text; no change to announcement content/timing."
+      ],
+      "facts": [
+        "UIChatbar constructor dimension is500x60, chatbox is502pixels wide, and hit-testing/textfields use additional fixed widths.",
+        "UIBuffList anchors to width-50 but draws every buff in a single row leftward while its base dimension is32x32.",
+        "QuestTracker already reanchors with set_default_position and clamps content changes. StatusMessenger caches screen dimensions and reserves80pixels for statusbar.",
+        "ScrollingNotice already updates its background width each tick; only change behavior if the new metrics contract requires it."
+      ],
+      "files": [
+        [
+          "src/client/IO/UITypes/UIChatBar.cpp",
+          "edit",
+          "115-374,412-433,751-763",
+          "Responsive width/draw/input behavior, removed arrow controls, and left chat anchor."
+        ],
+        [
+          "src/client/IO/UITypes/UIChatBar.h",
+          "edit",
+          "21-",
+          "Measured width/layout surface and cached fields."
+        ],
+        [
+          "src/client/IO/UITypes/UIBuffList.cpp",
+          "edit",
+          "21-",
+          "Icon wrapping, bounds, anchoring and cooldown rendering."
+        ],
+        [
+          "src/client/IO/UITypes/UIBuffList.h",
+          "edit",
+          "21-",
+          "Layout state/resize declaration."
+        ],
+        [
+          "src/client/IO/UITypes/UIQuestTracker.cpp",
+          "conditional",
+          "1-",
+          "Consume layout margins only if overlap/scale checks require it; preserve existing drag/content logic."
+        ],
+        [
+          "src/client/IO/UITypes/UIQuestTracker.h",
+          "conditional",
+          "1-",
+          "Tracker margins and cached dimensions."
+        ],
+        [
+          "src/client/IO/UITypes/UIStatusMessenger.cpp",
+          "edit",
+          "21-104,225-303",
+          "Resize/default/status anchor and reserved bottom HUD region."
+        ],
+        [
+          "src/client/IO/UITypes/UIStatusMessenger.h",
+          "edit",
+          "21-",
+          "Cached dimensions and layout declarations."
+        ],
+        [
+          "src/client/IO/Components/ScrollingNotice.cpp",
+          "conditional",
+          "21-",
+          "Already responsive to logical width; avoid unnecessary changes."
+        ],
+        [
+          "src/client/IO/Components/ScrollingNotice.h",
+          "context",
+          "21-",
+          "Notice sizing contract."
+        ],
+        [
+          "src/client/IO/UITypes/UIStatusBar.cpp",
+          "context",
+          "359-433,534-552",
+          "Statusbar chat hit routing and retained chat delegates."
+        ],
+        [
+          "src/client/IO/UITypes/UIStatusBar.h",
+          "context",
+          "21-",
+          "Statusbar/chat integration boundary."
+        ],
+        [
+          "src/client/IO/Components/Textfield.h",
+          "conditional",
+          "21-",
+          "Bounds mutation preserving live input state for chat resizing."
+        ],
+        [
+          "src/client/IO/Components/Textfield.cpp",
+          "conditional",
+          "21-",
+          "Add only bounds mutation preserving typed text, focus, caret and callbacks; do not recreate a live input on resize."
+        ],
+        [
+          "tests/textfield_test.cpp",
+          "verify",
+          "1-",
+          "Input state and hit bounds survive resize."
+        ],
+        [
+          "src/client/IO/Components/Slider.h",
+          "context",
+          "21-",
+          "Existing slider resize hooks."
+        ],
+        [
+          "src/client/IO/UIElement.h",
+          "context",
+          "21-",
+          "Logical hit/draw contract."
+        ],
+        [
+          "src/client/IO/UIWindow.cpp",
+          "context",
+          "81-",
+          "Manual/default position semantics for tracker and invitations."
+        ],
+        [
+          "src/client/IO/UIWindow.h",
+          "context",
+          "1-",
+          "Actual window bounds for buff avoidance without moving manually positioned panels."
+        ],
+        [
+          "src/client/IO/UI.h",
+          "context",
+          "90-98,129-",
+          "Existing active-window lookup for occupied HUD regions."
+        ],
+        [
+          "src/client/IO/UITypes/UIMiniMap.h",
+          "context",
+          "29-55",
+          "Map window type and inherited actual bounds; minimap internals remain09-owned."
+        ],
+        [
+          "tests/quest_ui_test.cpp",
+          "context",
+          "1-",
+          "Existing quest fixtures and Text stubs; not a tracker layout test."
+        ],
+        [
+          "tests/hud_menu_test.cpp",
+          "context",
+          "1-115",
+          "Existing HUD boundary doubles."
+        ],
+        [
+          "tests/CMakeLists.txt",
+          "conditional",
+          "65-105,179-194,224-233",
+          "Register focused edge HUD behavior checks."
+        ]
+      ],
+      "new_tests": [
+        "tests/edge_hud_test.cpp"
+      ],
+      "acceptance": [
+        "Positive: chat width, background, wrapping, selection, caret and hitboxes agree; buffs wrap; tracker/notifications anchor around occupied HUD regions.",
+        "Negative: long messages, many buffs, tiny available widths, hidden/resized tracker and party invitations do not overlap critical controls or lose input.",
+        "Browser: read chat, cooldown labels and quest objectives at supported UI scales; resize while typing, scrolling and receiving a party invitation."
+      ],
+      "checks": [
+        "./scripts/run_tests.sh --assets -- -R 'edge_hud|quest_ui|hud_menu'",
+        "Browser chat/buff/quest/notification resize inspection"
+      ]
+    },
+    {
+      "id": "07-status-hud",
+      "title": "Status bar composition values and menus",
+      "depends": [
+        "03-text-density",
+        "05-ui-lifecycle",
+        "06-edge-hud"
+      ],
+      "goal": "Anchor/recompose status controls at viewport edges and display readable HP/MP/EXP/level values.",
+      "work": [
+        "Follow Jacob's reference: chat, compact measured level/name/job panel, HP/MP/EXP tracks filling to SHOP, then the right action dock. Remove the full-width gray strip; preserve native label/button proportions.",
+        "Consume06 chat layout API and preserve quick-slot opening, menu anchors, bottom height and actual input bounds.",
+        "Use02 Texture::draw_region to preserve native identity/gauge-label art while resizing blank panel/track regions. Chat and tracks compress within readable limits; logicalwidth853must fit because the browser minimum1280CSSwidth can use UIscale1.5. Derive the stable dock edge from actual button bounds, not a repeated fixed offset.",
+        "Replace bitmap numeric HP/MP/EXP/level values with logical Text using03 fonts. Preserve formatting, live stat updates and gauge behavior.",
+        "Keep main/system menus above their actual anchors and within the current screen after resize, including menus created before the resize.",
+        "Key label conversion is08. Keep its existing rendering path working until08 lands, and return fresh UIStatusBar interfaces to root."
+      ],
+      "facts": [
+        "StatusBar2's1366x85background includes unused baked slot grids; remove it. Native gaugeBackgrd is339x31 with fixed HP/MP/EXP label bands and stretchable tracks; lvBacktrnd is219x32.",
+        "Numeric values use logical Text. Its draw position is a line-box origin, so measured height must be included when placing baselines inside tracks.",
+        "UIHudMenus computes placement from an anchor at construction; shared window clamping does not necessarily preserve adjacency after resize."
+      ],
+      "files": [
+        [
+          "src/client/IO/UITypes/UIStatusBar.cpp",
+          "edit",
+          "21-125,128-491,515-656",
+          "Responsive stat layout, cropped art, dock/hit bounds, quickslot placement and gauge ratios; key-label construction/drawing belongs to08."
+        ],
+        [
+          "src/client/IO/UITypes/UIStatusBar.h",
+          "edit",
+          "21-158,160-162",
+          "Layout state, icon group, numbers and public anchors; preserve key-label storage owned by08."
+        ],
+        [
+          "src/client/IO/UITypes/UIHudMenus.cpp",
+          "edit",
+          "1-",
+          "Popup menu placement and resize behavior."
+        ],
+        [
+          "src/client/IO/UITypes/UIHudMenus.h",
+          "edit",
+          "1-",
+          "Existing popup override/API surface."
+        ],
+        [
+          "tests/quickslot_hud_test.cpp",
+          "verify",
+          "1-",
+          "Visible slots, actions, bounds and live bindings."
+        ],
+        [
+          "tests/hud_menu_test.cpp",
+          "verify",
+          "1-",
+          "Menu/GameOptions anchors and functional actions."
+        ],
+        [
+          "tests/CMakeLists.txt",
+          "conditional",
+          "196-205,224-233",
+          "Adjust existing target sources only when required by new layout helpers."
+        ],
+        [
+          "src/client/Constants.h",
+          "context",
+          "21-",
+          "Current UI dimensions."
+        ],
+        [
+          "src/client/IO/UITypes/UIChatBar.h",
+          "context",
+          "21-",
+          "Fresh06 layout API and retained delegates."
+        ],
+        [
+          "src/client/IO/Components/Gauge.cpp",
+          "context",
+          "21-",
+          "Existing segmented fill primitive; set_width supplies displayed track width."
+        ],
+        [
+          "src/client/IO/Components/Gauge.h",
+          "edit",
+          "21-44",
+          "Minimal width setter for actual HUD tracks."
+        ],
+        [
+          "src/client/IO/Components/MapleFrame.cpp",
+          "context",
+          "21-",
+          "Existing corners/edges/center layout primitive."
+        ],
+        [
+          "src/client/IO/Components/Button.cpp",
+          "context",
+          "21-",
+          "Draw/hit bounds share origin and position."
+        ],
+        [
+          "src/client/IO/UIWindow.cpp",
+          "context",
+          "81-",
+          "Popup clamp and manual/default semantics."
+        ],
+        [
+          "src/client/IO/UIWindow.h",
+          "context",
+          "1-",
+          "Public window bounds and protected default placement hooks."
+        ],
+        [
+          "src/client/Graphics/Text.h",
+          "context",
+          "21-",
+          "Fresh03 logical text API."
+        ],
+        [
+          "src/client/Graphics/Texture.h",
+          "context",
+          "21-",
+          "Fresh02 source-region draw API."
+        ],
+        [
+          "src/client/Graphics/Texture.cpp",
+          "context",
+          "83-103",
+          "Validated crop canvas placement and stretch semantics."
+        ],
+        [
+          "src/client/IO/Components/Charset.cpp",
+          "context",
+          "21-",
+          "Bitmap metrics being replaced for status values."
+        ],
+        [
+          "src/client/IO/Components/MapleButton.cpp",
+          "edit",
+          "21-69",
+          "Optional target-size draw and bounds behavior used by the status icon row."
+        ],
+        [
+          "src/client/IO/Components/MapleButton.h",
+          "edit",
+          "21-42",
+          "Target-size constructor and per-instance size state for uniformly sized status icons."
+        ]
+      ],
+      "new_tests": [],
+      "acceptance": [
+        "Positive: HP/MP/EXP/level and name/job remain legible; bottom controls, menus and quickslots match their visible hit areas at all supported widths.",
+        "Negative: max/zero resource states, level cap, open menus during shrink, long names and blank slots do not clip values, divide by zero or hide critical buttons.",
+        "Browser: artwork edges/labels remain proportional; chat and bottom controls coexist; key label path still works before08."
+      ],
+      "checks": [
+        "./scripts/run_tests.sh --assets -- -R 'quickslot_hud|hud_menu|character_stats'",
+        "Browser bottom-HUD/menu review"
+      ]
+    },
+    {
+      "id": "08-key-labels",
+      "title": "Readable quick slot labels",
+      "depends": [
+        "03-text-density",
+        "07-status-hud"
+      ],
+      "goal": "Draw crisp readable key names consistently in the HUD and quick-slot editor while preserving binding behavior.",
+      "work": [
+        "Add the smallest shared Maple-key display-name mapping at the existing Keyboard boundary. There is no existing key-name helper; Keytable maps Maple codes to GLFW codes. Preserve85/86/87modifier aliases and key88ScrollLock.",
+        "Render HUD/editor key names through Text instead of tiny source bitmap labels. Fit labels to available slot space with existing text size/alignment facilities; preserve active binding icons and slot selection.",
+        "Keep the keyboard configuration artwork and binding protocol unchanged. Do not replace the entire keyboard editor's baked art.",
+        "Update existing tests that asserted bitmap label IDs to assert displayed names, alignment/readability bounds and binding behavior instead. Do not add a baseline/change-detector test."
+      ],
+      "facts": [
+        "HUD and editor duplicate modifier alias functions and use Texture maps for nearly all labels.",
+        "Both already render ScrLk via a static Text fallback, providing a house pattern.",
+        "Statusbar changes overlap07; run sequentially with its fresh headers/source."
+      ],
+      "files": [
+        [
+          "src/client/IO/Keyboard.cpp",
+          "edit",
+          "21-145",
+          "Existing Keytable plus shared label mapping; do not change bindings."
+        ],
+        [
+          "src/client/IO/Keyboard.h",
+          "edit",
+          "21-",
+          "Minimal public display-name helper."
+        ],
+        [
+          "src/client/IO/UITypes/UIStatusBar.cpp",
+          "edit",
+          "126-127,492-513",
+          "Key-label construction and drawing after accepted07; preserve group layout and line-box baseline fit."
+        ],
+        [
+          "src/client/IO/UITypes/UIStatusBar.h",
+          "edit",
+          "159-159",
+          "Text label storage affected by the shared helper; preserve accepted07 fields."
+        ],
+        [
+          "src/client/IO/UITypes/UIQuickSlot.cpp",
+          "edit",
+          "1-142",
+          "Editor label setup/draw, preserve key capture semantics."
+        ],
+        [
+          "src/client/IO/UITypes/UIQuickSlot.h",
+          "edit",
+          "1-",
+          "Editor label state."
+        ],
+        [
+          "tests/keyboard_quickslots_test.cpp",
+          "verify",
+          "1-",
+          "Display-name coverage and untouched binding aliases."
+        ],
+        [
+          "tests/quickslot_hud_test.cpp",
+          "verify",
+          "1-",
+          "Label text/bounds and binding/icon behavior after07."
+        ],
+        [
+          "tests/quickslot_ui_test.cpp",
+          "verify",
+          "1-",
+          "Editor names, selected slot, cancel/default/OK behavior."
+        ],
+        [
+          "tests/font_glyph_test.cpp",
+          "verify",
+          "1-",
+          "Actual Arial11 advances keep every supported key label on one 30px line."
+        ],
+        [
+          "src/client/Graphics/FontGlyph.h",
+          "context",
+          "1-",
+          "Production logical FreeType glyph records used by the real-font label-width check."
+        ],
+        [
+          "tests/CMakeLists.txt",
+          "context",
+          "96-100,196-205",
+          "Existing targets already compile Keyboard; avoid new target/dependency."
+        ],
+        [
+          "src/client/Graphics/Text.h",
+          "context",
+          "21-",
+          "Fresh03 Text metrics/draw API."
+        ],
+        [
+          "src/client/IO/UITypes/UIKeyConfig.cpp",
+          "context",
+          "615-671",
+          "Keybind persistence remains separate."
+        ],
+        [
+          "src/client/IO/KeyConfig.h",
+          "context",
+          "1-",
+          "Maple key range contract."
+        ],
+        [
+          "src/client/Net/Packets/PlayerPackets.h",
+          "context",
+          "1-100",
+          "Packet compatibility context only; do not change encoding."
+        ]
+      ],
+      "new_tests": [],
+      "acceptance": [
+        "Positive: common letter/digit/function/navigation/modifier keys and ScrollLock show their intended label on both surfaces; defaults and reassigned keys remain correct.",
+        "Negative: unbound/unsupported codes, duplicate staged keys, aliases and cancel/reset behavior do not display misleading names or send extra packets.",
+        "Browser: labels fit slots over icons and remain readable at fractional UI scales/DPR."
+      ],
+      "checks": [
+        "./scripts/run_tests.sh -- -R keyboard_quickslots",
+        "./scripts/run_tests.sh --assets -- -R 'quickslot_hud|quickslot_ui|quickslot_binding'"
+      ]
+    },
+    {
+      "id": "09-minimap-tooltips",
+      "title": "Minimap reachability and tooltip edges",
+      "depends": [
+        "03-text-density",
+        "05-ui-lifecycle"
+      ],
+      "goal": "Keep expanded minimap modes and all tooltip types reachable inside UI logical bounds.",
+      "work": [
+        "Minimap update_dimensions already includes the optional NPC list. Clamp after mode/list/content changes and synchronize drag/input geometry; do not rewrite its dimension math as if the list were missing.",
+        "Verify minimap marker conversion remains map-data scale, independent of world zoom. Keep map terrain, NPC selection and scroll behavior intact.",
+        "Place item/equip/skill/map/text tooltips using their real rendered dimensions, the same cursor offset, and UI logical bounds. Share a small placement calculation only if it replaces actual duplication.",
+        "Handle tooltips larger than available space by retaining a readable reachable region or explicit existing scrolling behavior. Do not redesign inventory data or tooltip stat content.",
+        "Do not turn visual draw-bounds diagnostics into new input bounds automatically; clipped controls must retain correct routing."
+      ],
+      "facts": [
+        "TextTooltip and MapTooltip contain partial edge adjustment. ItemTooltip, EquipTooltip and SkillTooltip draw directly at the passed cursor position.",
+        "UIStateGame draws its independent tooltip and dragged icon after active windows.",
+        "Minimap mode/list paths update dimension but have no keep_on_screen call; original NPC extension bounds are already accounted for."
+      ],
+      "files": [
+        [
+          "src/client/IO/UITypes/UIMiniMap.cpp",
+          "edit",
+          "53-75,251-300,430-499,650-689,760-831",
+          "Mode/list dimensions, clamping and marker/click routing."
+        ],
+        [
+          "src/client/IO/UITypes/UIMiniMap.h",
+          "conditional",
+          "21-",
+          "Only additional placement/position hook state if needed."
+        ],
+        [
+          "src/client/IO/Components/Tooltip.h",
+          "conditional",
+          "1-",
+          "Shared placement surface only if it removes duplicated real calculations."
+        ],
+        [
+          "src/client/IO/Components/TextTooltip.cpp",
+          "edit",
+          "21-",
+          "Actual tooltip dimensions and edge positioning."
+        ],
+        [
+          "src/client/IO/Components/MapTooltip.cpp",
+          "edit",
+          "21-105",
+          "Frame dimensions and cursor/edge offsets."
+        ],
+        [
+          "src/client/IO/Components/ItemTooltip.cpp",
+          "edit",
+          "21-",
+          "Measured item tooltip frame bounds and placement."
+        ],
+        [
+          "src/client/IO/Components/EquipTooltip.cpp",
+          "edit",
+          "313-396",
+          "Tall equipment tooltip drawing origin/bounds."
+        ],
+        [
+          "src/client/IO/Components/SkillTooltip.cpp",
+          "edit",
+          "143-164",
+          "Skill tooltip frame bounds and placement."
+        ],
+        [
+          "src/client/IO/Components/TextTooltip.h",
+          "conditional",
+          "21-",
+          "Minimal dimensions/placement declarations."
+        ],
+        [
+          "src/client/IO/Components/MapTooltip.h",
+          "conditional",
+          "21-",
+          "Minimal dimensions/placement declarations."
+        ],
+        [
+          "src/client/IO/Components/ItemTooltip.h",
+          "conditional",
+          "21-",
+          "Minimal dimensions/placement declarations."
+        ],
+        [
+          "src/client/IO/Components/EquipTooltip.h",
+          "conditional",
+          "21-",
+          "Minimal dimensions/placement declarations."
+        ],
+        [
+          "src/client/IO/Components/SkillTooltip.h",
+          "conditional",
+          "21-",
+          "Minimal dimensions/placement declarations."
+        ],
+        [
+          "tests/CMakeLists.txt",
+          "conditional",
+          "65-120,130-185",
+          "Register focused placement/minimap behavior check."
+        ],
+        [
+          "src/client/IO/UIStateGame.cpp",
+          "context",
+          "110-130,345-477,535-578",
+          "Independent tooltip draw/input owners and set-content paths."
+        ],
+        [
+          "src/client/IO/UIWindow.cpp",
+          "context",
+          "81-",
+          "Clamping after dimensions change."
+        ],
+        [
+          "src/client/IO/UIWindow.h",
+          "context",
+          "1-",
+          "Current shared window bounds API and protected placement hooks."
+        ],
+        [
+          "src/client/IO/Components/MapleFrame.cpp",
+          "conditional",
+          "21-",
+          "Actual frame bounds share quantized tile geometry and texture origins with drawing."
+        ],
+        [
+          "src/client/IO/Components/MapleFrame.h",
+          "conditional",
+          "21-",
+          "Bounds API used by tooltip placement."
+        ],
+        [
+          "src/client/IO/Components/MiniMapTerrain.cpp",
+          "context",
+          "1-",
+          "Map-data scale independent from world viewport scale."
+        ],
+        [
+          "tests/minimap_terrain_test.cpp",
+          "context",
+          "1-",
+          "Existing terrain conversion behavior."
+        ],
+        [
+          "tests/support/render_capture.h",
+          "context",
+          "1-",
+          "Capture actual logical draw bounds."
+        ],
+        [
+          "docs/ui-layout-diagnostics.md",
+          "context",
+          "1-44",
+          "Diagnostics measure logical render rectangles."
+        ]
+      ],
+      "new_tests": [
+        "tests/tooltip_layout_test.cpp"
+      ],
+      "acceptance": [
+        "Positive: minimap grows/shrinks/list toggles within screen; all tooltip types flip/clamp consistently at each corner; marker selection follows map coordinates.",
+        "Negative: oversized/tall tooltip, long names, no NPCs, many NPCs, saved edge position and resize while expanded do not hide controls or route clicks to another window.",
+        "Browser: tooltips, dragged icons, minimap NPC selection and terrain remain aligned under UI scale and world zoom changes."
+      ],
+      "checks": [
+        "./scripts/run_tests.sh -- -R 'minimap_terrain|tooltip_layout|mini.*layout'",
+        "Browser minimap/tooltip corner checks"
+      ]
+    },
+    {
+      "id": "10-login",
+      "title": "Login world selection and login dialogs",
+      "depends": [
+        "05-ui-lifecycle"
+      ],
+      "goal": "Compose the login/world screen across the viewport and keep login modal controls aligned and reachable.",
+      "work": [
+        "Separate decorative full-viewport backdrop placement from the authored login/world control group. Reuse UI scale; keep control proportions and input geometry identical.",
+        "Move login textfields, placeholder artwork, checkbox, buttons and sprites through one coherent logical layout. Preserve account/password focus, saved account and connection behavior.",
+        "Reanchor wait/notice/softkey dialogs using existing UIWindow hooks; preserve modal focus, PIN shuffle/callback behavior and dragging.",
+        "Do not add a second global800x600canvas. A centered authored control group is acceptable, with background coverage across the actual viewport."
+      ],
+      "facts": [
+        "UILogin/UIWorldSelect use800x600dimensions and fixed art positions; the base update_screen is a no-op.",
+        "Login fields use parent position while placeholder art uses explicit offsets; both must move together.",
+        "Login wait/softkey dialogs have fixed initial positions.05 fixes lifecycle; this slice owns their screen-specific anchors."
+      ],
+      "files": [
+        [
+          "src/client/IO/UITypes/UILogin.cpp",
+          "edit",
+          "21-198",
+          "Scene/control initialization, authored art, fields and update."
+        ],
+        [
+          "src/client/IO/UITypes/UILogin.h",
+          "edit",
+          "21-",
+          "Scene resize/layout declaration."
+        ],
+        [
+          "src/client/IO/UITypes/UIWorldSelect.cpp",
+          "edit",
+          "21-",
+          "Backdrop/control group and initial/resize layout; preserve selection handlers."
+        ],
+        [
+          "src/client/IO/UITypes/UIWorldSelect.h",
+          "edit",
+          "21-",
+          "Minimal layout declaration."
+        ],
+        [
+          "src/client/IO/UITypes/UILoginNotice.cpp",
+          "edit",
+          "21-",
+          "Dialog default/resize placement."
+        ],
+        [
+          "src/client/IO/UITypes/UILoginNotice.h",
+          "edit",
+          "21-",
+          "Notice layout and existing derived callbacks."
+        ],
+        [
+          "src/client/IO/UITypes/UILoginWait.cpp",
+          "edit",
+          "21-",
+          "Wait dialog anchor and background/circle placement."
+        ],
+        [
+          "src/client/IO/UITypes/UILoginWait.h",
+          "edit",
+          "21-",
+          "Minimal resize/default-position override."
+        ],
+        [
+          "src/client/IO/UITypes/UISoftKey.cpp",
+          "edit",
+          "21-82",
+          "Soft-key default layout; preserve PIN callbacks and shuffle logic."
+        ],
+        [
+          "src/client/IO/UITypes/UISoftKey.h",
+          "edit",
+          "21-",
+          "Layout and position hooks."
+        ],
+        [
+          "tests/ui_login_order_test.cpp",
+          "verify",
+          "1-",
+          "Modal routing and field focus order."
+        ],
+        [
+          "tests/support/assets.h",
+          "context",
+          "1-",
+          "Read-only local NX asset fixture."
+        ],
+        [
+          "tests/support/render_capture.h",
+          "context",
+          "1-",
+          "Production texture draw bounds capture."
+        ],
+        [
+          "tests/npc_chat_test.cpp",
+          "context",
+          "1-180",
+          "Asset-backed UI boundary double pattern; never stub the owned scene."
+        ],
+        [
+          "tests/CMakeLists.txt",
+          "conditional",
+          "65-105,130-185",
+          "Register scene layout checks with production controls."
+        ],
+        [
+          "src/client/IO/UIStateLogin.cpp",
+          "context",
+          "25-75,225-293",
+          "Fresh05 resize and insertion lifecycle."
+        ],
+        [
+          "src/client/IO/UIWindow.cpp",
+          "context",
+          "81-",
+          "Preserve manual/default dialog semantics."
+        ],
+        [
+          "src/client/IO/UIWindow.h",
+          "context",
+          "21-",
+          "Shared center_on_screen and default/manual placement contract."
+        ],
+        [
+          "src/client/IO/UIElement.cpp",
+          "context",
+          "21-43,95-126,156-222",
+          "Base sprites/buttons, activation and input routing."
+        ],
+        [
+          "src/client/IO/Components/Textfield.cpp",
+          "context",
+          "28-75,215-259",
+          "Parent position, drawing and pointer bounds."
+        ],
+        [
+          "src/client/IO/Components/MapleButton.cpp",
+          "context",
+          "21-",
+          "Asset origin and button offset conventions."
+        ],
+        [
+          "src/client/Graphics/Texture.cpp",
+          "context",
+          "21-82",
+          "Preserve authored image origins."
+        ]
+      ],
+      "new_tests": [
+        "tests/login_layout_test.cpp"
+      ],
+      "acceptance": [
+        "Positive: login/world controls center/reflow coherently, backdrop covers full aspect, fields/caret/placeholders/buttons agree, dialogs track viewport changes.",
+        "Negative: empty worlds/channels, long account text, disabled buttons, resize during login wait or PIN modal do not leak focus/input or move only the artwork.",
+        "Browser: grow/shrink/fullscreen during login/world selection and modal entry; preserve authentication behavior."
+      ],
+      "checks": [
+        "./scripts/run_tests.sh -- -R 'ui_login_order|login_layout|textfield'",
+        "Browser login/world/modal inspection without changing server protocol"
+      ]
+    },
+    {
+      "id": "11-characters",
+      "title": "Character selection and creation layouts",
+      "depends": [
+        "03-text-density",
+        "05-ui-lifecycle",
+        "10-login"
+      ],
+      "goal": "Adapt character selection/creation scenes, previews and dialogs to the viewport with aligned controls.",
+      "work": [
+        "Reuse10 scene layout conventions. Separate full-viewport decorative backdrop from readable authored controls.",
+        "Account for character selection actors, nametags, empty slots, charinfopos and info labels that are drawn outside UIElement sprites. Preserve paging and selection indices.",
+        "Keep creation body/equipment previews in a proportional UI projection; replace800pixel cloud/sky repeat assumptions with viewport coverage.",
+        "Update creation naming overlays/buttons and scene-local input positions together. Preserve job/look randomization, creation/name validation and packet behavior.",
+        "Do not update actor/equipment source or regenerate their sprites; they consume the shared projection."
+      ],
+      "facts": [
+        "UICharSelect draws charlooks/nametags at get_char_pos, info at charinfopos, and empty slots at absolute130+120*n,250+200*n; moving position alone misses them.",
+        "UICharCreation uses a fixed800x600dimension and800pixel sky/cloud arithmetic. Naming state moves buttons/fields between authored positions.",
+        "Creation naming changes the field state and moves OK/Cancel buttons between stages. Keep the field hit region aligned with its drawing origin.",
+        "Both scene files contain gameplay/selection behavior outside their layout; restrict changes to layout and new screen callbacks. Neither currently overrides update_screen."
+      ],
+      "files": [
+        [
+          "src/client/IO/UITypes/UICharSelect.cpp",
+          "edit",
+          "21-211,310-581",
+          "Scene, preview grid, empty slots, info labels, paging/layout positions."
+        ],
+        [
+          "src/client/IO/UITypes/UICharSelect.h",
+          "edit",
+          "21-",
+          "Layout API/state and position helpers."
+        ],
+        [
+          "src/client/IO/UITypes/UICharSelect.cpp",
+          "context",
+          "193-309",
+          "Selection/page transitions and current-page counts; preserve behavior while reflowing layout."
+        ],
+        [
+          "src/client/IO/UITypes/UICharCreation.cpp",
+          "edit",
+          "21-176,379-501",
+          "Scene/backdrop, naming positions, character preview and sky/cloud coverage."
+        ],
+        [
+          "src/client/IO/UITypes/UICharCreation.h",
+          "edit",
+          "21-",
+          "Minimal layout API/state."
+        ],
+        [
+          "tests/CMakeLists.txt",
+          "conditional",
+          "130-185",
+          "Register focused scene layout behavior tests."
+        ],
+        [
+          "src/client/IO/UITypes/UILogin.h",
+          "context",
+          "21-",
+          "Fresh10 scene convention."
+        ],
+        [
+          "src/client/IO/UITypes/UILogin.cpp",
+          "context",
+          "163-210",
+          "Accepted10 centered authored controls, opaque full-view backdrop and logical resize hook."
+        ],
+        [
+          "src/client/IO/UIElement.cpp",
+          "context",
+          "21-43,156-222",
+          "Sprite/control positioning and hit dispatch."
+        ],
+        [
+          "src/client/IO/Components/Nametag.cpp",
+          "context",
+          "1-",
+          "Text bounds/anchor behavior."
+        ],
+        [
+          "src/client/Character/Look/CharLook.h",
+          "context",
+          "21-105",
+          "UI preview draw contract and proportions."
+        ],
+        [
+          "src/client/Graphics/DrawArgument.h",
+          "context",
+          "21-",
+          "Local origin/scale contract."
+        ],
+        [
+          "src/client/IO/Components/Textfield.h",
+          "context",
+          "21-",
+          "Naming field parent/input APIs."
+        ],
+        [
+          "tests/face_accessory_test.cpp",
+          "context",
+          "1-80,140-192",
+          "Equipment/preview alignment compatibility example."
+        ],
+        [
+          "tests/support/render_capture.h",
+          "context",
+          "1-",
+          "Logical layout captures; no screenshot baselines."
+        ]
+      ],
+      "new_tests": [
+        "tests/character_layout_test.cpp"
+      ],
+      "acceptance": [
+        "Positive: previews/nametags/empty slots/info panels move with controls; paging remains correct; creation preview/name field/buttons agree after resize.",
+        "Negative: zero/many characters, short final page, selected character on another page, long/rejected names and resize during naming preserve indices and input.",
+        "Browser: equipment attachments remain aligned, backdrops fill wide/tall views, animation and sky movement have no new gaps."
+      ],
+      "checks": [
+        "./scripts/run_tests.sh --assets -- -R 'character_layout|face_accessory'",
+        "Browser character paging/creation/naming review"
+      ]
+    },
+    {
+      "id": "12-shops",
+      "title": "Cash shop dialogs and MTS composition",
+      "depends": [
+        "03-text-density",
+        "05-ui-lifecycle"
+      ],
+      "goal": "Keep the authored800x600 Cash Shop/MTS composition centered and proportionally scaled without changing gameplay viewport behavior.",
+      "work": [
+        "Jacob explicitly chose the original800x600 shop layout after live validation exposed stretched background labels and independently moved controls. Keep the complete authored panel centered under the existing proportional UI projection; paint unused viewport space separately. Do not stretch the panel or change gameplay metrics/zoom.",
+        "Update draw/input/tooltip/card-position calculations from one layout source; preserve selected cards, drag bounds, hover and keyboard routing.",
+        "Reanchor cash dialog overlays against current UI dimensions while preserving manual-window semantics and modal capture.",
+        "Preserve prices/currency/counts, reservation/checkout/gift logic, retries, packet encodings and cash-shop transition states. This slice changes composition only."
+      ],
+      "facts": [
+        "UICashShop and UIMTS paint a viewport-sized solid backdrop but center an authored800x600panel.",
+        "card_position and cached control positions are also used by input, so relocating art alone breaks card actions.",
+        "Gameplay/CashShop manages transitions and shop domain behavior; it is read-only context, not a required edit."
+      ],
+      "files": [
+        [
+          "src/client/IO/UITypes/UICashShop.cpp",
+          "edit",
+          "3-3,76-141,180-271,306-330,349-438,498-520",
+          "Restored authored panel with responsive centering, shared card/bestseller hit geometry, and viewport-relative inventory positions."
+        ],
+        [
+          "src/client/IO/UITypes/UICashShop.h",
+          "edit",
+          "1-",
+          "Shared layout helpers/state and panel dimensions."
+        ],
+        [
+          "src/client/IO/UITypes/ShopLayout.h",
+          "edit",
+          "1-",
+          "Production card bounds/hit testing, bestseller gaps, inventory anchors and MTS row spacing."
+        ],
+        [
+          "src/client/IO/UITypes/UICashShopDialog.cpp",
+          "edit",
+          "1-81",
+          "Screen overlay and default dialog anchor."
+        ],
+        [
+          "src/client/IO/UITypes/UICashShopDialog.h",
+          "edit",
+          "1-",
+          "Minimal resize/layout hooks; keep domain payloads."
+        ],
+        [
+          "src/client/IO/UITypes/UIMTS.cpp",
+          "edit",
+          "1-219",
+          "Content/backdrop/layout and matching input positions after authored panel restore."
+        ],
+        [
+          "src/client/IO/UITypes/UIMTS.h",
+          "edit",
+          "1-",
+          "Layout declarations/state."
+        ],
+        [
+          "tests/cash_shop_assets_test.cpp",
+          "verify",
+          "1-",
+          "Classic/newer UI fallback and catalogue assets."
+        ],
+        [
+          "tests/CMakeLists.txt",
+          "conditional",
+          "91-95,147-169,179-185",
+          "Register composition test without altering packet/domain targets."
+        ],
+        [
+          "src/client/Gameplay/CashShop.h",
+          "context",
+          "1-",
+          "Shop state/transition contract."
+        ],
+        [
+          "src/client/Gameplay/CashShop.cpp",
+          "context",
+          "1-110,260-359",
+          "Transition and data boundaries; no transaction changes."
+        ],
+        [
+          "src/client/IO/UIStateGame.cpp",
+          "context",
+          "75-155,175-215,345-365",
+          "Shop UI state, resize and input routing."
+        ],
+        [
+          "src/client/IO/UIWindow.h",
+          "context",
+          "1-",
+          "Shared centering, actual bounds and manual/default placement contract."
+        ],
+        [
+          "src/client/Graphics/DrawArgument.h",
+          "context",
+          "21-",
+          "Existing proportional texture/origin layout API."
+        ],
+        [
+          "tests/support/assets.h",
+          "context",
+          "1-",
+          "Read-only NX fixture for actual shop composition."
+        ],
+        [
+          "tests/support/render_capture.h",
+          "context",
+          "1-",
+          "Capture actual texture draw placement without screenshot baselines."
+        ],
+        [
+          "src/client/Data/CashShopCatalog.h",
+          "context",
+          "1-",
+          "Catalogue schema and UI83fallback source interface."
+        ],
+        [
+          "tests/cash_shop_test.cpp",
+          "context",
+          "1-",
+          "Domain/packet behavior must remain unchanged."
+        ],
+        [
+          "tests/mts_test.cpp",
+          "context",
+          "1-",
+          "Existing MTS parsing and operation behavior."
+        ],
+        [
+          "docs/cash-shop.md",
+          "context",
+          "1-82",
+          "Shop architecture, asset fallback and existing behavior."
+        ]
+      ],
+      "new_tests": [
+        "tests/shop_layout_test.cpp"
+      ],
+      "acceptance": [
+        "Positive: grids/previews/actions and dialogs remain readable/aligned across viewports; paging, hover and modal input follow moved content.",
+        "Negative: empty catalogue/locker, long item names/prices, disabled actions, UI83fallback and resize during entry/exit/purchase modal preserve selected objects and operations.",
+        "Browser: shop covers viewport and returns to the correctly sized world/HUD; no pricing, packet or transaction behavior changes."
+      ],
+      "checks": [
+        "./scripts/run_tests.sh -- -R 'cash_shop|mts'",
+        "./scripts/run_tests.sh --assets -- -R 'cash_shop_assets|shop_layout'",
+        "Browser shop transitions/layout/modal checks"
+      ]
+    }
+  ],
+  "consumer_files": [
+    "src/client/Graphics/Animation.cpp",
+    "src/client/Graphics/Animation.h",
+    "src/client/Graphics/Sprite.cpp",
+    "src/client/Graphics/Sprite.h",
+    "src/client/Graphics/Texture.cpp",
+    "src/client/Graphics/Texture.h",
+    "src/client/Graphics/DrawArgument.h",
+    "src/client/Graphics/DrawBounds.h",
+    "src/client/Graphics/Geometry.cpp",
+    "src/client/Graphics/Geometry.h",
+    "src/client/Graphics/EffectLayer.cpp",
+    "src/client/Graphics/EffectLayer.h",
+    "src/client/Character/Char.cpp",
+    "src/client/Character/Player.cpp",
+    "src/client/Character/OtherChar.cpp",
+    "src/client/Character/CharEffect.cpp",
+    "src/client/Character/Look/CharLook.cpp",
+    "src/client/Character/Look/BodyDrawInfo.cpp",
+    "src/client/Character/Look/Body.cpp",
+    "src/client/Character/Look/Clothing.cpp",
+    "src/client/Character/Look/Face.cpp",
+    "src/client/Character/Look/Hair.cpp",
+    "src/client/Character/Look/Afterimage.cpp",
+    "src/client/Character/Look/PetLook.cpp",
+    "src/client/Gameplay/MapleMap/MapChars.cpp",
+    "src/client/Gameplay/MapleMap/MapDrops.cpp",
+    "src/client/Gameplay/MapleMap/MapMobs.cpp",
+    "src/client/Gameplay/MapleMap/MapReactors.cpp",
+    "src/client/Gameplay/MapleMap/MapObjects.cpp",
+    "src/client/Gameplay/MapleMap/MapObject.cpp",
+    "src/client/Gameplay/MapleMap/MapTilesObjs.cpp",
+    "src/client/Gameplay/MapleMap/MapPortals.cpp",
+    "src/client/Gameplay/MapleMap/Npc.cpp",
+    "src/client/Gameplay/MapleMap/Mob.cpp",
+    "src/client/Gameplay/MapleMap/Drop.cpp",
+    "src/client/Gameplay/MapleMap/ItemDrop.cpp",
+    "src/client/Gameplay/MapleMap/MesoDrop.cpp",
+    "src/client/Gameplay/MapleMap/Obj.cpp",
+    "src/client/Gameplay/MapleMap/Portal.cpp",
+    "src/client/Gameplay/MapleMap/Reactor.cpp",
+    "src/client/Gameplay/MapleMap/Tile.cpp",
+    "src/client/Gameplay/Combat/DamageNumber.cpp",
+    "src/client/IO/Cursor.cpp",
+    "src/client/IO/Cursor.h",
+    "src/client/IO/Components/Nametag.cpp",
+    "src/client/IO/Components/ChatBalloon.cpp",
+    "src/client/IO/Components/Icon.cpp",
+    "src/client/IO/Components/IconCover.cpp",
+    "src/client/IO/Components/MapleButton.cpp",
+    "src/client/IO/Components/TwoSpriteButton.cpp",
+    "src/client/IO/Components/AreaButton.cpp",
+    "src/client/IO/Components/Slider.cpp",
+    "src/client/IO/Components/NpcText.cpp",
+    "src/client/IO/Components/NpcMenu.cpp",
+    "src/client/IO/Components/QuestText.cpp",
+    "src/client/IO/Components/Gauge.cpp",
+    "src/client/IO/Components/MapleFrame.cpp",
+    "src/client/IO/Components/Charset.cpp",
+    "src/client/IO/UITypes/UIItemInventory.cpp",
+    "src/client/IO/UITypes/UIItemInventory.h",
+    "src/client/IO/UITypes/UIEquipInventory.cpp",
+    "src/client/IO/UITypes/UIEquipInventory.h",
+    "src/client/IO/UITypes/UIStatsInfo.cpp",
+    "src/client/IO/UITypes/UIStatsInfo.h",
+    "src/client/IO/UITypes/UISkillBook.cpp",
+    "src/client/IO/UITypes/UISkillBook.h",
+    "src/client/IO/UITypes/UIQuestLog.cpp",
+    "src/client/IO/UITypes/UIQuestLog.h",
+    "src/client/IO/UITypes/UIParty.cpp",
+    "src/client/IO/UITypes/UIParty.h",
+    "src/client/IO/UITypes/UIWorldMap.cpp",
+    "src/client/IO/UITypes/UIWorldMap.h",
+    "src/client/IO/UITypes/UIKeyConfig.cpp",
+    "src/client/IO/UITypes/UIKeyConfig.h",
+    "src/client/Configuration.h",
+    "src/client/Configuration.cpp"
+  ]
+}

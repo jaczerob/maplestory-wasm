@@ -33,6 +33,7 @@ namespace jrc
 
         void draw(const DrawArgument& args) const;
         void draw_clipped(const DrawArgument& args, Range<int16_t> vertical) const;
+        void draw_region(const DrawArgument& args, Rectangle<int16_t> source) const;
         void shift(Point<int16_t> amount);
 
         bool is_valid() const;

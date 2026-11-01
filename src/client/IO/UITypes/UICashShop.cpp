@@ -1,5 +1,6 @@
 #include "UICashShop.h"
 #include "UICashShopDialog.h"
+#include "ShopLayout.h"
 #include "../UI.h"
 #include "../KeyAction.h"
 #include "../Components/AreaButton.h"
@@ -28,10 +29,6 @@ namespace jrc
             TAB_FIRST = 20, INV_FIRST = 40, EXPAND_FIRST = 50, SCENE_FIRST = 60,
             BUY_FIRST = 100, GIFT_FIRST = 120, RESERVE_FIRST = 140
         };
-        Point<int16_t> card_position(size_t index)
-        {
-            return {static_cast<int16_t>(276 + (index % 2) * 206), static_cast<int16_t>(98 + (index / 2) * 81)};
-        }
         std::string number(int64_t value)
         {
             std::string text = std::to_string(value);
@@ -87,8 +84,7 @@ namespace jrc
             tabs[i] = src["CSTab"]["Tab"][std::to_string(i + 1)];
         for (size_t i = 0; i < preview_backgrounds.size(); ++i)
             preview_backgrounds[i] = src["Base"]["Preview"][std::to_string(i)];
-        dimension = {800, 600};
-        update_screen(Constants::viewwidth(), Constants::viewheight());
+        dimension = {ShopLayout::WIDTH, ShopLayout::HEIGHT};
         buttons[EXIT] = std::make_unique<MapleButton>(src["CSStatus"]["BtExit"], 632, 542);
         buttons[REFRESH] = std::make_unique<MapleButton>(src["CSStatus"]["BtCheck"], 538, 550);
         buttons[COUPON] = std::make_unique<MapleButton>(src["CSStatus"]["BtCoupon"], 580, 550);
@@ -119,7 +115,7 @@ namespace jrc
                 src["Base"]["Tab"]["Disable"][std::to_string(i)], src["Base"]["Tab"]["Enable"][std::to_string(i)], Point<int16_t>(163 + i * 25, 9));
         for (uint16_t i = 0; i < 10; ++i)
         {
-            const auto p = card_position(i);
+            const auto p = ShopLayout::card_position(i);
             buttons[BUY_FIRST + i] = std::make_unique<MapleButton>(src["CSList"]["BtBuy"], p + Point<int16_t>(76, 56));
             buttons[GIFT_FIRST + i] = std::make_unique<MapleButton>(src["CSList"]["BtGift"], p + Point<int16_t>(116, 56));
             buttons[RESERVE_FIRST + i] = std::make_unique<MapleButton>(src["CSList"]["BtReserve"], p + Point<int16_t>(156, 56));
@@ -135,12 +131,12 @@ namespace jrc
         mannequin.set_stance(Stance::STAND1);
         rebuild();
         rebuild_inventory();
+        update_screen(Constants::viewwidth(), Constants::viewheight());
     }
 
     void UICashShop::update_screen(int16_t width, int16_t height)
     {
-        position = {static_cast<int16_t>(std::max(0, (width - 800) / 2)),
-                    static_cast<int16_t>(std::max(0, (height - 600) / 2))};
+        position = ShopLayout::panel_position(width, height);
     }
 
     void UICashShop::rebuild()
@@ -188,7 +184,7 @@ namespace jrc
             for (uint16_t base : {BUY_FIRST, GIFT_FIRST, RESERVE_FIRST})
                 buttons[base + i]->set_active(cards[i].sn != 0);
             const auto src = shop.skin()["CSList"][category == 8 ? "BtRemove" : "BtReserve"];
-            buttons[RESERVE_FIRST + i] = std::make_unique<MapleButton>(src, card_position(i) + Point<int16_t>(156, 56));
+            buttons[RESERVE_FIRST + i] = std::make_unique<MapleButton>(src, ShopLayout::card_position(i) + Point<int16_t>(156, 56));
             buttons[RESERVE_FIRST + i]->set_active(cards[i].sn != 0);
         }
         const int best_category = category == 0 || category == 8 ? 1 : category;
@@ -224,7 +220,7 @@ namespace jrc
 
     void UICashShop::draw(float alpha) const
     {
-        ColorBox(Constants::viewwidth(), Constants::viewheight(), Geometry::BLACK, 1).draw({0, 0});
+        ColorBox(Constants::viewwidth(), Constants::viewheight(), Geometry::BLACK, 1).draw({0, -Constants::VIEWYOFFSET});
         background.draw(position);
         tabs[category].draw(position + Point<int16_t>(274, 16));
         preview_backgrounds[preview_scene].draw(position + Point<int16_t>(23, 40));
@@ -236,7 +232,7 @@ namespace jrc
         {
             const auto& card = cards[i];
             if (!card.sn) continue;
-            const auto p = position + card_position(i);
+            const auto p = position + ShopLayout::card_position(i);
             item_base.draw(p);
             card.icon.draw({p + Point<int16_t>(11, 61), 1.6f, 1.6f});
             card.name.draw(p + Point<int16_t>(76, 4));
@@ -246,7 +242,7 @@ namespace jrc
         for (size_t i = 0; i < best.size(); ++i)
         {
             if (!best[i].sn) continue;
-            const auto p = position + Point<int16_t>(735, 156 + i * 70);
+            const auto p = position + ShopLayout::bestseller_position(i);
             best[i].icon.draw(p + Point<int16_t>(6, 28));
             best[i].name.draw(p + Point<int16_t>(0, 33));
             best[i].price.draw(p + Point<int16_t>(0, 47));
@@ -254,23 +250,23 @@ namespace jrc
         for (size_t i = 0; i < locker_icons.size(); ++i)
             locker_icons[i].draw(position + Point<int16_t>(22 + i % 6 * 35, 379 + i / 6 * 35));
         for (size_t i = 0; i < inventory_icons.size(); ++i)
-            inventory_icons[i].draw(position + Point<int16_t>(22 + i % 4 * 35, 510 + i / 4 * 35));
+            inventory_icons[i].draw(position + Point<int16_t>(22 + i % 4 * 35, dimension.y() - 90 + i / 4 * 35));
         locker_page.draw(position + Point<int16_t>(239, 329));
-        inventory_page.draw(position + Point<int16_t>(239, 435));
-        page_label.draw(position + Point<int16_t>(482, 510));
+        inventory_page.draw(position + Point<int16_t>(239, dimension.y() - 165));
+        page_label.draw(position + Point<int16_t>((dimension.x() + 166) / 2, dimension.y() - 90));
         ColorBox(403, 20, Geometry::BLACK, 0.3f).draw(position + Point<int16_t>(278, 73));
         subcategory_label.draw(position + Point<int16_t>(480, 77));
-        Text(Text::A12B, Text::LEFT, Text::WHITE, "<").draw(position + Point<int16_t>(284, 509));
-        Text(Text::A12B, Text::LEFT, Text::WHITE, ">").draw(position + Point<int16_t>(669, 509));
+        Text(Text::A12B, Text::LEFT, Text::WHITE, "<").draw(position + Point<int16_t>(284, dimension.y() - 91));
+        Text(Text::A12B, Text::LEFT, Text::WHITE, ">").draw(position + Point<int16_t>(dimension.x() - 131, dimension.y() - 91));
         if (category == 2)
         {
             Text(Text::A12B, Text::LEFT, Text::WHITE, "<").draw(position + Point<int16_t>(283, 76));
             Text(Text::A12B, Text::LEFT, Text::WHITE, ">").draw(position + Point<int16_t>(671, 76));
         }
         for (size_t i = 0; i < money.size(); ++i)
-            money[i].draw(position + Point<int16_t>(481, 544 + 14 * i));
+            money[i].draw(position + Point<int16_t>(dimension.x() - 319, dimension.y() - 56 + 14 * i));
         UIElement::draw(alpha);
-        ColorBox(27, 2, Geometry::BLACK, 0.8f).draw(position + Point<int16_t>(22 + (inventory_tab - 1) * 33, 474));
+        ColorBox(27, 2, Geometry::BLACK, 0.8f).draw(position + Point<int16_t>(22 + (inventory_tab - 1) * 33, dimension.y() - 126));
         ColorBox(20, 2, Geometry::BLACK, 0.8f).draw(position + Point<int16_t>(164 + preview_scene * 25, 31));
     }
 
@@ -310,9 +306,8 @@ namespace jrc
     int UICashShop::item_at(Point<int16_t> pos) const
     {
         const auto p = pos - position;
-        if (p.x() < 276 || p.x() >= 682 || p.y() < 98 || p.y() >= 503) return -1;
-        const int index = (p.y() - 98) / 81 * 2 + (p.x() - 276) / 206;
-        return index < 10 && cards[index].sn ? index : -1;
+        return ShopLayout::card_at(p, item_base.get_dimensions(),
+            [this](size_t index) { return cards[index].sn != 0; });
     }
 
     int UICashShop::locker_at(Point<int16_t> pos) const
@@ -326,8 +321,8 @@ namespace jrc
     int UICashShop::inventory_at(Point<int16_t> pos) const
     {
         const auto p = pos - position;
-        if (p.x() < 20 || p.x() >= 160 || p.y() < 479 || p.y() >= 584) return -1;
-        const int index = (p.y() - 479) / 35 * 4 + (p.x() - 20) / 35 + inventory_offset;
+        if (p.x() < 20 || p.x() >= 160 || p.y() < dimension.y() - 121 || p.y() >= dimension.y() - 16) return -1;
+        const int index = (p.y() - (dimension.y() - 121)) / 35 * 4 + (p.x() - 20) / 35 + inventory_offset;
         return index < static_cast<int>(inventory_slots.size()) ? index : -1;
     }
 
@@ -390,14 +385,12 @@ namespace jrc
             return {Cursor::CANCLICK, true};
         }
         auto p = pos - position;
-        if (p.x() >= 690 && p.x() < 780 && p.y() >= 156 && p.y() < 506)
+        const int best_index = ShopLayout::bestseller_at(p,
+            [this](size_t index) { return best[index].sn != 0; });
+        if (best_index >= 0)
         {
-            const auto& card = best[(p.y() - 156) / 70];
-            if (card.sn)
-            {
-                show_details(card.sn);
-                return {Cursor::CANCLICK, true};
-            }
+            show_details(best[best_index].sn);
+            return {Cursor::CANCLICK, true};
         }
         clear_tooltip();
         return {Cursor::IDLE, true};
@@ -416,7 +409,7 @@ namespace jrc
         const int index = item_at(pos);
         if (index >= 0)
         {
-            const auto local = pos - position - card_position(index);
+            const auto local = pos - position - ShopLayout::card_position(index);
             if (local.y() < 55) preview(cards[index].sn);
             return;
         }
@@ -439,8 +432,9 @@ namespace jrc
             return;
         }
         const auto p = pos - position;
-        if (p.x() >= 690 && p.x() < 780 && p.y() >= 156 && p.y() < 506)
-            preview(best[(p.y() - 156) / 70].sn);
+        const int best_index = ShopLayout::bestseller_at(p,
+            [this](size_t index) { return best[index].sn != 0; });
+        if (best_index >= 0) preview(best[best_index].sn);
     }
 
     void UICashShop::rightclick(Point<int16_t> pos)
@@ -511,7 +505,7 @@ namespace jrc
             locker_offset += step * 12;
             rebuild_inventory();
         }
-        else if (p.x() < 258 && p.y() >= 423)
+        else if (p.x() < 258 && p.y() >= dimension.y() - 177)
         {
             inventory_offset += step * 12;
             rebuild_inventory();

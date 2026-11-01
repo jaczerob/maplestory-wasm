@@ -62,15 +62,10 @@ namespace jrc
                 continue;
             }
 
-            const std::string name = std::to_string(key);
-            nl::node label = config["key"][name];
-            if (!label)
+            const std::string name = Keyboard::display_name(static_cast<uint8_t>(key));
+            if (!name.empty())
             {
-                label = src["key"][name];
-            }
-            if (label)
-            {
-                key_labels.emplace(static_cast<uint8_t>(key), Texture(label));
+                key_labels.emplace(static_cast<uint8_t>(key), Text(Text::A11M, Text::CENTER, Text::BLACK, name, SLOT_WIDTH));
             }
         }
 
@@ -83,8 +78,6 @@ namespace jrc
     void UIQuickSlot::draw(float) const
     {
         UIElement::draw(1.0f);
-        static const Text scroll_lock_label(Text::A11M, Text::CENTER, Text::BLACK, "ScrLk");
-
         for (size_t slot = 0; slot < staged_keys.size(); ++slot)
         {
             Point<int16_t> slot_position = position + Point<int16_t>(
@@ -97,17 +90,10 @@ namespace jrc
                 ColorBox(SLOT_WIDTH, SLOT_HEIGHT, Geometry::BLACK, 0.25f).draw(slot_position);
             }
 
-            if (staged_keys[slot] == 88)
+            if (auto label = key_labels.find(staged_keys[slot]); label != key_labels.end())
             {
-                scroll_lock_label.draw(slot_position + Point<int16_t>(15, 14));
-            }
-            else if (auto label = key_labels.find(label_key(staged_keys[slot])); label != key_labels.end())
-            {
-                const Point<int16_t> label_size = label->second.get_dimensions();
-                label->second.draw(DrawArgument(slot_position + Point<int16_t>(
-                    static_cast<int16_t>((SLOT_WIDTH - label_size.x()) / 2),
-                    static_cast<int16_t>((SLOT_HEIGHT - label_size.y()) / 2)
-                )));
+                label->second.draw(slot_position + Point<int16_t>(SLOT_WIDTH / 2,
+                    (SLOT_HEIGHT - label->second.height()) / 2));
             }
         }
     }

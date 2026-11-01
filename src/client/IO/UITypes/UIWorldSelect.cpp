@@ -19,17 +19,20 @@
 
 #include "../../Configuration.h"
 #include "../../Graphics/Sprite.h"
+#include "../../Graphics/GraphicsGL.h"
 #include "../../IO/UI.h"
 #include "../../IO/Components/MapleButton.h"
 #include "../../IO/Components/TwoSpriteButton.h"
 #include "../../Net/Packets/LoginPackets.h"
 
 #include "nlnx/nx.hpp"
+#include "../../Constants.h"
 
 namespace jrc
 {
     UIWorldSelect::UIWorldSelect(std::vector<World> worlds, uint8_t worldcount)
-        : UIElement({ 0, 0 }, { 800, 600 }) {
+        : UIElement({ static_cast<int16_t>((Constants::viewwidth() - 800) / 2),
+              static_cast<int16_t>((Constants::viewheight() - 600) / 2) }, { 800, 600 }) {
 
         worldid = Setting<DefaultWorld>::get().load();
         channelid = Setting<DefaultChannel>::get().load();
@@ -76,7 +79,14 @@ namespace jrc
 
     void UIWorldSelect::draw(float alpha) const
     {
+        GraphicsGL::get().drawscreenfill(0.0f, 0.0f, 0.0f, 1.0f);
         UIElement::draw(alpha);
+    }
+
+    void UIWorldSelect::update_screen(int16_t width, int16_t height)
+    {
+        position = { static_cast<int16_t>((width - dimension.x()) / 2),
+            static_cast<int16_t>((height - dimension.y()) / 2) };
     }
 
     uint8_t UIWorldSelect::get_world_id() const

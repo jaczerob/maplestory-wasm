@@ -28,6 +28,7 @@
 #include "Gameplay/Combat/DamageNumber.h"
 #include "Gameplay/Stage.h"
 #include "Gameplay/CashShop.h"
+#include "Graphics/GraphicsGL.h"
 #include "IO/UI.h"
 #include "IO/Window.h"
 #include "Net/Session.h"
@@ -116,7 +117,14 @@ namespace jrc
     {
         Window::get().begin();
         if (CashShop::get().state != CashShop::State::OPEN && CashShop::get().state != CashShop::State::EXITING)
+        {
+            GraphicsGL::get().set_ui_projection(false);
             Stage::get().draw(alpha);
+            GraphicsGL::get().set_ui_projection(true);
+            Stage::get().draw_overlay();
+        }
+        else
+            GraphicsGL::get().set_ui_projection(true);
         UI::get().draw(alpha);
         Window::get().end();
     }

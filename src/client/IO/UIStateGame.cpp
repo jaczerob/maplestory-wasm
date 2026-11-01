@@ -143,13 +143,14 @@ namespace jrc
         for (const auto& type : elementorder)
         {
             auto& element = elements[type];
-            if (element && element->is_active())
+            if (element)
             {
                 if (screen_changed)
                 {
                     element->update_screen(new_width, new_height);
                 }
-                element->update();
+                if (element->is_active())
+                    element->update();
             }
         }
     }

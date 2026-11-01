@@ -100,8 +100,6 @@ namespace jrc
 
         buttons[BT_OPENCHAT] = std::make_unique<MapleButton>(mainbar["chatOpen"]);
         buttons[BT_CLOSECHAT] = std::make_unique<MapleButton>(mainbar["chatClose"]);
-        buttons[BT_SCROLLUP] = std::make_unique<MapleButton>(mainbar["scrollUp"]);
-        buttons[BT_SCROLLDOWN] = std::make_unique<MapleButton>(mainbar["scrollDown"]);
         buttons[BT_CHATTARGETS] = std::make_unique<MapleButton>(mainbar["chatTarget"]["base"]);
 
         chatspace[false] = mainbar["chatSpace"];
@@ -121,7 +119,7 @@ namespace jrc
         tapbar = chat["tapBar"];
         tapbartop = chat["tapBarOver"];
 
-        chatbox = { 502, 1 + chatrows * CHATROWHEIGHT, Geometry::BLACK, 0.6f };
+        chatbox = { DEFAULT_CHAT_WIDTH, 1 + chatrows * CHATROWHEIGHT, Geometry::BLACK, 0.6f };
 
         chatfield = { Text::A11M, Text::LEFT, Text::BLACK, { { -435, -58 }, { -40, -35} }, 0 };
         set_chat_open(chatopen);
@@ -160,14 +158,7 @@ namespace jrc
             chatfield.set_state(Textfield::NORMAL);
         });
 
-        slider = {11, Range<int16_t>(0, CHATROWHEIGHT * chatrows - 14), -22, chatrows, 1,
-            [&](bool up) {
-            int16_t next = up ?
-                rowpos - 1 :
-                rowpos + 1;
-            if (next >= 0 && next <= rowmax)
-                rowpos = next;
-        } };
+        set_width(DEFAULT_CHAT_WIDTH);
     }
 
     void UIChatbar::set_chat_open(bool open)
@@ -191,15 +182,23 @@ namespace jrc
 
     void UIChatbar::draw(float inter) const
     {
-        chatspace[chatopen].draw(position);
-        chatenter.draw(position);
+        Point<int16_t> chat_art_position = position + Point<int16_t>(DEFAULT_CHAT_WIDTH - chat_width, 0);
+        auto draw_strip = [&](const Texture& texture) {
+            texture.draw({{static_cast<int16_t>(getchatleft() + texture.get_origin().x()), position.y()},
+                {chat_width, 0}});
+        };
+        draw_strip(chatspace[chatopen]);
+        draw_strip(chatenter);
 
         UIElement::draw(inter);
 
         if (chatopen)
         {
-            tapbartop.draw({ position.x() - 576, getchattop() });
-            chatbox.draw({ 0, getchattop() + 2 });
+            int16_t chat_left = getchatleft();
+            tapbartop.draw({
+                Point<int16_t>(static_cast<int16_t>(chat_left - 64), getchattop()),
+                Point<int16_t>(static_cast<int16_t>(chat_width + 64), tapbartop.height())});
+            chatbox.draw({ chat_left, getchattop() + 2 });
 
             int16_t chatheight = CHATROWHEIGHT * chatrows;
             int16_t yshift = -chatheight;
@@ -215,21 +214,21 @@ namespace jrc
                     yshift += CHATROWHEIGHT;
                     textheight--;
                 }
-                rowtexts.at(rowid).draw({ 4, getchattop() - yshift - 1 });
+                rowtexts.at(rowid).draw({ static_cast<int16_t>(chat_left + 4), getchattop() - yshift - 1 });
             }
 
-            slider.draw({ position.x(), getchattop() + 5 });
+            slider.draw({ chat_left, getchattop() + 5 });
 
             if (chattarget >= CHT_ALL && chattarget < NUM_TARGETS)
             {
-                chattargets[chattarget].draw(position + Point<int16_t>(0, 2));
+                chattargets[chattarget].draw(chat_art_position + Point<int16_t>(0, 2));
             }
-            chatcover.draw(position);
+            chatcover.draw(chat_art_position);
             chatfield.draw(position);
         }
         else if (rowtexts.count(rowmax))
         {
-            rowtexts.at(rowmax).draw(position + Point<int16_t>(-500, -60));
+            rowtexts.at(rowmax).draw({static_cast<int16_t>(getchatleft() + 4), position.y() - 60});
         }
     }
 
@@ -243,6 +242,38 @@ namespace jrc
     void UIChatbar::set_position(Point<int16_t> pos)
     {
         position = pos;
+    }
+
+    void UIChatbar::set_width(int16_t width)
+    {
+        width = std::max<int16_t>(MIN_CHAT_WIDTH,
+            std::min<int16_t>(width, std::max<int16_t>(MIN_CHAT_WIDTH, Constants::viewwidth())));
+        if (width == chat_width)
+        {
+            return;
+        }
+
+        chat_width = width;
+        dimension = {chat_width, dimension.y()};
+        buttons[BT_CHATTARGETS]->set_position({static_cast<int16_t>(DEFAULT_CHAT_WIDTH - chat_width), 0});
+        chatbox.setwidth(chat_width);
+        int16_t field_left = static_cast<int16_t>(-chat_width + 67);
+        chatfield.set_bounds({{field_left, -58}, {-40, -35}});
+
+        uint16_t text_width = static_cast<uint16_t>(std::max<int16_t>(1, chat_width - 22));
+        for (auto& row : rowtexts)
+        {
+            row.second = {Text::A12M, Text::LEFT, rowcolors.at(row.first), row.second.get_text(), text_width};
+        }
+
+        slider = {11, Range<int16_t>(0, CHATROWHEIGHT * chatrows - 14),
+            static_cast<int16_t>(chat_width - 12), chatrows, 1,
+            [&](bool up) {
+                int16_t next = up ? rowpos - 1 : rowpos + 1;
+                if (next >= 0 && next <= rowmax)
+                    rowpos = next;
+            }};
+        slider.setrows(rowpos, chatrows, rowmax);
     }
 
     Button::State UIChatbar::button_pressed(uint16_t id)
@@ -264,10 +295,15 @@ namespace jrc
 
     bool UIChatbar::is_in_range(Point<int16_t> cursorpos) const
     {
-        Point<int16_t> absp(0, getchattop() - 16);
-        Point<int16_t> dim(500, chatrows * CHATROWHEIGHT + CHATYOFFSET + 16);
-        return Rectangle<int16_t>(absp, absp + dim)
-            .contains(cursorpos);
+        Point<int16_t> absp(getchatleft(), getchattop() - 16);
+        Point<int16_t> dim(chat_width, chatrows * CHATROWHEIGHT + CHATYOFFSET + 16);
+        if (Rectangle<int16_t>(absp, absp + dim).contains(cursorpos))
+            return true;
+
+        for (const auto& button : buttons)
+            if (button.second->is_active() && button.second->bounds(position).contains(cursorpos))
+                return true;
+        return false;
     }
 
     bool UIChatbar::remove_cursor(bool clicked, Point<int16_t> cursorpos)
@@ -282,7 +318,7 @@ namespace jrc
     {
         if (slider.isenabled())
         {
-            auto cursoroffset = cursorpos - Point<int16_t>(position.x(), getchattop() + 5);
+            auto cursoroffset = cursorpos - Point<int16_t>(getchatleft(), getchattop() + 5);
             Cursor::State sstate = slider.send_cursor(cursoroffset, clicking);
             if (sstate != Cursor::IDLE)
             {
@@ -300,7 +336,7 @@ namespace jrc
         }
 
         auto chattop = Rectangle<int16_t>(
-            0,  502,
+            getchatleft(), getchatleft() + chat_width,
             getchattop(),
             getchattop() + 6
             );
@@ -373,8 +409,10 @@ namespace jrc
         rowtexts.emplace(
             std::piecewise_construct,
             std::forward_as_tuple(rowmax),
-            std::forward_as_tuple(Text::A12M, Text::LEFT, color, line, 480)
+            std::forward_as_tuple(Text::A12M, Text::LEFT, color, line,
+                static_cast<uint16_t>(std::max<int16_t>(1, chat_width - 22)))
         );
+        rowcolors[rowmax] = color;
     }
 
     void UIChatbar::set_chat_target(ChatTarget target)
@@ -715,5 +753,11 @@ namespace jrc
     int16_t UIChatbar::getchattop() const
     {
         return position.y() - chatrows * CHATROWHEIGHT - CHATYOFFSET;
+    }
+
+    int16_t UIChatbar::getchatleft() const
+    {
+        return static_cast<int16_t>(std::clamp<int32_t>(
+            static_cast<int32_t>(position.x()) - chat_width - 10, -32768, 32767));
     }
 }

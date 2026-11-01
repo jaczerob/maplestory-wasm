@@ -29,8 +29,12 @@ namespace jrc
         MapleFrame();
 
         void draw(Point<int16_t> position, int16_t width, int16_t height) const;
+        Rectangle<int16_t> bounds(Point<int16_t> position, int16_t width, int16_t height) const;
 
     private:
+        template<typename F>
+        void for_each_tile(Point<int16_t> position, int16_t width, int16_t height, F&& visit) const;
+
         Texture center;
         Texture east;
         Texture northeast;

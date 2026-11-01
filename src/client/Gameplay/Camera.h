@@ -45,6 +45,9 @@ namespace jrc
         Point<double> realposition(float alpha) const;
 
     private:
+        Point<double> bounded(Point<double> position) const;
+        void clamp();
+
         // Movement variables.
         Linear<double> x;
         Linear<double> y;
@@ -52,6 +55,8 @@ namespace jrc
         // View limits.
         Range<int16_t> hbounds;
         Range<int16_t> vbounds;
+        int16_t last_width;
+        int16_t last_height;
     };
 }
 

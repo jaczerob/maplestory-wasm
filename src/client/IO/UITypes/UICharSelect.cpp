@@ -26,6 +26,7 @@
 #include "../Components/AreaButton.h"
 
 #include "../../Constants.h"
+#include "../../Graphics/GraphicsGL.h"
 #include "../../Configuration.h"
 #include "../../Audio/Audio.h"
 #include "../../Console.h"
@@ -137,18 +138,19 @@ namespace jrc
         update_counts();
         update_selection();
 
-        position  = { 0, 0 };
         dimension = { 800, 600 };
+        update_screen(Constants::viewwidth(), Constants::viewheight());
         active    = true;
     }
 
     void UICharSelect::draw(float alpha) const
     {
+        GraphicsGL::get().drawscreenfill(0.0f, 0.0f, 0.0f, 1.0f);
         UIElement::draw(alpha);
 
         for (uint8_t i = 0; i < charcount_relative; ++i)
         {
-            Point<int16_t> charpos = get_char_pos(i);
+            Point<int16_t> charpos = position + get_char_pos(i);
             uint8_t index = i + page * PAGESIZE;
             charlooks[index].draw(charpos, alpha);
             nametags[index].draw(charpos);
@@ -159,23 +161,29 @@ namespace jrc
             const StatsEntry& stats = characters[selected_absolute].stats;
 
             std::string levelstr = std::to_string(stats.stats[Maplestat::LEVEL]);
-            int16_t lvx = levelset.draw(levelstr, charinfopos + Point<int16_t>(23, -93));
-            levelset.draw('l', charinfopos + Point<int16_t>(-7 - lvx / 2, -93));
+            int16_t lvx = levelset.draw(levelstr, position + charinfopos + Point<int16_t>(23, -93));
+            levelset.draw('l', position + charinfopos + Point<int16_t>(-7 - lvx / 2, -93));
 
-            namelabel.draw(charinfopos + Point<int16_t>(0, -85));
+            namelabel.draw(position + charinfopos + Point<int16_t>(0, -85));
 
             for (size_t i = 0; i < NUM_LABELS; ++i)
             {
-                Point<int16_t> labelpos = charinfopos + get_label_pos(i);
+                Point<int16_t> labelpos = position + charinfopos + get_label_pos(i);
                 infolabels[i].draw(labelpos);
             }
         }
 
         for (uint8_t i = charcount_relative; i < slots_relative; ++i)
         {
-            Point<int16_t> position_slot(130 + (120 * (i % 4)), 250 + (200 * (i > 3)));
+            Point<int16_t> position_slot = position + get_char_pos(i);
             emptyslot.draw(position_slot, alpha);
         }
+    }
+
+    void UICharSelect::update_screen(int16_t width, int16_t height)
+    {
+        position = { static_cast<int16_t>((width - dimension.x()) / 2),
+            static_cast<int16_t>((height - dimension.y()) / 2) };
     }
 
     void UICharSelect::update()

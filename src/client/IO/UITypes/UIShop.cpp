@@ -113,7 +113,12 @@ namespace jrc
 
         active    = false;
         dimension = Texture(src["backgrnd"]).get_dimensions();
-        position  = { 400 - dimension.x() / 2, 240 - dimension.y() / 2 };
+        center_on_screen();
+    }
+
+    void UIShop::update_screen(int16_t, int16_t)
+    {
+        center_on_screen();
     }
 
     void UIShop::draw(float alpha) const

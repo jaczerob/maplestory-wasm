@@ -5,6 +5,7 @@
 #include "client/IO/Components/ScrollingNotice.h"
 #include "client/Graphics/Animation.h"
 #include "client/Graphics/Texture.h"
+#include "client/Constants.h"
 
 #include <string>
 #include <vector>
@@ -22,6 +23,15 @@ namespace
         }
 
         void draw(float) const override { drawn.push_back(name); }
+        void update() override { ++updates; }
+        void update_screen(int16_t width, int16_t height) override
+        {
+            ++resizes;
+            screen_size = {width, height};
+        }
+        int updates = 0;
+        int resizes = 0;
+        jrc::Point<int16_t> screen_size;
 
     private:
         std::string name;
@@ -87,6 +97,7 @@ namespace jrc
     UILogin::UILogin() : UIElement() {}
     void UILogin::draw(float) const {}
     void UILogin::update() {}
+    void UILogin::update_screen(int16_t, int16_t) {}
     UIElement::CursorResult UILogin::send_cursor(bool, Point<int16_t>) { return {}; }
     Button::State UILogin::button_pressed(uint16_t) { return Button::NORMAL; }
 }
@@ -106,4 +117,28 @@ TEST_CASE("Focused login notice draws above character creation")
     state.draw(1.0f, {});
     CHECK((drawn == std::vector<std::string>{"creation"}));
     CHECK(creation->is_active());
+}
+
+TEST_CASE("Login resize reaches inactive retained elements without updating them")
+{
+    using namespace jrc;
+    Constants::set_viewsize(800, 600);
+    UIStateLogin state;
+    Probe* creation = add(state, UIElement::CHARCREATION, "creation");
+    Probe* notice = add(state, UIElement::LOGINNOTICE, "notice", true);
+    creation->deactivate();
+
+    Constants::set_viewsize(640, 480);
+    state.update();
+
+    CHECK(creation->resizes == 1);
+    CHECK(creation->screen_size == Point<int16_t>(640, 480));
+    CHECK(creation->updates == 0);
+    CHECK(notice->resizes == 1);
+    CHECK(notice->updates == 1);
+
+    creation->makeactive();
+    state.update();
+    CHECK(creation->updates == 1);
+    Constants::set_viewsize(800, 600);
 }

@@ -28,6 +28,11 @@ namespace jrc
     {
         draws.push_back({bitmap, rect});
     }
+    void GraphicsGL::draw_region(const nl::bitmap& bitmap, const Rectangle<int16_t>& rect,
+        const Color&, Rectangle<int16_t> source)
+    {
+        draws.push_back({bitmap, rect, 1.0f, source.t(), source.b(), source.l(), source.r()});
+    }
 }
 
 TEST_CASE("Dialog buttons preserve source origins and clickable bounds")
@@ -51,6 +56,22 @@ TEST_CASE("Dialog buttons preserve source origins and clickable bounds")
     ok_texture.draw_clipped({100, 100}, {80, 140});
     REQUIRE_MESSAGE((draws.size() == 1 && draws.front().bounds.getlt() == Point<int16_t>(100, 100)),
         "Clipped linked textures must use the same local origin as ordinary drawing");
+
+    draws.clear();
+    const Rectangle<int16_t> region{1, 5, 2, 5};
+    const DrawArgument region_args(Point<int16_t>{100, 100}, Point<int16_t>{40, 30});
+    ok_texture.draw_region(region_args, region);
+    const auto region_top_left = Point<int16_t>(101, 102) - ok_texture.get_origin();
+    REQUIRE_MESSAGE((draws.size() == 1 && draws.front().bounds.getlt() == region_top_left &&
+        draws.front().bounds.getrb() == region_top_left + Point<int16_t>(40, 30) && draws.front().source_left == 1 &&
+        draws.front().source_right == 5 && draws.front().source_top == 2 && draws.front().source_bottom == 5),
+        "Region drawing must scale selected source pixels at the linked texture's own origin");
+
+    draws.clear();
+    ok_texture.draw_region({100, 100}, {0, 0, 0, 0});
+    ok_texture.draw_region({100, 100}, {-1, 5, 0, 1});
+    ok_texture.draw_region({100, 100}, {0, static_cast<int16_t>(ok_texture.width() + 1), 0, 1});
+    REQUIRE_MESSAGE((draws.empty()), "Empty and out-of-bounds texture regions must be skipped");
 
     const Point<int16_t> parent(12, 18), placement(440, 300);
     for (const char* name : {"BtOK", "BtPrev", "BtNext", "BtYes", "BtNo", "BtClose"})
@@ -96,4 +117,40 @@ TEST_CASE("Dialog buttons preserve source origins and clickable bounds")
         "OK must render inside the footer rather than at the shop-window offset");
     REQUIRE_MESSAGE((prev.bounds({}).r() < ok.bounds({}).l()), "Prev and OK must not overlap");
     test_support::snapshot(test_support::artifact("npc-footer.ppm"), footer.width(), footer.height());
+}
+
+TEST_CASE("Sized HUD buttons keep artwork and hitboxes aligned in every state")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    const auto main = nl::nx::ui["StatusBar2.img"]["mainBar"];
+    const auto target = Texture(main["BtStat"]["normal"]["0"]).get_dimensions();
+    const Point<int16_t> parent{20, 30}, placement{80, 100};
+    for (const char* name : {"BtChat", "BtClaim"})
+    {
+        MapleButton button(main[name], placement, target);
+        const auto bounds = button.bounds(parent);
+        CHECK(bounds.width() == target.x());
+        CHECK(bounds.height() == target.y());
+        for (auto state : {Button::NORMAL, Button::MOUSEOVER, Button::PRESSED, Button::DISABLED})
+        {
+            button.set_state(state);
+            draws.clear();
+            button.draw(parent);
+            REQUIRE(draws.size() == 1);
+            CHECK(draws.front().bounds.getlt() == bounds.getlt());
+            CHECK(draws.front().bounds.getrb() == bounds.getrb());
+            CHECK(button.bounds(parent).getlt() == bounds.getlt());
+            CHECK(button.bounds(parent).getrb() == bounds.getrb());
+        }
+        button.set_active(false);
+        draws.clear();
+        button.draw(parent);
+        CHECK(draws.empty());
+
+        const auto native = Texture(main[name]["normal"]["0"]).get_dimensions();
+        MapleButton invalid_size(main[name], placement, {-1, 0});
+        CHECK(invalid_size.width() == native.x());
+        CHECK(invalid_size.height() == native.y());
+    }
 }

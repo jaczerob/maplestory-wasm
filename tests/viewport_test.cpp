@@ -1,0 +1,125 @@
+#include <doctest/doctest.h>
+#include "client/Constants.h"
+#include <limits>
+
+using namespace jrc;
+
+TEST_CASE("Viewport metrics separate apparent size from framebuffer density")
+{
+    Constants::set_viewport_metrics(1920, 1080, 3);
+    CHECK(Constants::viewwidth() == 1280);
+    CHECK(Constants::viewheight() == 720);
+    CHECK(Constants::worldwidth() == 1067);
+    CHECK(Constants::worldheight() == 600);
+    CHECK(Constants::uiscale() == doctest::Approx(1.5));
+    CHECK(Constants::worldscale() == doctest::Approx(1.8));
+    CHECK(Constants::density() == doctest::Approx(2.0));
+    CHECK(Constants::framebufferwidth() == 3840);
+    CHECK(Constants::framebufferheight() == 2160);
+
+    Constants::set_viewport_metrics(1920, 1080, 1);
+    CHECK(Constants::viewwidth() == 1280);
+    CHECK(Constants::worldwidth() == 1067);
+    CHECK(Constants::framebufferwidth() == 1920);
+
+    Constants::set_viewport_metrics(1000, 750, 2);
+    auto ui_point = Constants::ui_pointer(500, 375, false);
+    auto backing_point = Constants::ui_pointer(Constants::framebufferwidth() / 2.0,
+        Constants::framebufferheight() / 2.0, true);
+    CHECK(ui_point.first == backing_point.first);
+    CHECK(ui_point.second == backing_point.second);
+    CHECK(ui_point.first == 400);
+    CHECK(ui_point.second == 290);
+
+    Constants::set_viewport_metrics(801, 601, 1.25);
+    auto edge = Constants::ui_pointer(Constants::framebufferwidth(), Constants::framebufferheight(), true);
+    CHECK(edge.first == Constants::viewwidth());
+    CHECK(edge.second == Constants::viewheight() - Constants::VIEWYOFFSET);
+    CHECK(Constants::csswidth() == 801);
+    CHECK(Constants::cssheight() == 601);
+    auto native_middle = Constants::ui_pointer(400.5, 300.5, false);
+    auto wasm_middle = Constants::ui_pointer(Constants::framebufferwidth() / 2.0,
+        Constants::framebufferheight() / 2.0, true);
+    CHECK(native_middle.first == wasm_middle.first);
+    CHECK(native_middle.second == wasm_middle.second);
+
+    Constants::set_viewport_metrics(1920, 1080, 2);
+    CHECK(Constants::framebufferwidth() == 3840);
+    Constants::set_viewport_metrics(1920, 1080, 1);
+    CHECK(Constants::framebufferwidth() == 1920);
+    CHECK(Constants::viewwidth() == 1280);
+    CHECK(Constants::viewheight() == 720);
+}
+
+TEST_CASE("Invalid viewport metrics leave the last usable viewport intact")
+{
+    Constants::set_viewport_metrics(800, 600, 1);
+    Constants::set_viewport_metrics(0, 600, 1);
+    Constants::set_viewport_metrics(-1, 600, 1);
+    Constants::set_viewport_metrics(std::numeric_limits<double>::infinity(), 600, 1);
+    Constants::set_viewport_metrics(800, 600, std::numeric_limits<double>::quiet_NaN());
+    Constants::set_viewport_metrics(65535, 600, 1);
+    Constants::set_viewport_metrics(800, 600, 0);
+    CHECK(Constants::viewwidth() == 800);
+    CHECK(Constants::viewheight() == 600);
+    CHECK(Constants::framebufferwidth() == 800);
+    CHECK(Constants::framebufferheight() == 600);
+
+    auto bad_pointer = Constants::ui_pointer(std::numeric_limits<double>::quiet_NaN(), 0, false);
+    CHECK(bad_pointer.first == 0);
+    CHECK(bad_pointer.second == 0);
+    auto huge_pointer = Constants::ui_pointer(std::numeric_limits<double>::max(), std::numeric_limits<double>::max(), false);
+    CHECK(huge_pointer.first == 32767);
+    CHECK(huge_pointer.second == 32767);
+    auto huge_click = Constants::displayed_pointer(std::numeric_limits<double>::max(), std::numeric_limits<double>::max(), true);
+    CHECK(huge_click.first == 2147483647);
+    CHECK(huge_click.second == 2147483647);
+    auto bad_click = Constants::displayed_pointer(std::numeric_limits<double>::infinity(), 0, false);
+    CHECK(bad_click.first == 0);
+    CHECK(bad_click.second == 0);
+}
+
+TEST_CASE("Framebuffer density respects the pixel budget")
+{
+    Constants::set_viewport_metrics(4000, 3000, 2);
+    CHECK(Constants::density() < 0.832);
+    CHECK(Constants::density() > 0.83);
+    CHECK(static_cast<uint64_t>(Constants::framebufferwidth()) * Constants::framebufferheight() <= 8294400);
+}
+
+TEST_CASE("Pointer mapping uses current metrics after a resize without mouse movement")
+{
+    Constants::set_viewport_metrics(800, 600, 1);
+    auto before_resize = Constants::ui_pointer(400, 300, false);
+    Constants::set_viewport_metrics(1600, 900, 1);
+    auto after_resize = Constants::ui_pointer(400, 300, false);
+    CHECK(before_resize.first == 400);
+    CHECK(before_resize.second == 290);
+    CHECK(after_resize.first == 267);
+    CHECK(after_resize.second == 190);
+}
+
+TEST_CASE("World pointer mapping inverts UI scale and preserves the legacy top offset")
+{
+    Constants::set_viewport_metrics(1920, 1080, 1);
+
+    auto center = Constants::world_pointer(640, 350);
+    CHECK(center.first == 534);
+    CHECK(center.second == 290);
+
+    auto negative = Constants::world_pointer(-120, -20);
+    CHECK(negative.first == -100);
+    CHECK(negative.second == -18);
+
+    auto top = Constants::world_pointer(0, -Constants::VIEWYOFFSET);
+    CHECK(top.second == -Constants::VIEWYOFFSET);
+}
+
+TEST_CASE("Legacy view size updates retain safe partial dimensions")
+{
+    Constants::set_viewsize(900, 700);
+    Constants::set_viewsize(0, 500);
+    Constants::set_viewsize(std::numeric_limits<int32_t>::max(), -1);
+    CHECK(Constants::viewwidth() == 32767);
+    CHECK(Constants::viewheight() == 500);
+}

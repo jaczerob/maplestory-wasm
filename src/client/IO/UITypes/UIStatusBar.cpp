@@ -30,36 +30,41 @@
 
 #include "nlnx/nx.hpp"
 
+#include <algorithm>
+#include <limits>
 
 namespace jrc
 {
-    constexpr Point<int16_t> UIStatusbar::POSITION;
     constexpr Point<int16_t> UIStatusbar::DIMENSION;
 
     namespace
     {
-        uint8_t quickslot_label_key(uint8_t key)
+        std::string fit_label(const std::string& value, Text::Font font, int16_t max_width)
         {
-            switch (key)
+            Text measured(font, Text::LEFT, Text::WHITE, value);
+            if (measured.width() <= max_width) return value;
+            std::string result = value;
+            while (!result.empty())
             {
-            case 85: return 29;
-            case 86: return 42;
-            case 87: return 56;
-            default: return key;
+                size_t cut = result.size() - 1;
+                while (cut > 0 && (static_cast<unsigned char>(result[cut]) & 0xC0) == 0x80)
+                    --cut;
+                result.erase(cut);
+                measured.change_text(result + "...");
+                if (measured.width() <= max_width) return measured.get_text();
             }
+            return "";
         }
     }
 
     UIStatusbar::UIStatusbar(const CharStats& st)
-        : UIElement(POSITION, DIMENSION), stats(st), keyboard(&UI::get().get_keyboard()), chatbar(POSITION)
+        : UIElement({}, DIMENSION), stats(st), keyboard(&UI::get().get_keyboard()), chatbar({})
     {
         nl::node mainbar = nl::nx::ui["StatusBar2.img"]["mainBar"];
 
-        sprites.emplace_back(mainbar["backgrnd"]);
-        sprites.emplace_back(mainbar["gaugeBackgrd"]);
-        sprites.emplace_back(mainbar["notice"]);
-        sprites.emplace_back(mainbar["lvBacktrnd"]);
-        sprites.emplace_back(mainbar["lvCover"]);
+        gaugebackground = Texture(mainbar["gaugeBackgrd"]);
+        level_background = Texture(mainbar["lvBacktrnd"]);
+        level_cover = Texture(mainbar["lvCover"]);
 
         expbar = {
             mainbar.resolve("gauge/exp/0"),
@@ -80,26 +85,27 @@ namespace jrc
             137, 0.0f
         };
 
-        statset   = { mainbar["gauge"]["number"], Charset::RIGHT };
-        levelset  = { mainbar["lvNumber"],        Charset::LEFT  };
+        exptext   = { Text::A11M, Text::RIGHT, Text::WHITE };
+        hptext    = { Text::A11M, Text::RIGHT, Text::WHITE };
+        mptext    = { Text::A11M, Text::RIGHT, Text::WHITE };
+        leveltext = { Text::A11M, Text::LEFT, Text::WHITE };
 
         joblabel  = { Text::A11M, Text::LEFT, Text::YELLOW };
         namelabel = { Text::A13M, Text::LEFT, Text::WHITE  };
 
-        buttons[BT_WHISPER]   = std::make_unique<MapleButton>(mainbar["BtChat"]);
-        buttons[BT_CALLGM]    = std::make_unique<MapleButton>(mainbar["BtClaim"]);
+        const auto icon_size = Texture(mainbar["BtStat"]["normal"]["0"]).get_dimensions();
+        for (const auto& [id, asset] : ICON_BUTTONS)
+            buttons[id] = std::make_unique<MapleButton>(mainbar[asset], Point<int16_t>{}, icon_size);
+        const auto character_slot = buttons.at(BT_CHARACTER)->bounds({});
+        const auto notice_origin = Texture(mainbar["notice"]).get_origin();
+        notice = Sprite(mainbar["notice"], {
+            Point<int16_t>(static_cast<int16_t>(character_slot.l() - icon_size.x()), character_slot.t()) + notice_origin,
+            icon_size});
 
         buttons[BT_CASHSHOP]  = std::make_unique<MapleButton>(mainbar["BtCashShop"]);
         buttons[BT_TRADE]     = std::make_unique<MapleButton>(mainbar["BtMTS"]);
         buttons[BT_MENU]      = std::make_unique<MapleButton>(mainbar["BtMenu"]);
         buttons[BT_OPTIONS]   = std::make_unique<MapleButton>(mainbar["BtSystem"]);
-
-        buttons[BT_CHARACTER] = std::make_unique<MapleButton>(mainbar["BtCharacter"]);
-        buttons[BT_STATS]     = std::make_unique<MapleButton>(mainbar["BtStat"]);
-        buttons[BT_QUEST]     = std::make_unique<MapleButton>(mainbar["BtQuest"]);
-        buttons[BT_INVENTORY] = std::make_unique<MapleButton>(mainbar["BtInven"]);
-        buttons[BT_EQUIPS]    = std::make_unique<MapleButton>(mainbar["BtEquip"]);
-        buttons[BT_SKILL]     = std::make_unique<MapleButton>(mainbar["BtSkill"]);
 
         nl::node quickslot_src = mainbar["quickSlot"];
         quickslot = Texture(quickslot_src["quickSlot"]);
@@ -107,8 +113,6 @@ namespace jrc
         buttons[BT_QSCLOSE] = std::make_unique<MapleButton>(quickslot_src["BtClose"]);
         buttons[BT_QSCLOSE]->set_active(false);
 
-        nl::node key_config = nl::nx::ui["UIWindow.img"]["KeyConfig"];
-        nl::node quickslot_labels = key_config["quickslotConfig"]["key"];
         for (int key = 1; key < 256; ++key)
         {
             if (!Keyboard::is_bindable_key(static_cast<uint8_t>(key)))
@@ -116,18 +120,14 @@ namespace jrc
                 continue;
             }
 
-            const std::string name = std::to_string(key);
-            nl::node label = quickslot_labels[name];
-            if (!label)
+            const std::string name = Keyboard::display_name(static_cast<uint8_t>(key));
+            if (!name.empty())
             {
-                label = key_config["key"][name];
-            }
-            if (label)
-            {
-                quickslot_key_labels.emplace(static_cast<uint8_t>(key), Texture(label));
+                quickslot_key_labels.emplace(static_cast<uint8_t>(key), Text(Text::A11M, Text::CENTER, Text::WHITE, name, 30));
             }
         }
 
+        update_stat_labels();
         update_layout_position();
         update_quickslot_icons();
     }
@@ -136,61 +136,82 @@ namespace jrc
     {
         if (quickslot_open)
         {
-            quickslot.draw(DrawArgument(position));
+            quickslot.draw(DrawArgument(position + Point<int16_t>(right_offset, 0)));
             draw_quickslot_icons();
         }
 
-        draw_sprites(alpha);
+        const auto gauge_origin = gaugebackground.get_origin();
+        auto draw_gauge_region = [&](int16_t source_left, int16_t source_right,
+            int16_t destination_left, int16_t destination_width)
+        {
+            gaugebackground.draw_region({
+                {static_cast<int16_t>(destination_left + gauge_origin.x() - source_left), position.y()},
+                {destination_width, 0}},
+                {source_left, source_right, 0, gaugebackground.height()});
+        };
+        const int16_t mp_track_left = static_cast<int16_t>(gauge_left + 28 + hp_track_width + 31);
+        draw_gauge_region(0, 28, gauge_left, 28);
+        draw_gauge_region(28, 168, static_cast<int16_t>(gauge_left + 28), hp_track_width);
+        draw_gauge_region(168, 199, static_cast<int16_t>(gauge_left + 28 + hp_track_width), 31);
+        draw_gauge_region(199, 339, mp_track_left, mp_track_width);
+        notice.draw(position + Point<int16_t>(right_offset, 0), alpha);
+        auto draw_identity_texture = [&](const Texture& texture, int16_t width, int16_t fixed_left, int16_t cap)
+        {
+            const auto origin = texture.get_origin();
+            const int16_t inset = level_background.get_origin().x() - origin.x();
+            auto region = [&](int16_t source_left, int16_t source_right, int16_t target_left, int16_t target_width)
+            {
+                texture.draw_region({
+                    {static_cast<int16_t>(identity_left + inset + target_left + origin.x() - source_left), position.y()},
+                    {target_width, 0}},
+                    {source_left, source_right, 0, texture.height()});
+            };
+            const int16_t left_width = std::min<int16_t>(fixed_left, std::max<int16_t>(0, width - cap));
+            if (left_width > 0) region(0, left_width, 0, left_width);
+            if (width > left_width + cap)
+                region(fixed_left, static_cast<int16_t>(texture.width() - cap), fixed_left,
+                    static_cast<int16_t>(width - left_width - cap));
+            if (cap > 0 && width >= cap)
+                region(static_cast<int16_t>(texture.width() - cap), texture.width(),
+                    static_cast<int16_t>(width - cap), cap);
+        };
+        draw_identity_texture(level_background, identity_width, 76, 2);
+        draw_identity_texture(level_cover, std::max<int16_t>(0, identity_width - 4), 76, 0);
         draw_buttons(alpha);
 
-        expbar.draw(position + Point<int16_t>(-261, -15));
-        hpbar.draw(position + Point<int16_t>(-261, -31));
-        mpbar.draw(position + Point<int16_t>(-90, -31));
+        expbar.draw({static_cast<int16_t>(gauge_left + 28), static_cast<int16_t>(position.y() - 15)});
+        hpbar.draw({static_cast<int16_t>(gauge_left + 28), static_cast<int16_t>(position.y() - 31)});
+        mpbar.draw({mp_track_left, static_cast<int16_t>(position.y() - 31)});
 
-        int16_t level = stats.get_stat(Maplestat::LEVEL);
-        int16_t hp    = stats.get_stat(Maplestat::HP);
-        int16_t mp    = stats.get_stat(Maplestat::MP);
-        int32_t maxhp = stats.get_total(Equipstat::HP);
-        int32_t maxmp = stats.get_total(Equipstat::MP);
-        int64_t exp   = stats.get_exp();
+        // Text positions include a line box; keep each baseline inside its gauge.
+        exptext.draw({static_cast<int16_t>(gauge_left + gauge_width - 3),
+            static_cast<int16_t>(position.y() - 4 - exptext.height())});
+        hptext.draw({static_cast<int16_t>(gauge_left + 28 + hp_track_width - 3),
+            static_cast<int16_t>(position.y() - 20 - hptext.height())});
+        mptext.draw({static_cast<int16_t>(mp_track_left + mp_track_width - 3),
+            static_cast<int16_t>(position.y() - 20 - mptext.height())});
+        leveltext.draw({static_cast<int16_t>(identity_left + 31),
+            static_cast<int16_t>(position.y() - 13 - leveltext.height())});
 
-        std::string expstring = std::to_string(100 * getexppercent());
-        statset.draw(
-            std::to_string(exp) + "[" + expstring.substr(0, expstring.find('.') + 3) + "%]",
-            position + Point<int16_t>(47, -13)
-        );
-        statset.draw(
-            "[" + std::to_string(hp) + "/" + std::to_string(maxhp) + "]",
-            position + Point<int16_t>(-124, -29)
-        );
-        statset.draw(
-            "[" + std::to_string(mp) + "/" + std::to_string(maxmp) + "]",
-            position + Point<int16_t>(47, -29)
-        );
-        levelset.draw(
-            std::to_string(level),
-            position + Point<int16_t>(-480, -24)
-        );
-
-        joblabel.draw(position + Point<int16_t>(-435, -21));
-        namelabel.draw(position + Point<int16_t>(-435, -36));
+        const int16_t name_left = static_cast<int16_t>(31 + leveltext.width() + 12);
+        joblabel.draw({static_cast<int16_t>(identity_left + name_left), static_cast<int16_t>(position.y() - 21)});
+        namelabel.draw({static_cast<int16_t>(identity_left + name_left), static_cast<int16_t>(position.y() - 36)});
 
         chatbar.draw(alpha);
     }
 
     void UIStatusbar::update()
     {
-        update_layout_position();
         UIElement::update();
+        notice.update();
+        update_stat_labels();
+        update_layout_position();
 
         chatbar.update();
 
         expbar.update(getexppercent());
         hpbar.update(gethppercent());
         mpbar.update(getmppercent());
-
-        namelabel.change_text(stats.get_name());
-        joblabel.change_text(stats.get_jobname());
 
         for (auto iter : message_cooldowns)
         {
@@ -202,11 +223,77 @@ namespace jrc
 
     void UIStatusbar::update_layout_position()
     {
-        position = {
-            POSITION.x(),
-            static_cast<int16_t>(Constants::viewheight() - Constants::VIEWYOFFSET)
-        };
-        chatbar.set_position(position);
+        position = {512,
+            static_cast<int16_t>(Constants::viewheight() - Constants::VIEWYOFFSET)};
+        dimension = {Constants::viewwidth(), DIMENSION.y()};
+        int16_t dock_right = std::numeric_limits<int16_t>::min();
+        for (const auto& button : buttons)
+            dock_right = std::max(dock_right, button.second->bounds(position).r());
+        right_offset = static_cast<int16_t>(right_offset + Constants::viewwidth() - dock_right);
+        for (auto& button : buttons)
+            button.second->set_position({right_offset, 0});
+        const auto icon_anchor = buttons.at(ICON_BUTTONS.back().first)->bounds(position);
+        int16_t icon_left = static_cast<int16_t>(icon_anchor.r() -
+            static_cast<int16_t>(ICON_BUTTONS.size() + 1) * icon_anchor.width());
+        for (const auto& icon : ICON_BUTTONS)
+        {
+            if (icon.first == BT_CHARACTER) icon_left = static_cast<int16_t>(icon_left + icon_anchor.width());
+            auto& button = buttons.at(icon.first);
+            const auto bounds = button->bounds(position);
+            button->set_position({static_cast<int16_t>(right_offset + icon_left - bounds.l()),
+                static_cast<int16_t>(icon_anchor.t() - bounds.t())});
+            icon_left = static_cast<int16_t>(icon_left + icon_anchor.width());
+        }
+        const int16_t shop_left = buttons.at(BT_CASHSHOP)->bounds(position).l();
+        const int16_t available = std::max<int16_t>(0, shop_left);
+        const int16_t hp_track_min = std::max<int16_t>(137, static_cast<int16_t>(hptext.width() + 6));
+        const int16_t mp_track_min = std::max<int16_t>(137, static_cast<int16_t>(mptext.width() + 6));
+        const int16_t exp_track_min = static_cast<int16_t>(exptext.width() + 6);
+        const int16_t gauge_min = std::max<int16_t>(
+            static_cast<int16_t>(59 + hp_track_min + mp_track_min),
+            static_cast<int16_t>(28 + exp_track_min));
+        const int16_t name_left = static_cast<int16_t>(31 + leveltext.width() + 12);
+        const int16_t label_width = static_cast<int16_t>(std::max(namelabel.width(), joblabel.width()));
+        const int16_t identity_min = static_cast<int16_t>(name_left + label_width + 8);
+        const int16_t min_chat = std::min<int16_t>(200, std::max<int16_t>(140,
+            static_cast<int16_t>(available - gauge_min - identity_min)));
+        const int16_t label_space = std::max<int16_t>(0,
+            static_cast<int16_t>(available - min_chat - gauge_min - name_left - 8));
+        if (label_width > label_space)
+        {
+            namelabel.change_text(fit_label(stats.get_name(), Text::A13M, label_space));
+            joblabel.change_text(fit_label(stats.get_jobname(), Text::A11M, label_space));
+        }
+        identity_width = static_cast<int16_t>(name_left + std::max(namelabel.width(), joblabel.width()) + 8);
+        const int16_t max_chat = std::max<int16_t>(140,
+            static_cast<int16_t>(available - identity_width - gauge_min));
+        chat_width = std::min<int16_t>(502, max_chat);
+        identity_left = chat_width;
+        gauge_left = static_cast<int16_t>(identity_left + identity_width);
+        gauge_width = std::max<int16_t>(0, static_cast<int16_t>(shop_left - gauge_left));
+        const int16_t available_tracks = std::max<int16_t>(0, static_cast<int16_t>(gauge_width - 59));
+        hp_track_width = std::clamp<int16_t>(available_tracks / 2, hp_track_min,
+            std::max<int16_t>(hp_track_min, static_cast<int16_t>(available_tracks - mp_track_min)));
+        mp_track_width = std::max<int16_t>(0, static_cast<int16_t>(available_tracks - hp_track_width));
+        expbar.set_width(std::max<int16_t>(1, static_cast<int16_t>(gauge_width - 28)));
+        hpbar.set_width(hp_track_width);
+        mpbar.set_width(mp_track_width);
+        chatbar.set_width(chat_width);
+        chatbar.set_position({static_cast<int16_t>(chat_width + 10), static_cast<int16_t>(position.y() + 35)});
+    }
+
+    void UIStatusbar::update_stat_labels()
+    {
+        namelabel.change_text(stats.get_name());
+        joblabel.change_text(stats.get_jobname());
+        std::string expstring = std::to_string(100 * getexppercent());
+        exptext.change_text(std::to_string(stats.get_exp()) + "[" +
+            expstring.substr(0, expstring.find('.') + 3) + "%]");
+        hptext.change_text("[" + std::to_string(stats.get_stat(Maplestat::HP)) + "/" +
+            std::to_string(stats.get_total(Equipstat::HP)) + "]");
+        mptext.change_text("[" + std::to_string(stats.get_stat(Maplestat::MP)) + "/" +
+            std::to_string(stats.get_total(Equipstat::MP)) + "]");
+        leveltext.change_text(std::to_string(stats.get_stat(Maplestat::LEVEL)));
     }
 
     Button::State UIStatusbar::button_pressed(uint16_t id)
@@ -276,12 +363,16 @@ namespace jrc
 
     bool UIStatusbar::is_in_range(Point<int16_t> cursorpos) const
     {
-        Rectangle<int16_t> bounds(
-            position - Point<int16_t>(512, 84),
-            position - Point<int16_t>(512, 84) + dimension
-        );
+        if (chatbar.is_in_range(cursorpos))
+            return true;
 
-        if (bounds.contains(cursorpos) || chatbar.is_in_range(cursorpos))
+        if (Rectangle<int16_t>({identity_left, static_cast<int16_t>(position.y() - 33)},
+            {static_cast<int16_t>(identity_left + identity_width), static_cast<int16_t>(position.y() - 1)})
+            .contains(cursorpos))
+            return true;
+        if (Rectangle<int16_t>({gauge_left, static_cast<int16_t>(position.y() - 33)},
+            {static_cast<int16_t>(gauge_left + gauge_width), static_cast<int16_t>(position.y() - 1)})
+            .contains(cursorpos))
             return true;
 
         if (quickslot_open && quickslot_bounds().contains(cursorpos))
@@ -400,8 +491,7 @@ namespace jrc
 
     void UIStatusbar::draw_quickslot_icons() const
     {
-        const Point<int16_t> origin = position - quickslot.get_origin();
-        static const Text scroll_lock_label(Text::A11M, Text::CENTER, Text::WHITE, "ScrLk");
+        const Point<int16_t> origin = position + Point<int16_t>(right_offset, 0) - quickslot.get_origin();
         for (size_t slot = 0; slot < quickslot_icons.size(); ++slot)
         {
             Point<int16_t> slot_position = origin + Point<int16_t>(
@@ -414,23 +504,18 @@ namespace jrc
                 quickslot_icons[slot]->draw(slot_position);
             }
 
-            if (displayed_quickslots[slot] == 88)
+            if (auto label = quickslot_key_labels.find(displayed_quickslots[slot]);
+                label != quickslot_key_labels.end())
             {
-                ColorBox(28, 11, Geometry::BLACK, 0.6f).draw(slot_position);
-                scroll_lock_label.draw(slot_position + Point<int16_t>(14, 6));
-            }
-            else if (auto label = quickslot_key_labels.find(quickslot_label_key(displayed_quickslots[slot]));
-                     label != quickslot_key_labels.end())
-            {
-                ColorBox(label->second.width(), label->second.height(), Geometry::BLACK, 0.6f).draw(slot_position);
-                label->second.draw(DrawArgument(slot_position));
+                ColorBox(30, 16, Geometry::BLACK, 0.6f).draw(slot_position);
+                label->second.draw(slot_position + Point<int16_t>(15, 12 - label->second.height()));
             }
         }
     }
 
     int UIStatusbar::quickslot_by_position(Point<int16_t> cursorpos) const
     {
-        const Point<int16_t> origin = position - quickslot.get_origin();
+        const Point<int16_t> origin = position + Point<int16_t>(right_offset, 0) - quickslot.get_origin();
         for (int slot = 0; slot < 8; ++slot)
         {
             Point<int16_t> slot_position = origin + Point<int16_t>(
@@ -447,7 +532,7 @@ namespace jrc
 
     Rectangle<int16_t> UIStatusbar::quickslot_bounds() const
     {
-        const Point<int16_t> top_left = position - quickslot.get_origin();
+        const Point<int16_t> top_left = position + Point<int16_t>(right_offset, 0) - quickslot.get_origin();
         return {top_left, top_left + quickslot.get_dimensions()};
     }
 
@@ -558,7 +643,7 @@ namespace jrc
         int16_t hp = stats.get_stat(Maplestat::HP);
         int32_t maxhp = stats.get_total(Equipstat::HP);
 
-        return static_cast<float>(hp) / maxhp;
+        return maxhp > 0 ? std::clamp(static_cast<float>(hp) / maxhp, 0.0f, 1.0f) : 0.0f;
     }
 
     float UIStatusbar::getmppercent() const
@@ -566,6 +651,6 @@ namespace jrc
         int16_t mp = stats.get_stat(Maplestat::MP);
         int32_t maxmp = stats.get_total(Equipstat::MP);
 
-        return static_cast<float>(mp) / maxmp;
+        return maxmp > 0 ? std::clamp(static_cast<float>(mp) / maxmp, 0.0f, 1.0f) : 0.0f;
     }
 }

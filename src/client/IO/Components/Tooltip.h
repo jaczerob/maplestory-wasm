@@ -17,12 +17,43 @@
 //////////////////////////////////////////////////////////////////////////////
 #pragma once
 #include "../../Template/Point.h"
+#include "../../Template/Rectangle.h"
+#include "../../Constants.h"
+#include "../../Graphics/Texture.h"
 
+#include <algorithm>
 #include <cstdint>
 
 
 namespace jrc
 {
+    inline Rectangle<int16_t> tooltip_union(Rectangle<int16_t> a, Rectangle<int16_t> b)
+    {
+        return {std::min(a.l(), b.l()), std::max(a.r(), b.r()),
+            std::min(a.t(), b.t()), std::max(a.b(), b.b())};
+    }
+
+    inline Rectangle<int16_t> tooltip_texture_bounds(const Texture& texture, const DrawArgument& args)
+    {
+        return args.get_rectangle(texture.get_origin(), texture.get_dimensions());
+    }
+
+    inline Point<int16_t> tooltip_position(Point<int16_t> cursor, Rectangle<int16_t> bounds)
+    {
+        constexpr int16_t OFFSET = 16;
+        int32_t x = cursor.x() + OFFSET - bounds.l();
+        int32_t y = cursor.y() + OFFSET - bounds.t();
+        if (x + bounds.r() > Constants::viewwidth()) x = cursor.x() - OFFSET - bounds.r();
+        if (y + bounds.b() > Constants::viewheight()) y = cursor.y() - OFFSET - bounds.b();
+        const int32_t min_x = -bounds.l();
+        const int32_t min_y = -bounds.t();
+        const int32_t max_x = Constants::viewwidth() - bounds.r();
+        const int32_t max_y = Constants::viewheight() - bounds.b();
+        x = min_x <= max_x ? std::clamp(x, min_x, max_x) : min_x;
+        y = min_y <= max_y ? std::clamp(y, min_y, max_y) : min_y;
+        return {static_cast<int16_t>(x), static_cast<int16_t>(y)};
+    }
+
     /// Interface for tooltips, information windows about something
     /// the mouse cursor is pointed at.
     class Tooltip

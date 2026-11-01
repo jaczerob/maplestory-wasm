@@ -17,6 +17,8 @@
 //////////////////////////////////////////////////////////////////////////////
 #include "GraphicsGL.h"
 #include "DrawBounds.h"
+#include "FontGlyph.h"
+#include "RenderBatch.h"
 
 #include "../Configuration.h"
 #include "../Console.h"
@@ -75,18 +77,30 @@ namespace jrc
 
         GLuint fs = glCreateShader(GL_FRAGMENT_SHADER);
         const char *fs_source =
-            "precision mediump float;\n"
+            "precision highp float;\n"
             "varying vec2 texpos;"
             "varying vec4 colormod;"
             "uniform sampler2D texture;"
             "uniform vec2 atlassize;"
             "uniform int fontregion;"
+            "float font_alpha(vec2 p) {"
+            "    vec2 pixel = p - vec2(0.5);"
+            "    vec2 base = floor(pixel);"
+            "    vec2 f = fract(pixel);"
+            "    vec2 a = (base + vec2(0.5)) / atlassize;"
+            "    vec2 b = (base + vec2(1.5)) / atlassize;"
+            "    float tl = texture2D(texture, a).r;"
+            "    float tr = texture2D(texture, vec2(b.x, a.y)).r;"
+            "    float bl = texture2D(texture, vec2(a.x, b.y)).r;"
+            "    float br = texture2D(texture, b).r;"
+            "    return mix(mix(tl, tr, f.x), mix(bl, br, f.x), f.y);"
+            "}"
 
             "void main(void) {"
             "    if (texpos.y == 0.0) {"
             "        gl_FragColor = colormod;"
             "    } else if (texpos.y <= float(fontregion)) {"
-            "        gl_FragColor = vec4(1.0, 1.0, 1.0, texture2D(texture, texpos / atlassize).r) * colormod;"
+            "        gl_FragColor = vec4(1.0, 1.0, 1.0, font_alpha(texpos)) * colormod;"
             "    } else {"
             "        gl_FragColor = texture2D(texture, texpos / atlassize) * colormod;"
             "    }"
@@ -229,99 +243,70 @@ namespace jrc
 
     bool GraphicsGL::addfont(const char* name, Text::Font id, FT_UInt pixelw, FT_UInt pixelh)
     {
-        FT_Face face;
+        FT_Face face = nullptr;
         if (FT_New_Face(ftlibrary, name, 0, &face))
         {
             return false;
         }
-
-        if (FT_Set_Pixel_Sizes(face, pixelw, pixelh))
+        struct FaceGuard
         {
-            return false;
+            FT_Face face;
+            ~FaceGuard() { FT_Done_Face(face); }
+        } guard{face};
+
+        // shortcut: 4x covers the supported density and world zoom caps; raise it if either cap increases.
+        auto loaded = FontGlyph::load(face, pixelw, pixelh);
+        if (!loaded) return false;
+        const FontGlyph::Font& raster = *loaded;
+
+        int width = 0;
+        for (const FontGlyph::Glyph& glyph : raster.glyphs)
+            width += glyph.padded_width;
+        int height = raster.raster_height + 2;
+        if (width > ATLASW || height > ATLASH) return false;
+
+        int x = fontborder.x();
+        int y = fontborder.y();
+        int row_height = fontymax;
+        if (x + width > ATLASW)
+        {
+            x = 0;
+            y += row_height;
+            row_height = 0;
         }
+        row_height = std::max(row_height, height);
+        if (y + row_height > ATLASH) return false;
 
-        FT_GlyphSlot g = face->glyph;
+        fontborder.set_x(static_cast<GLshort>(x + width));
+        fontborder.set_y(static_cast<GLshort>(y));
+        fontymax = static_cast<GLshort>(row_height);
 
-        GLshort width  = 0;
-        GLshort height = 0;
-        for (uint8_t c = 32; c < 128; ++c)
+        fonts[id] = Font(static_cast<GLshort>(width), static_cast<GLshort>(raster.line_height));
+
+        GLshort ox = static_cast<GLshort>(x);
+        GLshort oy = static_cast<GLshort>(y);
+        for (size_t i = 0; i < raster.glyphs.size(); ++i)
         {
-            if (FT_Load_Char(face, c, FT_LOAD_RENDER))
-                continue;
-
-            GLshort w = static_cast<GLshort>(g->bitmap.width);
-            GLshort h = static_cast<GLshort>(g->bitmap.rows);
-
-            width += w;
-            if (h > height)
-            {
-                height = h;
-            }
-        }
-
-        if (fontborder.x() + width > ATLASW)
-        {
-            fontborder.set_x(0);
-            fontborder.set_y(fontymax);
-            fontymax = 0;
-        }
-
-        GLshort x = fontborder.x();
-        GLshort y = fontborder.y();
-
-        fontborder.shift_x(width);
-        if (height > fontymax)
-        {
-            fontymax = height;
-        }
-
-        fonts[id] = Font(width, height);
-
-        GLshort ox = x;
-        GLshort oy = y;
-        for (uint8_t c = 32; c < 128; ++c)
-        {
-            if (FT_Load_Char(face, c, FT_LOAD_RENDER))
-            {
-                continue;
-            }
-
-            GLshort ax = static_cast<GLshort>(g->advance.x >> 6);
-            GLshort ay = static_cast<GLshort>(g->advance.y >> 6);
-            GLshort l  = static_cast<GLshort>(g->bitmap_left);
-            GLshort t  = static_cast<GLshort>(g->bitmap_top);
-            GLshort w  = static_cast<GLshort>(g->bitmap.width);
-            GLshort h  = static_cast<GLshort>(g->bitmap.rows);
-
-            if (w > 0 && h > 0)
-            {
+            const FontGlyph::Glyph& glyph = raster.glyphs[i];
 #ifdef MS_PLATFORM_WASM
-                // WebGL path: expand single-channel glyph bitmap to RGBA.
-                std::vector<uint8_t> rgba_buffer(static_cast<size_t>(w) * h * 4);
-                for (int32_t i = 0; i < static_cast<int32_t>(w) * h; ++i)
-                {
-                    uint8_t val = g->bitmap.buffer[i];
-                    rgba_buffer[static_cast<size_t>(i) * 4 + 0] = val;
-                    rgba_buffer[static_cast<size_t>(i) * 4 + 1] = val;
-                    rgba_buffer[static_cast<size_t>(i) * 4 + 2] = val;
-                    rgba_buffer[static_cast<size_t>(i) * 4 + 3] = val;
-                }
-                glTexSubImage2D(
-                    GL_TEXTURE_2D, 0, ox, oy, w, h,
-                    GL_RGBA, GL_UNSIGNED_BYTE, rgba_buffer.data()
-                );
+            std::vector<uint8_t> rgba_buffer(glyph.coverage.size() * 4);
+            for (size_t p = 0; p < glyph.coverage.size(); ++p)
+                rgba_buffer[p * 4] = rgba_buffer[p * 4 + 1] =
+                    rgba_buffer[p * 4 + 2] = rgba_buffer[p * 4 + 3] = glyph.coverage[p];
+            glTexSubImage2D(GL_TEXTURE_2D, 0, ox, oy, glyph.padded_width, glyph.padded_height,
+                GL_RGBA, GL_UNSIGNED_BYTE, rgba_buffer.data());
 #else
-                glTexSubImage2D(
-                    GL_TEXTURE_2D, 0, ox, oy, w, h,
-                    GL_RED, GL_UNSIGNED_BYTE, g->bitmap.buffer
-                );
+            glTexSubImage2D(GL_TEXTURE_2D, 0, ox, oy, glyph.padded_width, glyph.padded_height,
+                GL_RED, GL_UNSIGNED_BYTE, glyph.coverage.data());
 #endif
-            }
 
-            Offset offset = Offset(ox, oy, w, h);
-            fonts[id].chars[c] = { ax, ay, w, h, l, t, offset };
+            Offset offset = Offset(ox + 1, oy + 1, glyph.width, glyph.height);
+            fonts[id].chars[i + 32] = { glyph.advance_x, glyph.advance_y,
+                static_cast<GLfloat>(glyph.width) / TextDensity::RASTER_SCALE,
+                static_cast<GLfloat>(glyph.height) / TextDensity::RASTER_SCALE,
+                glyph.left, glyph.top, offset };
 
-            ox += w;
+            ox += static_cast<GLshort>(glyph.padded_width);
         }
 
         return true;
@@ -337,8 +322,8 @@ namespace jrc
         glUniform2f(uniform_screensize, Constants::viewwidth(), Constants::viewheight());
 
         glBindBuffer(GL_ARRAY_BUFFER, vbo);
-        glVertexAttribPointer(attribute_coord, 4, GL_SHORT, GL_FALSE, sizeof(Quad::Vertex), 0);
-        glVertexAttribPointer(attribute_color, 4, GL_FLOAT, GL_FALSE, sizeof(Quad::Vertex), (const void*)8);
+        glVertexAttribPointer(attribute_coord, 4, GL_FLOAT, GL_FALSE, sizeof(Quad::Vertex), 0);
+        glVertexAttribPointer(attribute_color, 4, GL_FLOAT, GL_FALSE, sizeof(Quad::Vertex), (const void*)16);
 
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -357,14 +342,22 @@ namespace jrc
         glUniform2f(uniform_screensize, width, height);
     }
 
-    Rectangle<int16_t> GraphicsGL::screen()
+    Rectangle<int16_t> GraphicsGL::screen() const
     {
         return {
             0,
-            Constants::viewwidth(),
+            ui_projection ? Constants::viewwidth() : Constants::worldwidth(),
             -Constants::VIEWYOFFSET,
-            static_cast<int16_t>(-Constants::VIEWYOFFSET + Constants::viewheight())
+            static_cast<int16_t>(-Constants::VIEWYOFFSET +
+                (ui_projection ? Constants::viewheight() : Constants::worldheight()))
         };
+    }
+
+    void GraphicsGL::set_ui_projection(bool enabled)
+    {
+        if (enabled && !ui_projection && !locked)
+            ui_start = quads.size();
+        ui_projection = enabled;
     }
 
     void GraphicsGL::clearinternal()
@@ -572,6 +565,21 @@ namespace jrc
         offset.b = offset.t + static_cast<int16_t>(texture_height * (bottom - rect.t()) / (rect.b() - rect.t()));
         offset.t += static_cast<int16_t>(texture_height * (top - rect.t()) / (rect.b() - rect.t()));
         quads.emplace_back(rect.l(), rect.r(), top, bottom, offset, color, 0.0f);
+    }
+
+    void GraphicsGL::draw_region(const nl::bitmap& bmp, const Rectangle<int16_t>& rect,
+        const Color& color, Rectangle<int16_t> source)
+    {
+        if (locked || color.invisible() || !rect.overlaps(screen()) ||
+            source.l() < 0 || source.t() < 0 || source.r() <= source.l() || source.b() <= source.t() ||
+            source.r() > bmp.width() || source.b() > bmp.height()) return;
+        Offset offset = getoffset(bmp);
+        if (offset.r - offset.l < source.r() || offset.b - offset.t < source.b()) return;
+        offset.l += source.l();
+        offset.r = offset.l + source.width();
+        offset.t += source.t();
+        offset.b = offset.t + source.height();
+        quads.emplace_back(rect.l(), rect.r(), rect.t(), rect.b(), offset, color, 0.0f);
     }
 
     Text::Layout GraphicsGL::createlayout(const std::string& text, Text::Font id,
@@ -875,10 +883,10 @@ namespace jrc
                     const char c = text[pos];
                     const Font::Char &ch = font.chars[c];
 
-                    GLshort chx = x + ax + ch.bl;
-                    GLshort chy = y + ay - ch.bt;
-                    GLshort chw = ch.bw;
-                    GLshort chh = ch.bh;
+                    GLfloat chx = x + ax + ch.bl;
+                    GLfloat chy = y + ay - ch.bt;
+                    GLfloat chw = ch.bw;
+                    GLfloat chh = ch.bh;
 
                     if (ax == 0 && c == ' ')
                     {
@@ -892,19 +900,21 @@ namespace jrc
                         continue;
                     }
 
-                    GLshort bottom = chy + chh;
+                    GLfloat bottom = chy + chh;
                     Offset glyph = ch.offset;
                     if (vertical)
                     {
-                        GLshort top = std::max<GLshort>(chy, vertical->first());
-                        bottom = std::min<GLshort>(bottom, vertical->second());
+                        GLfloat top = std::max(chy, static_cast<GLfloat>(vertical->first()));
+                        bottom = std::min(bottom, static_cast<GLfloat>(vertical->second()));
                         if (top >= bottom)
                             continue;
-                        glyph.t += top - chy;
-                        glyph.b -= chy + chh - bottom;
+                        auto uv = TextDensity::clipped_uv(0.0f, chh, top - chy, bottom - chy);
+                        glyph.t += static_cast<GLshort>(uv.first);
+                        glyph.b = glyph.t + static_cast<GLshort>(uv.second - uv.first);
                         chy = top;
                     }
-                    DrawBounds::check({chx, static_cast<int16_t>(chx + chw), chy, bottom}, DrawBounds::Kind::TEXT);
+                    DrawBounds::check({static_cast<int16_t>(chx), static_cast<int16_t>(chx + chw),
+                        static_cast<int16_t>(chy), static_cast<int16_t>(bottom)}, DrawBounds::Kind::TEXT);
                     quads.emplace_back(chx, chx + chw, chy, bottom, glyph, abscolor, 0.0f);
                 }
             }
@@ -918,14 +928,17 @@ namespace jrc
             return;
         }
 
+        Rectangle<int16_t> rect{x, static_cast<int16_t>(x + w), y, static_cast<int16_t>(y + h)};
+        if (!rect.overlaps(screen())) return;
         if (a > 0.0f)
-            DrawBounds::check({x, static_cast<int16_t>(x + w), y, static_cast<int16_t>(y + h)}, DrawBounds::Kind::RECTANGLE);
+            DrawBounds::check(rect, DrawBounds::Kind::RECTANGLE);
         quads.emplace_back(x, x + w, y, y + h, nulloffset, Color{ r, g, b, a }, 0.0f);
     }
 
     void GraphicsGL::drawscreenfill(float r, float g, float b, float a)
     {
-        drawrectangle(0, -Constants::VIEWYOFFSET, Constants::viewwidth(), Constants::viewheight(), r, g, b, a);
+        Rectangle<int16_t> bounds = screen();
+        drawrectangle(bounds.l(), bounds.t(), bounds.width(), bounds.height(), r, g, b, a);
     }
 
     void GraphicsGL::lock()
@@ -945,43 +958,23 @@ namespace jrc
         {
             float complement = 1.0f - opacity;
             Color color{ 0.0f, 0.0f, 0.0f, complement };
-            Rectangle<int16_t> screen_rect = screen();
+            Rectangle<int16_t> screen_rect{0, Constants::worldwidth(), -Constants::VIEWYOFFSET,
+                static_cast<int16_t>(-Constants::VIEWYOFFSET + Constants::worldheight())};
             quads.emplace_back(screen_rect.l(), screen_rect.r(), screen_rect.t(), screen_rect.b(), nulloffset, color, 0.0f);
         }
 
         glClearColor(1.0, 1.0, 1.0, 1.0);
         glClear(GL_COLOR_BUFFER_BIT);
 
-        GLsizei csize = static_cast<GLsizei>(quads.size() * sizeof(Quad));
         glEnableVertexAttribArray(attribute_coord);
         glEnableVertexAttribArray(attribute_color);
         glBindBuffer(GL_ARRAY_BUFFER, vbo);
-        glBufferData(GL_ARRAY_BUFFER, csize, quads.data(), GL_STREAM_DRAW);
-        glVertexAttribPointer(attribute_coord, 4, GL_SHORT, GL_FALSE, sizeof(Quad::Vertex), 0);
-        glVertexAttribPointer(attribute_color, 4, GL_FLOAT, GL_FALSE, sizeof(Quad::Vertex), (const void*)8);
-#ifdef MS_PLATFORM_WASM
-        // Initialize indices for GL_TRIANGLES (2 triangles per quad, 6 indices per quad)
-        std::vector<GLushort> indices;
-        indices.reserve(quads.size() * 6);
-        for (size_t i = 0; i < quads.size(); ++i)
-        {
-            GLushort base = static_cast<GLushort>(i * 4);
-            indices.push_back(base + 0);
-            indices.push_back(base + 1);
-            indices.push_back(base + 2);
-            indices.push_back(base + 0);
-            indices.push_back(base + 2);
-            indices.push_back(base + 3);
-        }
-
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
-        glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(GLushort), indices.data(), GL_STREAM_DRAW);
-        glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(indices.size()), GL_UNSIGNED_SHORT, 0);
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
-#else
-        GLsizei fsize = static_cast<GLsizei>(quads.size() * Quad::LENGTH);
-        glDrawArrays(GL_QUADS, 0, fsize);
-#endif
+        RenderBatch::each(ui_start, quads.size(), coverscene, [this](RenderBatch::Batch batch) {
+            bool ui = batch.space == RenderBatch::Space::UI;
+            drawrange(batch.first, batch.count,
+                ui ? Constants::viewwidth() : Constants::worldwidth(),
+                ui ? Constants::viewheight() : Constants::worldheight());
+        });
 
         glDisableVertexAttribArray(attribute_coord);
         glDisableVertexAttribArray(attribute_color);
@@ -994,11 +987,38 @@ namespace jrc
 
     }
 
+    void GraphicsGL::drawrange(size_t first, size_t count, int16_t width, int16_t height)
+    {
+        glUseProgram(program);
+        glUniform2f(uniform_screensize, width, height);
+        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(count * sizeof(Quad)), quads.data() + first, GL_STREAM_DRAW);
+        glVertexAttribPointer(attribute_coord, 4, GL_FLOAT, GL_FALSE, sizeof(Quad::Vertex), 0);
+        glVertexAttribPointer(attribute_color, 4, GL_FLOAT, GL_FALSE, sizeof(Quad::Vertex), (const void*)16);
+#ifdef MS_PLATFORM_WASM
+        std::vector<GLushort> indices;
+        indices.reserve(count * 6);
+        for (size_t i = 0; i < count; ++i)
+        {
+            GLushort base = static_cast<GLushort>(i * 4);
+            indices.insert(indices.end(), {base, static_cast<GLushort>(base + 1), static_cast<GLushort>(base + 2),
+                base, static_cast<GLushort>(base + 2), static_cast<GLushort>(base + 3)});
+        }
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(GLushort), indices.data(), GL_STREAM_DRAW);
+        glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(indices.size()), GL_UNSIGNED_SHORT, 0);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+#else
+        glDrawArrays(GL_QUADS, 0, static_cast<GLsizei>(count * Quad::LENGTH));
+#endif
+    }
+
     void GraphicsGL::clearscene()
     {
         if (!locked)
         {
             quads.clear();
+            ui_start = 0;
+            ui_projection = false;
         }
     }
 }

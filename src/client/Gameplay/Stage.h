@@ -58,6 +58,7 @@ namespace jrc
 
         // Call 'draw()' of all objects on stage.
         void draw(float alpha) const;
+        void draw_overlay() const;
         // Calls 'update()' of all objects on stage.
         void update();
 

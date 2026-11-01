@@ -171,6 +171,7 @@ namespace jrc
 
         position = { 0, 0 };
         dimension = { 800, 600 };
+        update_screen(Constants::viewwidth(), Constants::viewheight());
         active = true;
         cloudfx = 200.0f;
     }
@@ -423,22 +424,25 @@ namespace jrc
 
     void UICharcreation::draw(float alpha) const
     {
-        for (int16_t i = 0; i < 2; i++)
+        if (sky.width() > 0 && sky.height() > 0)
         {
-            for (int16_t k = 0; k < 800; k += sky.width())
+            for (int32_t y = -100; y < Constants::viewheight(); y += sky.height())
             {
-                sky.draw(Point<int16_t>(k, (400 * i) - 100));
+                for (int32_t x = 0; x < Constants::viewwidth(); x += sky.width())
+                    sky.draw(Point<int16_t>(static_cast<int16_t>(x), static_cast<int16_t>(y)));
             }
         }
 
-        int16_t cloudx = static_cast<int16_t>(cloudfx) % 800;
-        cloud.draw(Point<int16_t>(cloudx - cloud.width(), 300));
-        cloud.draw(Point<int16_t>(cloudx, 300));
-        cloud.draw(Point<int16_t>(cloudx + cloud.width(), 300));
+        if (cloud.width() > 0)
+        {
+            int32_t cloudx = static_cast<int16_t>(cloudfx) % cloud.width();
+            for (int32_t x = cloudx - cloud.width(); x < Constants::viewwidth(); x += cloud.width())
+                cloud.draw(Point<int16_t>(static_cast<int16_t>(x), 300));
+        }
 
         if (!named)
         {
-            nameboard.draw(Point<int16_t>(455, 115 ));
+            nameboard.draw(position + Point<int16_t>(455, 115));
             namechar.draw(position);
         }
         else
@@ -451,20 +455,27 @@ namespace jrc
 
         UIElement::draw(alpha);
 
-        newchar.draw({ 360, 348 }, alpha);
+        newchar.draw(DrawArgument(position + Point<int16_t>(360, 348)), alpha);
 
         if (named)
         {
-            facename.draw(Point<int16_t>(591, 214));
-            hairname.draw(Point<int16_t>(591, 233));
-            haircname.draw(Point<int16_t>(591, 252));
-            bodyname.draw(Point<int16_t>(591, 271));
-            topname.draw(Point<int16_t>(591, 290));
-            botname.draw(Point<int16_t>(591, 309));
-            shoename.draw(Point<int16_t>(591, 328));
-            wepname.draw(Point<int16_t>(591, 347));
-            gendername.draw(Point<int16_t>(591, 366));
+            facename.draw(position + Point<int16_t>(591, 214));
+            hairname.draw(position + Point<int16_t>(591, 233));
+            haircname.draw(position + Point<int16_t>(591, 252));
+            bodyname.draw(position + Point<int16_t>(591, 271));
+            topname.draw(position + Point<int16_t>(591, 290));
+            botname.draw(position + Point<int16_t>(591, 309));
+            shoename.draw(position + Point<int16_t>(591, 328));
+            wepname.draw(position + Point<int16_t>(591, 347));
+            gendername.draw(position + Point<int16_t>(591, 366));
         }
+    }
+
+    void UICharcreation::update_screen(int16_t width, int16_t height)
+    {
+        position = { static_cast<int16_t>((width - dimension.x()) / 2),
+            static_cast<int16_t>((height - dimension.y()) / 2) };
+        namechar.update(position);
     }
 
     void UICharcreation::update()

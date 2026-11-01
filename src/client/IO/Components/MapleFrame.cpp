@@ -41,7 +41,8 @@ namespace jrc
 
     MapleFrame::MapleFrame() {}
 
-    void MapleFrame::draw(Point<int16_t> position, int16_t rwidth, int16_t rheight) const
+    template<typename F>
+    void MapleFrame::for_each_tile(Point<int16_t> position, int16_t rwidth, int16_t rheight, F&& visit) const
     {
         int16_t numhor = rwidth / xtile + 2;
         int16_t numver = rheight / ytile;
@@ -52,20 +53,52 @@ namespace jrc
         int16_t right = left + width;
         int16_t bottom = top + height;
 
-        northwest.draw({ left, top });
-        southwest.draw({ left, bottom });
+        visit(northwest, { left, top });
+        visit(southwest, { left, bottom });
         for (int16_t y = top; y < bottom; y += ytile)
         {
-            west.draw({ left, y });
-            east.draw({ right, y });
+            visit(west, { left, y });
+            visit(east, { right, y });
         }
-        center.draw({ { left, top }, { width, height } });
+        visit(center, { { left, top }, { width, height } });
         for (int16_t x = left; x < right; x += xtile)
         {
-            north.draw({ x, top });
-            south.draw({ x, bottom });
+            visit(north, { x, top });
+            visit(south, { x, bottom });
         }
-        northeast.draw({ right, top });
-        southeast.draw({ right, bottom });
+        visit(northeast, { right, top });
+        visit(southeast, { right, bottom });
+    }
+
+    void MapleFrame::draw(Point<int16_t> position, int16_t rwidth, int16_t rheight) const
+    {
+        for_each_tile(position, rwidth, rheight, [](const Texture& texture, const DrawArgument& args)
+        {
+            texture.draw(args);
+        });
+    }
+
+    Rectangle<int16_t> MapleFrame::bounds(Point<int16_t> position, int16_t rwidth, int16_t rheight) const
+    {
+        Rectangle<int16_t> result;
+        bool found = false;
+        auto include = [&](const Texture& texture, const DrawArgument& args)
+        {
+            if (!texture.is_valid()) return;
+            const auto rect = args.get_rectangle(texture.get_origin(), texture.get_dimensions());
+            if (!found)
+            {
+                result = rect;
+                found = true;
+            }
+            else
+            {
+                result = {std::min(result.l(), rect.l()), std::max(result.r(), rect.r()),
+                    std::min(result.t(), rect.t()), std::max(result.b(), rect.b())};
+            }
+        };
+
+        for_each_tile(position, rwidth, rheight, include);
+        return found ? result : Rectangle<int16_t>(position, position);
     }
 }

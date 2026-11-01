@@ -68,6 +68,21 @@ namespace jrc
         if (itemid == 0)
             return;
 
+        auto bounds = tooltip_texture_bounds(top, {});
+        bounds = tooltip_union(bounds, tooltip_texture_bounds(mid, {{0, 13}, {0, filllength}}));
+        bounds = tooltip_union(bounds, tooltip_texture_bounds(bot, {0, filllength + 13}));
+        bounds = tooltip_union(bounds, Rectangle<int16_t>(130 - name.width() / 2,
+            130 + name.width() / 2, 3, 3 + name.height()));
+        Point<int16_t> icon_pos(0, 4 + name.height());
+        bounds = tooltip_union(bounds, tooltip_texture_bounds(base, icon_pos + Point<int16_t>(10, 10)));
+        bounds = tooltip_union(bounds, tooltip_texture_bounds(shade, icon_pos + Point<int16_t>(10, 10)));
+        bounds = tooltip_union(bounds, tooltip_texture_bounds(itemicon,
+            DrawArgument(icon_pos + Point<int16_t>(20, 82), 2.0f, 2.0f)));
+        bounds = tooltip_union(bounds, tooltip_texture_bounds(cover, icon_pos + Point<int16_t>(10, 10)));
+        bounds = tooltip_union(bounds, Rectangle<int16_t>(100, 100 + desc.width(),
+            icon_pos.y() + 6, icon_pos.y() + 6 + desc.height()));
+        pos = tooltip_position(pos, bounds);
+
         top.draw(pos);
         mid.draw({ pos + Point<int16_t>(0, 13), Point<int16_t>(0, filllength) });
         bot.draw(pos + Point<int16_t>(0, filllength + 13));

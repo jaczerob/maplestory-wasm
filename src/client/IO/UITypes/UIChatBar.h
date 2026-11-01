@@ -71,6 +71,8 @@ namespace jrc
         void draw(float inter) const override;
         void update() override;
         void set_position(Point<int16_t> pos);
+        // Width includes the panel and is anchored ten pixels left of position.x().
+        void set_width(int16_t width);
 
         bool is_in_range(Point<int16_t> cursorpos) const override;
         bool remove_cursor(bool clicked, Point<int16_t> cursorpos) override;
@@ -103,13 +105,12 @@ namespace jrc
         void send_targeted_message(const std::string& target, const std::string& message);
         void send_party_message(const std::string& message);
         int16_t getchattop() const;
+        int16_t getchatleft() const;
 
         enum Buttons : uint16_t
         {
             BT_OPENCHAT,
             BT_CLOSECHAT,
-            BT_SCROLLUP,
-            BT_SCROLLDOWN,
             BT_CHATTARGETS
         };
 
@@ -117,6 +118,8 @@ namespace jrc
         static constexpr int16_t CHATROWHEIGHT = 16;
         static constexpr int16_t MAXCHATROWS = 16;
         static constexpr int16_t MINCHATROWS = 1;
+        static constexpr int16_t DEFAULT_CHAT_WIDTH = 502;
+        static constexpr int16_t MIN_CHAT_WIDTH = 108;
 
         Textfield chatfield;
         Texture chatspace[2];
@@ -138,7 +141,9 @@ namespace jrc
         size_t lastpos;
 
         std::unordered_map<int16_t, Text> rowtexts;
+        std::unordered_map<int16_t, Text::Color> rowcolors;
         ColorBox chatbox;
+        int16_t chat_width = 0;
         int16_t chatrows;
         int16_t rowpos;
         int16_t rowmax;

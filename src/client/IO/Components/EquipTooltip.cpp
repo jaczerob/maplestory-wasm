@@ -315,6 +315,62 @@ namespace jrc
         if (invpos == 0)
             return;
 
+        auto bounds = tooltip_texture_bounds(top, {});
+        bounds = tooltip_union(bounds, tooltip_texture_bounds(mid, {{0, 13}, {0, height}}));
+        bounds = tooltip_union(bounds, tooltip_texture_bounds(bot, {0, height + 13}));
+        auto include_text = [&](int16_t text_width, int16_t text_height, Point<int16_t> at, bool centered = false)
+        {
+            const int16_t left = centered ? at.x() - text_width / 2 : at.x();
+            bounds = tooltip_union(bounds, Rectangle<int16_t>(left, left + text_width,
+                at.y(), at.y() + text_height));
+        };
+        const int16_t content_y = prank == Equip::POT_NONE ? 26 : 42;
+        include_text(name.width(), name.height(), {130, 3}, true);
+        if (prank != Equip::POT_NONE) include_text(potflag.width(), potflag.height(), {130, 20}, true);
+        bounds = tooltip_union(bounds, tooltip_texture_bounds(line, {0, content_y}));
+        bounds = tooltip_union(bounds, tooltip_texture_bounds(base, {10, content_y + 10}));
+        bounds = tooltip_union(bounds, tooltip_texture_bounds(shade, {10, content_y + 10}));
+        bounds = tooltip_union(bounds, tooltip_texture_bounds(itemicon,
+            DrawArgument({20, static_cast<int16_t>(content_y + 82)}, 2.0f, 2.0f)));
+        bounds = tooltip_union(bounds, tooltip_texture_bounds(potential[prank], {10, content_y + 10}));
+        bounds = tooltip_union(bounds, tooltip_texture_bounds(cover, {10, content_y + 10}));
+        for (Maplestat::Id ms : requirements)
+        {
+            Point<int16_t> reqpos = Point<int16_t>(0, content_y + 12) + reqstatpositions[ms];
+            bounds = tooltip_union(bounds, tooltip_texture_bounds(reqstattextures[ms][canequip[ms]], reqpos));
+            int16_t reqwidth = 0;
+            for (char c : reqstatstrings[ms]) reqwidth += reqset[canequip[ms]].getw(c);
+            include_text(reqwidth, 12, reqpos + Point<int16_t>(54, 0));
+        }
+        Point<int16_t> jobpos(8, content_y + 100);
+        bounds = tooltip_union(bounds, tooltip_texture_bounds(jobsback, jobpos));
+        for (uint8_t job : okjobs)
+            bounds = tooltip_union(bounds, tooltip_texture_bounds(jobs[canequip[Maplestat::JOB]].at(job), jobpos));
+        include_text(category.width(), category.height(), {10, static_cast<int16_t>(content_y + 132)});
+        int16_t label_y = content_y + 150;
+        if (is_weapon)
+        {
+            include_text(wepspeed.width(), wepspeed.height(), {10, label_y});
+            label_y += 18;
+        }
+        for (const Text& label : statlabels.values())
+        {
+            if (!label.empty())
+            {
+                include_text(label.width(), label.height(), {10, label_y});
+                label_y += 18;
+            }
+        }
+        if (hasslots)
+        {
+            include_text(slots.width(), slots.height(), {10, label_y});
+            include_text(hammers.width(), hammers.height(), {10, static_cast<int16_t>(label_y + 18)});
+            label_y += 36;
+        }
+        if (hasdesc)
+            include_text(desc.width(), desc.height(), {10, static_cast<int16_t>(label_y + 6)});
+        pos = tooltip_position(pos, bounds);
+
         top.draw({ pos });
         mid.draw({ pos + Point<int16_t>(0, 13), Point<int16_t>(0, height) });
         bot.draw({ pos + Point<int16_t>(0, height + 13) });

@@ -106,6 +106,12 @@ client_test(job_requirements_test unit)
 client_test(npc_menu_test unit)
 client_test(recovery_packet_test unit)
 client_test(facing_protocol_test unit)
+client_test(viewport_test unit)
+client_test(input_queue_test unit)
+client_test(render_spaces_test unit)
+client_test(text_density_test unit)
+client_test(camera_test unit)
+target_sources(camera_test PRIVATE "${CLIENT}/Gameplay/Camera.cpp")
 
 add_library(test_nx STATIC
     "${REPO_DIR}/src/nlnx/nx.cpp" "${REPO_DIR}/src/nlnx/node.cpp"
@@ -131,6 +137,9 @@ if(TEST_ASSETS)
     find_package(Freetype REQUIRED)
     add_library(test_graphics_headers INTERFACE)
     target_link_libraries(test_graphics_headers INTERFACE Freetype::Freetype)
+    client_test(font_glyph_test assets test_graphics_headers)
+    target_sources(font_glyph_test PRIVATE "${CLIENT}/IO/Keyboard.cpp")
+    target_compile_definitions(font_glyph_test PRIVATE TEST_FONT_PATH="${CLIENT}/fonts/Arial/Arial.ttf")
     # The WASM GLEW shim needs native GL declarations when capturing draw calls.
     if(APPLE)
         target_compile_options(test_graphics_headers INTERFACE -include OpenGL/gl3.h)
@@ -230,4 +239,33 @@ if(TEST_ASSETS)
     client_test(npc_chat_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(npc_chat_test PRIVATE "${CLIENT}/IO/UITypes/UINpcTalk.cpp"
         "${CLIENT}/Gameplay/MapleMap/MapNpcs.cpp" "${CLIENT}/Gameplay/MapleMap/MapObjects.cpp")
+    client_test(login_layout_test assets test_texture_capture test_asset_client test_asset_support)
+    target_sources(login_layout_test PRIVATE
+        "${CLIENT}/Configuration.cpp" "${CLIENT}/Graphics/Geometry.cpp"
+        "${CLIENT}/IO/Components/Textfield.cpp"
+        "${CLIENT}/IO/UITypes/UILogin.cpp" "${CLIENT}/IO/UITypes/UILoginWait.cpp"
+        "${CLIENT}/IO/UITypes/UILoginNotice.cpp" "${CLIENT}/IO/UITypes/UISoftKey.cpp"
+        "${CLIENT}/IO/UITypes/UIWorldSelect.cpp")
+    client_test(edge_hud_test assets test_texture_capture test_asset_client test_asset_support)
+    target_sources(edge_hud_test PRIVATE
+        "${CLIENT}/IO/UITypes/UIChatBar.cpp" "${CLIENT}/IO/UITypes/UIBuffList.cpp"
+        "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/Components/IconCover.cpp"
+        "${CLIENT}/Data/SkillData.cpp")
+    client_test(tooltip_layout_test assets test_texture_capture test_asset_client test_asset_support)
+    target_sources(tooltip_layout_test PRIVATE
+        "${CLIENT}/IO/Components/TextTooltip.cpp" "${CLIENT}/IO/Components/MapTooltip.cpp"
+        "${CLIENT}/IO/Components/ItemTooltip.cpp"
+        "${CLIENT}/IO/Components/SkillTooltip.cpp" "${CLIENT}/IO/Components/MapleFrame.cpp"
+        "${CLIENT}/Graphics/Geometry.cpp" "${CLIENT}/Data/SkillData.cpp")
+    client_test(shop_layout_test assets test_texture_capture test_asset_client test_asset_support)
+    target_sources(shop_layout_test PRIVATE
+        "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Textfield.cpp"
+        "${CLIENT}/Graphics/Geometry.cpp" "${CLIENT}/IO/UITypes/UICashShopDialog.cpp")
+    client_test(character_layout_test assets test_texture_capture test_asset_client test_asset_support)
+    target_sources(character_layout_test PRIVATE
+        "${CLIENT}/Configuration.cpp" "${CLIENT}/Graphics/Geometry.cpp"
+        "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Nametag.cpp"
+        "${CLIENT}/IO/Components/Textfield.cpp"
+        "${CLIENT}/IO/UITypes/UICharSelect.cpp" "${CLIENT}/IO/UITypes/UICharCreation.cpp"
+        "${CLIENT}/IO/UITypes/UISoftKey.cpp" "${CLIENT}/IO/UITypes/UILoginNotice.cpp")
 endif()

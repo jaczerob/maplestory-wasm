@@ -96,6 +96,53 @@ namespace jrc
         return key < std::size(Keytable) && Keytable[key] != 0;
     }
 
+    std::string Keyboard::display_name(uint8_t key)
+    {
+        switch (key)
+        {
+        case 85: key = 29; break;
+        case 86: key = 42; break;
+        case 87: key = 56; break;
+        default: break;
+        }
+        if (!is_bindable_key(key)) return {};
+
+        const int32_t code = Keytable[key];
+        if (code >= GLFW_KEY_0 && code <= GLFW_KEY_9) return std::string(1, static_cast<char>(code));
+        if (code >= GLFW_KEY_A && code <= GLFW_KEY_Z) return std::string(1, static_cast<char>(code));
+        if (code >= GLFW_KEY_F1 && code <= GLFW_KEY_F12) return "F" + std::to_string(code - GLFW_KEY_F1 + 1);
+
+        switch (code)
+        {
+        case GLFW_KEY_MINUS: return "-";
+        case GLFW_KEY_EQUAL: return "=";
+        case GLFW_KEY_LEFT_BRACKET: return "[";
+        case GLFW_KEY_RIGHT_BRACKET: return "]";
+        case GLFW_KEY_SEMICOLON: return ";";
+        case GLFW_KEY_APOSTROPHE: return "'";
+        case GLFW_KEY_GRAVE_ACCENT: return "`";
+        case GLFW_KEY_BACKSLASH: return "\\";
+        case GLFW_KEY_COMMA: return ",";
+        case GLFW_KEY_PERIOD: return ".";
+        case GLFW_KEY_LEFT_CONTROL:
+        case GLFW_KEY_RIGHT_CONTROL: return "Ctrl";
+        case GLFW_KEY_LEFT_SHIFT:
+        case GLFW_KEY_RIGHT_SHIFT: return "Shift";
+        case GLFW_KEY_LEFT_ALT:
+        case GLFW_KEY_RIGHT_ALT: return "Alt";
+        case GLFW_KEY_SPACE: return "Spc";
+        case GLFW_KEY_HOME: return "Home";
+        case GLFW_KEY_PAGE_UP: return "PgUp";
+        case GLFW_KEY_END: return "End";
+        case GLFW_KEY_PAGE_DOWN: return "PgDn";
+        case GLFW_KEY_INSERT: return "Ins";
+        case GLFW_KEY_DELETE: return "Del";
+        case GLFW_KEY_ESCAPE: return "Esc";
+        case GLFW_KEY_SCROLL_LOCK: return "ScrLk";
+        default: return {};
+        }
+    }
+
     void Keyboard::assign(uint8_t key, uint8_t tid, int32_t action)
     {
         if (!is_bindable_key(key))

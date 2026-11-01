@@ -14,6 +14,8 @@ namespace test_support
         float opacity = 1.0f;
         int source_top = 0;
         int source_bottom = 0;
+        int source_left = 0;
+        int source_right = 0;
     };
     inline std::vector<Draw> draws;
 

@@ -17,6 +17,8 @@
 //////////////////////////////////////////////////////////////////////////////
 #include "MapleButton.h"
 
+#include <algorithm>
+
 namespace jrc
 {
     MapleButton::MapleButton(nl::node src, Point<int16_t> pos)
@@ -36,6 +38,12 @@ namespace jrc
     MapleButton::MapleButton(nl::node src)
         : MapleButton(src, Point<int16_t>()) {}
 
+    MapleButton::MapleButton(nl::node src, Point<int16_t> pos, Point<int16_t> target_size)
+        : MapleButton(src, pos)
+    {
+        size = {std::max<int16_t>(0, target_size.x()), std::max<int16_t>(0, target_size.y())};
+    }
+
     void MapleButton::draw(Point<int16_t> parentpos) const
     {
         if (active)
@@ -44,7 +52,7 @@ namespace jrc
             // "teleporting" when state textures have different origins.
             Point<int16_t> normal_origin = textures[NORMAL].get_origin();
             Point<int16_t> state_origin = textures[state].get_origin();
-            textures[state].draw(position + parentpos + state_origin - normal_origin);
+            textures[state].draw({position + parentpos + state_origin - normal_origin, size});
         }
     }
 
@@ -53,7 +61,9 @@ namespace jrc
         // Keep hit-testing stable across states to prevent hover/click flicker
         // when state textures differ in origin/dimensions.
         auto lt = parentpos + position - textures[NORMAL].get_origin();
-        auto rb = lt + textures[NORMAL].get_dimensions();
+        const auto native_size = textures[NORMAL].get_dimensions();
+        auto rb = lt + Point<int16_t>(size.x() ? size.x() : native_size.x(),
+                                     size.y() ? size.y() : native_size.y());
         return Rectangle<int16_t>(lt, rb);
     }
 }

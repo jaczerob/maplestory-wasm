@@ -40,7 +40,12 @@ namespace jrc
 
         height = question.height();
         dimension = Point<int16_t>(top.width(), top.height() + height + bottom.height());
-        position = Point<int16_t>(400 - dimension.x() / 2, 240 - dimension.y() / 2);
+        center_on_screen();
+    }
+
+    void UINotice::update_screen(int16_t, int16_t)
+    {
+        center_on_screen();
     }
 
     void UINotice::draw(bool textfield) const

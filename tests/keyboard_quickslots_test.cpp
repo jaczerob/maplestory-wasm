@@ -44,3 +44,27 @@ TEST_CASE("GLFW key lookup excludes unsupported and empty table entries")
     CHECK_FALSE(jrc::Keyboard::is_bindable_key(14));
     CHECK_FALSE(jrc::Keyboard::is_bindable_key(255));
 }
+
+TEST_CASE("Maple key display names cover supported keys and reject unsupported codes")
+{
+    CHECK(jrc::Keyboard::display_name(30) == "A");
+    CHECK(jrc::Keyboard::display_name(2) == "1");
+    CHECK(jrc::Keyboard::display_name(59) == "F1");
+    CHECK(jrc::Keyboard::display_name(73) == "PgUp");
+    CHECK(jrc::Keyboard::display_name(29) == "Ctrl");
+    CHECK(jrc::Keyboard::display_name(85) == "Ctrl");
+    CHECK(jrc::Keyboard::display_name(86) == "Shift");
+    CHECK(jrc::Keyboard::display_name(87) == "Alt");
+    CHECK(jrc::Keyboard::display_name(88) == "ScrLk");
+    CHECK(jrc::Keyboard::display_name(0).empty());
+    CHECK(jrc::Keyboard::display_name(14).empty());
+    CHECK(jrc::Keyboard::display_name(255).empty());
+    for (int key = 1; key < 256; ++key)
+    {
+        const auto name = jrc::Keyboard::display_name(static_cast<uint8_t>(key));
+        if (jrc::Keyboard::is_bindable_key(static_cast<uint8_t>(key)))
+            CHECK_FALSE(name.empty());
+        else
+            CHECK(name.empty());
+    }
+}

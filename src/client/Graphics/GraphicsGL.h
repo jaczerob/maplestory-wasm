@@ -18,6 +18,7 @@
 #pragma once
 #include "DrawArgument.h"
 #include "Text.h"
+#include "TextDensity.h"
 
 #include "../Constants.h"
 #include "../Error.h"
@@ -49,6 +50,8 @@ namespace jrc
         void reinit();
         // Update runtime viewport-dependent uniforms and clipping.
         void set_screensize(int16_t width, int16_t height);
+        // Select the coordinate space for queued draws.
+        void set_ui_projection(bool enabled);
 
         // Clear all bitmaps if most of the space is used up.
         void clear();
@@ -61,6 +64,8 @@ namespace jrc
         // Clip an axis-aligned image, preserving its texture coordinates.
         void draw_clipped(const nl::bitmap& bmp, const Rectangle<int16_t>& rect,
             const Color& color, Range<int16_t> vertical);
+        void draw_region(const nl::bitmap& bmp, const Rectangle<int16_t>& rect,
+            const Color& color, Rectangle<int16_t> source);
 
         // Create a layout for the text with the parameters specified.
         Text::Layout createlayout(const std::string& text, Text::Font font,
@@ -86,6 +91,7 @@ namespace jrc
 
     private:
         void clearinternal();
+        void drawrange(size_t first, size_t count, int16_t width, int16_t height);
         bool addfont(const char* name, Text::Font id, FT_UInt width, FT_UInt height);
 
         struct Offset
@@ -152,10 +158,10 @@ namespace jrc
         {
             struct Vertex
             {
-                GLshort x;
-                GLshort y;
-                GLshort s;
-                GLshort t;
+                GLfloat x;
+                GLfloat y;
+                GLfloat s;
+                GLfloat t;
 
                 Color c;
             };
@@ -163,7 +169,7 @@ namespace jrc
             static const size_t LENGTH = 4;
             Vertex vertices[LENGTH];
 
-            Quad(GLshort l, GLshort r, GLshort t, GLshort b, const Offset& o,
+            Quad(GLfloat l, GLfloat r, GLfloat t, GLfloat b, const Offset& o,
                 const Color& color, GLfloat rot) {
 
                 vertices[0] = { l, t, o.l, o.t, color };
@@ -175,17 +181,17 @@ namespace jrc
                 {
                     float cos = std::cos(rot);
                     float sin = std::sin(rot);
-                    GLshort cx = (l + r) / 2;
-                    GLshort cy = (t + b) / 2;
+                    GLfloat cx = (l + r) / 2;
+                    GLfloat cy = (t + b) / 2;
 
                     for (int i = 0; i < 4; i++)
                     {
-                        GLshort vx = vertices[i].x - cx;
-                        GLshort vy = vertices[i].y - cy;
+                        GLfloat vx = vertices[i].x - cx;
+                        GLfloat vy = vertices[i].y - cy;
                         GLfloat rx = std::roundf(vx * cos - vy * sin);
                         GLfloat ry = std::roundf(vx * sin + vy * cos);
-                        vertices[i].x = static_cast<GLshort>(rx + cx);
-                        vertices[i].y = static_cast<GLshort>(ry + cy);
+                        vertices[i].x = rx + cx;
+                        vertices[i].y = ry + cy;
                     }
                 }
             }
@@ -197,10 +203,10 @@ namespace jrc
             {
                 GLshort ax;
                 GLshort ay;
-                GLshort bw;
-                GLshort bh;
-                GLshort bl;
-                GLshort bt;
+                GLfloat bw;
+                GLfloat bh;
+                GLfloat bl;
+                GLfloat bt;
                 Offset offset;
             };
 
@@ -256,13 +262,15 @@ namespace jrc
             int16_t endy;
         };
 
-        static Rectangle<int16_t> screen();
+        Rectangle<int16_t> screen() const;
 
         static const GLshort ATLASW = 8192;
         static const GLshort ATLASH = 8192;
         static const GLshort MINLOSIZE = 32;
 
         bool locked;
+        bool ui_projection = false;
+        size_t ui_start = 0;
 
         std::vector<Quad> quads;
         GLuint vbo;

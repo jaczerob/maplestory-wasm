@@ -35,8 +35,8 @@ namespace jrc
 
         buttons[BT_OK] = std::make_unique<MapleButton>(notice["BtYes"], Point<int16_t>(100, 100));
 
-        position = { 292, 200 };
         dimension = { 362, 219 };
+        center_on_screen();
         active = true;
     }
 
@@ -46,6 +46,11 @@ namespace jrc
         text.draw(position, alpha);
 
         UIElement::draw(alpha);
+    }
+
+    void UILoginNotice::update_screen(int16_t, int16_t)
+    {
+        center_on_screen();
     }
 
     Button::State UILoginNotice::button_pressed(uint16_t)

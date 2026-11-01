@@ -63,13 +63,14 @@ namespace jrc
         for (auto iter : elements)
         {
             UIElement* element = iter.second.get();
-            if (element && element->is_active())
+            if (element)
             {
                 if (screen_changed)
                 {
                     element->update_screen(new_width, new_height);
                 }
-                element->update();
+                if (element->is_active())
+                    element->update();
             }
         }
     }

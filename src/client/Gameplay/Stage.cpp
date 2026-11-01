@@ -17,6 +17,8 @@
 //////////////////////////////////////////////////////////////////////////////
 #include "Stage.h"
 
+#include "../Constants.h"
+
 #include "../Audio/Audio.h"
 #include "../IO/KeyAction.h"
 #include "../IO/Messages.h"
@@ -125,8 +127,8 @@ namespace jrc
         Point<int16_t> startpos   = physics.get_y_below(spawnpoint);
 
         player.respawn(startpos, mapinfo.is_underwater());
-        camera.set_position(startpos);
         camera.set_view(mapinfo.get_walls(), mapinfo.get_borders());
+        camera.set_position(startpos);
     }
 
     void Stage::draw(float alpha) const
@@ -155,7 +157,12 @@ namespace jrc
         combat.draw(viewx, viewy, alpha);
         portals.draw(viewpos, alpha);
         backgrounds.drawforegrounds(viewx, viewy, alpha);
-        effect.draw();
+    }
+
+    void Stage::draw_overlay() const
+    {
+        if (state == ACTIVE)
+            effect.draw();
     }
 
     void Stage::update()
@@ -471,7 +478,8 @@ namespace jrc
 
     Cursor::State Stage::send_cursor(bool pressed, Point<int16_t> position)
     {
-        return npcs.send_cursor(pressed, position, camera.position());
+        auto world_position = Constants::world_pointer(position.x(), position.y());
+        return npcs.send_cursor(pressed, {world_position.first, world_position.second}, camera.position());
     }
 
     bool Stage::toggle_autobattle()

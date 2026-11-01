@@ -88,10 +88,20 @@ namespace jrc
         position_changed();
     }
 
+    void UIWindow::center_on_screen()
+    {
+        set_default_position({
+            static_cast<int16_t>(Constants::viewwidth() / 2 - dimension.x() / 2),
+            static_cast<int16_t>(Constants::viewheight() / 2 - dimension.y() / 2)
+        });
+    }
+
     void UIWindow::restore_position(Point<int16_t> saved_position)
     {
         position = saved_position;
         manually_positioned = true;
+        keep_on_screen();
+        position_changed();
     }
 
     void UIWindow::keep_on_screen()

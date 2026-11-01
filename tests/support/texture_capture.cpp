@@ -1,6 +1,8 @@
 #include "render_capture.h"
 #include "client/Graphics/Texture.h"
 
+#include <limits>
+
 namespace jrc
 {
     // These composition tests observe draw placement without a graphics atlas.
@@ -32,6 +34,23 @@ namespace jrc
         if (bitmap.id() && top < bottom)
             test_support::draws.push_back({bitmap, {rect.l(), rect.r(), top, bottom}, args.get_color().a(),
                 bitmap.height() * (top - rect.t()) / rect.height(), bitmap.height() * (bottom - rect.t()) / rect.height()});
+    }
+    void Texture::draw_region(const DrawArgument& args, Rectangle<int16_t> source) const
+    {
+        const int32_t left = source.l(), right = source.r();
+        const int32_t top = source.t(), bottom = source.b();
+        if (!bitmap.id() || left < 0 || top < 0 || right <= left || bottom <= top ||
+            right > bitmap.width() || bottom > bitmap.height()) return;
+        const int32_t origin_x = static_cast<int32_t>(origin.x()) - left;
+        const int32_t origin_y = static_cast<int32_t>(origin.y()) - top;
+        if (origin_x < std::numeric_limits<int16_t>::min() || origin_x > std::numeric_limits<int16_t>::max() ||
+            origin_y < std::numeric_limits<int16_t>::min() || origin_y > std::numeric_limits<int16_t>::max())
+            return;
+        const Point<int16_t> region_origin{static_cast<int16_t>(origin_x), static_cast<int16_t>(origin_y)};
+        const Point<int16_t> region_size{static_cast<int16_t>(right - left),
+            static_cast<int16_t>(bottom - top)};
+        test_support::draws.push_back({bitmap, args.get_rectangle(region_origin, region_size), args.get_color().a(),
+            source.t(), source.b(), source.l(), source.r()});
     }
     bool Texture::is_valid() const { return bitmap.id() > 0; }
     int16_t Texture::width() const { return dimensions.x(); }

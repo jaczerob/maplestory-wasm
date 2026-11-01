@@ -26,59 +26,82 @@ namespace jrc
     {
         x.set(0.0);
         y.set(0.0);
+        last_width = Constants::worldwidth();
+        last_height = Constants::worldheight();
     }
 
     void Camera::update(Point<int16_t> position)
     {
-        int16_t view_width = Constants::viewwidth();
-        int16_t view_height = Constants::viewheight();
+        int16_t view_width = Constants::worldwidth();
+        int16_t view_height = Constants::worldheight();
+        bool resized = view_width != last_width || view_height != last_height;
+        last_width = view_width;
+        last_height = view_height;
+
+        double old_x = x.get();
+        double old_y = y.get();
 
         double next_x = x.get();
         double hdelta = view_width / 2 - position.x() - next_x;
         if (std::abs(hdelta) >= 5.0)
         {
-            next_x += hdelta * (12.0 / view_width);
+            next_x += hdelta * (12.0 / Constants::VIEWWIDTH);
         }
 
         double next_y = y.get();
         double vdelta = view_height / 2 - position.y() - next_y;
         if (std::abs(vdelta) >= 5.0)
         {
-            next_y += vdelta * (12.0 / view_height);
+            next_y += vdelta * (12.0 / Constants::VIEWHEIGHT);
         }
 
-        if (next_x > hbounds.first() || hbounds.length() < view_width)
+        Point<double> previous(old_x, old_y);
+        Point<double> next = bounded({next_x, next_y});
+        if (resized || bounded(previous) != previous)
         {
-            next_x = hbounds.first();
+            x.set(next.x());
+            y.set(next.y());
         }
-        else if (next_x < hbounds.second() + view_width)
+        else
         {
-            next_x = hbounds.second() + view_width;
+            x = next.x();
+            y = next.y();
         }
-
-        if (next_y > vbounds.first() || vbounds.length() < view_height)
-        {
-            next_y = vbounds.first();
-        }
-        else if (next_y < vbounds.second() + view_height)
-        {
-            next_y = vbounds.second() + view_height;
-        }
-
-        x = next_x;
-        y = next_y;
     }
 
     void Camera::set_position(Point<int16_t> position)
     {
-        x.set(Constants::viewwidth() / 2 - position.x());
-        y.set(Constants::viewheight() / 2 - position.y());
+        x.set(Constants::worldwidth() / 2 - position.x());
+        y.set(Constants::worldheight() / 2 - position.y());
+        clamp();
     }
 
     void Camera::set_view(Range<int16_t> mapwalls, Range<int16_t> mapborders)
     {
         hbounds = -mapwalls;
         vbounds = -mapborders;
+        clamp();
+    }
+
+    Point<double> Camera::bounded(Point<double> position) const
+    {
+        auto bound = [](double value, const Range<int16_t>& bounds, int16_t extent) {
+            double low = bounds.second() + extent;
+            double high = bounds.first();
+            if (high < low) return (low + high) / 2;
+            return std::clamp(value, low, high);
+        };
+        return {
+            bound(position.x(), hbounds, Constants::worldwidth()),
+            bound(position.y(), vbounds, Constants::worldheight())
+        };
+    }
+
+    void Camera::clamp()
+    {
+        Point<double> next = bounded({x.get(), y.get()});
+        x.set(next.x());
+        y.set(next.y());
     }
 
     Point<int16_t> Camera::position() const

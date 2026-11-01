@@ -435,9 +435,7 @@ namespace jrc
     MapEffect::MapEffect(const std::string& path)
         : finished(false),
           scene_mode(false),
-          elapsed_ms(0),
-          position(Constants::viewwidth() / 2, 250),
-          scene_origin(Constants::viewwidth() / 2, Constants::viewheight() / 2)
+          elapsed_ms(0)
     {
         nl::node effect_node = resolve_effect_node(path);
         if (!effect_node)
@@ -510,8 +508,7 @@ namespace jrc
     MapEffect::MapEffect()
         : finished(true),
           scene_mode(false),
-          elapsed_ms(0),
-          scene_origin(Constants::viewwidth() / 2, Constants::viewheight() / 2)
+          elapsed_ms(0)
     {}
 
     void MapEffect::draw_scene() const
@@ -545,7 +542,10 @@ namespace jrc
                 offset = Point<int16_t>(x, y);
             }
 
-            visual.animation.draw(DrawArgument(scene_origin + offset), 1.0f);
+            visual.animation.draw(
+                DrawArgument(Point<int16_t>(Constants::viewwidth() / 2, Constants::viewheight() / 2) + offset),
+                1.0f
+            );
         }
     }
 
@@ -562,7 +562,7 @@ namespace jrc
             return;
         }
 
-        effect.draw(DrawArgument(position), 1.0f);
+        effect.draw(DrawArgument(Point<int16_t>(Constants::viewwidth() / 2, 250)), 1.0f);
     }
 
     void MapEffect::update_scene()

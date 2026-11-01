@@ -32,8 +32,8 @@ namespace jrc
         background = src["backgrnd"];
         circle     = { src["circle"], { 125, 72 } };
 
-        position  = { 292, 200 };
         dimension = { 282, 144 };
+        center_on_screen();
         active    = true;
     }
 
@@ -46,5 +46,10 @@ namespace jrc
     void UILoginwait::update()
     {
         circle.update();
+    }
+
+    void UILoginwait::update_screen(int16_t, int16_t)
+    {
+        center_on_screen();
     }
 }

@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <string>
 
 namespace jrc
 {
@@ -57,6 +58,7 @@ namespace jrc
         Keyboard();
 
         static bool is_bindable_key(uint8_t key);
+        static std::string display_name(uint8_t key);
         void assign(uint8_t key, uint8_t type, int32_t action);
         void remove(uint8_t key);
         std::map<int32_t, Mapping> get_maplekeys() const;

@@ -93,6 +93,11 @@ namespace jrc
             field->update(position);
     }
 
+    void UICashShopDialog::update_screen(int16_t, int16_t)
+    {
+        center_on_screen();
+    }
+
     UIElement::CursorResult UICashShopDialog::send_window_cursor(bool down, Point<int16_t> pos)
     {
         for (auto& field : fields)

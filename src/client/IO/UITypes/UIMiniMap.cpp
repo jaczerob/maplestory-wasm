@@ -676,6 +676,7 @@ namespace jrc
         if (type == MIN)
         {
             dimension = min_dimensions;
+            keep_on_screen();
             return;
         }
 
@@ -687,6 +688,8 @@ namespace jrc
             dimension += list_npc_dimensions;
             dimension.set_y(std::max<int16_t>(base.y(), list_npc_dimensions.y()));
         }
+
+        keep_on_screen();
     }
 
     void UIMiniMap::update_npclist()

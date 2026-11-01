@@ -18,6 +18,7 @@ namespace
 {
     std::vector<std::vector<int8_t>> packets;
     std::vector<std::string> rendered_text;
+    std::vector<jrc::Rectangle<int16_t>> label_bounds;
     uint64_t press_id = 0;
 
     class ProbeQuickSlot : public jrc::UIQuickSlot
@@ -34,6 +35,11 @@ namespace
         }
 
         void press_button(uint16_t id) { button_pressed(id); }
+        jrc::Rectangle<int16_t> slot_bounds(int slot) const
+        {
+            const auto top_left = position + jrc::Point<int16_t>(64 + slot % 4 * 35, 113 + slot / 4 * 34);
+            return {top_left, top_left + jrc::Point<int16_t>(30, 28)};
+        }
     };
 }
 
@@ -43,9 +49,16 @@ namespace jrc
     uint64_t UI::get_cursor_press_id() const { return press_id; }
     Keyboard& UI::get_keyboard() { return keyboard; }
     GraphicsGL::GraphicsGL() : locked(false) {}
-    Text::Layout GraphicsGL::createlayout(const std::string&, Text::Font, Text::Alignment, int16_t, bool) { return {}; }
-    void GraphicsGL::drawtext(const DrawArgument&, const std::string& text, const Text::Layout&, Text::Font,
-        Text::Color, Text::Background, const Range<int16_t>*) { rendered_text.push_back(text); }
+    Text::Layout GraphicsGL::createlayout(const std::string&, Text::Font, Text::Alignment, int16_t, bool)
+    {
+        return {{}, {}, 0, 15, 0, 0};
+    }
+    void GraphicsGL::drawtext(const DrawArgument& args, const std::string& text, const Text::Layout& layout, Text::Font,
+        Text::Color, Text::Background, const Range<int16_t>*)
+    {
+        rendered_text.push_back(text);
+        label_bounds.emplace_back(args.getpos(), args.getpos() + Point<int16_t>(0, layout.height()));
+    }
     Cursor::Cursor() : state(IDLE), hide_counter(0) {}
     ScrollingNotice::ScrollingNotice() : active(false) {}
     Sound::Sound(Name) : id(0) {}
@@ -66,7 +79,17 @@ TEST_CASE("quick slot editor captures keys, swaps duplicates, and applies change
     packets.clear();
 
     test_support::draws.clear();
+    rendered_text.clear();
+    label_bounds.clear();
     editor.draw(0.1f);
+    CHECK(std::find(rendered_text.begin(), rendered_text.end(), "Shift") != rendered_text.end());
+    CHECK(std::find(rendered_text.begin(), rendered_text.end(), "PgUp") != rendered_text.end());
+    REQUIRE(label_bounds.size() == 8);
+    for (size_t slot = 0; slot < label_bounds.size(); ++slot)
+    {
+        CHECK(label_bounds[slot].t() >= editor.slot_bounds(slot).t());
+        CHECK(label_bounds[slot].b() <= editor.slot_bounds(slot).b());
+    }
     test_support::snapshot(test_support::artifact("quickslot-editor.ppm"), 800, 600);
 
     CHECK_FALSE(editor.assign_key(GLFW_KEY_Q));

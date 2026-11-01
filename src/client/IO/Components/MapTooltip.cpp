@@ -17,7 +17,6 @@
 //////////////////////////////////////////////////////////////////////////////
 #include "MapTooltip.h"
 
-#include "../../Constants.h"
 #include "../../Util/Misc.h"
 
 #include "nlnx/nx.hpp"
@@ -45,22 +44,10 @@ namespace jrc
             return;
         }
 
-        int16_t cur_width = position.x() + fillwidth + 34;
-        int16_t cur_height = position.y() + fillheight + 30;
-        int16_t adj_x = cur_width - Constants::viewwidth();
-        int16_t adj_y = cur_height - Constants::viewheight();
-
-        if (adj_x > 0)
-        {
-            position.shift_x(-adj_x);
-        }
-
-        if (adj_y > 0)
-        {
-            position.shift_y(-adj_y);
-        }
-
-        position.shift(Point<int16_t>(20, -3));
+        auto bounds = frame.bounds({fillwidth / 2 + 10, fillheight + 14}, fillwidth, fillheight);
+        bounds = tooltip_union(bounds, tooltip_texture_bounds(cover, {-5, -2}));
+        bounds = tooltip_union(bounds, Rectangle<int16_t>(0, fillwidth + 10, 0, fillheight + 8));
+        position = tooltip_position(position, bounds);
 
         frame.draw(position + Point<int16_t>(fillwidth / 2 + 10, fillheight + 14), fillwidth, fillheight);
         cover.draw(position + Point<int16_t>(-5, -2));

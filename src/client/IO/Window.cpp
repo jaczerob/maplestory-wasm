@@ -16,6 +16,7 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #include "Window.h"
+#include "InputQueue.h"
 
 #ifdef MS_PLATFORM_WASM
 #include <emscripten.h>
@@ -36,27 +37,60 @@ namespace jrc
     {
         constexpr double DOUBLECLICK_MAX_INTERVAL_SECONDS = 0.35;
         constexpr int16_t DOUBLECLICK_MAX_DISTANCE_PIXELS = 4;
+#ifdef MS_PLATFORM_WASM
+        InputQueue input_queue;
+#endif
 
         struct DoubleclickState
         {
             double last_left_press_time = -1.0;
-            Point<int16_t> last_left_press_position = {};
+            Point<int32_t> last_left_press_position = {};
         };
 
         DoubleclickState doubleclick_state;
 
+        Point<int16_t> pointer_point(double x, double y)
+        {
+#ifdef MS_PLATFORM_WASM
+            constexpr bool backing_pixels = true;
+#else
+            constexpr bool backing_pixels = false;
+#endif
+            auto point = Constants::ui_pointer(x, y, backing_pixels);
+            return {point.first, point.second};
+        }
+
+        Point<int32_t> displayed_point(double x, double y)
+        {
+#ifdef MS_PLATFORM_WASM
+            constexpr bool backing_pixels = true;
+#else
+            constexpr bool backing_pixels = false;
+#endif
+            auto point = Constants::displayed_pointer(x, y, backing_pixels);
+            return {point.first, point.second};
+        }
+
+#ifndef MS_PLATFORM_WASM
+        void update_metrics(double css_width, double css_height, double density, double fb_width, double fb_height)
+        {
+            Constants::set_viewport_metrics(css_width, css_height, density, fb_width, fb_height);
+            glViewport(0, 0, static_cast<GLsizei>(Constants::framebufferwidth()), static_cast<GLsizei>(Constants::framebufferheight()));
+            GraphicsGL::get().set_screensize(Constants::viewwidth(), Constants::viewheight());
+        }
+#endif
+
         // GLFW does not emit double-click events, so synthesize them from
         // successive left-button presses that happen close together.
-        bool is_doubleclick(Point<int16_t> position)
+        bool is_doubleclick(Point<int32_t> position, double now)
         {
-            double now = glfwGetTime();
             double elapsed = now - doubleclick_state.last_left_press_time;
             bool in_time_window =
                 doubleclick_state.last_left_press_time >= 0.0 &&
                 elapsed >= 0.0 &&
                 elapsed <= DOUBLECLICK_MAX_INTERVAL_SECONDS;
 
-            Point<int16_t> previous = doubleclick_state.last_left_press_position;
+            Point<int32_t> previous = doubleclick_state.last_left_press_position;
             bool in_distance_window =
                 std::abs(position.x() - previous.x()) <= DOUBLECLICK_MAX_DISTANCE_PIXELS &&
                 std::abs(position.y() - previous.y()) <= DOUBLECLICK_MAX_DISTANCE_PIXELS;
@@ -64,6 +98,40 @@ namespace jrc
             doubleclick_state.last_left_press_time = now;
             doubleclick_state.last_left_press_position = position;
             return in_time_window && in_distance_window;
+        }
+
+        void dispatch_input(std::function<void()> input)
+        {
+#ifdef MS_PLATFORM_WASM
+            input_queue.push(std::move(input));
+#else
+            input();
+#endif
+        }
+
+        void dispatch_mousekey(Point<int16_t> pointer, Point<int32_t> position,
+            int button, int action, double event_time)
+        {
+            UI::get().send_cursor(pointer);
+            switch (button)
+            {
+            case GLFW_MOUSE_BUTTON_LEFT:
+                if (action == GLFW_PRESS)
+                {
+                    UI::get().send_cursor(true);
+                    if (is_doubleclick(position, event_time))
+                    {
+                        UI::get().cancel_drag();
+                        UI::get().doubleclick();
+                    }
+                }
+                else if (action == GLFW_RELEASE)
+                    UI::get().send_cursor(false);
+                break;
+            case GLFW_MOUSE_BUTTON_RIGHT:
+                if (action == GLFW_PRESS) UI::get().rightclick();
+                break;
+            }
         }
     }
 
@@ -89,96 +157,62 @@ namespace jrc
 
     void key_callback(GLFWwindow*, int key, int, int action, int)
     {
-        UI::get().send_key(key, action != GLFW_RELEASE);
+        dispatch_input([key, pressed = action != GLFW_RELEASE] {
+            UI::get().send_key(key, pressed);
+        });
     }
 
     void mousekey_callback(GLFWwindow* window, int button, int action, int)
     {
-        switch (button)
-        {
-        case GLFW_MOUSE_BUTTON_LEFT:
-            switch (action)
-            {
-            case GLFW_PRESS:
-            {
-                double xpos = 0.0;
-                double ypos = 0.0;
-                glfwGetCursorPos(window, &xpos, &ypos);
-                Point<int16_t> position(
-                    static_cast<int16_t>(xpos),
-                    static_cast<int16_t>(ypos)
-                );
-
-                UI::get().send_cursor(true);
-                if (is_doubleclick(position))
-                {
-                    UI::get().cancel_drag();
-                    UI::get().doubleclick();
-                }
-                break;
-            }
-            case GLFW_RELEASE:
-                UI::get().send_cursor(false);
-                break;
-            default:
-                break;
-            }
-            break;
-        case GLFW_MOUSE_BUTTON_RIGHT:
-            switch (action)
-            {
-            case GLFW_PRESS:
-                UI::get().rightclick();
-                break;
-            default:
-                break;
-            }
-            break;
-        default:
-            break;
-        }
+        double xpos = 0.0;
+        double ypos = 0.0;
+        glfwGetCursorPos(window, &xpos, &ypos);
+        const Point<int16_t> pointer = pointer_point(xpos, ypos);
+        const Point<int32_t> position = displayed_point(xpos, ypos);
+        const double event_time = glfwGetTime();
+        dispatch_input([pointer, position, button, action, event_time] {
+            dispatch_mousekey(pointer, position, button, action, event_time);
+        });
     }
 
     void cursor_callback(GLFWwindow*, double xpos, double ypos)
     {
-        auto x = static_cast<int16_t>(xpos);
-        auto y = static_cast<int16_t>(ypos);
-        Point<int16_t> pos = Point<int16_t>(x, y);
-        UI::get().send_cursor(pos);
+        const Point<int16_t> pointer = pointer_point(xpos, ypos);
+        dispatch_input([pointer] { UI::get().send_cursor(pointer); });
     }
 
     void scroll_callback(GLFWwindow*, double, double yoffset)
     {
-        UI::get().send_scroll(yoffset);
+        dispatch_input([yoffset] { UI::get().send_scroll(yoffset); });
     }
 
     void focus_callback(GLFWwindow*, int focused)
     {
-        UI::get().send_focus(focused);
+        dispatch_input([focused] { UI::get().send_focus(focused); });
     }
 
     void close_callback(GLFWwindow* window)
     {
-        UI::get().send_close();
+        dispatch_input([] { UI::get().send_close(); });
         glfwSetWindowShouldClose(window, GL_FALSE);
     }
 
-    void framebuffer_size_callback(GLFWwindow*, int width, int height)
+    void framebuffer_size_callback(GLFWwindow* window, int width, int height)
     {
         if (width > 0 && height > 0)
         {
 #ifdef MS_PLATFORM_WASM
-            // Browser resizes only change CSS scaling; the game keeps a fixed internal viewport.
-            Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
-            glViewport(0, 0, Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
+            glViewport(0, 0, width, height);
 #else
-            Constants::set_viewsize(width, height);
+            int css_width = 0, css_height = 0;
+            glfwGetWindowSize(window, &css_width, &css_height);
+            if (css_width > 0 && css_height > 0)
+                update_metrics(css_width, css_height, std::min(static_cast<double>(width) / css_width, static_cast<double>(height) / css_height), width, height);
             glViewport(0, 0, width, height);
 #endif
-            GraphicsGL::get().set_screensize(
-                Constants::viewwidth(),
-                Constants::viewheight()
-            );
+#ifdef MS_PLATFORM_WASM
+            GraphicsGL::get().set_screensize(Constants::viewwidth(), Constants::viewheight());
+#endif
         }
     }
 
@@ -358,6 +392,9 @@ namespace jrc
     void Window::check_events()
     {
 #ifdef MS_PLATFORM_WASM
+        EM_ASM({
+            if (window.MapleWasmUI) window.MapleWasmUI.flushResize();
+        });
         int32_t f11state = glfwGetKey(glwnd, GLFW_KEY_F11);
         if (f11state == GLFW_PRESS && !f11_down)
         {
@@ -393,6 +430,9 @@ namespace jrc
         f11_down = (f11state == GLFW_PRESS);
 #endif
         glfwPollEvents();
+#ifdef MS_PLATFORM_WASM
+        input_queue.drain();
+#endif
     }
 
     void Window::begin() const
@@ -423,3 +463,14 @@ namespace jrc
         return text ? text : "";
     }
 }
+
+#ifdef MS_PLATFORM_WASM
+extern "C" EMSCRIPTEN_KEEPALIVE void setViewportMetrics(int width, int height, double density)
+{
+    if (width <= 0 || height <= 0) return;
+    jrc::Constants::set_viewport_metrics(width, height, density);
+    glViewport(0, 0, static_cast<GLsizei>(jrc::Constants::framebufferwidth()),
+        static_cast<GLsizei>(jrc::Constants::framebufferheight()));
+    jrc::GraphicsGL::get().set_screensize(jrc::Constants::viewwidth(), jrc::Constants::viewheight());
+}
+#endif

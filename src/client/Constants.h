@@ -17,6 +17,9 @@
 //////////////////////////////////////////////////////////////////////////////
 #pragma once
 #include <cstdint>
+#include <algorithm>
+#include <cmath>
+#include <utility>
 
 namespace jrc
 {
@@ -33,6 +36,15 @@ namespace jrc
 
         inline int16_t runtime_view_width = VIEWWIDTH;
         inline int16_t runtime_view_height = VIEWHEIGHT;
+        inline int16_t runtime_world_width = VIEWWIDTH;
+        inline int16_t runtime_world_height = VIEWHEIGHT;
+        inline uint32_t runtime_framebuffer_width = VIEWWIDTH;
+        inline uint32_t runtime_framebuffer_height = VIEWHEIGHT;
+        inline double runtime_css_width = VIEWWIDTH;
+        inline double runtime_css_height = VIEWHEIGHT;
+        inline double runtime_density = 1.0;
+        inline double runtime_ui_scale = 1.0;
+        inline double runtime_world_scale = 1.0;
 
         inline int16_t viewwidth()
         {
@@ -46,14 +58,89 @@ namespace jrc
 
         inline void set_viewsize(int32_t width, int32_t height)
         {
-            if (width > 0)
+            if (width > 0) runtime_view_width = runtime_world_width = static_cast<int16_t>(std::min(width, 32767));
+            if (height > 0) runtime_view_height = runtime_world_height = static_cast<int16_t>(std::min(height, 32767));
+            runtime_ui_scale = runtime_world_scale = runtime_density = 1.0;
+            runtime_framebuffer_width = width > 0 ? static_cast<uint32_t>(std::min(width, 32767)) : runtime_framebuffer_width;
+            runtime_framebuffer_height = height > 0 ? static_cast<uint32_t>(std::min(height, 32767)) : runtime_framebuffer_height;
+            if (width > 0) runtime_css_width = std::min(width, 32767);
+            if (height > 0) runtime_css_height = std::min(height, 32767);
+        }
+
+        inline int16_t worldwidth() { return runtime_world_width; }
+        inline int16_t worldheight() { return runtime_world_height; }
+        inline uint32_t framebufferwidth() { return runtime_framebuffer_width; }
+        inline uint32_t framebufferheight() { return runtime_framebuffer_height; }
+        inline double csswidth() { return runtime_css_width; }
+        inline double cssheight() { return runtime_css_height; }
+        inline double density() { return runtime_density; }
+        inline double uiscale() { return runtime_ui_scale; }
+        inline double worldscale() { return runtime_world_scale; }
+
+        inline std::pair<int16_t, int16_t> ui_pointer(double x, double y, bool backing_pixels)
+        {
+            if (!std::isfinite(x) || !std::isfinite(y)) return {};
+            double width = backing_pixels ? runtime_framebuffer_width : runtime_css_width;
+            double height = backing_pixels ? runtime_framebuffer_height : runtime_css_height;
+            x = x / width * runtime_view_width;
+            y = y / height * runtime_view_height - VIEWYOFFSET;
+            return {static_cast<int16_t>(std::lround(std::clamp(x, -32768.0, 32767.0))),
+                static_cast<int16_t>(std::lround(std::clamp(y, -32768.0, 32767.0)))};
+        }
+
+        inline std::pair<int16_t, int16_t> world_pointer(int16_t x, int16_t y)
+        {
+            double world_x = static_cast<double>(x) * runtime_world_width / runtime_view_width;
+            double world_y = (static_cast<double>(y) + VIEWYOFFSET) * runtime_world_height / runtime_view_height - VIEWYOFFSET;
+            return {static_cast<int16_t>(std::lround(std::clamp(world_x, -32768.0, 32767.0))),
+                static_cast<int16_t>(std::lround(std::clamp(world_y, -32768.0, 32767.0)))};
+        }
+
+        inline std::pair<int32_t, int32_t> displayed_pointer(double x, double y, bool backing_pixels)
+        {
+            if (!std::isfinite(x) || !std::isfinite(y)) return {};
+            if (backing_pixels)
             {
-                runtime_view_width = static_cast<int16_t>(width);
+                x = x / runtime_framebuffer_width * runtime_css_width;
+                y = y / runtime_framebuffer_height * runtime_css_height;
             }
-            if (height > 0)
+            return {static_cast<int32_t>(std::lround(std::clamp(x, 0.0, 2147483647.0))),
+                static_cast<int32_t>(std::lround(std::clamp(y, 0.0, 2147483647.0)))};
+        }
+
+        inline void set_viewport_metrics(double css_width, double css_height, double device_density,
+            double framebuffer_width = 0.0, double framebuffer_height = 0.0)
+        {
+            if (!std::isfinite(css_width) || !std::isfinite(css_height) ||
+                !std::isfinite(device_density) || !std::isfinite(framebuffer_width) ||
+                !std::isfinite(framebuffer_height) || css_width <= 0 || css_height <= 0 ||
+                css_width > 65534 || css_height > 65534 || device_density <= 0 ||
+                framebuffer_width > 2147483647.0 || framebuffer_height > 2147483647.0)
             {
-                runtime_view_height = static_cast<int16_t>(height);
+                return;
             }
+            double world_scale = std::min({2.0, css_width / VIEWWIDTH, css_height / VIEWHEIGHT});
+            double ui_scale = std::min({1.5, css_width / VIEWWIDTH, css_height / VIEWHEIGHT});
+            if (world_scale <= 0 || ui_scale <= 0) return;
+            if (css_width / world_scale > 32767 || css_height / world_scale > 32767 ||
+                css_width / ui_scale > 32767 || css_height / ui_scale > 32767) return;
+            double density = std::min(device_density, 2.0);
+            constexpr double MAX_FRAMEBUFFER_PIXELS = 8294400.0;
+            density = std::min(density, std::sqrt(MAX_FRAMEBUFFER_PIXELS / (css_width * css_height)));
+            while (std::round(css_width * density) * std::round(css_height * density) > MAX_FRAMEBUFFER_PIXELS)
+                density -= 1.0 / std::max(css_width, css_height);
+            if (density <= 0 || !std::isfinite(density)) return;
+            runtime_world_scale = world_scale;
+            runtime_ui_scale = ui_scale;
+            runtime_world_width = static_cast<int16_t>(std::lround(css_width / world_scale));
+            runtime_world_height = static_cast<int16_t>(std::lround(css_height / world_scale));
+            runtime_view_width = static_cast<int16_t>(std::lround(css_width / ui_scale));
+            runtime_view_height = static_cast<int16_t>(std::lround(css_height / ui_scale));
+            runtime_density = density;
+            runtime_css_width = css_width;
+            runtime_css_height = css_height;
+            runtime_framebuffer_width = static_cast<uint32_t>(std::clamp(std::round(framebuffer_width > 0 ? framebuffer_width : css_width * density), 1.0, 2147483647.0));
+            runtime_framebuffer_height = static_cast<uint32_t>(std::clamp(std::round(framebuffer_height > 0 ? framebuffer_height : css_height * density), 1.0, 2147483647.0));
         }
     }
 }

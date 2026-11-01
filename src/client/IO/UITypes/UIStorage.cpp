@@ -142,8 +142,13 @@ namespace jrc
         refresh_inventory_tab();
 
         dimension = Texture(src["backgrnd"]).get_dimensions();
-        position = { 400 - dimension.x() / 2, 240 - dimension.y() / 2 };
+        center_on_screen();
         active = false;
+    }
+
+    void UIStorage::update_screen(int16_t, int16_t)
+    {
+        center_on_screen();
     }
 
     void UIStorage::draw(float alpha) const
