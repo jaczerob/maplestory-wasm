@@ -55,7 +55,7 @@ namespace jrc
                 "CHARCREATION", "SOFTKEYBOARD", "STATUSMESSENGER", "STATUSBAR", "BUFFLIST",
                 "NOTICE", "NPCTALK", "SHOP", "STORAGE", "STATSINFO", "ITEMINVENTORY",
                 "EQUIPINVENTORY", "SKILLBOOK", "KEYCONFIG", "PARTY", "MINIMAP", "WORLDMAP",
-                "QUESTLOG", "QUESTTRACKER", "MAINMENU", "SYSTEMMENU", "CASHSHOP", "CASHDIALOG",
+                "QUESTLOG", "QUESTTRACKER", "MAINMENU", "SYSTEMMENU", "GAMEOPTIONS", "CASHSHOP", "CASHDIALOG",
                 "QUICKSLOTCONFIG"
             };
             static_assert(sizeof(windows) / sizeof(*windows) == NUM_TYPES);

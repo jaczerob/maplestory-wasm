@@ -83,6 +83,12 @@ namespace
             player.get_skills().set_skill(skill, 1, 20, 0);
         }
 
+        void potion(int quickslot, int inventory_slot, int item, int count = 3)
+        {
+            keyboard.assign(keyboard.get_quickslots()[quickslot], KeyType::ITEM, item);
+            player.get_inventory().add_item(InventoryType::USE, inventory_slot, item, false, -1, count, "", 0);
+        }
+
         void tick(int count = 1, int threshold = 50)
         {
             for (int i = 0; i < count; ++i)
@@ -91,7 +97,7 @@ namespace
 
         void tick_at(AutoBattle::Clock::time_point now, int threshold = 50)
         {
-            autobattle.update(player, combat, mobs, physics, map, keyboard, threshold, now);
+            autobattle.update(player, combat, mobs, physics, map, keyboard, threshold, 50, now);
             player.update(physics);
         }
     };
@@ -111,6 +117,21 @@ namespace
             else if (opcode == 0x5b)
             {
                 packet.skip(4);
+                result.push_back(packet.read_int());
+            }
+        }
+        return result;
+    }
+
+    std::vector<int> used_items()
+    {
+        std::vector<int> result;
+        for (const auto& bytes : packets)
+        {
+            InPacket packet(bytes.data(), bytes.size());
+            if (packet.read_short() == 0x48)
+            {
+                packet.skip(6);
                 result.push_back(packet.read_int());
             }
         }
@@ -164,15 +185,15 @@ TEST_CASE("Auto-battle aliases and quick-slot selection ignore unrelated input")
     CHECK_FALSE(AutoBattle::manual_control(KeyType::MENU, KeyAction::INVENTORY));
 }
 
-TEST_CASE("Healing uses the shared percentage threshold and excludes dead or full HP")
+TEST_CASE("Recovery includes zero mana and excludes full or disabled resources")
 {
-    CHECK(AutoBattle::needs_heal(50, 100, 50));
-    CHECK(AutoBattle::needs_heal(49, 100, 50));
-    CHECK_FALSE(AutoBattle::needs_heal(51, 100, 50));
-    CHECK_FALSE(AutoBattle::needs_heal(0, 100, 50));
-    CHECK_FALSE(AutoBattle::needs_heal(100, 100, 100));
-    CHECK_FALSE(AutoBattle::needs_heal(10, 100, 0));
-    CHECK_FALSE(AutoBattle::needs_heal(1, 0, 50));
+    CHECK(AutoBattle::needs_recovery(50, 100, 50));
+    CHECK(AutoBattle::needs_recovery(49, 100, 50));
+    CHECK_FALSE(AutoBattle::needs_recovery(51, 100, 50));
+    CHECK(AutoBattle::needs_recovery(0, 100, 50));
+    CHECK_FALSE(AutoBattle::needs_recovery(100, 100, 100));
+    CHECK_FALSE(AutoBattle::needs_recovery(10, 100, 0));
+    CHECK_FALSE(AutoBattle::needs_recovery(1, 0, 50));
 }
 
 TEST_CASE("Active skills track zero-value toggles and summon destruction")
@@ -271,6 +292,98 @@ TEST_CASE("Heal casts through the attack protocol only below the configured thre
     world.player.get_stats().set_stat(Maplestat::HP, 50);
     world.tick();
     CHECK((used_skills() == std::vector<int>{2301002}));
+}
+
+TEST_CASE("Recovery prefers a quick-slot heal and falls back to an HP potion when mana is empty")
+{
+    Assets assets;
+    BattleWorld world({test_support::foothold(1, 0, 400, 600, 400)}, {}, 230, 1372005);
+    world.potion(0, 1, 2000000);
+    world.bind(1, 2301002);
+    world.player.get_stats().set_stat(Maplestat::HP, 30);
+    SUBCASE("usable heal takes priority over the earlier potion binding")
+    {
+        REQUIRE(world.autobattle.toggle(world.player));
+        packets.clear();
+        world.tick();
+        CHECK((used_skills() == std::vector<int>{2301002}));
+        CHECK(used_items().empty());
+    }
+    SUBCASE("no mana uses the potion")
+    {
+        world.player.get_stats().set_stat(Maplestat::MP, 0);
+        REQUIRE(world.autobattle.toggle(world.player));
+        packets.clear();
+        world.tick();
+        CHECK(used_skills().empty());
+        CHECK((used_items() == std::vector<int>{2000000}));
+    }
+}
+
+TEST_CASE("Potion recovery waits for both inventory and stat updates before using another")
+{
+    Assets assets;
+    BattleWorld world;
+    world.potion(0, 1, 2000000);
+    world.keyboard.assign(world.keyboard.get_quickslots()[1], KeyType::ITEM, 2000000);
+    world.player.get_stats().set_stat(Maplestat::HP, 50);
+    REQUIRE(world.autobattle.toggle(world.player));
+    const auto now = AutoBattle::Clock::now();
+    packets.clear();
+    world.tick_at(now);
+    world.tick_at(now + std::chrono::seconds(1));
+    CHECK((used_items() == std::vector<int>{2000000}));
+    world.player.get_inventory().modify(InventoryType::USE, 1, Inventory::CHANGECOUNT, 2, Inventory::MOVE_NONE);
+    world.tick_at(now + std::chrono::milliseconds(1100));
+    CHECK(used_items().size() == 1);
+    world.player.get_stats().set_stat(Maplestat::HP, 80);
+    world.tick_at(now + std::chrono::milliseconds(1200));
+    world.player.get_stats().set_stat(Maplestat::HP, 50);
+    world.tick_at(now + std::chrono::milliseconds(1300));
+    CHECK((used_items() == std::vector<int>{2000000, 2000000}));
+    world.tick_at(now + std::chrono::milliseconds(4299));
+    CHECK(used_items().size() == 2);
+    world.tick_at(now + std::chrono::milliseconds(4300));
+    CHECK(used_items().size() == 3);
+}
+
+TEST_CASE("Mana recovery supports zero MP, mixed potions, and skips absent or unrelated bindings")
+{
+    Assets assets;
+    BattleWorld world;
+    world.potion(0, 1, 2030000);
+    world.keyboard.assign(world.keyboard.get_quickslots()[1], KeyType::ITEM, 2000000);
+    world.potion(2, 2, 2000003);
+    world.player.get_stats().set_stat(Maplestat::MP, 0);
+    REQUIRE(world.autobattle.toggle(world.player));
+    packets.clear();
+    SUBCASE("empty mana uses the available MP potion without needing monsters")
+    {
+        world.tick();
+        CHECK((used_items() == std::vector<int>{2000003}));
+    }
+    SUBCASE("a percentage potion restores both resources once")
+    {
+        world.potion(1, 3, 2000004);
+        world.player.get_stats().set_stat(Maplestat::HP, 30);
+        world.tick();
+        CHECK((used_items() == std::vector<int>{2000004}));
+    }
+    SUBCASE("disabled thresholds use nothing")
+    {
+        world.autobattle.update(world.player, world.combat, world.mobs, world.physics, world.map, world.keyboard, 0, 0);
+        CHECK(used_items().empty());
+    }
+    SUBCASE("dead or disabled auto-battle uses nothing")
+    {
+        world.autobattle.stop(world.player);
+        world.tick();
+        CHECK(used_items().empty());
+        world.player.get_stats().set_stat(Maplestat::HP, 0);
+        CHECK_FALSE(world.autobattle.toggle(world.player));
+        world.tick();
+        CHECK(used_items().empty());
+    }
 }
 
 TEST_CASE("Auto-battle reaches upper platforms using normal player jump and rope controls")

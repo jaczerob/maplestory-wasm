@@ -81,6 +81,7 @@ namespace jrc
             QUESTTRACKER,
             MAINMENU,
             SYSTEMMENU,
+            GAMEOPTIONS,
             CASHSHOP,
             CASHDIALOG,
             QUICKSLOTCONFIG,

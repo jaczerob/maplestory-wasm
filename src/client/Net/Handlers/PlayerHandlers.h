@@ -25,6 +25,11 @@ namespace jrc
 {
     class Player;
 
+    class GameSettingsHandler : public PacketHandler
+    {
+        void handle(InPacket& recv) const override;
+    };
+
     // Parses keymappings and sends them to the Keyboard.
     class KeymapHandler : public PacketHandler
     {

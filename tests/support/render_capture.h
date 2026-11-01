@@ -12,6 +12,8 @@ namespace test_support
         nl::bitmap bitmap;
         jrc::Rectangle<int16_t> bounds;
         float opacity = 1.0f;
+        int source_top = 0;
+        int source_bottom = 0;
     };
     inline std::vector<Draw> draws;
 

@@ -4335,3 +4335,13 @@ Stored as 4 × int32 (128 bits):
 ---
 
 *End of Cosmic MapleStory Server Network Protocol Reference*
+
+## Kitty account game settings — 0x01E0
+
+Both directions use opcode 480 over the authenticated game connection. No account ID is accepted from the client; channel-service uses the logged-in character owner.
+
+Client payload: one mode byte (`0` loads; `1` saves). Save appends seven bytes: BGM volume, SFX volume, BGM muted, SFX muted, HP warning %, MP warning %, minimap simple mode. Percentages are 0–100 and booleans are 0/1. Other lengths or values are rejected before persistence.
+
+Server payload: one result byte (`0` loaded, `1` saved, `2` failed). Successful results append the same seven bytes. Failure has no settings payload. Save success is sent after the world-service PostgreSQL upsert commits. The client applies successful snapshots and leaves failed drafts editable.
+
+Settings are account-wide and reload on channel entry. They are independent of character autosaves. HP/MP warning percentages drive quick-slot recovery only while auto-battle is active; zero disables recovery for that resource.

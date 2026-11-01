@@ -3,6 +3,7 @@
 #include "Combat/Combat.h"
 #include "../Character/Player.h"
 #include "../Data/SkillData.h"
+#include "../Data/ItemData.h"
 
 #include <algorithm>
 #include <cctype>
@@ -11,6 +12,14 @@
 
 namespace jrc
 {
+    namespace
+    {
+        bool healing_skill(int32_t skill)
+        {
+            // Summon HP is not player recovery.
+            return skill == 2301002 || skill % 10000000 == 1001;
+        }
+    }
     bool AutoBattle::command(const std::string& text)
     {
         std::string lowered = text;
@@ -39,23 +48,25 @@ namespace jrc
         return result;
     }
 
-    bool AutoBattle::needs_heal(int hp, int maximum, int threshold)
+    bool AutoBattle::needs_recovery(int value, int maximum, int threshold)
     {
-        return hp > 0 && maximum > hp && threshold > 0 &&
-            static_cast<int64_t>(hp) * 100 <= static_cast<int64_t>(maximum) * std::min(100, threshold);
+        return value >= 0 && maximum > value && threshold > 0 &&
+            static_cast<int64_t>(value) * 100 <= static_cast<int64_t>(maximum) * std::min(100, threshold);
     }
 
     bool AutoBattle::toggle(Player& player)
     {
         if (enabled)
             stop(player);
-        else if (!player.is_dead() && !player.is_underwater())
+        else if (!player.is_dead() && player.get_stats().get_stat(Maplestat::HP) > 0 && !player.is_underwater())
         {
             suspend(player);
             enabled = true;
             next_skill = 0;
             retry_at.clear();
             skipped_until.clear();
+            awaiting_recovery = false;
+            recover_at = {};
         }
         return enabled;
     }
@@ -102,7 +113,69 @@ namespace jrc
         navigation = Navigation();
     }
 
-    bool AutoBattle::use_skill(Player& player, Combat& combat, const std::vector<int32_t>& selected, int hp_threshold, Clock::time_point now)
+    bool AutoBattle::recover(Player& player, Combat& combat, const Keyboard& keyboard,
+        int hp_threshold, int mp_threshold, Clock::time_point now)
+    {
+        const auto& stats = player.get_stats();
+        const auto& inventory = player.get_inventory();
+        const int hp = stats.get_stat(Maplestat::HP);
+        const int mp = stats.get_stat(Maplestat::MP);
+        if (awaiting_recovery && now < recover_deadline &&
+            ((hp == pending_hp && mp == pending_mp) ||
+                (pending_item && inventory.count_items(pending_item) >= pending_count)))
+            return false;
+        if (now < recover_at)
+            return false;
+        awaiting_recovery = false;
+        const bool health = needs_recovery(hp, stats.get_total(Equipstat::HP), hp_threshold);
+        const bool mana = needs_recovery(mp, stats.get_total(Equipstat::MP), mp_threshold);
+        const auto wait_for_result = [&](int32_t item)
+        {
+            pending_item = item;
+            pending_count = inventory.count_items(item);
+            pending_hp = stats.get_stat(Maplestat::HP);
+            pending_mp = stats.get_stat(Maplestat::MP);
+            awaiting_recovery = true;
+            recover_at = now + std::chrono::milliseconds(500);
+            // shortcut: item use has no request IDs; retry after 3s, use explicit acknowledgments if the protocol gains them.
+            recover_deadline = now + std::chrono::seconds(3);
+        };
+        if (health)
+            for (const int32_t skill : skills(keyboard))
+                if (healing_skill(skill) && now >= cast_at && now >= retry_at[skill] &&
+                    !player.has_active_skill(skill) && combat.can_use_move(skill))
+                {
+                    direction(player, 0);
+                    if (combat.use_move(skill))
+                    {
+                        cast_at = now + std::chrono::milliseconds(120);
+                        retry_at[skill] = now + std::chrono::seconds(1);
+                        wait_for_result(0);
+                        return true;
+                    }
+                }
+        for (const bool for_hp : {true, false})
+        {
+            if (!(for_hp ? health : mana))
+                continue;
+            for (const uint8_t key : keyboard.get_quickslots())
+            {
+                const auto mapping = keyboard.get_maple_mapping(key);
+                if (mapping.type != KeyType::ITEM || inventory.count_items(mapping.action) <= 0)
+                    continue;
+                const auto& item = ItemData::get(mapping.action);
+                if (for_hp ? item.restores_hp() : item.restores_mp())
+                {
+                    wait_for_result(mapping.action);
+                    player.use_item(mapping.action);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    bool AutoBattle::use_skill(Player& player, Combat& combat, const std::vector<int32_t>& selected, Clock::time_point now)
     {
         if (now < cast_at || !player.can_attack())
             return false;
@@ -111,14 +184,10 @@ namespace jrc
             const size_t index = (next_skill + i) % selected.size();
             const int32_t skill = selected[index];
             const auto& data = SkillData::get(skill);
-            // Summon HP is not player recovery; Heal and the beginner Recovery variants are.
-            const bool healing = skill == 2301002 || skill % 10000000 == 1001;
-            if (data.is_passive() || now < retry_at[skill] ||
-                (healing && !needs_heal(player.get_stats().get_stat(Maplestat::HP),
-                    player.get_stats().get_total(Equipstat::HP), hp_threshold)) ||
+            if (data.is_passive() || healing_skill(skill) || now < retry_at[skill] ||
                 (!data.is_attack() && player.has_active_skill(skill)) || !combat.can_use_move(skill))
                 continue;
-            if (data.is_attack() && !healing && (!target || !combat.can_hit(skill, target)))
+            if (data.is_attack() && (!target || !combat.can_hit(skill, target)))
                 continue;
             direction(player, 0);
             if (combat.use_move(skill))
@@ -127,7 +196,7 @@ namespace jrc
                 cast_at = now + std::chrono::milliseconds(120);
                 if (!data.is_attack())
                     retry_at[skill] = now + std::chrono::seconds(1);
-                else if (!healing)
+                else
                 {
                     path.clear();
                     reset_step();
@@ -139,15 +208,17 @@ namespace jrc
     }
 
     void AutoBattle::update(Player& player, Combat& combat, MapMobs& mobs, const Physics& physics,
-        const MapInfo& map, const Keyboard& keyboard, int hp_threshold, Clock::time_point now)
+        const MapInfo& map, const Keyboard& keyboard, int hp_threshold, int mp_threshold, Clock::time_point now)
     {
         if (!enabled)
             return;
-        if (player.is_dead() || player.is_underwater())
+        if (player.is_dead() || player.get_stats().get_stat(Maplestat::HP) <= 0 || player.is_underwater())
         {
             stop(player);
             return;
         }
+        if (recover(player, combat, keyboard, hp_threshold, mp_threshold, now))
+            return;
         const auto position = player.get_position();
         const auto selected = skills(keyboard);
         if (!navigation.matches(player.get_walkforce(), player.get_jumpforce()))
@@ -191,7 +262,7 @@ namespace jrc
         }
         if (target && !player.is_attacking())
             player.set_direction(mobs.get_mob_body_position(target).x() > position.x());
-        if (use_skill(player, combat, selected, hp_threshold, now) || player.is_attacking())
+        if (use_skill(player, combat, selected, now) || player.is_attacking())
             return;
         if (!target)
         {

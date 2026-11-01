@@ -60,6 +60,7 @@ namespace jrc
         void send_cursor(bool pressed);
         void send_cursor(Point<int16_t> cursorpos, Cursor::State cursorstate);
         void send_focus(int focused);
+        void apply_audio_settings();
         void send_scroll(double yoffset);
         void send_close();
         void cancel_drag();
@@ -106,6 +107,7 @@ namespace jrc
 
         bool enabled;
         bool quitted;
+        bool foreground = true;
     };
 
     template <class T, typename...Args>

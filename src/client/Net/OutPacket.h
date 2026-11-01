@@ -131,6 +131,7 @@ namespace jrc
         PLAYER_UPDATE      = 0xCF,
 
         // Custom
+        GAME_SETTINGS = 480,
         HASH_CHECK = 30000
     };
 }

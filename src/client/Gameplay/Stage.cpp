@@ -176,7 +176,8 @@ namespace jrc
         chars.update(physics);
         drops.update(physics);
         if (foreground && !is_intro_input_locked())
-            autobattle.update(player, combat, mobs, physics, mapinfo, UI::get().get_keyboard(), Setting<PetHPThreshold>::get().load());
+            autobattle.update(player, combat, mobs, physics, mapinfo, UI::get().get_keyboard(),
+                Setting<PetHPThreshold>::get().load(), Setting<MPThreshold>::get().load());
         else if (autobattle.active())
             autobattle.suspend(player);
         player.update(physics);
@@ -475,7 +476,7 @@ namespace jrc
 
     bool Stage::toggle_autobattle()
     {
-        return state == ACTIVE && playable && autobattle.toggle(player);
+        return state == ACTIVE && playable && GameSettings::ready && autobattle.toggle(player);
     }
 
     void Stage::set_foreground(bool value)

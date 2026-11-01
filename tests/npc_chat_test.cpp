@@ -50,7 +50,6 @@ namespace jrc
     void Text::change_text(const std::string& value) { text = value; }
     void Text::change_color(Color value) { color = value; }
     void Text::draw_clipped(const DrawArgument&, Range<int16_t>) const {}
-    void Texture::draw_clipped(const DrawArgument&, Range<int16_t>) const {}
 
     UI::UI() : cursor_press_id(0), enabled(true), quitted(false) {}
     uint64_t UI::get_cursor_press_id() const { return cursor_press_id; }

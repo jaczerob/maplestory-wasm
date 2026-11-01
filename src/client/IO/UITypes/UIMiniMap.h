@@ -19,6 +19,7 @@
 #include "../UIDragElement.h"
 
 #include "../Components/Slider.h"
+#include "../Components/MiniMapTerrain.h"
 
 #include "../../Character/CharStats.h"
 #include "../../Gameplay/Stage.h"
@@ -85,6 +86,7 @@ namespace jrc
         void update_dimensions();
         void update_npclist();
         void draw_npclist(Point<int16_t> minimap_dims, float alpha) const;
+        void draw_simple_map(Point<int16_t> origin) const;
         void select_npclist(int16_t choice);
 
         int32_t mapid;
@@ -98,6 +100,9 @@ namespace jrc
         nl::node minimap_node;
         nl::node marker_node;
         Texture map_sprite;
+        Texture terrain_line;
+        Texture terrain_rope;
+        std::vector<MiniMapSegment> terrain;
         Animation player_marker;
         int16_t combined_text_width;
         int16_t middle_right_x;

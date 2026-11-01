@@ -27,9 +27,28 @@
 #include "../../Net/Packets/GameplayPackets.h"
 #include "../../Gameplay/CashShop.h"
 #include "Helpers/QuickslotParser.h"
+#include "Helpers/GameSettingsParser.h"
+#include "../../IO/UITypes/UIGameOptions.h"
 
 namespace jrc
 {
+    void GameSettingsHandler::handle(InPacket& recv) const
+    {
+        const auto result = static_cast<uint8_t>(recv.read_byte());
+        if (result > 2 || (result == 2 && recv.length() != 0))
+            throw PacketError("Invalid game settings response");
+        GameSettings::loading = false;
+        if (result != 2)
+        {
+            const auto settings = parse_game_settings(recv);
+            settings.store();
+            GameSettings::ready = true;
+            UI::get().apply_audio_settings();
+        }
+        if (auto options = UI::get().get_element<UIGameOptions>())
+            options->received(result != 2, result == 1);
+    }
+
     void KeymapHandler::handle(InPacket& recv) const
     {
         recv.skip(1);

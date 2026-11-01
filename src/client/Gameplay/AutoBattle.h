@@ -21,10 +21,11 @@ namespace jrc
         void suspend(Player& player);
         bool active() const { return enabled; }
         void update(Player& player, Combat& combat, MapMobs& mobs, const Physics& physics,
-            const MapInfo& map, const Keyboard& keyboard, int hp_threshold, Clock::time_point now = Clock::now());
+            const MapInfo& map, const Keyboard& keyboard, int hp_threshold, int mp_threshold = 50,
+            Clock::time_point now = Clock::now());
         static bool manual_control(KeyType::Id type, int32_t action);
         static std::vector<int32_t> skills(const Keyboard& keyboard);
-        static bool needs_heal(int hp, int maximum, int threshold);
+        static bool needs_recovery(int value, int maximum, int threshold);
         static bool command(const std::string& text);
 
     private:
@@ -34,7 +35,8 @@ namespace jrc
         void follow(Player& player, const MapInfo& map, Clock::time_point now);
         void reset_step();
         bool track_step(const Player& player, Clock::time_point now);
-        bool use_skill(Player& player, Combat& combat, const std::vector<int32_t>& skills, int hp_threshold, Clock::time_point now);
+        bool recover(Player& player, Combat& combat, const Keyboard& keyboard, int hp_threshold, int mp_threshold, Clock::time_point now);
+        bool use_skill(Player& player, Combat& combat, const std::vector<int32_t>& skills, Clock::time_point now);
 
         bool enabled = false;
         std::map<KeyAction::Id, bool> held;
@@ -49,6 +51,13 @@ namespace jrc
         Clock::time_point search_at{};
         Clock::time_point jump_at{};
         Clock::time_point cast_at{};
+        Clock::time_point recover_at{};
+        Clock::time_point recover_deadline{};
+        int32_t pending_item = 0;
+        int32_t pending_count = 0;
+        int pending_hp = 0;
+        int pending_mp = 0;
+        bool awaiting_recovery = false;
         std::unordered_map<int32_t, Clock::time_point> retry_at;
         std::unordered_map<int32_t, Clock::time_point> skipped_until;
         int step_tick = -1;

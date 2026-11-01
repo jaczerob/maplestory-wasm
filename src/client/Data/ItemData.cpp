@@ -40,7 +40,13 @@ namespace jrc
             break;
         case 2:
             category = "Consume";
-            src = nl::nx::item["Consume"][strprefix + ".img"][strid]["info"];
+            {
+                const auto item = nl::nx::item["Consume"][strprefix + ".img"][strid];
+                src = item["info"];
+                const auto spec = item["spec"];
+                restores_health = spec["hp"].get_integer() > 0 || spec["hpR"].get_integer() > 0;
+                restores_mana = spec["mp"].get_integer() > 0 || spec["mpR"].get_integer() > 0;
+            }
             strsrc = nl::nx::string["Consume.img"][std::to_string(itemid)];
             break;
         case 3:

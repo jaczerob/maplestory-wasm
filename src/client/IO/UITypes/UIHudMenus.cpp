@@ -1,6 +1,7 @@
 #include "UIHudMenus.h"
 
 #include "UINotice.h"
+#include "UIGameOptions.h"
 #include "../UI.h"
 #include "../Components/MapleButton.h"
 
@@ -121,9 +122,7 @@ namespace jrc
             });
             break;
         case HPSETTING:
-            UI::get().emplace<UIEnterNumber>("Auto HP threshold (%). Auto-battle heals at or below this HP. 0 disables healing.",
-                [](int32_t value) { Setting<PetHPThreshold>::get().save(static_cast<uint8_t>(value)); },
-                0, 100, std::min<int32_t>(100, Setting<PetHPThreshold>::get().load()));
+            UI::get().emplace<UIGameOptions>();
             break;
         default:
             break;

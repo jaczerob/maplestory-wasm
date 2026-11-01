@@ -27,7 +27,9 @@ namespace test_support
                 {
                     // Mirrored rectangles reverse sampling, not the buffer stride.
                     const auto u = static_cast<size_t>(rect.r() > rect.l() ? x - rect.l() : rect.l() - 1 - x) * draw.bitmap.width() / span_x;
-                    const auto v = static_cast<size_t>(rect.b() > rect.t() ? y - rect.t() : rect.t() - 1 - y) * draw.bitmap.height() / span_y;
+                    const int source_bottom = draw.source_bottom ? draw.source_bottom : draw.bitmap.height();
+                    const auto v = draw.source_top + static_cast<size_t>(rect.b() > rect.t() ? y - rect.t() : rect.t() - 1 - y) *
+                        (source_bottom - draw.source_top) / span_y;
                     const auto* source = bgra + (v * draw.bitmap.width() + u) * 4;
                     auto* destination = pixels.data() + (static_cast<size_t>(y) * width + x) * 3;
                     const int alpha = static_cast<int>(source[3] * std::clamp(draw.opacity, 0.0f, 1.0f));

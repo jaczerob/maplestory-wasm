@@ -42,6 +42,8 @@ namespace jrc
         const std::string& get_desc() const;
         // Return the item category (also the node name).
         const std::string& get_category() const;
+        bool restores_hp() const { return restores_health; }
+        bool restores_mp() const { return restores_mana; }
         // Returns one of the item's icons. For each item there is a 'raw' icon and an icon with a drop shadow.
         const Texture& get_icon(bool raw) const;
 
@@ -61,5 +63,7 @@ namespace jrc
         std::string category;
 
         bool valid;
+        bool restores_health = false;
+        bool restores_mana = false;
     };
 }

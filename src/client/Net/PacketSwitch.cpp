@@ -166,13 +166,15 @@ namespace jrc
         KEYMAP      = 335,
         QUICKSLOT_INIT = 0x9F,
         AUTO_HP_POT = 336,
-        AUTO_MP_POT = 337
+        AUTO_MP_POT = 337,
+        GAME_SETTINGS = 480
     };
 
     PacketSwitch::PacketSwitch()
     {
         // Common handlers
         emplace<PING, PingHandler>();
+        emplace<GAME_SETTINGS, GameSettingsHandler>();
 
         emplace<0x10, ChangeChannelHandler>();
         emplace<SET_ITC, SetMTSHandler>();

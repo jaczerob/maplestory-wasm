@@ -25,6 +25,7 @@
 #include <string>
 #include <type_traits>
 #include <functional>
+#include <array>
 
 namespace jrc
 {
@@ -220,6 +221,21 @@ namespace jrc
         PetHPThreshold() : ByteEntry("PetHPThreshold", "50") {}
     };
 
+    struct MPThreshold : public Configuration::ByteEntry
+    {
+        MPThreshold() : ByteEntry("MPThreshold", "50") {}
+    };
+
+    struct BGMMuted : public Configuration::BoolEntry
+    {
+        BGMMuted() : BoolEntry("BGMMuted", "false") {}
+    };
+
+    struct SFXMuted : public Configuration::BoolEntry
+    {
+        SFXMuted() : BoolEntry("SFXMuted", "false") {}
+    };
+
     // Wether to save the last used account name.
     struct SaveLogin : public Configuration::BoolEntry
     {
@@ -319,6 +335,20 @@ namespace jrc
     struct MiniMapDefaultHelpers : public Configuration::BoolEntry
     {
         MiniMapDefaultHelpers() : BoolEntry("MiniMapDefaultHelpers", "false") {}
+    };
+
+    struct GameSettings
+    {
+        enum Percent { BGM, SFX, HP, MP };
+        std::array<uint8_t, 4> percent{50, 50, 50, 50};
+        bool bgm_muted = false;
+        bool sfx_muted = false;
+        bool minimap_simple = false;
+        static bool ready;
+        static bool loading;
+
+        static GameSettings load();
+        void store() const;
     };
 
     // Can be used to access settings.

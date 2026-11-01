@@ -32,6 +32,9 @@ namespace jrc
         settings.emplace<BGMVolume>();
         settings.emplace<SFXVolume>();
         settings.emplace<PetHPThreshold>();
+        settings.emplace<MPThreshold>();
+        settings.emplace<BGMMuted>();
+        settings.emplace<SFXMuted>();
         settings.emplace<SaveLogin>();
         settings.emplace<DefaultAccount>();
         settings.emplace<DefaultWorld>();
@@ -57,6 +60,28 @@ namespace jrc
     Configuration::~Configuration()
     {
         save();
+    }
+
+    bool GameSettings::ready = false;
+    bool GameSettings::loading = false;
+
+    GameSettings GameSettings::load()
+    {
+        return {{Setting<BGMVolume>::get().load(), Setting<SFXVolume>::get().load(),
+            Setting<PetHPThreshold>::get().load(), Setting<MPThreshold>::get().load()},
+            Setting<BGMMuted>::get().load(), Setting<SFXMuted>::get().load(),
+            Setting<MiniMapSimpleMode>::get().load()};
+    }
+
+    void GameSettings::store() const
+    {
+        Setting<BGMVolume>::get().save(percent[BGM]);
+        Setting<SFXVolume>::get().save(percent[SFX]);
+        Setting<PetHPThreshold>::get().save(percent[HP]);
+        Setting<MPThreshold>::get().save(percent[MP]);
+        Setting<BGMMuted>::get().save(bgm_muted);
+        Setting<SFXMuted>::get().save(sfx_muted);
+        Setting<MiniMapSimpleMode>::get().save(minimap_simple);
     }
 
     void Configuration::load()

@@ -175,17 +175,15 @@ namespace jrc
 
     void UI::send_focus(int focused)
     {
+        foreground = focused != 0;
         Stage::get().set_foreground(focused != 0);
-        if (focused)
-        {
-            Sound::set_sfxvolume(Setting<SFXVolume>::get().load());
-            Music::set_bgmvolume(Setting<BGMVolume>::get().load());
-        }
-        else
-        {
-            Sound::set_sfxvolume(0);
-            Music::set_bgmvolume(0);
-        }
+        apply_audio_settings();
+    }
+
+    void UI::apply_audio_settings()
+    {
+        Sound::set_sfxvolume(!foreground || Setting<SFXMuted>::get().load() ? 0 : Setting<SFXVolume>::get().load());
+        Music::set_bgmvolume(!foreground || Setting<BGMMuted>::get().load() ? 0 : Setting<BGMVolume>::get().load());
     }
 
     void UI::send_close()
