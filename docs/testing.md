@@ -30,6 +30,21 @@ Some Apple Clang/OS combinations can stall inside ASan initialization before
 test discovery. Use the Docker sanitizer command below, or select an installed
 LLVM compiler with `CC`/`CXX` for a fresh sanitizer build directory.
 
+## Browser graphics checks
+
+With the existing local web server running, prepare the asset-free GPU checks:
+
+```sh
+node scripts/prepare_graphics_webgl_test.mjs
+```
+
+Open [the shader checks](http://localhost:8000/build/tests/graphics-webgl/graphics_webgl_test.html)
+in Chrome. The page compiles the current production shaders in WebGL 1 and 2,
+then checks integer and fractional scaling, DPR, flips, cropped atlas regions,
+transparent edges, blending, solid fills, and the existing font path. Both
+contexts must pass, followed by `PASS: all production shader checks`. These checks do not
+replace a WASM build or visual checks in the running game.
+
 ## Editor setup (clangd)
 
 Run `./scripts/run_tests.sh` once to download doctest and generate the native

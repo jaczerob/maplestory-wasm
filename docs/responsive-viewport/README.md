@@ -29,7 +29,7 @@ Use one shared metrics model for CSS size, framebuffer pixels, UI logical size, 
 
 Prefer ordered world/UI ranges in the existing command buffer, with one frame clear and one final fade overlay. A second call to the current `GraphicsGL::flush` would clear the earlier pass. Preserve the locked frame used for map transitions. Screen-centered map effects belong to the UI projection even though `Stage::draw` currently submits them with world content.
 
-Raster density and apparent text size are different. A stable 4x glyph atlas covers the prototype density/zoom caps while keeping base measurement, caret movement, wrapping, clipping, and hitboxes in logical units. Original sprite textures keep nearest-neighbor sampling. The fixed atlas preserves cached and queued glyph references through resize and fades.
+Raster density and apparent text size are different. A stable 4x glyph atlas covers the prototype density/zoom caps while keeping base measurement, caret movement, wrapping, clipping, and hitboxes in logical units. Bitmap artwork uses pixel-aware filtering with per-quad atlas bounds and alpha-aware interpolation; original asset pixels remain unchanged. Font coverage keeps its existing bilinear sampling. The fixed atlas preserves cached and queued glyph references through resize and fades.
 
 ## Work order and shared ownership
 

@@ -33,6 +33,7 @@
 #include "ft2build.h"
 #include FT_FREETYPE_H
 
+#include <array>
 #include <unordered_map>
 #include <vector>
 
@@ -164,6 +165,8 @@ namespace jrc
                 GLfloat t;
 
                 Color c;
+                std::array<GLshort, 4> bounds;
+                std::array<GLfloat, 2> texels_per_unit;
             };
 
             static const size_t LENGTH = 4;
@@ -172,10 +175,15 @@ namespace jrc
             Quad(GLfloat l, GLfloat r, GLfloat t, GLfloat b, const Offset& o,
                 const Color& color, GLfloat rot) {
 
-                vertices[0] = { l, t, o.l, o.t, color };
-                vertices[1] = { l, b, o.l, o.b, color };
-                vertices[2] = { r, b, o.r, o.b, color };
-                vertices[3] = { r, t, o.r, o.t, color };
+                const std::array<GLshort, 4> bounds{ o.l, o.t, o.r, o.b };
+                const std::array<GLfloat, 2> texels_per_unit{
+                    r != l ? (o.r - o.l) / std::abs(r - l) : 0.0f,
+                    b != t ? (o.b - o.t) / std::abs(b - t) : 0.0f
+                };
+                vertices[0] = { l, t, o.l, o.t, color, bounds, texels_per_unit };
+                vertices[1] = { l, b, o.l, o.b, color, bounds, texels_per_unit };
+                vertices[2] = { r, b, o.r, o.b, color, bounds, texels_per_unit };
+                vertices[3] = { r, t, o.r, o.t, color, bounds, texels_per_unit };
 
                 if (rot != 0.0f)
                 {
@@ -280,9 +288,12 @@ namespace jrc
         GLint program;
         GLint attribute_coord;
         GLint attribute_color;
+        GLint attribute_bounds;
+        GLint attribute_texels_per_unit;
         GLint uniform_texture;
         GLint uniform_atlassize;
         GLint uniform_screensize;
+        GLint uniform_pixels_per_unit;
         GLint uniform_yoffset;
         GLint uniform_fontregion;
 

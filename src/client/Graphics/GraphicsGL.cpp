@@ -24,6 +24,7 @@
 #include "../Console.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <vector>
 
 namespace jrc
@@ -52,9 +53,14 @@ namespace jrc
             "precision highp float;\n"
             "attribute vec4 coord;"
             "attribute vec4 color;"
+            "attribute vec4 bounds;"
+            "attribute vec2 texels_per_unit;"
             "varying vec2 texpos;"
             "varying vec4 colormod;"
+            "varying vec4 texbounds;"
+            "varying vec2 footprint;"
             "uniform vec2 screensize;"
+            "uniform vec2 pixels_per_unit;"
             "uniform int yoffset;"
 
             "void main(void) {"
@@ -63,6 +69,8 @@ namespace jrc
             "    gl_Position = vec4(x, y, 0.0, 1.0);"
             "    texpos = coord.zw;"
             "    colormod = color;"
+            "    texbounds = bounds + vec4(0.5, 0.5, -0.5, -0.5);"
+            "    footprint = texels_per_unit / pixels_per_unit;"
             "}";
         glShaderSource(vs, 1, &vs_source, NULL);
         glCompileShader(vs);
@@ -80,6 +88,8 @@ namespace jrc
             "precision highp float;\n"
             "varying vec2 texpos;"
             "varying vec4 colormod;"
+            "varying vec4 texbounds;"
+            "varying vec2 footprint;"
             "uniform sampler2D texture;"
             "uniform vec2 atlassize;"
             "uniform int fontregion;"
@@ -95,6 +105,20 @@ namespace jrc
             "    float br = texture2D(texture, b).r;"
             "    return mix(mix(tl, tr, f.x), mix(bl, br, f.x), f.y);"
             "}"
+            // Keep transparent texels from darkening filtered edges under straight-alpha blending.
+            "vec4 bitmap_sample(vec2 p) {"
+            "    vec4 c = texture2D(texture, clamp(p, texbounds.xy, texbounds.zw) / atlassize);"
+            "    return vec4(c.rgb * c.a, c.a);"
+            "}"
+            "vec4 bitmap_color(vec2 p) {"
+            "    vec2 pixel = p - vec2(0.5);"
+            "    vec2 coverage = max(min(footprint, vec2(1.0)), vec2(0.00001));"
+            "    vec2 f = clamp((fract(pixel) - vec2(0.5)) / coverage + vec2(0.5), 0.0, 1.0);"
+            "    vec2 a = floor(pixel) + vec2(0.5);"
+            "    vec4 c = mix(mix(bitmap_sample(a), bitmap_sample(a + vec2(1.0, 0.0)), f.x),"
+            "                 mix(bitmap_sample(a + vec2(0.0, 1.0)), bitmap_sample(a + vec2(1.0)), f.x), f.y);"
+            "    return vec4(c.a > 0.0 ? c.rgb / c.a : vec3(0.0), c.a);"
+            "}"
 
             "void main(void) {"
             "    if (texpos.y == 0.0) {"
@@ -102,7 +126,7 @@ namespace jrc
             "    } else if (texpos.y <= float(fontregion)) {"
             "        gl_FragColor = vec4(1.0, 1.0, 1.0, font_alpha(texpos)) * colormod;"
             "    } else {"
-            "        gl_FragColor = texture2D(texture, texpos / atlassize) * colormod;"
+            "        gl_FragColor = bitmap_color(texpos) * colormod;"
             "    }"
             "}";
         glShaderSource(fs, 1, &fs_source, NULL);
@@ -128,18 +152,24 @@ namespace jrc
 
         attribute_coord    = glGetAttribLocation(program, "coord");
         attribute_color    = glGetAttribLocation(program, "color");
+        attribute_bounds   = glGetAttribLocation(program, "bounds");
+        attribute_texels_per_unit = glGetAttribLocation(program, "texels_per_unit");
         uniform_texture    = glGetUniformLocation(program, "texture");
         uniform_atlassize  = glGetUniformLocation(program, "atlassize");
         uniform_screensize = glGetUniformLocation(program, "screensize");
+        uniform_pixels_per_unit = glGetUniformLocation(program, "pixels_per_unit");
         uniform_yoffset    = glGetUniformLocation(program, "yoffset");
         uniform_fontregion = glGetUniformLocation(program, "fontregion");
         if (
             attribute_coord    == -1 ||
             attribute_color    == -1 ||
+            attribute_bounds   == -1 ||
+            attribute_texels_per_unit == -1 ||
             uniform_texture    == -1 ||
             uniform_atlassize  == -1 ||
             uniform_yoffset    == -1 ||
-            uniform_screensize == -1
+            uniform_screensize == -1 ||
+            uniform_pixels_per_unit == -1
         ) {
             return Error::SHADER_VARS;
         }
@@ -319,11 +349,7 @@ namespace jrc
         glUniform1i(uniform_yoffset, Constants::VIEWYOFFSET);
         glUniform1i(uniform_fontregion, fontymax);
         glUniform2f(uniform_atlassize, ATLASW, ATLASH);
-        glUniform2f(uniform_screensize, Constants::viewwidth(), Constants::viewheight());
-
-        glBindBuffer(GL_ARRAY_BUFFER, vbo);
-        glVertexAttribPointer(attribute_coord, 4, GL_FLOAT, GL_FALSE, sizeof(Quad::Vertex), 0);
-        glVertexAttribPointer(attribute_color, 4, GL_FLOAT, GL_FALSE, sizeof(Quad::Vertex), (const void*)16);
+        set_screensize(Constants::viewwidth(), Constants::viewheight());
 
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -340,6 +366,9 @@ namespace jrc
     {
         glUseProgram(program);
         glUniform2f(uniform_screensize, width, height);
+        glUniform2f(uniform_pixels_per_unit,
+            static_cast<GLfloat>(Constants::framebufferwidth()) / width,
+            static_cast<GLfloat>(Constants::framebufferheight()) / height);
     }
 
     Rectangle<int16_t> GraphicsGL::screen() const
@@ -968,6 +997,8 @@ namespace jrc
 
         glEnableVertexAttribArray(attribute_coord);
         glEnableVertexAttribArray(attribute_color);
+        glEnableVertexAttribArray(attribute_bounds);
+        glEnableVertexAttribArray(attribute_texels_per_unit);
         glBindBuffer(GL_ARRAY_BUFFER, vbo);
         RenderBatch::each(ui_start, quads.size(), coverscene, [this](RenderBatch::Batch batch) {
             bool ui = batch.space == RenderBatch::Space::UI;
@@ -978,6 +1009,8 @@ namespace jrc
 
         glDisableVertexAttribArray(attribute_coord);
         glDisableVertexAttribArray(attribute_color);
+        glDisableVertexAttribArray(attribute_bounds);
+        glDisableVertexAttribArray(attribute_texels_per_unit);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
 
         if (coverscene)
@@ -989,11 +1022,15 @@ namespace jrc
 
     void GraphicsGL::drawrange(size_t first, size_t count, int16_t width, int16_t height)
     {
-        glUseProgram(program);
-        glUniform2f(uniform_screensize, width, height);
+        set_screensize(width, height);
         glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(count * sizeof(Quad)), quads.data() + first, GL_STREAM_DRAW);
         glVertexAttribPointer(attribute_coord, 4, GL_FLOAT, GL_FALSE, sizeof(Quad::Vertex), 0);
-        glVertexAttribPointer(attribute_color, 4, GL_FLOAT, GL_FALSE, sizeof(Quad::Vertex), (const void*)16);
+        glVertexAttribPointer(attribute_color, 4, GL_FLOAT, GL_FALSE, sizeof(Quad::Vertex),
+            (const void*)offsetof(Quad::Vertex, c));
+        glVertexAttribPointer(attribute_bounds, 4, GL_SHORT, GL_FALSE, sizeof(Quad::Vertex),
+            (const void*)offsetof(Quad::Vertex, bounds));
+        glVertexAttribPointer(attribute_texels_per_unit, 2, GL_FLOAT, GL_FALSE, sizeof(Quad::Vertex),
+            (const void*)offsetof(Quad::Vertex, texels_per_unit));
 #ifdef MS_PLATFORM_WASM
         std::vector<GLushort> indices;
         indices.reserve(count * 6);
