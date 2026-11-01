@@ -14,6 +14,6 @@ namespace jrc
             if (values[i] > maximum)
                 throw PacketError("Invalid game settings value");
         }
-        return {{values[0], values[1], values[4], values[5]}, values[2] != 0, values[3] != 0, values[6] != 0};
+        return {{values[0], values[1], values[4], values[5]}, values[2] != 0, values[3] != 0};
     }
 }

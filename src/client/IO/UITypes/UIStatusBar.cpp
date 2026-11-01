@@ -318,6 +318,7 @@ namespace jrc
         case BT_CASHSHOP:
             UI::get().send_menu(KeyAction::CASHSHOP);
             return Button::NORMAL;
+        case BT_CHARACTER:
         case BT_STATS:
             UI::get().send_menu(KeyAction::CHARSTATS);
             return Button::NORMAL;

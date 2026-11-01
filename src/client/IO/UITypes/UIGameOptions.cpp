@@ -16,15 +16,15 @@ namespace jrc
         constexpr int16_t right(int row) { return row < 2 ? 172 : 218; }
     }
 
-    UIGameOptions::UIGameOptions() : draft(GameSettings::load()), loaded(GameSettings::ready)
+    UIGameOptions::UIGameOptions() : draft(GameSettings::load()), baseline(draft), loaded(GameSettings::ready)
     {
         const auto src = nl::nx::ui["UIWindow2.img"]["OptionMenu"];
         background = {Texture(src["backgrnd"]), Texture(src["backgrnd2"]), Texture(src["backgrnd3"])};
         thumb = Texture(src["scroll"]["0"]);
         check = Texture(src["check"]);
-        buttons[OK] = std::make_unique<MapleButton>(src["BtOK"], 0, -356);
-        buttons[CANCEL] = std::make_unique<MapleButton>(src["BtCancle"], 0, -356);
-        dimension = {283, 202};
+        buttons[OK] = std::make_unique<MapleButton>(src["BtOK"], 0, -386);
+        buttons[CANCEL] = std::make_unique<MapleButton>(src["BtCancle"], 0, -386);
+        dimension = {283, 172};
         set_default_position({static_cast<int16_t>((Constants::viewwidth() - dimension.x()) / 2),
             static_cast<int16_t>((Constants::viewheight() - dimension.y()) / 2)});
         if (!loaded && !GameSettings::loading)
@@ -34,17 +34,23 @@ namespace jrc
         }
     }
 
+    UIGameOptions::~UIGameOptions()
+    {
+        if (!committed)
+            cancel();
+    }
+
     void UIGameOptions::draw(float) const
     {
         // Keep the original pixels and frame while omitting unused option rows.
         const int sections[][3] = {{0, 22, 0}, {142, 202, 22}, {262, 322, 82},
-            {382, 412, 142}, {528, 558, 172}};
+            {528, 558, 142}};
         for (size_t section = 0; section < std::size(sections); ++section)
         {
             const auto& s = sections[section];
             for (size_t layer = 0; layer < background.size(); ++layer)
             {
-                if (section >= 4 && layer == 2)
+                if (section == 3 && layer == 2)
                     continue;
                 background[layer].draw_clipped(position + Point<int16_t>(0, s[2] - s[0]),
                     {static_cast<int16_t>(position.y() + s[2]), static_cast<int16_t>(position.y() + s[2] + s[1] - s[0])});
@@ -57,14 +63,35 @@ namespace jrc
         }
         if (draft.bgm_muted) check.draw(position + Point<int16_t>(230, 32));
         if (draft.sfx_muted) check.draw(position + Point<int16_t>(230, 62));
-        check.draw(position + Point<int16_t>(draft.minimap_simple ? 173 : 73, 154));
         UIWindow::draw(1.0f);
     }
 
     void UIGameOptions::change_percent(int row, int value)
     {
         selected = row;
-        draft.percent[row] = static_cast<uint8_t>(std::clamp(value, 0, 100));
+        const auto percent = static_cast<uint8_t>(std::clamp(value, 0, 100));
+        if (draft.percent[row] != percent)
+        {
+            draft.percent[row] = percent;
+            apply_draft();
+        }
+    }
+
+    void UIGameOptions::apply_draft()
+    {
+        draft.store();
+        UI::get().apply_audio_settings();
+    }
+
+    void UIGameOptions::cancel()
+    {
+        if (draft.percent != baseline.percent || draft.bgm_muted != baseline.bgm_muted ||
+            draft.sfx_muted != baseline.sfx_muted)
+        {
+            baseline.store();
+            UI::get().apply_audio_settings();
+        }
+        draft = baseline;
     }
 
     UIElement::CursorResult UIGameOptions::send_window_cursor(bool down, Point<int16_t> cursor)
@@ -87,21 +114,21 @@ namespace jrc
                         dragging_slider = row;
                         change_percent(row, (point.x() - LEFT) * 100 / (right(row) - LEFT));
                     }
-                    return {Cursor::CANCLICK, true};
+                    return {down ? Cursor::CLICKING : Cursor::CANCLICK, true};
                 }
-            for (int box = 0; box < 4; ++box)
+            for (int box = 0; box < 2; ++box)
             {
-                const int x = box < 2 ? 226 : box == 2 ? 69 : 169;
-                const int y = box < 2 ? 28 + box * 30 : 150;
+                const int x = 226;
+                const int y = 28 + box * 30;
                 if (Rectangle<int16_t>(x, x + 14, y, y + 14).contains(point))
                 {
                     if (down && last_press != UI::get().get_cursor_press_id())
                     {
                         last_press = UI::get().get_cursor_press_id();
-                        selected = box < 2 ? box + 4 : 6;
+                        selected = box + 4;
                         if (box == 0) draft.bgm_muted = !draft.bgm_muted;
                         if (box == 1) draft.sfx_muted = !draft.sfx_muted;
-                        if (box >= 2) draft.minimap_simple = box == 3;
+                        apply_draft();
                     }
                     return {Cursor::CANCLICK, true};
                 }
@@ -123,18 +150,22 @@ namespace jrc
     void UIGameOptions::send_key(int32_t key, bool pressed, bool escape)
     {
         if (!pressed || !active) return;
-        if (escape) active = false;
+        if (escape)
+        {
+            cancel();
+            active = false;
+        }
         else if (key == KeyAction::RETURN) button_pressed(OK);
         else if (loaded)
         {
-            if (key == KeyAction::TAB) selected = (selected + 1) % 7;
+            if (key == KeyAction::TAB) selected = (selected + 1) % 6;
             else if (selected < 4 && (key == KeyAction::LEFT || key == KeyAction::RIGHT))
                 change_percent(selected, draft.percent[selected] + (key == KeyAction::LEFT ? -1 : 1));
             else if (key == KeyAction::SPACE)
             {
                 if (selected == 4) draft.bgm_muted = !draft.bgm_muted;
                 if (selected == 5) draft.sfx_muted = !draft.sfx_muted;
-                if (selected == 6) draft.minimap_simple = !draft.minimap_simple;
+                if (selected == 4 || selected == 5) apply_draft();
             }
         }
     }
@@ -144,12 +175,15 @@ namespace jrc
         if (!active) return Button::NORMAL;
         if (id == OK && loaded)
         {
-            draft.store();
-            UI::get().apply_audio_settings();
+            committed = true;
             active = false;
             GameSettingsPacket(draft).dispatch();
         }
-        else if (id == OK || id == CANCEL) active = false;
+        else if (id == OK || id == CANCEL)
+        {
+            cancel();
+            active = false;
+        }
         return Button::NORMAL;
     }
 
@@ -157,5 +191,6 @@ namespace jrc
     {
         loaded = true;
         draft = GameSettings::load();
+        baseline = draft;
     }
 }

@@ -28,7 +28,6 @@
 #include "nlnx/nx.hpp"
 
 #include <algorithm>
-#include <cmath>
 
 namespace jrc
 {
@@ -55,7 +54,6 @@ namespace jrc
           mapid(-1),
           type(Setting<MiniMapType>::get().load()),
           user_type(type),
-          simple_mode(Setting<MiniMapSimpleMode>::get().load()),
           big_map(true),
           has_map(false),
           scale(1),
@@ -76,8 +74,6 @@ namespace jrc
         nl::node ui_window = nl::nx::ui["UIWindow2.img"];
 
         minimap_node = ui_window["MiniMap"];
-        terrain_line = Texture(ui_window["MiniMapSimpleMode"]["Line"]["ExceptOutLine"]["0"]);
-        terrain_rope = Texture(ui_window["MiniMapSimpleMode"]["Rope"]["0"]);
         list_npc_node = minimap_node["ListNpc"];
         map_helper_node = nl::nx::map["MapHelper.img"];
 
@@ -122,7 +118,6 @@ namespace jrc
 
             if (has_map)
             {
-                draw_simple_map(position);
                 Animation portal_marker(marker_node["portal"]);
 
                 for (const auto& portal : static_marker_info)
@@ -150,7 +145,6 @@ namespace jrc
 
             if (has_map)
             {
-                draw_simple_map(position + Point<int16_t>(0, MAX_ADJ));
                 Animation portal_marker(marker_node["portal"]);
 
                 for (const auto& portal : static_marker_info)
@@ -175,9 +169,8 @@ namespace jrc
         int32_t current_mapid = Stage::get().get_mapid();
         const bool map_changed = current_mapid != mapid;
 
-        if (map_changed || simple_mode != Setting<MiniMapSimpleMode>::get().load())
+        if (map_changed)
         {
-            simple_mode = Setting<MiniMapSimpleMode>::get().load();
             mapid = current_mapid;
             map_node = NxHelper::Map::get_map_node_name(mapid);
 
@@ -518,7 +511,6 @@ namespace jrc
 
         map_sprite = Texture(map_node["miniMap"]["canvas"]);
         Point<int16_t> map_dimensions = map_sprite.get_dimensions();
-        terrain = simple_mode ? minimap_terrain(map_node, center_offset, scale, map_dimensions) : std::vector<MiniMapSegment>{};
 
         int16_t mark_text_width = 48 + std::max(region_text.width(), town_text.width()) + 10;
         int16_t window_width = std::max<int16_t>(178, std::max<int16_t>(mark_text_width, map_dimensions.x() + 20));
@@ -551,7 +543,7 @@ namespace jrc
         min_sprites.emplace_back(min_src["e"], DrawArgument(Point<int16_t>(min_c_stretch + CENTER_START_X, 0)));
 
         normal_sprites.emplace_back(middle_center, DrawArgument(Point<int16_t>(7, 10), Point<int16_t>(c_stretch + 114, m_stretch + 27)));
-        if (has_map && !simple_mode)
+        if (has_map)
         {
             normal_sprites.emplace_back(map_node["miniMap"]["canvas"], DrawArgument(Point<int16_t>(map_draw_origin_x, map_draw_origin_y)));
         }
@@ -568,7 +560,7 @@ namespace jrc
         normal_dimensions = Point<int16_t>(ur_x_offset + 64, down_y_offset + 27);
 
         max_sprites.emplace_back(middle_center, DrawArgument(Point<int16_t>(7, 50), Point<int16_t>(c_stretch + 114, m_stretch + 27)));
-        if (has_map && !simple_mode)
+        if (has_map)
         {
             max_sprites.emplace_back(map_node["miniMap"]["canvas"], DrawArgument(Point<int16_t>(map_draw_origin_x, map_draw_origin_y + MAX_ADJ)));
         }
@@ -585,20 +577,6 @@ namespace jrc
 
         max_dimensions = normal_dimensions + Point<int16_t>(0, MAX_ADJ);
         update_dimensions();
-    }
-
-    void UIMiniMap::draw_simple_map(Point<int16_t> origin) const
-    {
-        for (const auto& segment : terrain)
-        {
-            const auto from = segment.from + Point<int16_t>(map_draw_origin_x, map_draw_origin_y) + origin;
-            const auto to = segment.to + Point<int16_t>(map_draw_origin_x, map_draw_origin_y) + origin;
-            const auto& texture = segment.rope ? terrain_rope : terrain_line;
-            const int16_t length = std::max<int16_t>(1, static_cast<int16_t>(std::hypot(to.x() - from.x(), to.y() - from.y())));
-            const Point<int16_t> top_left((from.x() + to.x() - length) / 2, (from.y() + to.y()) / 2 - 1);
-            texture.draw(DrawArgument(top_left + texture.get_origin(), top_left, {length, 2}, 1, 1, 1,
-                std::atan2(to.y() - from.y(), to.x() - from.x())));
-        }
     }
 
     void UIMiniMap::draw_movable_markers(Point<int16_t> init_pos, float alpha) const

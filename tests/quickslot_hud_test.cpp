@@ -37,6 +37,7 @@ namespace
     };
     std::vector<TextPlacement> text_placements;
     Point<int16_t> chat_position;
+    std::vector<KeyAction::Id> sent_menus;
 
     class ProbeIconType : public Icon::Type
     {
@@ -103,6 +104,7 @@ namespace
         }
 
         Rectangle<int16_t> shop_bounds() const { return buttons.at(2)->bounds(position); }
+        Button::State press_character_button() { return button_pressed(6); } // BT_CHARACTER
     };
 
     size_t draw_index(uint32_t bitmap_id)
@@ -281,7 +283,7 @@ namespace jrc
     UI::UI() : cursor_press_id(0), enabled(true), quitted(false) {}
     Keyboard& UI::get_keyboard() { return keyboard; }
     uint64_t UI::get_cursor_press_id() const { return cursor_press_id; }
-    void UI::send_menu(KeyAction::Id) {}
+    void UI::send_menu(KeyAction::Id action) { sent_menus.push_back(action); }
 
     UISystemMenu::UISystemMenu(Point<int16_t>) : UIWindow({1, 0}) {}
     void UISystemMenu::update_screen(int16_t, int16_t) {}
@@ -425,6 +427,20 @@ TEST_CASE("Status HUD controls and open quickslots stay inside resized viewports
         CHECK(bar.send_cursor(false, center).handled);
         bar.toggle_quickslot();
     }
+}
+
+TEST_CASE("Character HUD button opens the character stats panel")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    test_support::NxFile strings("String.nx", nl::nx::string);
+    test_support::NxFile skill("Skill.nx", nl::nx::skill);
+    test_support::NxFile item("Item.nx", nl::nx::item);
+    sent_menus.clear();
+    ProbeStatusbar bar(make_stats());
+    CHECK(bar.press_character_button() == Button::NORMAL);
+    REQUIRE(sent_menus.size() == 1);
+    CHECK(sent_menus.front() == KeyAction::CHARSTATS);
 }
 
 TEST_CASE("Status values use readable text for full, empty, and capped stats")

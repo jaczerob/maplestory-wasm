@@ -84,7 +84,7 @@ namespace jrc
     {
     public:
         UnequipItemPacket(int16_t src, int16_t dest)
-            : MoveItemPacket(InventoryType::EQUIPPED, -src, dest, 1) {}
+            : MoveItemPacket(InventoryType::EQUIP, -src, dest, 1) {}
     };
 
 

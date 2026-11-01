@@ -56,6 +56,13 @@ namespace jrc::QuestText
                 continue;
             }
             const char token = source[i + 1];
+            if (token == 'b' || token == 'r' || token == 'k' ||
+                (token == 'c' && (i + 2 == source.size() || source[i + 2] < '0' || source[i + 2] > '9')))
+            {
+                result.append(source, i, 2);
+                i += 2;
+                continue;
+            }
             size_t end = source.find('#', i + 2);
             if (token == 'h' && end != std::string::npos)
             {
@@ -96,7 +103,7 @@ namespace jrc::QuestText
                 continue;
             }
             // Preserve the color controls supported by Text's layout engine.
-            if (token == 'b' || token == 'r' || token == 'k' || token == 'c')
+            if (token == 'c')
                 result.append(source, i, 2);
             i += 2;
         }

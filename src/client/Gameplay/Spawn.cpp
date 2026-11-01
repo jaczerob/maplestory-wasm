@@ -68,10 +68,9 @@ namespace jrc
         return oid;
     }
 
-    std::unique_ptr<MapObject> ReactorSpawn::instantiate(const Physics& physics) const
+    std::unique_ptr<MapObject> ReactorSpawn::instantiate(const Physics&) const
     {
-        auto spawnposition = physics.get_y_below(position);
-        return std::make_unique<Reactor>(oid, rid, state, spawnposition);
+        return std::make_unique<Reactor>(oid, rid, state, position);
     }
 
 

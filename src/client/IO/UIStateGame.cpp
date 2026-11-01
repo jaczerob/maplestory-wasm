@@ -208,7 +208,10 @@ namespace jrc
             return;
         if (pressed && escape)
         {
-            send_key(KeyType::MENU, KeyAction::MAINMENU, true, false);
+            if (auto statusbar = UI::get().get_element<UIStatusbar>())
+                emplace<UISystemMenu>(statusbar->system_menu_anchor());
+            else
+                emplace<UISystemMenu>();
             return;
         }
 

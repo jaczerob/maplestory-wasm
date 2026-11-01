@@ -294,7 +294,7 @@ TEST_CASE("The shared auto HP setting starts at 50 percent and validates changes
     Setting<PetHPThreshold>::get().save(50);
 }
 
-TEST_CASE("Game options stage edits then apply and close without waiting for a save response")
+TEST_CASE("Game options apply edits immediately and submit once without waiting for a save response")
 {
     using namespace jrc;
     test_support::NxFile ui("UI.nx", nl::nx::ui);
@@ -306,9 +306,10 @@ TEST_CASE("Game options stage edits then apply and close without waiting for a s
     test_support::draws.clear();
     options.draw(1.0f);
     test_support::snapshot(test_support::artifact("game-options.ppm"), 800, 600);
-    options.send_key(KeyAction::RIGHT, true, false);
-    CHECK(Setting<BGMVolume>::get().load() == 50);
     const auto previous_audio_updates = audio_updates;
+    options.send_key(KeyAction::RIGHT, true, false);
+    CHECK(Setting<BGMVolume>::get().load() == 51);
+    CHECK(audio_updates == previous_audio_updates + 1);
     options.send_key(KeyAction::RETURN, true, false);
     REQUIRE(settings_packets.size() == 1);
     InPacket packet(settings_packets[0].data(), settings_packets[0].size());
@@ -344,11 +345,11 @@ TEST_CASE("Late save responses cannot undo newer settings or close a reopened op
     const auto previous_audio_updates = audio_updates;
     receive_settings({old_save.begin() + 2, old_save.end()});
     CHECK(reopened.is_active());
-    CHECK(Setting<BGMVolume>::get().load() == 52);
+    CHECK(Setting<BGMVolume>::get().load() == 53);
     CHECK(audio_updates == previous_audio_updates);
     receive_settings({2});
     CHECK(reopened.is_active());
-    CHECK(Setting<BGMVolume>::get().load() == 52);
+    CHECK(Setting<BGMVolume>::get().load() == 53);
     reopened.send_key(KeyAction::RETURN, true, false);
     CHECK_FALSE(reopened.is_active());
     CHECK(Setting<BGMVolume>::get().load() == 53);
@@ -359,15 +360,32 @@ TEST_CASE("Game options discard cancelled edits and clamp keyboard percentages")
 {
     using namespace jrc;
     test_support::NxFile ui("UI.nx", nl::nx::ui);
-    GameSettings{{0, 100, 50, 50}, true, false, false}.store();
+    GameSettings{{0, 100, 50, 50}, true, false}.store();
     GameSettings::ready = true;
     settings_packets.clear();
     UIGameOptions cancelled;
+    const auto previous_audio_updates = audio_updates;
     cancelled.send_key(KeyAction::RIGHT, true, false);
+    for (int i = 0; i < 4; ++i) cancelled.send_key(KeyAction::TAB, true, false);
+    cancelled.send_key(KeyAction::SPACE, true, false);
+    CHECK_FALSE(Setting<BGMMuted>::get().load());
+    CHECK(audio_updates == previous_audio_updates + 2);
     cancelled.send_key(0, true, true);
     CHECK_FALSE(cancelled.is_active());
     CHECK(settings_packets.empty());
     CHECK(Setting<BGMVolume>::get().load() == 0);
+    CHECK(Setting<BGMMuted>::get().load());
+    CHECK(audio_updates == previous_audio_updates + 3);
+
+    UIGameOptions threshold;
+    threshold.send_key(KeyAction::TAB, true, false);
+    threshold.send_key(KeyAction::TAB, true, false);
+    threshold.send_key(KeyAction::RIGHT, true, false);
+    CHECK(Setting<PetHPThreshold>::get().load() == 51);
+    threshold.send_key(0, true, true);
+    CHECK(Setting<PetHPThreshold>::get().load() == 50);
+    CHECK(settings_packets.empty());
+
     UIGameOptions options;
     options.send_key(KeyAction::LEFT, true, false);
     options.send_key(KeyAction::TAB, true, false);
@@ -377,6 +395,27 @@ TEST_CASE("Game options discard cancelled edits and clamp keyboard percentages")
     CHECK(settings_packets[0][3] == 0);
     CHECK(settings_packets[0][4] == 100);
     CHECK(settings_packets[0][5] == 1);
+    GameSettings{}.store();
+}
+
+TEST_CASE("Game options roll back on destruction without undoing later settings")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    GameSettings{}.store();
+    GameSettings::ready = true;
+    {
+        UIGameOptions replaced;
+        replaced.send_key(KeyAction::RIGHT, true, false);
+    }
+    CHECK(Setting<BGMVolume>::get().load() == 50);
+    {
+        UIGameOptions cancelled;
+        cancelled.send_key(KeyAction::RIGHT, true, false);
+        cancelled.send_key(0, true, true);
+        Setting<BGMVolume>::get().save(70);
+    }
+    CHECK(Setting<BGMVolume>::get().load() == 70);
     GameSettings{}.store();
 }
 
@@ -432,7 +471,7 @@ TEST_CASE("Loaded account settings populate an open panel and malformed response
         CHECK(Setting<BGMVolume>::get().load() == 50);
         CHECK_FALSE(GameSettings::ready);
     }
-    auto response = GameSettingsPacket(GameSettings{{30, 40, 20, 10}, false, true, true}).data();
+    auto response = GameSettingsPacket(GameSettings{{30, 40, 20, 10}, false, true}).data();
     response.erase(response.begin(), response.begin() + 2);
     response[0] = 0;
     receive_settings(response);
@@ -444,11 +483,11 @@ TEST_CASE("Loaded account settings populate an open panel and malformed response
     CHECK_FALSE(options.is_active());
     CHECK(Setting<BGMVolume>::get().load() == 31);
     CHECK(Setting<MPThreshold>::get().load() == 10);
-    CHECK(Setting<MiniMapSimpleMode>::get().load());
+    CHECK_FALSE(Setting<BGMMuted>::get().load());
     shown_options = nullptr;
 }
 
-TEST_CASE("Game options mouse controls select mute and simple minimap and submit through OK")
+TEST_CASE("Game options mouse controls apply slider and mute changes and submit once")
 {
     using namespace jrc;
     test_support::NxFile ui("UI.nx", nl::nx::ui);
@@ -463,17 +502,30 @@ TEST_CASE("Game options mouse controls select mute and simple minimap and submit
         CHECK(options.send_cursor(true, options.location() + local).handled);
         options.send_cursor(false, options.location() + local);
     };
+    const auto previous_audio_updates = audio_updates;
     click({231, 35});
-    click({173, 157});
+    CHECK(Setting<BGMMuted>::get().load());
+    CHECK(audio_updates == previous_audio_updates + 1);
+    const auto slider = options.location() + Point<int16_t>(119, 66);
+    ++press_id;
+    auto cursor = options.send_cursor(true, slider);
+    CHECK(cursor.state == Cursor::CLICKING);
+    cursor = options.send_cursor(cursor.state == Cursor::CLICKING, slider + Point<int16_t>(3, 0));
+    CHECK(cursor.state == Cursor::CLICKING);
+    const auto outside = slider + Point<int16_t>(400, 0);
+    CHECK(options.remove_cursor(cursor.state == Cursor::CLICKING, outside));
+    cursor = options.send_cursor(false, outside);
+    CHECK(cursor.state == Cursor::IDLE);
+    CHECK(Setting<SFXVolume>::get().load() == 100);
     test_support::draws.clear();
     options.draw(1.0f);
     test_support::snapshot(test_support::artifact("game-options-checked.ppm"), 800, 600);
     CHECK_FALSE(options.send_cursor(true, options.location() + Point<int16_t>(119, 210)).handled);
-    click({119, 186});
+    click({119, 156});
     REQUIRE(settings_packets.size() == 1);
     CHECK(settings_packets[0][3] == 50);
+    CHECK(settings_packets[0][4] == 100);
     CHECK(settings_packets[0][5] == 1);
-    CHECK(settings_packets[0][9] == 1);
-    CHECK(Setting<MiniMapSimpleMode>::get().load());
+    CHECK(settings_packets[0][9] == 0);
     CHECK_FALSE(options.is_active());
 }

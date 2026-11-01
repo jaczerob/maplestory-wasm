@@ -202,6 +202,8 @@ namespace jrc
 
         start_npc = start["npc"];
         end_npc = complete["npc"];
+        if (end_npc == 0)
+            end_npc = start_npc;
         start_scripted = !start["startscript"].get_string().empty();
         end_scripted = !complete["endscript"].get_string().empty();
         requirements[0] = parse_requirements(start);

@@ -237,7 +237,8 @@ namespace jrc
                 UIElement::CASHDIALOG,
                 UIElement::CASHSHOP,
                 UIElement::MAINMENU,
-                UIElement::SYSTEMMENU
+                UIElement::SYSTEMMENU,
+                UIElement::GAMEOPTIONS
             };
 
             if (UIElement* front = state->get_front(escape_types))

@@ -51,7 +51,6 @@ namespace jrc
         settings.emplace<PosMAP>();
         settings.emplace<PosMINIMAP>();
         settings.emplace<MiniMapType>();
-        settings.emplace<MiniMapSimpleMode>();
         settings.emplace<MiniMapDefaultHelpers>();
 
         load();
@@ -69,8 +68,7 @@ namespace jrc
     {
         return {{Setting<BGMVolume>::get().load(), Setting<SFXVolume>::get().load(),
             Setting<PetHPThreshold>::get().load(), Setting<MPThreshold>::get().load()},
-            Setting<BGMMuted>::get().load(), Setting<SFXMuted>::get().load(),
-            Setting<MiniMapSimpleMode>::get().load()};
+            Setting<BGMMuted>::get().load(), Setting<SFXMuted>::get().load()};
     }
 
     void GameSettings::store() const
@@ -81,7 +79,6 @@ namespace jrc
         Setting<MPThreshold>::get().save(percent[MP]);
         Setting<BGMMuted>::get().save(bgm_muted);
         Setting<SFXMuted>::get().save(sfx_muted);
-        Setting<MiniMapSimpleMode>::get().save(minimap_simple);
     }
 
     void Configuration::load()

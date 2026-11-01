@@ -88,6 +88,15 @@ TEST_CASE("NPC quest markers track eligibility and hit targets")
     forfeited.remove_active(1021);
     REQUIRE_MESSAGE((marker(forfeited, 2000) == Marker::AVAILABLE), "Forfeiting must restore the available bulb");
 
+    jrc::Questlog pio;
+    pio.add_started(1008, "");
+    held_items[4031161] = 1;
+    held_items[4031162] = 1;
+    REQUIRE_MESSAGE((marker(pio, 10000) == Marker::COMPLETE), "Pio must show the completion book when both items are present");
+    held_items.erase(4031162);
+    REQUIRE_MESSAGE((marker(pio, 10000) != Marker::COMPLETE), "Pio must not show completion when one required item is missing");
+    held_items.clear();
+
     jrc::Questlog mai;
     REQUIRE_MESSAGE((marker(mai, 12100) == Marker::NONE), "Missing prerequisites must hide Mai's quests");
     mai.add_started(1040, "");

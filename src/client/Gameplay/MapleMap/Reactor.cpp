@@ -25,6 +25,7 @@ namespace jrc
 {
     Reactor::Reactor(int32_t o, int32_t r, int8_t s, Point<int16_t> p)
         : MapObject(o, p), rid(r), state(s) {
+        phobj.type = PhysicsObject::FIXATED;
 
         std::string strid = string_format::extend_id(rid, 7);
         source = nl::nx::reactor[strid + ".img"];
@@ -64,8 +65,7 @@ namespace jrc
     {
         Point<int16_t> absp = phobj.get_absolute(viewx, viewy, alpha);
         const Animation& animation = playing_hit ? hitanimation : normal;
-        Point<int16_t> shift = { 0, animation.get_dimensions().y() / 2 };
-        animation.draw(absp - shift, alpha);
+        animation.draw(absp, alpha);
     }
 
     bool Reactor::is_attackable() const
@@ -75,10 +75,11 @@ namespace jrc
 
     Rectangle<int16_t> Reactor::get_bounds() const
     {
-        Point<int16_t> origin = normal.get_origin();
-        Point<int16_t> dimensions = normal.get_dimensions();
+        const Animation& animation = playing_hit ? hitanimation : normal;
+        Point<int16_t> origin = animation.get_origin();
+        Point<int16_t> dimensions = animation.get_dimensions();
         Point<int16_t> position = get_position();
-        int16_t top = position.y() - dimensions.y() / 2 - origin.y();
+        int16_t top = position.y() - origin.y();
         return {
             position.x() - origin.x(), position.x() - origin.x() + dimensions.x(),
             top, top + dimensions.y()

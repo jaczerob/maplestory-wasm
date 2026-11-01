@@ -45,6 +45,7 @@ namespace jrc
         bool use_move(int32_t move_id);
         bool can_use_move(int32_t move_id);
         bool can_hit(int32_t move_id, int32_t oid);
+        bool can_hit_at(int32_t move_id, int32_t oid, Point<int16_t> origin);
         static bool is_movement_skill(int32_t skillid);
         // Reset transient state (e.g. on map change).
         void clear();

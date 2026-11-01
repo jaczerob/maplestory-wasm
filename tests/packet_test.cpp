@@ -1,8 +1,10 @@
 #include "support/packet_fixture.h"
 #include "client/Net/PacketError.h"
+#include "client/Net/Packets/InventoryPackets.h"
 
 #include <array>
 #include <limits>
+#include <utility>
 
 using jrc::InPacket;
 using jrc::PacketError;
@@ -94,4 +96,19 @@ TEST_CASE("Truncated string payloads are rejected")
     const std::array<int8_t, 3> bytes{2, 0, 'A'};
     InPacket input(bytes.data(), bytes.size());
     CHECK_THROWS_AS(input.read_string(), PacketError);
+}
+
+TEST_CASE("Unequip packets use the normal equipment inventory for both slots")
+{
+    for (const auto [source, expected_slot] : {std::pair<int16_t, int16_t>{1, -1}, {101, -101}})
+    {
+        const jrc::UnequipItemPacket packet(source, 3);
+        InPacket input(packet.data().data(), packet.data().size());
+        input.skip(6);
+        CHECK(input.read_byte() == jrc::InventoryType::EQUIP);
+        CHECK(input.read_short() == expected_slot);
+        CHECK(input.read_short() == 3);
+        CHECK(input.read_short() == 1);
+        CHECK_FALSE(input.available());
+    }
 }

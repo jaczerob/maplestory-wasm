@@ -160,11 +160,11 @@ The client cycles through distinct skills on the eight quick slots, skips unavai
 skills, and falls back to a legal basic attack. Existing buffs, summons, and toggles
 are not recast while active. Quick-slot binding changes take effect immediately.
 
-System menu → Game Options controls BGM/SFX volume and mute, HP/MP warning
-percentages, and the normal/simple minimap. These settings are shared across
-characters on the account and saved to PostgreSQL when OK succeeds. Cancel
-discards edits. Tab selects a control; arrows adjust percentages and Space
-toggles checkboxes. Settings load again when entering a channel.
+System menu → Game Options controls BGM/SFX volume and mute plus HP/MP warning
+percentages. Changes apply immediately; OK saves them to the account and Cancel
+or Escape restores the values from when the panel opened. Tab selects a control;
+arrows adjust percentages and Space toggles mute. Settings load again when
+entering a channel.
 
 While auto-battle is active, HP/MP warnings trigger recovery from the eight
 quick slots (default 50%; 0 disables that resource's recovery). A usable Heal

@@ -28,6 +28,7 @@ namespace jrc
 
         void reset(const Physics& physics, const MapInfo& map, float walkforce, float jumpforce);
         std::optional<std::vector<Step>> route(uint16_t from, Point<int16_t> origin, Point<int16_t> target);
+        double travel_cost(const std::vector<Step>& path, Point<int16_t> origin) const;
         bool matches(float walkforce, float jumpforce) const;
 
     private:

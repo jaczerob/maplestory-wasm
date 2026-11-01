@@ -40,6 +40,16 @@ TEST_CASE("Navigation walks connected footholds and slopes")
     CHECK_FALSE(world.navigation.route(1, {50, 200}, {1000, 200}));
 }
 
+TEST_CASE("Navigation route cost includes the final walk along a foothold")
+{
+    World world({foothold(1, 0, 200, 500, 200)});
+    auto near = world.navigation.route(1, {50, 200}, {80, 200});
+    auto far = world.navigation.route(1, {50, 200}, {250, 200});
+    REQUIRE(near);
+    REQUIRE(far);
+    CHECK(world.navigation.travel_cost(*near, {50, 200}) < world.navigation.travel_cost(*far, {50, 200}));
+}
+
 TEST_CASE("Navigation jumps onto a reachable upper platform and rejects an impossible height")
 {
     World world({foothold(1, 0, 200, 300, 200), foothold(2, 100, 150, 200, 150),

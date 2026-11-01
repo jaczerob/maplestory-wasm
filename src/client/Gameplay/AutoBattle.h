@@ -63,5 +63,6 @@ namespace jrc
         int step_tick = -1;
         bool airborne = false;
         bool departed = false;
+        int climb_exit_direction = 0;
     };
 }

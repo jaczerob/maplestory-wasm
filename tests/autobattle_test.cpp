@@ -11,7 +11,9 @@
 #include "nlnx/nx.hpp"
 
 #include <doctest/doctest.h>
+#include <algorithm>
 #include <thread>
+#include <tuple>
 
 namespace
 {
@@ -438,6 +440,117 @@ TEST_CASE("Auto-battle keeps its target until death and skips unreachable monste
     CHECK(world.player.getflip());
 }
 
+TEST_CASE("Auto-battle chooses the cheaper route instead of the geometrically closest mob")
+{
+    Assets assets;
+    BattleWorld world({test_support::foothold(1, 0, 400, 600, 400),
+        test_support::foothold(2, 240, 150, 420, 150)}, {test_support::rope(1, 300, 150, 400)});
+    world.player.respawn({300, 400}, false);
+    world.player.update(world.physics);
+    world.spawn(10, 300, 150, 2);
+    world.spawn(11, 590, 400, 1);
+    REQUIRE(world.autobattle.toggle(world.player));
+    world.tick();
+    CHECK(world.player.is_key_down(KeyAction::RIGHT));
+    CHECK_FALSE(world.player.is_key_down(KeyAction::UP));
+}
+
+TEST_CASE("Auto-battle moves to an exact combat range after routing to a mob")
+{
+    Assets assets;
+    for (const auto scenario : std::vector<std::tuple<int, int, int>>{
+        {60, 400, 250}, {400, 400, 250}, {250, 250, 250}, {60, 400, 590}})
+    {
+        const int start_x = std::get<0>(scenario);
+        const int start_y = std::get<1>(scenario);
+        const int target_x = std::get<2>(scenario);
+        CAPTURE(start_x);
+        CAPTURE(start_y);
+        CAPTURE(target_x);
+        BattleWorld world;
+        world.player.respawn({static_cast<int16_t>(start_x), static_cast<int16_t>(start_y)}, false);
+        world.player.update(world.physics);
+        world.spawn(10, target_x, 400);
+        packets.clear();
+        REQUIRE(world.autobattle.toggle(world.player));
+        bool attacked = false;
+        for (int tick = 0; tick < 1500 && !attacked; ++tick)
+        {
+            world.tick();
+            attacked = !used_skills().empty();
+        }
+        CAPTURE(world.player.get_position().x());
+        CAPTURE(world.player.get_position().y());
+        CHECK(attacked);
+        CHECK(world.combat.can_hit(0, 10));
+    }
+}
+
+TEST_CASE("Auto-battle approaches basic attack range when a ranged skill is unusable")
+{
+    Assets assets;
+    BattleWorld world({test_support::foothold(1, 0, 400, 600, 400)}, {}, 220, 1372005);
+    world.bind(0, 2201004);
+    world.player.get_stats().set_stat(Maplestat::MP, 0);
+    world.spawn(10, 350, 400);
+    REQUIRE(world.combat.can_use_move(0));
+    CHECK_FALSE(world.combat.can_use_move(2201004));
+    REQUIRE(world.autobattle.toggle(world.player));
+    packets.clear();
+    bool attacked = false;
+    for (int tick = 0; tick < 1500 && !attacked; ++tick)
+    {
+        world.tick();
+        attacked = !used_skills().empty();
+    }
+    CHECK(attacked);
+    CHECK((used_skills() == std::vector<int>{0}));
+}
+
+TEST_CASE("Auto-battle resumes climbing from midway and releases keys after stopping")
+{
+    Assets assets;
+    for (const bool target_above : {true, false})
+    {
+        BattleWorld world({test_support::foothold(1, 0, 400, 600, 400),
+            test_support::foothold(2, 180, 100, 420, 100)}, {test_support::rope(1, 250, 100, 400)});
+        world.player.respawn({250, 250}, false);
+        world.player.update(world.physics);
+        world.player.set_ladder(world.map.findladder(world.player.get_position(), true));
+        REQUIRE(world.player.is_climbing());
+        world.spawn(10, target_above ? 300 : 500, target_above ? 100 : 400, target_above ? 2 : 1);
+        REQUIRE(world.autobattle.toggle(world.player));
+        bool reached = false;
+        for (int tick = 0; tick < 1500 && !reached; ++tick)
+        {
+            world.tick();
+            reached = !world.player.is_climbing() && world.player.get_phobj().onground &&
+                world.player.get_phobj().fhid == (target_above ? 2 : 1);
+        }
+        CAPTURE(target_above);
+        CHECK(reached);
+        world.autobattle.stop(world.player);
+        for (const auto key : {KeyAction::LEFT, KeyAction::RIGHT, KeyAction::UP, KeyAction::DOWN, KeyAction::JUMP})
+            CHECK_FALSE(world.player.is_key_down(key));
+    }
+}
+
+TEST_CASE("Auto-battle waits without moving on a rope when every target is unreachable")
+{
+    Assets assets;
+    BattleWorld world({test_support::foothold(1, 0, 400, 200, 400),
+        test_support::foothold(2, 500, -100, 700, -100)}, {test_support::rope(1, 100, 100, 400)});
+    world.player.respawn({100, 250}, false);
+    world.player.update(world.physics);
+    world.player.set_ladder(world.map.findladder(world.player.get_position(), true));
+    REQUIRE(world.player.is_climbing());
+    world.spawn(10, 600, -100, 2);
+    REQUIRE(world.autobattle.toggle(world.player));
+    world.tick();
+    CHECK_FALSE(world.player.is_key_down(KeyAction::UP));
+    CHECK_FALSE(world.player.is_key_down(KeyAction::DOWN));
+}
+
 TEST_CASE("Auto-battle executes gaps, drops, and hanging-rope exits with actual player physics")
 {
     Assets assets;
@@ -473,6 +586,59 @@ TEST_CASE("Auto-battle executes gaps, drops, and hanging-rope exits with actual 
         CAPTURE(world.player.get_position().x());
         CAPTURE(world.player.get_position().y());
         CHECK(reached);
+    }
+}
+
+TEST_CASE("Auto-battle reaches and attacks a left upper tier in Map 50000")
+{
+    Assets assets;
+    test_support::NxFile map_file("Map.nx", nl::nx::map);
+    const nl::node map_node = nl::nx::map["Map"]["Map0"]["000050000.img"];
+    REQUIRE(map_node);
+    Physics physics(map_node["foothold"]);
+    MapInfo map(map_node, physics.get_fht().get_walls(), physics.get_fht().get_borders());
+    const uint16_t start_fh = 56, target_fh = 49;
+    const Point<int16_t> start{682, -85}, target_position{550, -25};
+    for (const int speed : {100, 140})
+    {
+        Player player(entry());
+        player.recalc_stats(false);
+        player.get_stats().set_total(Equipstat::SPEED, speed);
+        MapMobs mobs;
+        MapChars chars;
+        MapReactors reactors;
+        Combat combat(player, chars, mobs, reactors, physics);
+        Keyboard keyboard;
+        AutoBattle autobattle;
+        Navigation navigation;
+        navigation.reset(physics, map, player.get_walkforce(), player.get_jumpforce());
+        auto route = navigation.route(start_fh, start, target_position);
+        REQUIRE(route);
+        player.respawn(start, false);
+        for (int tick = 0; tick < 4; ++tick)
+            player.update(physics);
+        REQUIRE(player.get_phobj().fhid == start_fh);
+        mobs.spawn(MobSpawn(10, 100100, 0, 4, target_fh, false, 0, target_position));
+        mobs.update(physics);
+        REQUIRE(autobattle.toggle(player));
+        packets.clear();
+        bool attacked = false;
+        for (int tick = 0; tick < 3000 && !attacked; ++tick)
+        {
+            autobattle.update(player, combat, mobs, physics, map, keyboard, 0, 0);
+            player.update(physics);
+            attacked = player.get_phobj().onground && !player.is_climbing() && combat.can_hit(0, 10) &&
+                !used_skills().empty();
+        }
+        CAPTURE(speed);
+        CAPTURE(player.get_position().x());
+        CAPTURE(player.get_position().y());
+        CAPTURE(player.get_phobj().fhid);
+        CAPTURE(mobs.is_alive(10));
+        CAPTURE(combat.can_hit(0, 10));
+        CHECK(attacked);
+        CHECK(combat.can_hit(0, 10));
+        CHECK_FALSE(used_skills().empty());
     }
 }
 

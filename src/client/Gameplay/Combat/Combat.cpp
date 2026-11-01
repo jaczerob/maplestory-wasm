@@ -139,10 +139,16 @@ namespace jrc
 
     bool Combat::can_hit(int32_t move_id, int32_t oid)
     {
+        return can_hit_at(move_id, oid, player.get_position());
+    }
+
+    bool Combat::can_hit_at(int32_t move_id, int32_t oid, Point<int16_t> origin)
+    {
         const SpecialMove& move = get_move(move_id);
         if (!move.is_attack())
             return false;
         Attack attack = player.prepare_attack(move.is_skill());
+        attack.origin = origin;
         attack.toleft = mobs.get_mob_body_position(oid).x() < attack.origin.x();
         move.apply_stats(player, attack);
         if (attack.type == Attack::CLOSE && (move_id == 0 || SkillData::get(move_id).get_stats(player.get_skilllevel(move_id)).range.empty()))

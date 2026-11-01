@@ -119,8 +119,6 @@ add_library(test_nx STATIC
     "${REPO_DIR}/src/nlnx/bitmap.cpp" "${CLIENT}/includes/lz4.c")
 target_link_libraries(test_nx PUBLIC test_options)
 client_test(nx_split_test unit test_nx)
-client_test(minimap_terrain_test unit test_nx)
-target_sources(minimap_terrain_test PRIVATE "${CLIENT}/IO/Components/MiniMapTerrain.cpp")
 client_test(game_settings_packet_test unit)
 target_sources(game_settings_packet_test PRIVATE "${CLIENT}/Net/Handlers/Helpers/GameSettingsParser.cpp")
 client_test(navigation_test unit test_nx)
@@ -196,6 +194,8 @@ if(TEST_ASSETS)
     client_test(item_inventory_test assets test_core test_asset_client test_asset_support)
     target_sources(item_inventory_test PRIVATE "${CLIENT}/IO/UITypes/UIItemInventory.cpp")
     client_test(reactor_assets_test assets test_texture_capture test_asset_client test_asset_support)
+    target_sources(reactor_assets_test PRIVATE "${CLIENT}/Gameplay/Spawn.cpp"
+        "${CLIENT}/Gameplay/Physics/Physics.cpp" "${CLIENT}/Gameplay/Physics/FootholdTree.cpp")
     client_test(mob_animation_assets_test assets test_texture_capture test_asset_client test_asset_support)
     client_test(mob_lifecycle_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(mob_lifecycle_test PRIVATE "${CLIENT}/Gameplay/MapleMap/Mob.cpp"

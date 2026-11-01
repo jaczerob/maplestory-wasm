@@ -18,7 +18,7 @@ namespace jrc
             write_byte(settings.sfx_muted);
             write_byte(settings.percent[GameSettings::HP]);
             write_byte(settings.percent[GameSettings::MP]);
-            write_byte(settings.minimap_simple);
+            write_byte(0);
         }
     };
 }

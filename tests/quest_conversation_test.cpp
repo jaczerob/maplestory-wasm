@@ -66,6 +66,17 @@ TEST_CASE("Quest conversations follow progress and available actions")
     roger.complete(1021, NOW);
     REQUIRE_MESSAGE((build(roger, 2000).route() == Route::NPC), "Completed non-repeatable quests must leave the conversation");
 
+    jrc::Questlog pio;
+    pio.add_started(1008, "");
+    held_items[4031161] = 1;
+    held_items[4031162] = 1;
+    REQUIRE_MESSAGE((find(build(pio, 10000), 1008).action == Action::COMPLETE),
+        "Pio must accept quest 1008 when both completion items are present");
+    held_items.erase(4031162);
+    REQUIRE_MESSAGE((find(build(pio, 10000), 1008).action == Action::PROGRESS),
+        "Pio must not accept quest 1008 when one completion item is missing");
+    held_items.clear();
+
     jrc::Questlog mai;
     mai.add_started(1040, "");
     conversation = build(mai, 12100);

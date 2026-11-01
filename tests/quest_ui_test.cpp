@@ -50,6 +50,9 @@ TEST_CASE("Quest descriptions and scrolling reflect current progress")
     REQUIRE_MESSAGE((jrc::QuestText::category(-1) == "Other"), "Missing categories must have a readable fallback");
     REQUIRE_MESSAGE((format("Hello #h #!") == "Hello Tester!"), "Player name macro must resolve");
     REQUIRE_MESSAGE((format("#b#p2000##k") == "#bRoger#k"), "NPC names must retain surrounding color markup");
+    REQUIRE_MESSAGE((format("#r1#k") == "#r1#k"), "Color controls must preserve adjacent digits");
+    REQUIRE_MESSAGE((format("#r1#k#c4000206#") == "#r1#k7"), "Colored digits must remain next to live inventory counters");
+    REQUIRE_MESSAGE((format("before#rX#kafter") == "before#rX#kafter"), "Malformed adjacent text must retain color controls");
     REQUIRE_MESSAGE((format("#t02010007#") == "Roger's Apple"), "Padded item ids must resolve");
     REQUIRE_MESSAGE((format("#c4000206#") == "7"), "Inventory counter must be live");
     held_count = 60;

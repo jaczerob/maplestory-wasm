@@ -34,10 +34,10 @@ namespace test_support
     class MapFixture
     {
     public:
-        MapFixture(std::vector<MapNode> floors, std::vector<MapNode> ropes = {})
+        MapFixture(std::vector<MapNode> floors, std::vector<MapNode> ropes = {}, int layer = 0)
         {
             struct Record { MapNode node; uint32_t first = 0; };
-            std::vector<Record> records{{{"", 0, {{"foothold", 0, {{"0", 0, {{"0", 0, std::move(floors)}}}}},
+            std::vector<Record> records{{{"", 0, {{"foothold", 0, {{std::to_string(layer), 0, {{"0", 0, std::move(floors)}}}}},
                 {"ladderRope", 0, std::move(ropes)}}}}};
             for (size_t index = 0; index < records.size(); ++index)
             {

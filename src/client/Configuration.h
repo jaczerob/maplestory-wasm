@@ -327,11 +327,6 @@ namespace jrc
         MiniMapType() : ByteEntry("MiniMapType", "2") {}
     };
 
-    struct MiniMapSimpleMode : public Configuration::BoolEntry
-    {
-        MiniMapSimpleMode() : BoolEntry("MiniMapSimpleMode", "false") {}
-    };
-
     struct MiniMapDefaultHelpers : public Configuration::BoolEntry
     {
         MiniMapDefaultHelpers() : BoolEntry("MiniMapDefaultHelpers", "false") {}
@@ -343,7 +338,6 @@ namespace jrc
         std::array<uint8_t, 4> percent{50, 50, 50, 50};
         bool bgm_muted = false;
         bool sfx_muted = false;
-        bool minimap_simple = false;
         static bool ready;
         static bool loading;
 

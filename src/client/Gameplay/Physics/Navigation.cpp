@@ -20,6 +20,23 @@ namespace jrc
         return physics && walkforce == walk && jumpforce == jump;
     }
 
+    double Navigation::travel_cost(const std::vector<Step>& path, Point<int16_t> origin) const
+    {
+        const double speed = std::max(0.1, static_cast<double>(walkforce) * 8);
+        double cost = 0;
+        for (const Step& step : path)
+        {
+            cost += std::abs(origin.x() - step.start.x()) / speed;
+            if (step.action == WALK)
+                cost += std::abs(step.end.x() - step.start.x()) / speed;
+            cost += step.ticks + 1;
+            if (step.action == CLIMB)
+                cost += std::abs(step.exit_y - step.start.y()) / std::max(0.1f, walkforce * 6.25f);
+            origin = step.end;
+        }
+        return cost;
+    }
+
     std::optional<Navigation::Step> Navigation::simulate(Step step) const
     {
         PhysicsObject object;
@@ -113,6 +130,18 @@ namespace jrc
                 });
                 if (found == result.end())
                     result.push_back(*landed);
+                else
+                {
+                    const auto& launch = tree.get_fh(from);
+                    const auto clearance = [&](const Step& edge)
+                    {
+                        return std::min(edge.start.x() - launch.l(), launch.r() - edge.start.x());
+                    };
+                    // Keep launch points far enough from an edge for the approach to stop.
+                    const int braking_clearance = static_cast<int>(std::ceil(walkforce * 8 * 4));
+                    if (clearance(*found) < braking_clearance && clearance(*landed) > clearance(*found))
+                        *found = *landed;
+                }
             }
         };
         // shortcut: sample takeoffs every 24px; use adaptive sampling if narrow launch windows need support.
@@ -236,8 +265,9 @@ namespace jrc
             {
                 const double speed = std::max(0.1, static_cast<double>(walkforce) * 8);
                 const double distance = std::abs(positions.at(current).x() - edge.start.x()) / speed;
+                const double walk = edge.action == WALK ? std::abs(edge.end.x() - edge.start.x()) / speed : 0;
                 const double climb = edge.action == CLIMB ? std::abs(edge.exit_y - edge.start.y()) / std::max(0.1f, walkforce * 6.25f) : 0;
-                const double next = cost + distance + edge.ticks + climb + 1;
+                const double next = cost + distance + walk + edge.ticks + climb + 1;
                 auto known = costs.find(edge.to);
                 if (known == costs.end() || next < known->second)
                 {
