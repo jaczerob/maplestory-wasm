@@ -154,3 +154,48 @@ TEST_CASE("Sized HUD buttons keep artwork and hitboxes aligned in every state")
         CHECK(invalid_size.height() == native.y());
     }
 }
+
+TEST_CASE("Screen clipping crops texture UVs for normal and flipped draws")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    Texture texture(nl::nx::ui["StatusBar2.img"]["mainBar"]["BtStat"]["normal"]["0"]);
+    REQUIRE(texture.is_valid());
+    const Point<int16_t> at{100, 100};
+    const auto dimensions = texture.get_dimensions();
+    const auto normal_rect = DrawArgument(at).get_rectangle(texture.get_origin(), dimensions);
+    const Rectangle<int16_t> clip{static_cast<int16_t>(normal_rect.l() + 4),
+        static_cast<int16_t>(normal_rect.r() - 3), static_cast<int16_t>(normal_rect.t() + 2),
+        static_cast<int16_t>(normal_rect.b() - 1)};
+
+    draws.clear();
+    texture.draw(DrawArgument(at).with_clip(clip));
+    REQUIRE(draws.size() == 1);
+    CHECK(draws.front().bounds.l() == clip.l());
+    CHECK(draws.front().bounds.r() == clip.r());
+    CHECK(draws.front().bounds.t() == clip.t());
+    CHECK(draws.front().bounds.b() == clip.b());
+    CHECK(draws.front().source_left == 4);
+    CHECK(draws.front().source_right == dimensions.x() - 3);
+    CHECK(draws.front().source_top == 2);
+    CHECK(draws.front().source_bottom == dimensions.y() - 1);
+
+    const auto flipped_rect = DrawArgument(at, true).get_rectangle(texture.get_origin(), dimensions);
+    const Rectangle<int16_t> flipped_clip{static_cast<int16_t>(std::min(flipped_rect.l(), flipped_rect.r()) + 4),
+        static_cast<int16_t>(std::max(flipped_rect.l(), flipped_rect.r()) - 3),
+        static_cast<int16_t>(flipped_rect.t() + 2), static_cast<int16_t>(flipped_rect.b() - 1)};
+    draws.clear();
+    texture.draw(DrawArgument(at, true).with_clip(flipped_clip));
+    REQUIRE(draws.size() == 1);
+    CHECK(draws.front().bounds.l() == flipped_clip.r());
+    CHECK(draws.front().bounds.r() == flipped_clip.l());
+    CHECK(draws.front().source_left == 3);
+    CHECK(draws.front().source_right == dimensions.x() - 4);
+    CHECK(draws.front().source_top == 2);
+    CHECK(draws.front().source_bottom == dimensions.y() - 1);
+
+    draws.clear();
+    texture.draw(DrawArgument(at).with_clip({static_cast<int16_t>(normal_rect.r() + 1),
+        static_cast<int16_t>(normal_rect.r() + 20), normal_rect.t(), normal_rect.b()}));
+    CHECK(draws.empty());
+}

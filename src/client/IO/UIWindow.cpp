@@ -61,6 +61,7 @@ namespace jrc
 
     bool UIWindow::in_drag_area(Point<int16_t> cursorpos) const
     {
+        if (dragarea.y() <= 0) return false;
         Point<int16_t> area(dragarea.x() > 0 ? dragarea.x() : dimension.x(), dragarea.y());
         return Rectangle<int16_t>(position, position + area).contains(cursorpos);
     }

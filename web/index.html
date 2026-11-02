@@ -29,12 +29,39 @@
             image-rendering: pixelated;
             image-rendering: crisp-edges;
         }
+
+        #disconnect-recovery {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(0, 0, 0, 0.85);
+            text-align: center;
+        }
+
+        #disconnect-recovery[hidden] {
+            display: none;
+        }
+
+        #disconnect-recovery button {
+            margin-top: 1rem;
+            padding: 0.6rem 1rem;
+            cursor: pointer;
+        }
     </style>
 </head>
 
 <body>
     <div id="container">
         <canvas id="canvas" tabindex="-1"></canvas>
+    </div>
+    <div id="disconnect-recovery" role="alert" hidden>
+        <div>
+            <p>Connection lost. Reload the game to reconnect.</p>
+            <button id="disconnect-reload" type="button">Reload game</button>
+        </div>
     </div>
 
     <script>
@@ -43,6 +70,12 @@
             let clientReady = false;
             let lastMetrics = '';
             let pendingResize;
+            const disconnectRecovery = document.getElementById('disconnect-recovery');
+            const disconnectReload = document.getElementById('disconnect-reload');
+
+            disconnectReload.addEventListener('click', function () {
+                window.location.reload();
+            });
 
             function fitCanvas() {
                 const canvas = document.getElementById('canvas');
@@ -73,6 +106,17 @@
                 applyScale: function () {
                     clientReady = true;
                     fitCanvas();
+                },
+                showDisconnectRecovery: function () {
+                    const show = function () {
+                        disconnectRecovery.hidden = false;
+                        disconnectReload.focus();
+                    };
+                    if (document.fullscreenElement) {
+                        document.exitFullscreen().then(show, show);
+                    } else {
+                        show();
+                    }
                 },
                 // Apply from the game loop; resize events can arrive during an Asyncify asset read.
                 flushResize: function () {

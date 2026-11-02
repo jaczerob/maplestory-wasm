@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 
 #include "client/IO/UI.h"
+#include "client/IO/HudStyle.h"
 #include "client/IO/UITypes/UIQuickSlot.h"
 #include "client/Graphics/GraphicsGL.h"
 #include "client/Graphics/Geometry.h"
@@ -28,16 +29,22 @@ namespace
 
         void select_slot(int slot)
         {
-            const int x = 64 + slot % 4 * 35 + 15;
-            const int y = 113 + slot / 4 * 34 + 14;
+            const int columns = jrc::hud_style() == jrc::HudStyle::MODERN ? 6 : 4;
+            const int x = 64 + slot % columns * 35 + 15;
+            const int y = 113 + slot / columns * 34 + 14;
             ++press_id;
             send_window_cursor(true, position + jrc::Point<int16_t>(x, y));
         }
 
         void press_button(uint16_t id) { button_pressed(id); }
+        jrc::Rectangle<int16_t> panel_bounds() const
+        {
+            return {position, position + dimension};
+        }
         jrc::Rectangle<int16_t> slot_bounds(int slot) const
         {
-            const auto top_left = position + jrc::Point<int16_t>(64 + slot % 4 * 35, 113 + slot / 4 * 34);
+            const int columns = jrc::hud_style() == jrc::HudStyle::MODERN ? 6 : 4;
+            const auto top_left = position + jrc::Point<int16_t>(64 + slot % columns * 35, 113 + slot / columns * 34);
             return {top_left, top_left + jrc::Point<int16_t>(30, 28)};
         }
     };
@@ -74,6 +81,7 @@ TEST_CASE("quick slot editor captures keys, swaps duplicates, and applies change
 {
     using namespace jrc;
     test_support::NxFile ui("UI.nx", nl::nx::ui);
+    set_hud_style(HudStyle::MODERN);
     Keyboard keyboard;
     ProbeQuickSlot editor(keyboard);
     packets.clear();
@@ -84,7 +92,42 @@ TEST_CASE("quick slot editor captures keys, swaps duplicates, and applies change
     editor.draw(0.1f);
     CHECK(std::find(rendered_text.begin(), rendered_text.end(), "Shift") != rendered_text.end());
     CHECK(std::find(rendered_text.begin(), rendered_text.end(), "PgUp") != rendered_text.end());
-    REQUIRE(label_bounds.size() == 8);
+    const auto background_id = nl::nx::ui["UIWindow.img"]["KeyConfig"]["quickslotConfig"]["backgrnd"].get_bitmap().id();
+    const auto background = nl::nx::ui["UIWindow.img"]["KeyConfig"]["quickslotConfig"]["backgrnd"].get_bitmap();
+    int16_t background_right = 0;
+    for (const auto& draw : test_support::draws)
+        if (draw.bitmap.id() == background_id)
+            background_right = std::max(background_right, draw.bounds.r());
+    REQUIRE(background_right > 0);
+    CHECK(background_right == editor.panel_bounds().r());
+    CHECK(editor.panel_bounds().width() == background.width() + 2 * 35);
+    CHECK(editor.slot_bounds(11).r() <= editor.panel_bounds().r());
+    CHECK(editor.panel_bounds().width() >= editor.slot_bounds(11).r() - editor.panel_bounds().l() + 12);
+    for (int slot = 0; slot < 12; ++slot)
+    {
+        const auto bounds = editor.slot_bounds(slot);
+        CHECK(std::any_of(test_support::draws.begin(), test_support::draws.end(), [&](const auto& draw) {
+            return draw.bitmap.id() == background_id && draw.bounds.contains(bounds.getlt()) &&
+                draw.bounds.contains(bounds.getrb());
+        }));
+    }
+    for (const auto& draw : test_support::draws)
+        if (draw.bitmap.id() == background_id)
+        {
+            CHECK(draw.bounds.l() >= editor.panel_bounds().l());
+            CHECK(draw.bounds.r() <= editor.panel_bounds().r());
+            CHECK(draw.bounds.t() >= editor.panel_bounds().t());
+            CHECK(draw.bounds.b() <= editor.panel_bounds().b());
+        }
+    for (int slot = 0; slot < 12; ++slot)
+    {
+        const auto bounds = editor.slot_bounds(slot);
+        CHECK(bounds.l() >= editor.panel_bounds().l());
+        CHECK(bounds.r() <= editor.panel_bounds().r());
+        CHECK(bounds.t() >= editor.panel_bounds().t());
+        CHECK(bounds.b() <= editor.panel_bounds().b());
+    }
+    REQUIRE(label_bounds.size() == 12);
     for (size_t slot = 0; slot < label_bounds.size(); ++slot)
     {
         CHECK(label_bounds[slot].t() >= editor.slot_bounds(slot).t());
@@ -107,10 +150,17 @@ TEST_CASE("quick slot editor captures keys, swaps duplicates, and applies change
     CHECK(keyboard.get_quickslots()[0] == 82);
     CHECK(keyboard.get_quickslots()[1] == 16);
     REQUIRE(packets.size() == 1);
-    REQUIRE(packets[0].size() == 34);
-    CHECK(static_cast<uint8_t>(packets[0][0]) == 0xB7);
-    CHECK(static_cast<uint8_t>(packets[0][2]) == 82);
-    CHECK(static_cast<uint8_t>(packets[0][6]) == 16);
+    CHECK(static_cast<uint8_t>(packets[0][0]) == 0xE1);
+    CHECK(static_cast<uint8_t>(packets[0][2]) == 1);
+    CHECK(static_cast<uint8_t>(packets[0][3]) == 12);
+    CHECK(static_cast<uint8_t>(packets[0][4]) == 82);
+    CHECK(static_cast<uint8_t>(packets[0][5]) == 16);
+    CHECK(keyboard.get_quickslots_needs_save());
+    ProbeQuickSlot retry(keyboard);
+    retry.press_button(2);
+    REQUIRE(packets.size() == 2);
+    CHECK(packets[1] == packets[0]);
+    CHECK(keyboard.get_quickslots_needs_save());
 }
 
 TEST_CASE("quick slot cancel discards staged keys and default applies only on OK")
@@ -137,6 +187,43 @@ TEST_CASE("quick slot cancel discards staged keys and default applies only on OK
     defaults.press_button(2);
     CHECK(keyboard.get_quickslots() == Keyboard::DEFAULT_QUICKSLOTS);
     CHECK(packets.size() == 1);
+}
+
+TEST_CASE("quick slot defaults preserve saved slots beyond the editor")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    Keyboard keyboard;
+    Keyboard::Quickslots custom(24, 30);
+    custom[0] = 16;
+    std::fill(custom.begin() + 12, custom.end(), 99);
+    keyboard.set_quickslots(custom);
+    ProbeQuickSlot editor(keyboard);
+    editor.press_button(0);
+    editor.press_button(2);
+    REQUIRE(keyboard.get_quickslots().size() == 24);
+    CHECK(std::equal(keyboard.get_quickslots().begin() + 12, keyboard.get_quickslots().end(), custom.begin() + 12));
+}
+
+TEST_CASE("classic quick slot editor exposes eight slots and preserves the saved tail")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    set_hud_style(HudStyle::CLASSIC);
+    Keyboard keyboard;
+    Keyboard::Quickslots custom(24, 30);
+    keyboard.set_quickslots(custom);
+    ProbeQuickSlot editor(keyboard);
+    rendered_text.clear();
+    editor.draw(0.0f);
+    CHECK(rendered_text.size() == 8);
+    editor.select_slot(7);
+    REQUIRE(editor.assign_key(GLFW_KEY_Q));
+    editor.press_button(2);
+    CHECK(keyboard.get_quickslots()[7] == 16);
+    CHECK(std::all_of(keyboard.get_quickslots().begin() + 8, keyboard.get_quickslots().end(),
+        [](uint8_t key) { return key == 30; }));
+    set_hud_style(HudStyle::MODERN);
 }
 
 TEST_CASE("quick slot aliases right modifiers and labels Scroll Lock")

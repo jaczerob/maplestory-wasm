@@ -23,19 +23,23 @@
 
 #include "../Components/Icon.h"
 #include "../Components/Gauge.h"
+#include "../Components/MapleFrame.h"
 #include "../Components/Textfield.h"
+#include "../Components/UIHudLayout.h"
 #include "../../Graphics/Texture.h"
 
 #include "../../Character/CharStats.h"
+#include "../../Character/Look/CharLook.h"
 #include "../../Character/Inventory/Inventory.h"
 #include "../../Character/Job.h"
 #include "../../Graphics/Animation.h"
+#include "../../Graphics/Sprite.h"
 #include "../../Graphics/Text.h"
 
 #include <vector>
-#include <array>
 #include <map>
 #include <utility>
+#include <array>
 
 namespace jrc
 {
@@ -46,7 +50,7 @@ namespace jrc
         static constexpr bool FOCUSED = false;
         static constexpr bool TOGGLED = true;
 
-        UIStatusbar(const CharStats& stats);
+        UIStatusbar(const CharStats& stats, const CharLook* look = nullptr);
 
         void draw(float alpha) const override;
         void update() override;
@@ -64,6 +68,7 @@ namespace jrc
         void toggle_quickslot();
         Point<int16_t> menu_anchor() const;
         Point<int16_t> system_menu_anchor() const;
+        Rectangle<int16_t> player_panel_bounds() const;
         void set_pending_party_invite(int32_t party_id, const std::string& inviter);
         void clear_pending_party_invite();
         void set_party_state(int32_t party_id, int32_t leader_id, const std::vector<UIChatbar::PartyMember>& members);
@@ -86,6 +91,9 @@ namespace jrc
         void draw_quickslot_icons() const;
         Rectangle<int16_t> quickslot_bounds() const;
         int quickslot_by_position(Point<int16_t> cursorpos) const;
+        bool is_modern() const;
+        void draw_modern(float alpha) const;
+        void layout_modern();
         float getexppercent() const;
         float gethppercent() const;
         float getmppercent() const;
@@ -123,6 +131,7 @@ namespace jrc
         static constexpr time_t MESSAGE_COOLDOWN = 1'000;
 
         const CharStats& stats;
+        const CharLook* look;
         Keyboard* keyboard;
 
         EnumMap<Messages::Type, time_t> message_cooldowns;
@@ -151,12 +160,17 @@ namespace jrc
         Animation mpanimation;
         Texture level_background;
         Texture level_cover;
+        MapleFrame player_frame;
+        Texture player_background;
+        Point<int16_t> player_frame_size{UIHudLayout::PLAYER_WIDTH, UIHudLayout::PLAYER_HEIGHT};
+        Point<int16_t> player_frame_anchor;
         Texture quickslot;
         bool quickslot_open = false;
-        std::array<std::unique_ptr<Icon>, 8> quickslot_icons;
-        std::array<Keyboard::Mapping, 8> quickslot_mappings;
-        Keyboard::Quickslots displayed_quickslots{};
+        std::array<std::unique_ptr<Icon>, 24> quickslot_icons;
+        std::array<Keyboard::Mapping, 24> quickslot_mappings;
+        std::array<uint8_t, 24> displayed_quickslots{};
         std::map<uint8_t, Text> quickslot_key_labels;
         bool quickslot_icons_loaded = false;
+        UIHudLayout modern_layout;
     };
 }

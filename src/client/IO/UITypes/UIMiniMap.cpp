@@ -20,6 +20,7 @@
 #include "UIWorldMap.h"
 
 #include "../UI.h"
+#include "../Components/UIHudLayout.h"
 #include "../Components/MapleButton.h"
 #include "../Components/ScrollingNotice.h"
 
@@ -47,6 +48,11 @@ namespace jrc
                 label.change_text(text + "..");
             }
         }
+
+        Point<int16_t> scale_map_point(Point<int16_t> point, float scale)
+        {
+            return {static_cast<int16_t>(point.x() * scale), static_cast<int16_t>(point.y() * scale)};
+        }
     }
 
     UIMiniMap::UIMiniMap(const CharStats& stats)
@@ -64,7 +70,8 @@ namespace jrc
           list_npc_dimensions(150, 170),
           list_npc_offset(0),
           selected(-1),
-          stats(stats)
+          stats(stats),
+          classic_type(type)
     {
         if (position.y() < ScrollingNotice::HEIGHT)
         {
@@ -96,6 +103,7 @@ namespace jrc
 
         update_buttons();
         toggle_buttons();
+        classic_position = position;
     }
 
     void UIMiniMap::draw(float alpha) const
@@ -127,7 +135,7 @@ namespace jrc
 
                 draw_movable_markers(position, alpha);
 
-                if (list_npc_enabled)
+                if (list_npc_enabled && hud_style() == HudStyle::CLASSIC)
                 {
                     draw_npclist(normal_dimensions, alpha);
                 }
@@ -140,8 +148,9 @@ namespace jrc
                 sprite.draw(position, alpha);
             }
 
-            region_text.draw(position + Point<int16_t>(48, 14));
-            town_text.draw(position + Point<int16_t>(48, 28));
+            const bool modern = hud_style() == HudStyle::MODERN;
+            region_text.draw(position + Point<int16_t>(48, modern ? 28 : 14));
+            town_text.draw(position + Point<int16_t>(48, modern ? 14 : 28));
 
             if (has_map)
             {
@@ -154,7 +163,7 @@ namespace jrc
 
                 draw_movable_markers(position + Point<int16_t>(0, MAX_ADJ), alpha);
 
-                if (list_npc_enabled)
+                if (list_npc_enabled && hud_style() == HudStyle::CLASSIC)
                 {
                     draw_npclist(max_dimensions, alpha);
                 }
@@ -177,19 +186,7 @@ namespace jrc
             nl::node town = map_node["info"]["town"];
             nl::node mini_map = map_node["miniMap"];
             has_map = static_cast<bool>(mini_map);
-
-            if (map_changed && !has_map)
-            {
-                type = MIN;
-            }
-            else if (map_changed && town && town.get_bool())
-            {
-                type = MAX;
-            }
-            else if (map_changed)
-            {
-                type = user_type;
-            }
+            if (map_changed) update_type_for_map(has_map, town && town.get_bool());
 
             int32_t mag = mini_map ? static_cast<int32_t>(mini_map["mag"]) : 0;
             scale = 1 << std::max(0, mag);
@@ -229,7 +226,51 @@ namespace jrc
         }
 
         player_marker.update();
+        update_hud_layout();
         UIElement::update();
+    }
+
+    void UIMiniMap::update_hud_layout()
+    {
+        const auto style = hud_style();
+        if (style != layout_style)
+        {
+            if (style == HudStyle::MODERN)
+            {
+                classic_position = position;
+                type = MAX;
+                update_text();
+                update_buttons();
+                update_canvas();
+                update_static_markers();
+            }
+            else
+            {
+                type = classic_type;
+                position = classic_position;
+                update_text();
+                update_buttons();
+                update_canvas();
+                update_static_markers();
+                toggle_buttons();
+                keep_on_screen();
+            }
+            layout_style = style;
+        }
+        if (style == HudStyle::MODERN)
+        {
+            type = MAX;
+            update_dimensions();
+            for (auto& button : buttons) button.second->set_active(false);
+            dragarea = {};
+            position = {static_cast<int16_t>(std::max(8, Constants::viewwidth() - UIHudLayout::RIGHT_PANEL_WIDTH - 8)), 8};
+        }
+    }
+
+    void UIMiniMap::update_type_for_map(bool map_available, bool town)
+    {
+        classic_type = map_available ? (town ? MAX : user_type) : MIN;
+        type = hud_style() == HudStyle::MODERN ? MAX : classic_type;
     }
 
     bool UIMiniMap::remove_window_cursor(bool clicked, Point<int16_t> cursorpos)
@@ -249,7 +290,7 @@ namespace jrc
     {
         Point<int16_t> relative = cursorpos - position;
 
-        if (list_npc_slider.isenabled())
+        if (hud_style() == HudStyle::CLASSIC && list_npc_slider.isenabled())
         {
             Cursor::State slider_state = list_npc_slider.send_cursor(relative, clicked);
             if (slider_state != Cursor::IDLE)
@@ -258,7 +299,7 @@ namespace jrc
             }
         }
 
-        if (list_npc_enabled)
+        if (list_npc_enabled && hud_style() == HudStyle::CLASSIC)
         {
             Point<int16_t> list_origin = Point<int16_t>(
                 10 + (type == MAX ? max_dimensions : normal_dimensions).x(),
@@ -292,8 +333,8 @@ namespace jrc
 
         for (auto npc = npcs->begin(); npc != npcs->end(); ++npc)
         {
-            Point<int16_t> npc_pos =
-                (npc->second->get_position() + center_offset) / scale +
+            Point<int16_t> npc_pos = scale_map_point(
+                (npc->second->get_position() + center_offset) / scale, map_sprite_scale) +
                 Point<int16_t>(map_draw_origin_x, map_draw_origin_y);
             Rectangle<int16_t> marker_spot(npc_pos - Point<int16_t>(4, 8), npc_pos + Point<int16_t>(4, 8));
 
@@ -357,7 +398,7 @@ namespace jrc
 
     void UIMiniMap::send_scroll(double yoffset)
     {
-        if (list_npc_enabled && list_npc_slider.isenabled())
+        if (hud_style() == HudStyle::CLASSIC && list_npc_enabled && list_npc_slider.isenabled())
         {
             list_npc_slider.send_scroll(yoffset);
         }
@@ -370,7 +411,10 @@ namespace jrc
             return;
         }
 
+        if (hud_style() == HudStyle::MODERN) return;
+
         type = type < MAX ? type + 1 : MIN;
+        classic_type = type;
         user_type = type;
         Setting<MiniMapType>::get().save(static_cast<uint8_t>(user_type));
         toggle_buttons();
@@ -384,6 +428,7 @@ namespace jrc
             if (type > MIN)
             {
                 type -= 1;
+                classic_type = type;
                 user_type = type;
                 Setting<MiniMapType>::get().save(static_cast<uint8_t>(user_type));
                 toggle_buttons();
@@ -393,6 +438,7 @@ namespace jrc
             if (has_map && type < MAX)
             {
                 type += 1;
+                classic_type = type;
                 user_type = type;
                 Setting<MiniMapType>::get().save(static_cast<uint8_t>(user_type));
                 toggle_buttons();
@@ -496,6 +542,12 @@ namespace jrc
         combined_text.change_text(map_info.full_name);
         region_text.change_text(map_info.name);
         town_text.change_text(map_info.street_name);
+        if (hud_style() == HudStyle::MODERN)
+        {
+            const int16_t header_width = UIHudLayout::RIGHT_PANEL_WIDTH - 48 - 10;
+            truncate_text(region_text, header_width);
+            truncate_text(town_text, header_width);
+        }
     }
 
     void UIMiniMap::update_canvas()
@@ -513,17 +565,23 @@ namespace jrc
         Point<int16_t> map_dimensions = map_sprite.get_dimensions();
 
         int16_t mark_text_width = 48 + std::max(region_text.width(), town_text.width()) + 10;
-        int16_t window_width = std::max<int16_t>(178, std::max<int16_t>(mark_text_width, map_dimensions.x() + 20));
+        int16_t window_width = hud_style() == HudStyle::MODERN ? UIHudLayout::RIGHT_PANEL_WIDTH :
+            std::max<int16_t>(178, std::max<int16_t>(mark_text_width, map_dimensions.x() + 20));
+        const int16_t canvas_width = static_cast<int16_t>(window_width - 20);
+        map_sprite_scale = map_dimensions.x() > canvas_width && map_dimensions.x() > 0 ?
+            static_cast<float>(canvas_width) / map_dimensions.x() : 1.0f;
+        const int16_t scaled_map_width = static_cast<int16_t>(map_dimensions.x() * map_sprite_scale);
+        const int16_t scaled_map_height = static_cast<int16_t>(map_dimensions.y() * map_sprite_scale);
         int16_t c_stretch = std::max<int16_t>(0, window_width - 128);
         int16_t ur_x_offset = CENTER_START_X + c_stretch;
 
-        map_draw_origin_x = std::max<int16_t>(10, window_width / 2 - map_dimensions.x() / 2);
+        map_draw_origin_x = std::max<int16_t>(10, window_width / 2 - scaled_map_width / 2);
 
         int16_t m_stretch = 5;
         int16_t down_y_offset = 22;
-        if (map_dimensions.y() > 20)
+        if (scaled_map_height > 20)
         {
-            m_stretch = map_dimensions.y() - 17;
+            m_stretch = scaled_map_height - 17;
             down_y_offset = 17 + m_stretch;
             map_draw_origin_y = 20;
         }
@@ -531,7 +589,7 @@ namespace jrc
         {
             m_stretch = 5;
             down_y_offset = 17 + m_stretch;
-            map_draw_origin_y = 10 + m_stretch - map_dimensions.y();
+            map_draw_origin_y = 10 + m_stretch - scaled_map_height;
         }
 
         middle_right_x = ur_x_offset + 55;
@@ -545,7 +603,8 @@ namespace jrc
         normal_sprites.emplace_back(middle_center, DrawArgument(Point<int16_t>(7, 10), Point<int16_t>(c_stretch + 114, m_stretch + 27)));
         if (has_map)
         {
-            normal_sprites.emplace_back(map_node["miniMap"]["canvas"], DrawArgument(Point<int16_t>(map_draw_origin_x, map_draw_origin_y)));
+            normal_sprites.emplace_back(map_node["miniMap"]["canvas"],
+                DrawArgument(Point<int16_t>(map_draw_origin_x, map_draw_origin_y), map_sprite_scale, map_sprite_scale));
         }
 
         normal_sprites.emplace_back(normal_src["w"], DrawArgument(Point<int16_t>(0, ML_MR_Y), Point<int16_t>(0, m_stretch)));
@@ -562,7 +621,8 @@ namespace jrc
         max_sprites.emplace_back(middle_center, DrawArgument(Point<int16_t>(7, 50), Point<int16_t>(c_stretch + 114, m_stretch + 27)));
         if (has_map)
         {
-            max_sprites.emplace_back(map_node["miniMap"]["canvas"], DrawArgument(Point<int16_t>(map_draw_origin_x, map_draw_origin_y + MAX_ADJ)));
+            max_sprites.emplace_back(map_node["miniMap"]["canvas"],
+                DrawArgument(Point<int16_t>(map_draw_origin_x, map_draw_origin_y + MAX_ADJ), map_sprite_scale, map_sprite_scale));
         }
 
         max_sprites.emplace_back(max_src["w"], DrawArgument(Point<int16_t>(0, ML_MR_Y + MAX_ADJ), Point<int16_t>(0, m_stretch)));
@@ -593,7 +653,8 @@ namespace jrc
         for (auto npc = npcs->begin(); npc != npcs->end(); ++npc)
         {
             Point<int16_t> npc_pos = npc->second->get_position();
-            npc_marker.draw((npc_pos + center_offset) / scale - npc_offset + Point<int16_t>(map_draw_origin_x, map_draw_origin_y) + init_pos, alpha);
+            npc_marker.draw(scale_map_point((npc_pos + center_offset) / scale, map_sprite_scale) - npc_offset +
+                Point<int16_t>(map_draw_origin_x, map_draw_origin_y) + init_pos, alpha);
         }
 
         Animation other_marker(marker_node["another"]);
@@ -603,12 +664,14 @@ namespace jrc
         for (auto chr = chars->begin(); chr != chars->end(); ++chr)
         {
             Point<int16_t> chr_pos = chr->second->get_position();
-            other_marker.draw((chr_pos + center_offset) / scale - other_offset + Point<int16_t>(map_draw_origin_x, map_draw_origin_y) + init_pos, alpha);
+            other_marker.draw(scale_map_point((chr_pos + center_offset) / scale, map_sprite_scale) - other_offset +
+                Point<int16_t>(map_draw_origin_x, map_draw_origin_y) + init_pos, alpha);
         }
 
         Point<int16_t> player_pos = Stage::get().get_player().get_position();
         Point<int16_t> player_offset = player_marker.get_dimensions() / Point<int16_t>(2, 1);
-        player_marker.draw((player_pos + center_offset) / scale - player_offset + Point<int16_t>(map_draw_origin_x, map_draw_origin_y) + init_pos, alpha);
+        player_marker.draw(scale_map_point((player_pos + center_offset) / scale, map_sprite_scale) - player_offset +
+            Point<int16_t>(map_draw_origin_x, map_draw_origin_y) + init_pos, alpha);
     }
 
     void UIMiniMap::update_static_markers()
@@ -629,7 +692,7 @@ namespace jrc
             if (portal_type == 2)
             {
                 Point<int16_t> marker_pos =
-                    (Point<int16_t>(portal["x"], portal["y"]) + center_offset) / scale -
+                    scale_map_point((Point<int16_t>(portal["x"], portal["y"]) + center_offset) / scale, map_sprite_scale) -
                     marker_offset +
                     Point<int16_t>(map_draw_origin_x, map_draw_origin_y);
                 static_marker_info.emplace_back(portal.name(), marker_pos);
@@ -661,7 +724,7 @@ namespace jrc
         Point<int16_t> base = type == MAX ? max_dimensions : normal_dimensions;
         dimension = base;
 
-        if (list_npc_enabled)
+        if (list_npc_enabled && hud_style() == HudStyle::CLASSIC)
         {
             dimension += list_npc_dimensions;
             dimension.set_y(std::max<int16_t>(base.y(), list_npc_dimensions.y()));
@@ -786,8 +849,9 @@ namespace jrc
         if (selected >= 0 && selected < static_cast<int16_t>(list_npc_list.size()))
         {
             Point<int16_t> npc_pos =
-                (list_npc_list[selected]->get_position() + center_offset) / scale +
-                Point<int16_t>(map_draw_origin_x, map_draw_origin_y - selected_marker.get_dimensions().y() + (type == MAX ? MAX_ADJ : 0));
+                scale_map_point((list_npc_list[selected]->get_position() + center_offset) / scale, map_sprite_scale) +
+                Point<int16_t>(map_draw_origin_x, map_draw_origin_y - selected_marker.get_dimensions().y() +
+                    (type == MAX ? MAX_ADJ : 0));
 
             selected_marker.draw(position + npc_pos, 0.5f);
         }

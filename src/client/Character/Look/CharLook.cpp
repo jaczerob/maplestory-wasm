@@ -68,6 +68,44 @@ namespace jrc
         expelapsed = 0;
     }
 
+    void CharLook::draw_front_head(const DrawArgument& args, const DrawArgument& faceargs,
+        Stance::Id stance, Expression::Id expression, uint8_t frame, uint8_t faceframe,
+        bool include_shield) const
+    {
+        hair->draw(stance, Hair::DEFAULT, frame, args);
+        if (include_shield) equips.draw(Equipslot::SHIELD, stance, Clothing::SHIELD_OVER_HAIR, frame, args);
+        equips.draw(Equipslot::EARRINGS, stance, Clothing::EARRINGS, frame, args);
+        hair->draw(stance, Hair::SHADE, frame, args);
+        equips.draw_face_accessory(expression, Clothing::FaceLayer::BELOW_FACE, faceframe, faceargs);
+        face->draw(expression, faceframe, faceargs);
+        equips.draw_face_accessory(expression, Clothing::FaceLayer::ABOVE_FACE_BELOW_CAP, faceframe, faceargs);
+        equips.draw_face_accessory(expression, Clothing::FaceLayer::ABOVE_FACE, faceframe, faceargs);
+        equips.draw(Equipslot::EYEACC, stance, Clothing::EYEACC, frame, args);
+        if (include_shield) equips.draw(Equipslot::SHIELD, stance, Clothing::SHIELD, frame, args);
+
+        switch (equips.getcaptype())
+        {
+        case CharEquips::NONE:
+            hair->draw(stance, Hair::OVERHEAD, frame, args);
+            break;
+        case CharEquips::HEADBAND:
+        case CharEquips::HAIRPIN:
+            equips.draw(Equipslot::CAP, stance, Clothing::CAP, frame, args);
+            hair->draw(stance, Hair::DEFAULT, frame, args);
+            hair->draw(stance, Hair::OVERHEAD, frame, args);
+            equips.draw(Equipslot::CAP, stance, Clothing::CAP_OVER_HAIR, frame, args);
+            break;
+        case CharEquips::HALFCOVER:
+            hair->draw(stance, Hair::DEFAULT, frame, args);
+            equips.draw(Equipslot::CAP, stance, Clothing::CAP, frame, args);
+            break;
+        case CharEquips::FULLCOVER:
+            equips.draw(Equipslot::CAP, stance, Clothing::CAP, frame, args);
+            break;
+        }
+        equips.draw_face_accessory(expression, Clothing::FaceLayer::ABOVE_CAP, faceframe, faceargs);
+    }
+
     void CharLook::draw(const DrawArgument& args, Stance::Id interstance,
         Expression::Id interexpression, uint8_t interframe, uint8_t interexpframe) const {
 
@@ -137,39 +175,7 @@ namespace jrc
 
             body->draw(interstance, Body::ARM_BELOW_HEAD_OVER_MAIL, interframe, args);
             body->draw(interstance, Body::HEAD, interframe, args);
-            hair->draw(interstance, Hair::DEFAULT, interframe, args);
-            equips.draw(Equipslot::SHIELD, interstance, Clothing::SHIELD_OVER_HAIR, interframe, args);
-            equips.draw(Equipslot::EARRINGS, interstance, Clothing::EARRINGS, interframe, args);
-            hair->draw(interstance, Hair::SHADE, interframe, args);
-            equips.draw_face_accessory(interexpression, Clothing::FaceLayer::BELOW_FACE, interexpframe, faceargs);
-            face->draw(interexpression, interexpframe, faceargs);
-            equips.draw_face_accessory(interexpression, Clothing::FaceLayer::ABOVE_FACE_BELOW_CAP, interexpframe, faceargs);
-            equips.draw_face_accessory(interexpression, Clothing::FaceLayer::ABOVE_FACE, interexpframe, faceargs);
-            equips.draw(Equipslot::EYEACC, interstance, Clothing::EYEACC, interframe, args);
-            equips.draw(Equipslot::SHIELD, interstance, Clothing::SHIELD, interframe, args);
-
-            switch (equips.getcaptype())
-            {
-            case CharEquips::NONE:
-                hair->draw(interstance, Hair::OVERHEAD, interframe, args);
-                break;
-            case CharEquips::HEADBAND:
-            case CharEquips::HAIRPIN:
-                equips.draw(Equipslot::CAP, interstance, Clothing::CAP, interframe, args);
-                hair->draw(interstance, Hair::DEFAULT, interframe, args);
-                hair->draw(interstance, Hair::OVERHEAD, interframe, args);
-                equips.draw(Equipslot::CAP, interstance, Clothing::CAP_OVER_HAIR, interframe, args);
-                break;
-            case CharEquips::HALFCOVER:
-                hair->draw(interstance, Hair::DEFAULT, interframe, args);
-                equips.draw(Equipslot::CAP, interstance, Clothing::CAP, interframe, args);
-                break;
-            case CharEquips::FULLCOVER:
-                equips.draw(Equipslot::CAP, interstance, Clothing::CAP, interframe, args);
-                break;
-            }
-
-            equips.draw_face_accessory(interexpression, Clothing::FaceLayer::ABOVE_CAP, interexpframe, faceargs);
+            draw_front_head(args, faceargs, interstance, interexpression, interframe, interexpframe, true);
             equips.draw(Equipslot::WEAPON, interstance, Clothing::WEAPON_BELOW_ARM, interframe, args);
             bool twohanded = is_twohanded(interstance);
             if (twohanded)
@@ -237,6 +243,22 @@ namespace jrc
         }
 
         draw(relargs + args, interstance, interexpression, interframe, interexpframe);
+    }
+
+    void CharLook::draw_head(const DrawArgument& args, float alpha) const
+    {
+        if (!body || !hair || !face) return;
+
+        Stance::Id interstance = alerted ? Stance::ALERT : Stance::STAND1;
+        Expression::Id interexpression = expression.get(alpha);
+        uint8_t interframe = 0;
+        uint8_t interexpframe = expframe.get(alpha);
+        DrawArgument headargs = args;
+        DrawArgument faceargs = headargs + DrawArgument{drawinfo.getfacepos(interstance, interframe), false, Point<int16_t>{}};
+        hair->draw(interstance, Hair::BELOWBODY, interframe, headargs);
+        equips.draw(Equipslot::CAP, interstance, Clothing::CAP_BELOW_BODY, interframe, headargs);
+        body->draw(interstance, Body::HEAD, interframe, headargs);
+        draw_front_head(headargs, faceargs, interstance, interexpression, interframe, interexpframe, false);
     }
 
     void CharLook::draw(Point<int16_t> position, bool flipped,

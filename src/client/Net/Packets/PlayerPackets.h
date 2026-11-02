@@ -23,6 +23,7 @@
 #include "../../IO/KeyType.h"
 
 #include <tuple>
+#include <stdexcept>
 #include <vector>
 
 namespace jrc
@@ -87,15 +88,18 @@ namespace jrc
     };
 
 
-    // Sends the eight Maple key codes assigned to the quick slots.
+    // Sends the first eight Maple key codes assigned to the quick slots.
     // Opcode: CHANGE_QUICKSLOT(0xB7)
     class ChangeQuickslotPacket : public OutPacket
     {
     public:
         explicit ChangeQuickslotPacket(const Keyboard::Quickslots& keys) : OutPacket(CHANGE_QUICKSLOT)
         {
-            for (uint8_t key : keys)
+            if (keys.size() < Keyboard::MIN_QUICKSLOTS)
+                throw std::invalid_argument("Quickslot layout has fewer than eight entries");
+            for (size_t i = 0; i < Keyboard::MIN_QUICKSLOTS; ++i)
             {
+                const uint8_t key = keys[i];
                 write_int(key);
             }
         }

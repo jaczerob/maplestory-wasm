@@ -37,6 +37,7 @@ namespace jrc
 
         void reset();
         void draw(const DrawArgument& args, float alpha) const;
+        void draw_head(const DrawArgument& args, float alpha) const;
         void draw(Point<int16_t> pos, bool flip,
             Stance::Id stance, Expression::Id expression) const;
         bool update(uint16_t timestep);
@@ -71,6 +72,9 @@ namespace jrc
 
     private:
         void updatetwohanded();
+        void draw_front_head(const DrawArgument& args, const DrawArgument& faceargs,
+            Stance::Id stance, Expression::Id expression, uint8_t frame, uint8_t faceframe,
+            bool include_shield) const;
         void draw(const DrawArgument& args, Stance::Id interstance,
             Expression::Id interexp, uint8_t interframe, uint8_t interfcframe) const;
         uint16_t get_delay(Stance::Id stance, uint8_t frame) const;

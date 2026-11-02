@@ -67,6 +67,7 @@ namespace jrc
         void rightclick();
         void doubleclick();
         void send_key(int32_t keycode, bool pressed);
+        bool allows_shortcut(int32_t keycode);
         void send_menu(KeyAction::Id action);
 
         void set_scrollnotice(const std::string& notice);
@@ -109,6 +110,15 @@ namespace jrc
         bool quitted;
         bool foreground = true;
     };
+
+    inline bool UI::allows_shortcut(int32_t keycode)
+    {
+        if (keyboard.get_mapping(keycode).type != KeyType::NONE)
+            return false;
+
+        UIElement* front = state->get_front(std::list<UIElement::Type>{UIElement::NOTICE, UIElement::QUICKSLOTCONFIG});
+        return !front || front->get_type() != UIElement::QUICKSLOTCONFIG;
+    }
 
     template <class T, typename...Args>
     Optional<T> UI::emplace(Args&&...args)

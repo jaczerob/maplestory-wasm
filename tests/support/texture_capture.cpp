@@ -22,8 +22,17 @@ namespace jrc
     Texture::~Texture() {}
     void Texture::draw(const DrawArgument& args) const
     {
-        if (bitmap.id())
-            test_support::draws.push_back({bitmap, args.get_rectangle(origin, dimensions), args.get_color().a()});
+        if (!bitmap.id()) return;
+        const auto bounds = args.get_rectangle(origin, dimensions);
+        if (args.has_clip())
+        {
+            const auto clipped = clip_texture_region(bounds, dimensions, args.get_clip());
+            if (clipped.visible)
+                test_support::draws.push_back({bitmap, clipped.destination, args.get_color().a(),
+                    clipped.source.t(), clipped.source.b(), clipped.source.l(), clipped.source.r()});
+            return;
+        }
+        test_support::draws.push_back({bitmap, bounds, args.get_color().a()});
     }
     void Texture::shift(Point<int16_t> amount) { origin -= amount; }
     void Texture::draw_clipped(const DrawArgument& args, Range<int16_t> vertical) const

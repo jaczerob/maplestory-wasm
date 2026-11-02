@@ -6,6 +6,7 @@
 #include "client/Character/ExpTable.h"
 #include "client/Graphics/GraphicsGL.h"
 #include "client/IO/UI.h"
+#include "client/IO/HudStyle.h"
 #include "client/IO/UITypes/UIHudMenus.h"
 #include "client/IO/UITypes/UIKeyConfig.h"
 #include "client/IO/UITypes/UIStatusBar.h"
@@ -13,6 +14,8 @@
 #include "nlnx/nx.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -36,6 +39,12 @@ namespace
         int16_t width;
     };
     std::vector<TextPlacement> text_placements;
+    struct DrawnRectangle
+    {
+        Rectangle<int16_t> bounds;
+        float opacity;
+    };
+    std::vector<DrawnRectangle> drawn_rectangles;
     Point<int16_t> chat_position;
     std::vector<KeyAction::Id> sent_menus;
 
@@ -72,6 +81,7 @@ namespace
         void render() const
         {
             test_support::draws.clear();
+            drawn_rectangles.clear();
             text_placements.clear();
             draw(1.0f);
         }
@@ -132,6 +142,7 @@ namespace
 TEST_CASE("Status identity grows with labels and gauges end at the shop dock at narrow width")
 {
     using namespace jrc;
+    set_hud_style(HudStyle::CLASSIC);
     test_support::NxFile ui("UI.nx", nl::nx::ui);
     test_support::NxFile strings("String.nx", nl::nx::string);
     test_support::NxFile skill("Skill.nx", nl::nx::skill);
@@ -221,6 +232,7 @@ TEST_CASE("Status identity grows with labels and gauges end at the shop dock at 
 TEST_CASE("Status shrinks chat before HP and MP tracks or their large values")
 {
     using namespace jrc;
+    set_hud_style(HudStyle::CLASSIC);
     test_support::NxFile ui("UI.nx", nl::nx::ui);
     test_support::NxFile strings("String.nx", nl::nx::string);
     test_support::NxFile skill("Skill.nx", nl::nx::skill);
@@ -278,7 +290,12 @@ namespace jrc
         drawn_text.push_back(text);
         text_placements.push_back({text, args.getpos(), layout.height(), layout.width()});
     }
-    void GraphicsGL::drawrectangle(int16_t, int16_t, int16_t, int16_t, float, float, float, float) {}
+    void GraphicsGL::drawrectangle(int16_t x, int16_t y, int16_t width, int16_t height,
+        float, float, float, float opacity)
+    {
+        drawn_rectangles.push_back({{x, static_cast<int16_t>(x + width), y,
+            static_cast<int16_t>(y + height)}, opacity});
+    }
 
     UI::UI() : cursor_press_id(0), enabled(true), quitted(false) {}
     Keyboard& UI::get_keyboard() { return keyboard; }
@@ -294,6 +311,8 @@ namespace jrc
     Cursor::Cursor() : state(IDLE), hide_counter(0) {}
     ScrollingNotice::ScrollingNotice() : active(false) {}
     Sound::Sound(Name) : id(0) {}
+    Sound::Sound(nl::node) : id(0) {}
+    Sound::Sound() : id(0) {}
     void Sound::play() const {}
 
     Textfield::Textfield() = default;
@@ -337,6 +356,7 @@ namespace jrc
 TEST_CASE("Status HUD controls and open quickslots stay inside resized viewports")
 {
     using namespace jrc;
+    set_hud_style(HudStyle::CLASSIC);
     test_support::NxFile ui("UI.nx", nl::nx::ui);
     test_support::NxFile strings("String.nx", nl::nx::string);
     test_support::NxFile skill("Skill.nx", nl::nx::skill);
@@ -432,6 +452,7 @@ TEST_CASE("Status HUD controls and open quickslots stay inside resized viewports
 TEST_CASE("Character HUD button opens the character stats panel")
 {
     using namespace jrc;
+    set_hud_style(HudStyle::CLASSIC);
     test_support::NxFile ui("UI.nx", nl::nx::ui);
     test_support::NxFile strings("String.nx", nl::nx::string);
     test_support::NxFile skill("Skill.nx", nl::nx::skill);
@@ -446,6 +467,7 @@ TEST_CASE("Character HUD button opens the character stats panel")
 TEST_CASE("Status values use readable text for full, empty, and capped stats")
 {
     using namespace jrc;
+    set_hud_style(HudStyle::CLASSIC);
     test_support::NxFile ui("UI.nx", nl::nx::ui);
     test_support::NxFile strings("String.nx", nl::nx::string);
     test_support::NxFile skill("Skill.nx", nl::nx::skill);
@@ -479,6 +501,7 @@ TEST_CASE("Status values use readable text for full, empty, and capped stats")
 TEST_CASE("Status bar quick slots draw beneath HUD controls and reflect current skill bindings")
 {
     using namespace jrc;
+    set_hud_style(HudStyle::CLASSIC);
     test_support::NxFile ui("UI.nx", nl::nx::ui);
     test_support::NxFile skill("Skill.nx", nl::nx::skill);
     test_support::NxFile strings("String.nx", nl::nx::string);
@@ -524,6 +547,7 @@ TEST_CASE("Status bar quick slots draw beneath HUD controls and reflect current 
 TEST_CASE("Status bar only forwards skill and item drops onto open quick slot cells")
 {
     using namespace jrc;
+    set_hud_style(HudStyle::CLASSIC);
     test_support::NxFile ui("UI.nx", nl::nx::ui);
     test_support::NxFile skill("Skill.nx", nl::nx::skill);
     test_support::NxFile strings("String.nx", nl::nx::string);
@@ -561,4 +585,249 @@ TEST_CASE("Status bar only forwards skill and item drops onto open quick slot ce
     bar.toggle_quickslot();
     bar.send_icon(skill_icon, slot);
     CHECK(assigned.size() == 2);
+}
+
+TEST_CASE("Modern status HUD shows twelve quickslots and limits input to visible controls")
+{
+    using namespace jrc;
+    set_hud_style(HudStyle::MODERN);
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    test_support::NxFile strings("String.nx", nl::nx::string);
+    test_support::NxFile skill("Skill.nx", nl::nx::skill);
+    test_support::NxFile item("Item.nx", nl::nx::item);
+    Keyboard& keyboard = UI::get().get_keyboard();
+    keyboard.set_quickslots(Keyboard::DEFAULT_QUICKSLOTS);
+    CharStats stats = make_stats("A long modern character name");
+    stats.set_stat(Maplestat::HP, 32767);
+    stats.set_stat(Maplestat::MP, 32767);
+    stats.set_total(Equipstat::HP, 30000);
+    stats.set_total(Equipstat::MP, 30000);
+    test_support::NxFile characters("Character.nx", nl::nx::character);
+    CharLook::init();
+    LookEntry look_entry{};
+    look_entry.skin = 0;
+    look_entry.faceid = 20000;
+    look_entry.hairid = 30000;
+    CharLook look(look_entry);
+    const uint32_t background_id = nl::nx::ui["StatusBar2.img"]["mainBar"]["quickSlot"]["quickSlot"]
+        .get_bitmap().id();
+    const uint32_t gauge_background_id = nl::nx::ui["StatusBar2.img"]["mainBar"]["gaugeBackgrd"]
+        .get_bitmap().id();
+    const uint32_t minimap_background_id = nl::nx::ui["UIWindow2.img"]["MiniMap"]["MaxMap"]["n"]
+        .get_bitmap().id();
+    const auto& panel_frame = nl::nx::ui["UIToolTip.img"]["Item"]["Frame2"];
+    std::vector<uint32_t> panel_frame_ids;
+    for (const char* part : {"e", "ne", "n", "nw", "w", "sw", "s", "se"})
+        panel_frame_ids.push_back(panel_frame[part].get_bitmap().id());
+    test_support::draws.clear();
+    MapleFrame(panel_frame).draw({200, 100}, UIHudLayout::PLAYER_WIDTH, UIHudLayout::PLAYER_HEIGHT);
+    CHECK(std::any_of(test_support::draws.begin(), test_support::draws.end(), [&](const auto& draw) {
+        return draw.bitmap.id() == panel_frame["c"].get_bitmap().id();
+    }));
+    for (const int16_t width : {1067, 1422})
+    {
+        Constants::set_viewsize(width, 720);
+        ProbeStatusbar bar(stats, &look);
+        bar.update();
+        drawn_rectangles.clear();
+        bar.render();
+
+        CHECK(std::count_if(test_support::draws.begin(), test_support::draws.end(), [background_id](const auto& draw) {
+            return draw.bitmap.id() == background_id;
+        }) == 12);
+        CHECK(bar.visible_button_bounds().size() == 4);
+        const auto panel = bar.player_panel_bounds();
+        CHECK(panel.l() >= 0);
+        CHECK(panel.r() <= width);
+        CHECK(panel.width() == UIHudLayout::PLAYER_WIDTH);
+        CHECK(panel.height() == UIHudLayout::PLAYER_HEIGHT);
+        CHECK(panel.t() >= 0);
+        CHECK(panel.b() < 720 - Constants::VIEWYOFFSET);
+        size_t panel_frame_draws = 0;
+        for (const auto& draw : test_support::draws)
+        {
+            if (std::find(panel_frame_ids.begin(), panel_frame_ids.end(), draw.bitmap.id()) == panel_frame_ids.end())
+                continue;
+            ++panel_frame_draws;
+            CHECK(draw.bounds.l() >= panel.l());
+            CHECK(draw.bounds.r() <= panel.r());
+            CHECK(draw.bounds.t() >= panel.t());
+            CHECK(draw.bounds.b() <= panel.b());
+        }
+        CHECK(panel_frame_draws > 0);
+        const Rectangle<int16_t> portrait_clip{static_cast<int16_t>(panel.l() + 10),
+            static_cast<int16_t>(panel.l() + 58), static_cast<int16_t>(panel.t() + 8),
+            static_cast<int16_t>(panel.t() + 56)};
+        CHECK(portrait_clip.width() == 48);
+        CHECK(portrait_clip.height() == 48);
+        CHECK(std::none_of(drawn_rectangles.begin(), drawn_rectangles.end(), [&](const auto& box) {
+            return box.opacity >= 1.0f && box.bounds.overlaps(panel);
+        }));
+        const auto panel_background = std::find_if(test_support::draws.begin(), test_support::draws.end(),
+            [minimap_background_id](const auto& draw) { return draw.bitmap.id() == minimap_background_id; });
+        REQUIRE(panel_background != test_support::draws.end());
+        CHECK(panel_background->opacity == doctest::Approx(1.0f));
+        CHECK(panel_background->bounds.l() >= panel.l());
+        CHECK(panel_background->bounds.r() <= panel.r());
+        CHECK(panel_background->bounds.t() >= panel.t());
+        CHECK(panel_background->bounds.b() <= panel.b());
+        CHECK(panel_background->bounds.contains({static_cast<int16_t>(panel.l() + 34),
+            static_cast<int16_t>(panel.t() + 32)}));
+        CHECK(panel_background->bounds.contains({static_cast<int16_t>(panel.l() + 168),
+            static_cast<int16_t>(panel.t() + 32)}));
+        CHECK(std::count_if(test_support::draws.begin(), test_support::draws.end(),
+            [minimap_background_id](const auto& draw) { return draw.bitmap.id() == minimap_background_id; }) == 1);
+        CHECK(std::none_of(test_support::draws.begin(), test_support::draws.end(), [&](const auto& draw) {
+            return draw.bitmap.id() == panel_frame["c"].get_bitmap().id();
+        }));
+        size_t portrait_layers = 0;
+        for (const auto& draw : test_support::draws)
+        {
+            if (draw.bitmap.id() == minimap_background_id ||
+                std::find(panel_frame_ids.begin(), panel_frame_ids.end(), draw.bitmap.id()) != panel_frame_ids.end())
+                continue;
+            if (!draw.bounds.overlaps(portrait_clip)) continue;
+            ++portrait_layers;
+            CHECK(std::min(draw.bounds.l(), draw.bounds.r()) >= portrait_clip.l());
+            CHECK(std::max(draw.bounds.l(), draw.bounds.r()) <= portrait_clip.r());
+            CHECK(std::min(draw.bounds.t(), draw.bounds.b()) >= portrait_clip.t());
+            CHECK(std::max(draw.bounds.t(), draw.bounds.b()) <= portrait_clip.b());
+        }
+        CHECK(portrait_layers > 0);
+        using PortraitDraw = std::tuple<uint32_t, int16_t, int16_t, int16_t, int16_t,
+            int, int, int, int>;
+        const auto capture_portrait = [&]() {
+            std::vector<PortraitDraw> result;
+            for (const auto& draw : test_support::draws)
+            {
+                if (draw.bitmap.id() == minimap_background_id ||
+                    std::find(panel_frame_ids.begin(), panel_frame_ids.end(), draw.bitmap.id()) != panel_frame_ids.end() ||
+                    !draw.bounds.overlaps(portrait_clip))
+                    continue;
+                result.emplace_back(draw.bitmap.id(), draw.bounds.l(), draw.bounds.r(), draw.bounds.t(), draw.bounds.b(),
+                    draw.source_left, draw.source_right, draw.source_top, draw.source_bottom);
+            }
+            return result;
+        };
+        const auto right_facing_portrait = capture_portrait();
+        CHECK(std::find(drawn_text.begin(), drawn_text.end(), "A long modern character name") == drawn_text.end());
+        const auto player_name = std::find_if(text_placements.begin(), text_placements.end(), [](const auto& text) {
+            return text.text.rfind("A long", 0) == 0;
+        });
+        const auto level = std::find_if(text_placements.begin(), text_placements.end(), [](const auto& text) {
+            return text.text == "Lv. 10";
+        });
+        REQUIRE(player_name != text_placements.end());
+        REQUIRE(level != text_placements.end());
+        CHECK(player_name->position.y() == level->position.y());
+        const int16_t gauge_center = static_cast<int16_t>(panel.l() + 67 + 203 / 2);
+        CHECK(std::abs(player_name->position.x() + player_name->width / 2 - gauge_center) <= 1);
+        CHECK(player_name->position.x() + player_name->width < level->position.x());
+        const auto hp_mp = std::find_if(text_placements.begin(), text_placements.end(), [](const auto& text) {
+            return text.text == "[32767/30000]";
+        });
+        REQUIRE(hp_mp != text_placements.end());
+        const int16_t mp_top = static_cast<int16_t>(panel.b() - 23);
+        const int16_t hp_top = static_cast<int16_t>(mp_top - 19);
+        CHECK(hp_mp->position.y() + hp_mp->height > hp_top);
+        CHECK(hp_mp->position.y() + hp_mp->height < hp_top + 16);
+        const auto mp = std::find_if(hp_mp + 1, text_placements.end(), [](const auto& text) {
+            return text.text == "[32767/30000]";
+        });
+        REQUIRE(mp != text_placements.end());
+        CHECK(mp->position.y() + mp->height > mp_top);
+        CHECK(mp->position.y() + mp->height < mp_top + 16);
+        std::vector<Rectangle<int16_t>> hp_mp_tracks;
+        for (const auto& draw : test_support::draws)
+            if (draw.bitmap.id() == gauge_background_id && draw.source_left == 199 &&
+                draw.source_right == 339 && draw.source_top == 0 && draw.source_bottom == 16)
+                hp_mp_tracks.push_back(draw.bounds);
+        REQUIRE(hp_mp_tracks.size() == 2);
+        CHECK(hp_mp_tracks[0].l() == panel.l() + 67);
+        CHECK(hp_mp_tracks[0].t() == hp_top);
+        CHECK(hp_mp_tracks[0].width() == 203);
+        CHECK(hp_mp_tracks[1].l() == panel.l() + 67);
+        CHECK(hp_mp_tracks[1].t() == mp_top);
+        CHECK(hp_mp_tracks[1].width() == 203);
+        const auto exp = std::find_if(text_placements.begin(), text_placements.end(), [](const auto& text) {
+            return text.text == "0[0.00%]";
+        });
+        REQUIRE(exp != text_placements.end());
+        CHECK(exp->position.x() - exp->width / 2 == width / 2);
+        const int16_t exp_top = static_cast<int16_t>(720 - Constants::VIEWYOFFSET - 8 - UIHudLayout::EXP_HEIGHT);
+        CHECK(exp->position.y() >= exp_top);
+        CHECK(exp->position.y() + exp->height <= exp_top + UIHudLayout::EXP_HEIGHT);
+        CHECK(exp->position.y() + exp->height <= 720 - Constants::VIEWYOFFSET - 8);
+
+        const auto exp_track = std::find_if(test_support::draws.begin(), test_support::draws.end(),
+            [gauge_background_id](const auto& draw) {
+                return draw.bitmap.id() == gauge_background_id && draw.source_left == 199 &&
+                    draw.source_right == 339 && draw.source_top == 16;
+            });
+        REQUIRE(exp_track != test_support::draws.end());
+        CHECK(exp_track->source_top == 16);
+        CHECK(exp_track->source_bottom == 31);
+        CHECK(exp_track->bounds.t() == exp_top);
+        CHECK(exp_track->bounds.b() == exp_top + UIHudLayout::EXP_HEIGHT);
+        CHECK(exp_track->bounds.l() == 8);
+        CHECK(exp_track->bounds.r() == width - 8);
+
+        const int16_t quickslot_left = static_cast<int16_t>(width / 2 - 99);
+        const int16_t quickslot_top = static_cast<int16_t>(720 - Constants::VIEWYOFFSET - 8 -
+            UIHudLayout::EXP_HEIGHT - 4 - 66);
+        std::vector<Rectangle<int16_t>> actual_cells;
+        for (const auto& draw : test_support::draws)
+            if (draw.bitmap.id() == background_id) actual_cells.push_back(draw.bounds);
+        REQUIRE(actual_cells.size() == 12);
+        for (int slot = 0; slot < 12; ++slot)
+        {
+            const int16_t x = static_cast<int16_t>(quickslot_left + slot % 6 * 33);
+            const int16_t y = static_cast<int16_t>(quickslot_top + slot / 6 * 33);
+            CHECK(actual_cells[slot].l() == x);
+            CHECK(actual_cells[slot].t() == y);
+            CHECK(actual_cells[slot].r() == x + 30);
+            CHECK(actual_cells[slot].b() == y + 30);
+            CHECK(bar.is_in_range({static_cast<int16_t>(x + 15), static_cast<int16_t>(y + 15)}));
+        }
+
+        for (const auto& bounds : bar.visible_button_bounds())
+        {
+            CHECK(bounds.l() >= 0);
+            CHECK(bounds.r() <= width);
+            CHECK(bounds.b() == exp_top - 4);
+        }
+        look.set_direction(true);
+        look.set_stance(Stance::ROPE);
+        bar.render();
+        size_t fixed_front_layers = 0;
+        for (const auto& draw : test_support::draws)
+        {
+            if (draw.bitmap.id() == minimap_background_id ||
+                std::find(panel_frame_ids.begin(), panel_frame_ids.end(), draw.bitmap.id()) != panel_frame_ids.end())
+                continue;
+            if (!draw.bounds.overlaps(portrait_clip)) continue;
+            ++fixed_front_layers;
+            CHECK(std::min(draw.bounds.l(), draw.bounds.r()) >= portrait_clip.l());
+            CHECK(std::max(draw.bounds.l(), draw.bounds.r()) <= portrait_clip.r());
+            CHECK(std::min(draw.bounds.t(), draw.bounds.b()) >= portrait_clip.t());
+            CHECK(std::max(draw.bounds.t(), draw.bounds.b()) <= portrait_clip.b());
+        }
+        CHECK(fixed_front_layers > 0);
+        CHECK(capture_portrait() == right_facing_portrait);
+        const Point<int16_t> slot{static_cast<int16_t>(quickslot_left + 5), static_cast<int16_t>(quickslot_top + 5)};
+        const Point<int16_t> gap{static_cast<int16_t>(quickslot_left + 31), slot.y()};
+        const Point<int16_t> outside{-300, -300};
+        CHECK(bar.is_in_range(slot));
+        CHECK_FALSE(bar.is_in_range(gap));
+        CHECK_FALSE(bar.is_in_range(outside));
+
+        Icon skill_icon(std::make_unique<ProbeIconType>(Keyboard::Mapping{KeyType::SKILL, 1001005}), {}, -1);
+        assigned.clear();
+        bar.send_icon(skill_icon, slot);
+        REQUIRE(assigned.size() == 1);
+        CHECK(assigned.back().key == Keyboard::DEFAULT_QUICKSLOTS[0]);
+        bar.send_icon(skill_icon, gap);
+        bar.send_icon(skill_icon, outside);
+        CHECK(assigned.size() == 1);
+    }
 }

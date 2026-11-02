@@ -144,10 +144,21 @@ namespace jrc
 
     void main_tick()
     {
-        if (!running())
+        if (!UI::get().not_quitted() || !Window::get().not_closed())
         {
             emscripten_cancel_main_loop();
             Sound::close();
+            return;
+        }
+
+        if (!Session::get().is_connected())
+        {
+            emscripten_cancel_main_loop();
+            Sound::close();
+            EM_ASM({
+                if (window.MapleWasmUI && window.MapleWasmUI.showDisconnectRecovery)
+                    window.MapleWasmUI.showDisconnectRecovery();
+            });
             return;
         }
 

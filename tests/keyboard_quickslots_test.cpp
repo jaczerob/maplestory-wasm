@@ -7,14 +7,34 @@
 TEST_CASE("Quickslot layout defaults, changes, and reflects current mappings")
 {
     jrc::Keyboard keyboard;
+    const auto initial_revision = keyboard.get_quickslots_revision();
 
     CHECK(keyboard.get_quickslots() == jrc::Keyboard::DEFAULT_QUICKSLOTS);
+    CHECK(keyboard.get_quickslots().size() == 12);
+    CHECK(keyboard.get_quickslots() == (jrc::Keyboard::Quickslots{42, 82, 71, 73, 29, 83, 79, 81, 67, 68, 69, 70}));
     CHECK_FALSE(keyboard.set_quickslots(jrc::Keyboard::DEFAULT_QUICKSLOTS));
 
     jrc::Keyboard::Quickslots custom{ 30, 82, 71, 73, 29, 83, 79, 81 };
     CHECK(keyboard.set_quickslots(custom));
+    CHECK(keyboard.get_quickslots_revision() == initial_revision + 1);
     CHECK(keyboard.get_quickslots() == custom);
     CHECK_FALSE(keyboard.set_quickslots(custom));
+
+    for (const size_t count : {12u, 24u})
+    {
+        jrc::Keyboard::Quickslots expanded(count, 30);
+        CHECK(keyboard.set_quickslots(expanded));
+        CHECK(keyboard.get_quickslots().size() == count);
+    }
+    const auto before_invalid = keyboard.get_quickslots();
+    CHECK_FALSE(keyboard.set_quickslots(jrc::Keyboard::Quickslots(25, 30)));
+    CHECK_FALSE(keyboard.set_quickslots(jrc::Keyboard::Quickslots(7, 30)));
+    CHECK(keyboard.get_quickslots() == before_invalid);
+    const auto user_revision = keyboard.get_quickslots_revision();
+    CHECK(keyboard.set_quickslots_from_server(jrc::Keyboard::DEFAULT_QUICKSLOTS));
+    CHECK(keyboard.get_quickslots_revision() == user_revision);
+
+    CHECK(keyboard.set_quickslots(custom));
 
     const auto key = keyboard.get_quickslots().front();
     CHECK(keyboard.get_maple_mapping(key) == jrc::Keyboard::Mapping{});
@@ -30,6 +50,36 @@ TEST_CASE("Quickslot layout defaults, changes, and reflects current mappings")
     keyboard.assign(255, static_cast<uint8_t>(jrc::KeyType::SKILL), 2001000);
     keyboard.remove(255);
     CHECK(keyboard.get_maple_mapping(key) == jrc::Keyboard::Mapping(jrc::KeyType::SKILL, 1001000));
+}
+
+TEST_CASE("Quickslot save state retries failures and ignores stale acknowledgements")
+{
+    jrc::Keyboard keyboard;
+    auto saved = keyboard.get_quickslots();
+    saved[0] = 16;
+    REQUIRE(keyboard.set_quickslots(saved));
+    CHECK(keyboard.get_quickslots_needs_save());
+
+    keyboard.acknowledge_quickslots(saved);
+    CHECK_FALSE(keyboard.get_quickslots_needs_save());
+
+    auto newer = saved;
+    newer[0] = 17;
+    REQUIRE(keyboard.set_quickslots(newer));
+    keyboard.acknowledge_quickslots(saved);
+    CHECK(keyboard.get_quickslots_needs_save());
+    keyboard.acknowledge_quickslots(newer);
+    CHECK_FALSE(keyboard.get_quickslots_needs_save());
+
+    REQUIRE(keyboard.set_quickslots(saved));
+    CHECK_FALSE(keyboard.set_quickslots_from_server(keyboard.get_quickslots()));
+    CHECK_FALSE(keyboard.get_quickslots_needs_save());
+
+    REQUIRE(keyboard.set_quickslots(newer));
+    const auto current = keyboard.get_quickslots();
+    CHECK_FALSE(keyboard.set_quickslots_from_server(jrc::Keyboard::Quickslots(25, 1)));
+    CHECK(keyboard.get_quickslots() == current);
+    CHECK(keyboard.get_quickslots_needs_save());
 }
 
 TEST_CASE("GLFW key lookup excludes unsupported and empty table entries")
@@ -50,6 +100,10 @@ TEST_CASE("Maple key display names cover supported keys and reject unsupported c
     CHECK(jrc::Keyboard::display_name(30) == "A");
     CHECK(jrc::Keyboard::display_name(2) == "1");
     CHECK(jrc::Keyboard::display_name(59) == "F1");
+    CHECK(jrc::Keyboard::display_name(67) == "F9");
+    CHECK(jrc::Keyboard::display_name(68) == "F10");
+    CHECK(jrc::Keyboard::display_name(69) == "F11");
+    CHECK(jrc::Keyboard::display_name(70) == "F12");
     CHECK(jrc::Keyboard::display_name(73) == "PgUp");
     CHECK(jrc::Keyboard::display_name(29) == "Ctrl");
     CHECK(jrc::Keyboard::display_name(85) == "Ctrl");

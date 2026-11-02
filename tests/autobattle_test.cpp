@@ -187,6 +187,15 @@ TEST_CASE("Auto-battle aliases and quick-slot selection ignore unrelated input")
     CHECK_FALSE(AutoBattle::manual_control(KeyType::MENU, KeyAction::INVENTORY));
 }
 
+TEST_CASE("Auto-battle includes saved quickslots beyond the visible editor")
+{
+    Keyboard keyboard;
+    Keyboard::Quickslots keys(24, 30);
+    REQUIRE(keyboard.set_quickslots(keys));
+    keyboard.assign(keys[23], KeyType::SKILL, 1001004);
+    CHECK((AutoBattle::skills(keyboard) == std::vector<int32_t>{1001004}));
+}
+
 TEST_CASE("Recovery includes zero mana and excludes full or disabled resources")
 {
     CHECK(AutoBattle::needs_recovery(50, 100, 50));

@@ -2,6 +2,8 @@
 #include "support/render_capture.h"
 #include <doctest/doctest.h>
 #include "client/IO/UI.h"
+#include "client/IO/HudStyle.h"
+#include "client/IO/Components/UIHudLayout.h"
 #include "client/IO/UITypes/UIHudMenus.h"
 #include "client/Graphics/GraphicsGL.h"
 #include "client/Audio/Audio.h"
@@ -13,10 +15,23 @@
 #include "client/Net/Packets/GameSettingsPackets.h"
 #include "client/Net/OutPacket.h"
 #include "client/Net/InPacket.h"
+#include "client/IO/UITypes/UIWorldMap.h"
+#include "client/IO/UITypes/UIQuestLog.h"
+#include "client/Gameplay/Stage.h"
+#include "client/Character/Inventory/Inventory.h"
 #include "nlnx/nx.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <GLFW/glfw3.h>
+#include <iterator>
+#include <stdexcept>
 #include <vector>
+
+#define private public
+#include "client/IO/UITypes/UIMiniMap.h"
+#include "client/IO/UITypes/UIQuestTracker.h"
+#undef private
 
 namespace
 {
@@ -26,20 +41,46 @@ namespace
     uint64_t press_id = 0;
     Textfield* focused_field = nullptr;
     UIGameOptions* shown_options = nullptr;
+    UIMiniMap* shown_minimap = nullptr;
+    UIElement* shown_front = nullptr;
+    Keyboard::Mapping f11_mapping{};
     int audio_updates = 0;
+
+    class ProbeFrontElement : public UIElement
+    {
+    public:
+        explicit ProbeFrontElement(Type front_type) : UIElement() { set_type(front_type); }
+    };
 
     class OptionsState : public UIStateNull
     {
         UIElement* get(UIElement::Type type) override
         {
-            return type == UIElement::GAMEOPTIONS ? shown_options : nullptr;
+            if (type == UIElement::GAMEOPTIONS) return shown_options;
+            if (type == UIElement::MINIMAP) return shown_minimap;
+            return nullptr;
         }
+        UIElement* get_front(const std::list<UIElement::Type>&) override { return shown_front; }
     };
 
     void receive_settings(const std::vector<int8_t>& bytes)
     {
         InPacket packet(bytes.data(), bytes.size());
         const GameSettingsHandler handler;
+        static_cast<const PacketHandler&>(handler).handle(packet);
+    }
+
+    void receive_legacy_quickslots(const std::vector<int8_t>& bytes)
+    {
+        InPacket packet(bytes.data(), bytes.size());
+        const QuickslotInitHandler handler;
+        static_cast<const PacketHandler&>(handler).handle(packet);
+    }
+
+    void receive_extended_quickslots(const std::vector<int8_t>& bytes)
+    {
+        InPacket packet(bytes.data(), bytes.size());
+        const ExtendedQuickslotHandler handler;
         static_cast<const PacketHandler&>(handler).handle(packet);
     }
 
@@ -82,6 +123,55 @@ namespace
     {
     public:
         Point<int16_t> location() const { return position; }
+        void press_button(uint16_t id) { button_pressed(id); }
+        Point<int16_t> ok_point() const
+        {
+            const auto bounds = buttons.at(0)->bounds({});
+            return {static_cast<int16_t>((bounds.l() + bounds.r()) / 2),
+                static_cast<int16_t>((bounds.t() + bounds.b()) / 2)};
+        }
+    };
+
+    class ProbeMiniMap : public UIMiniMap
+    {
+    public:
+        using UIMiniMap::UIMiniMap;
+        void set_location(Point<int16_t> value) { position = value; }
+        Point<int16_t> location() const { return position; }
+        Point<int16_t> size() const { return dimension; }
+        void load_map_for_test(int32_t id, nl::node source)
+        {
+            mapid = id;
+            map_node = source;
+            has_map = static_cast<bool>(source["miniMap"]);
+            type = MAX;
+            classic_type = MAX;
+            update_text();
+            update_buttons();
+            update_canvas();
+            update_static_markers();
+        }
+        int16_t canvas_width() const { return map_sprite.width(); }
+        int16_t canvas_height() const { return map_sprite.height(); }
+        int16_t normal_width() const { return normal_dimensions.x(); }
+        float canvas_scale() const { return map_sprite_scale; }
+        void set_map_visible(bool visible) { has_map = visible; }
+        bool buttons_inactive() const
+        {
+            return std::all_of(buttons.begin(), buttons.end(), [](const auto& button) {
+                return !button.second->is_active();
+            });
+        }
+    };
+
+    class ProbeQuestTracker : public UIQuestTracker
+    {
+    public:
+        using UIQuestTracker::UIQuestTracker;
+        Point<int16_t> location() const { return position; }
+        Point<int16_t> size() const { return dimension; }
+        bool button_active(uint16_t id) const { return buttons.at(id)->is_active(); }
+        void press(uint16_t id) { button_pressed(id); }
     };
 
     const test_support::Draw* find_draw(uint32_t id)
@@ -99,8 +189,15 @@ namespace jrc
     void GraphicsGL::drawtext(const DrawArgument&, const std::string&, const Text::Layout&, Text::Font,
         Text::Color, Text::Background, const Range<int16_t>*) {}
     ColorBox::ColorBox() : width(0), height(0), color(BLACK), opacity(0) {}
+    ColorBox::ColorBox(int16_t width, int16_t height, Geometry::Color color, float opacity)
+        : width(width), height(height), color(color), opacity(opacity) {}
+    void ColorBox::draw(const DrawArgument&) const {}
     UI::UI() : state(std::make_unique<OptionsState>()), cursor_press_id(0), enabled(true), quitted(false) {}
     void UI::apply_audio_settings() { ++audio_updates; }
+    Keyboard& UI::get_keyboard() { return keyboard; }
+    void UI::clear_tooltip(Tooltip::Parent) {}
+    void UI::show_text(Tooltip::Parent, const std::string&) {}
+    void UI::show_map(Tooltip::Parent, const std::string&, const std::string&, int32_t, bool, bool) {}
     void UIStatusbar::send_chatline(const std::string&, UIChatbar::LineType) {}
     void UI::send_menu(KeyAction::Id action) { actions.push_back(action); }
     void UI::quit() { quitted = true; }
@@ -109,11 +206,90 @@ namespace jrc
     void UI::remove_textfield() { focusedtextfield = {}; }
     uint64_t UI::get_cursor_press_id() const { return press_id; }
     Keyboard::Keyboard() {}
+    Keyboard::Mapping Keyboard::get_mapping(int32_t keycode) const
+    {
+        return keycode == GLFW_KEY_F11 ? f11_mapping : Mapping{};
+    }
+    const Keyboard::Quickslots& Keyboard::get_quickslots() const { return quickslots; }
+    uint64_t Keyboard::get_quickslots_revision() const { return quickslots_revision; }
+    bool Keyboard::get_quickslots_needs_save() const { return quickslots_needs_save; }
+    bool Keyboard::set_quickslots(const Quickslots& keys)
+    {
+        if (keys.size() < MIN_QUICKSLOTS || keys.size() > MAX_QUICKSLOTS || quickslots == keys) return false;
+        quickslots = keys;
+        ++quickslots_revision;
+        quickslots_needs_save = true;
+        return true;
+    }
+    bool Keyboard::set_quickslots_from_server(const Quickslots& keys)
+    {
+        if (keys.size() < MIN_QUICKSLOTS || keys.size() > MAX_QUICKSLOTS) return false;
+        const bool changed = quickslots != keys;
+        quickslots = keys;
+        quickslots_needs_save = false;
+        return changed;
+    }
+    void Keyboard::acknowledge_quickslots(const Quickslots& keys)
+    {
+        if (keys.size() >= MIN_QUICKSLOTS && keys.size() <= MAX_QUICKSLOTS)
+            quickslots_needs_save = quickslots != keys;
+    }
     Cursor::Cursor() : state(IDLE), hide_counter(0) {}
     ScrollingNotice::ScrollingNotice() : active(false) {}
     Sound::Sound(Name) : id(0) {}
     void Sound::play() const {}
+    Stage& Stage::get() { throw std::logic_error("unexpected minimap stage access"); }
+    MapNpcs& Stage::get_npcs() { static MapNpcs npcs; return npcs; }
+    MapChars& Stage::get_chars() { static MapChars chars; return chars; }
+    int32_t Stage::get_mapid() const { return -1; }
+    Player& Stage::get_player() { throw std::logic_error("unexpected quest log stage access"); }
+    CharStats& Player::get_stats() { throw std::logic_error("unexpected quest log player access"); }
+    Inventory& Player::get_inventory() { throw std::logic_error("unexpected quest log player access"); }
+    Questlog& Player::get_quests() { throw std::logic_error("unexpected quest log player access"); }
+    UIWorldMap::UIWorldMap() : UIDragElement<PosMAP>({1, 0}) {}
+    void UIWorldMap::draw(float) const {}
+    void UIWorldMap::update() {}
+    void UIWorldMap::toggle_active() {}
+    bool UIWorldMap::remove_window_cursor(bool, Point<int16_t>) { return false; }
+    UIElement::CursorResult UIWorldMap::send_window_cursor(bool, Point<int16_t>) { return {}; }
+    void UIWorldMap::send_key(int32_t, bool, bool) {}
+    Button::State UIWorldMap::button_pressed(uint16_t) { return Button::NORMAL; }
+    UIQuestLog::UIQuestLog(const CharStats& stats, const Inventory& inventory, const Questlog& questlog)
+        : UIDragElement<PosQUEST>({1, 0}), stats(stats), inventory(inventory), questlog(questlog) {}
+    void UIQuestLog::draw(float) const {}
+    void UIQuestLog::send_key(int32_t, bool, bool) {}
+    void UIQuestLog::send_scroll(double) {}
+    UIElement::CursorResult UIQuestLog::send_window_cursor(bool, Point<int16_t>) { return {}; }
+    bool UIQuestLog::remove_window_cursor(bool, Point<int16_t>) { return false; }
+    void UIQuestLog::update_screen(int16_t, int16_t) {}
+    UIElement::Type UIQuestLog::get_type() const { return TYPE; }
+    void UIQuestLog::refresh() {}
+    void UIQuestLog::show_quest(int16_t) {}
+    Button::State UIQuestLog::button_pressed(uint16_t) { return Button::NORMAL; }
     void OutPacket::dispatch() { settings_packets.push_back(data()); }
+}
+
+TEST_CASE("Fullscreen shortcut yields to mapped keys and the Quickslot editor")
+{
+    using namespace jrc;
+    f11_mapping = {};
+    shown_front = nullptr;
+    CHECK(UI::get().allows_shortcut(GLFW_KEY_F11));
+
+    f11_mapping = {KeyType::SKILL, 1001005};
+    CHECK_FALSE(UI::get().allows_shortcut(GLFW_KEY_F11));
+    f11_mapping = {KeyType::ITEM, 2000000};
+    CHECK_FALSE(UI::get().allows_shortcut(GLFW_KEY_F11));
+
+    f11_mapping = {};
+    ProbeFrontElement quickslot(UIElement::QUICKSLOTCONFIG);
+    shown_front = &quickslot;
+    CHECK_FALSE(UI::get().allows_shortcut(GLFW_KEY_F11));
+
+    ProbeFrontElement notice(UIElement::NOTICE);
+    shown_front = &notice;
+    CHECK(UI::get().allows_shortcut(GLFW_KEY_F11));
+    shown_front = nullptr;
 }
 
 TEST_CASE("HUD menus use native popup artwork at stable opacity and dock anchors")
@@ -521,11 +697,386 @@ TEST_CASE("Game options mouse controls apply slider and mute changes and submit 
     options.draw(1.0f);
     test_support::snapshot(test_support::artifact("game-options-checked.ppm"), 800, 600);
     CHECK_FALSE(options.send_cursor(true, options.location() + Point<int16_t>(119, 210)).handled);
-    click({119, 156});
+    click(options.ok_point());
     REQUIRE(settings_packets.size() == 1);
     CHECK(settings_packets[0][3] == 50);
     CHECK(settings_packets[0][4] == 100);
     CHECK(settings_packets[0][5] == 1);
     CHECK(settings_packets[0][9] == 0);
     CHECK_FALSE(options.is_active());
+}
+
+TEST_CASE("HUD selector keeps keyboard choices as a draft until OK and discards Cancel and Escape")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    set_hud_style(HudStyle::MODERN);
+    GameSettings{}.store();
+    GameSettings::ready = true;
+    GameSettings::loading = false;
+    settings_packets.clear();
+
+    ProbeGameOptions cancelled;
+    for (int i = 0; i < 6; ++i) cancelled.send_key(KeyAction::TAB, true, false);
+    cancelled.send_key(KeyAction::RIGHT, true, false);
+    CHECK(hud_style() == HudStyle::MODERN);
+    cancelled.press_button(1);
+    CHECK(hud_style() == HudStyle::MODERN);
+
+    ProbeGameOptions escaped;
+    for (int i = 0; i < 6; ++i) escaped.send_key(KeyAction::TAB, true, false);
+    escaped.send_key(KeyAction::SPACE, true, false);
+    escaped.send_key(0, true, true);
+    CHECK(escaped.is_active());
+    escaped.send_key(0, true, true);
+    CHECK_FALSE(escaped.is_active());
+    CHECK(hud_style() == HudStyle::MODERN);
+    CHECK(settings_packets.empty());
+}
+
+TEST_CASE("HUD selector mouse choice is committed once by OK")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    Constants::set_viewsize(800, 600);
+    set_hud_style(HudStyle::MODERN);
+    GameSettings{}.store();
+    GameSettings::ready = true;
+    GameSettings::loading = false;
+    settings_packets.clear();
+    ProbeGameOptions options;
+    const auto click = [&](Point<int16_t> local)
+    {
+        ++press_id;
+        const auto point = options.location() + local;
+        CHECK(options.send_cursor(true, point).handled);
+        options.send_cursor(false, point);
+    };
+
+    click({100, 155});
+    const Point<int16_t> classic_row{190, 132};
+    ++press_id;
+    const auto choice = options.location() + classic_row;
+    CHECK(options.send_cursor(true, choice).handled);
+    CHECK(options.send_cursor(true, choice).handled);
+    CHECK(options.send_cursor(true, choice + Point<int16_t>(20, 0)).handled);
+    options.send_cursor(false, choice);
+    CHECK(Setting<MPThreshold>::get().load() == 50);
+    CHECK(hud_style() == HudStyle::MODERN);
+    options.press_button(0);
+    CHECK(hud_style() == HudStyle::CLASSIC);
+    CHECK(Setting<MPThreshold>::get().load() == 50);
+    REQUIRE(settings_packets.size() == 1);
+    options.press_button(0);
+    CHECK(settings_packets.size() == 1);
+    set_hud_style(HudStyle::MODERN);
+}
+
+TEST_CASE("HUD selector choice survives late settings and can commit without account settings")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    set_hud_style(HudStyle::MODERN);
+    GameSettings{}.store();
+    GameSettings::ready = false;
+    GameSettings::loading = false;
+    settings_packets.clear();
+
+    ProbeGameOptions loaded;
+    shown_options = &loaded;
+    for (int i = 0; i < 6; ++i) loaded.send_key(KeyAction::TAB, true, false);
+    loaded.send_key(KeyAction::RIGHT, true, false);
+    auto response = GameSettingsPacket(GameSettings{{30, 40, 20, 10}, false, true}).data();
+    response.erase(response.begin(), response.begin() + 2);
+    response[0] = 0;
+    receive_settings(response);
+    CHECK(loaded.is_active());
+    CHECK(hud_style() == HudStyle::MODERN);
+    loaded.press_button(0);
+    CHECK(hud_style() == HudStyle::CLASSIC);
+    CHECK(settings_packets.size() == 2);
+    shown_options = nullptr;
+
+    set_hud_style(HudStyle::MODERN);
+    GameSettings::ready = false;
+    GameSettings::loading = false;
+    settings_packets.clear();
+    ProbeGameOptions unavailable;
+    for (int i = 0; i < 6; ++i) unavailable.send_key(KeyAction::TAB, true, false);
+    unavailable.send_key(KeyAction::RIGHT, true, false);
+    receive_settings({2});
+    unavailable.press_button(0);
+    CHECK(hud_style() == HudStyle::CLASSIC);
+    CHECK_FALSE(unavailable.is_active());
+    CHECK(settings_packets.size() == 1);
+    set_hud_style(HudStyle::MODERN);
+    GameSettings::ready = true;
+    GameSettings::loading = false;
+}
+
+TEST_CASE("Legacy quickslot handler preserves expanded saved slots")
+{
+    using namespace jrc;
+    Keyboard::Quickslots saved(24, 99);
+    REQUIRE(UI::get().get_keyboard().set_quickslots(saved));
+    std::vector<int8_t> bytes{1};
+    for (int32_t key : {42, 82, 71, 73, 29, 83, 79, 81})
+        for (int shift = 0; shift < 32; shift += 8)
+            bytes.push_back(static_cast<int8_t>(static_cast<uint32_t>(key) >> shift));
+    receive_legacy_quickslots(bytes);
+    const auto& actual = UI::get().get_keyboard().get_quickslots();
+    CHECK(std::vector<uint8_t>(actual.begin(), actual.begin() + 8) ==
+        (std::vector<uint8_t>{42, 82, 71, 73, 29, 83, 79, 81}));
+    CHECK(std::all_of(actual.begin() + 8, actual.end(), [](uint8_t key) { return key == 99; }));
+}
+
+TEST_CASE("Extended quickslot acknowledgements retain dirty state after errors and stale saves")
+{
+    using namespace jrc;
+    Keyboard& keyboard = UI::get().get_keyboard();
+    Keyboard::Quickslots saved = Keyboard::DEFAULT_QUICKSLOTS;
+    saved[0] = 15;
+    REQUIRE(keyboard.set_quickslots(saved));
+    Keyboard::Quickslots newer = saved;
+    newer[0] = 16;
+    REQUIRE(keyboard.set_quickslots(newer));
+
+    std::vector<int8_t> ack{1, static_cast<int8_t>(saved.size())};
+    for (uint8_t key : saved) ack.push_back(static_cast<int8_t>(key));
+    receive_extended_quickslots(ack);
+    CHECK(keyboard.get_quickslots() == newer);
+    CHECK(keyboard.get_quickslots_needs_save());
+
+    receive_extended_quickslots({2});
+    CHECK(keyboard.get_quickslots_needs_save());
+}
+
+TEST_CASE("Late legacy quickslot init cannot replace a newer acknowledged account layout")
+{
+    using namespace jrc;
+    Keyboard& keyboard = UI::get().get_keyboard();
+    Keyboard::Quickslots saved(24, 99);
+    REQUIRE(keyboard.set_quickslots(saved));
+    request_extended_quickslots_load();
+
+    std::vector<int8_t> loaded{0, static_cast<int8_t>(saved.size())};
+    for (uint8_t key : saved) loaded.push_back(static_cast<int8_t>(key));
+    receive_extended_quickslots(loaded);
+
+    // A later v83 init has no request ID and must not replace the extended result.
+    std::vector<int8_t> legacy{1};
+    for (int32_t key : {42, 82, 71, 73, 29, 83, 79, 81})
+        for (int shift = 0; shift < 32; shift += 8)
+            legacy.push_back(static_cast<int8_t>(static_cast<uint32_t>(key) >> shift));
+    receive_legacy_quickslots(legacy);
+    CHECK(keyboard.get_quickslots() == saved);
+
+    Keyboard::Quickslots newer = saved;
+    newer[0] = 16;
+    REQUIRE(keyboard.set_quickslots(newer));
+    std::vector<int8_t> ack{1, static_cast<int8_t>(newer.size())};
+    for (uint8_t key : newer) ack.push_back(static_cast<int8_t>(key));
+    receive_extended_quickslots(ack);
+    CHECK_FALSE(keyboard.get_quickslots_needs_save());
+
+    receive_legacy_quickslots(legacy);
+    CHECK(keyboard.get_quickslots() == newer);
+    CHECK_FALSE(keyboard.get_quickslots_needs_save());
+}
+
+TEST_CASE("Modern minimap pins expanded header and restores the saved Classic state")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    test_support::NxFile map("Map.nx", nl::nx::map);
+    test_support::NxFile strings("String.nx", nl::nx::string);
+    Constants::set_viewsize(1067, 600);
+    Setting<MiniMapType>::get().save(0);
+    set_hud_style(HudStyle::CLASSIC);
+
+    StatsEntry entry{};
+    entry.name = "minimap";
+    CharStats stats(entry);
+    ProbeMiniMap minimap(stats);
+    minimap.set_location({123, 77});
+    minimap.classic_type = UIMiniMap::MIN;
+    minimap.type = UIMiniMap::MIN;
+    minimap.user_type = UIMiniMap::MAX;
+    minimap.min_dimensions = {140, 20};
+    minimap.normal_dimensions = {190, 120};
+    minimap.max_dimensions = {220, 180};
+    minimap.has_map = true;
+
+    set_hud_style(HudStyle::MODERN);
+    minimap.update_hud_layout();
+    CHECK(minimap.type == UIMiniMap::MAX);
+    CHECK(minimap.size().x() == UIHudLayout::RIGHT_PANEL_WIDTH);
+    CHECK(minimap.size().y() > 0);
+    CHECK(minimap.location() == Point<int16_t>(839, 8));
+    CHECK(minimap.get_bounds().r() <= Constants::viewwidth() - 8);
+    CHECK(minimap.get_bounds().b() <= Constants::viewheight() - 8);
+    Constants::set_viewsize(1920, 865);
+    minimap.update_hud_layout();
+    CHECK(minimap.location() == Point<int16_t>(1692, 8));
+    CHECK(minimap.buttons_inactive());
+    minimap.send_key(0, true, false);
+    CHECK(minimap.type == UIMiniMap::MAX);
+
+    set_hud_style(HudStyle::CLASSIC);
+    minimap.update_hud_layout();
+    CHECK(minimap.type == UIMiniMap::MIN);
+    CHECK(minimap.location() == Point<int16_t>(123, 77));
+
+    set_hud_style(HudStyle::MODERN);
+    minimap.update_hud_layout();
+    minimap.update_type_for_map(true, true);
+    CHECK(minimap.classic_type == UIMiniMap::MAX);
+    CHECK(minimap.type == UIMiniMap::MAX);
+    minimap.update_type_for_map(false, false);
+    minimap.has_map = false;
+    CHECK(minimap.classic_type == UIMiniMap::MIN);
+    CHECK(minimap.type == UIMiniMap::MAX);
+    set_hud_style(HudStyle::CLASSIC);
+    minimap.update_hud_layout();
+    CHECK(minimap.type == UIMiniMap::MIN);
+
+    set_hud_style(HudStyle::MODERN);
+}
+
+TEST_CASE("Modern minimap keeps a shared width and scales only oversized canvases")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    test_support::NxFile map("Map.nx", nl::nx::map);
+    test_support::NxFile strings("String.nx", nl::nx::string);
+    Constants::set_viewsize(1067, 600);
+    Setting<MiniMapType>::get().save(0);
+    set_hud_style(HudStyle::CLASSIC);
+
+    StatsEntry entry{};
+    entry.name = "fixed minimap";
+    CharStats stats(entry);
+    ProbeMiniMap minimap(stats);
+
+    struct MapCase { int32_t id; const char* category; const char* name; };
+    const MapCase cases[] = {
+        {1000000, "Map0", "001000000.img"}, // Amherst
+        {100000000, "Map1", "100000000.img"} // Henesys
+    };
+    int16_t classic_widths[2]{};
+    int16_t earlier_canvas_width = 0;
+    for (size_t i = 0; i < std::size(cases); ++i)
+    {
+        auto source = nl::nx::map["Map"][cases[i].category][cases[i].name];
+        REQUIRE(source["miniMap"]["canvas"]);
+        minimap.load_map_for_test(cases[i].id, source);
+        minimap.classic_type = UIMiniMap::MIN;
+        minimap.type = UIMiniMap::MIN;
+        minimap.update_dimensions();
+        const int16_t source_width = minimap.canvas_width();
+        const int16_t source_height = minimap.canvas_height();
+        REQUIRE(source_width > 0);
+        REQUIRE(source_height > 0);
+        if (i > 0) CHECK(source_width > earlier_canvas_width);
+        earlier_canvas_width = source_width;
+        classic_widths[i] = minimap.normal_width();
+
+        set_hud_style(HudStyle::MODERN);
+        minimap.update_hud_layout();
+        CHECK(minimap.size().x() == UIHudLayout::RIGHT_PANEL_WIDTH);
+        CHECK(minimap.canvas_scale() <= 1.0f);
+        CHECK(minimap.canvas_scale() > 0.0f);
+        CHECK(minimap.region_text.width() <= UIHudLayout::RIGHT_PANEL_WIDTH - 58);
+        CHECK(minimap.town_text.width() <= UIHudLayout::RIGHT_PANEL_WIDTH - 58);
+        if (source_width > UIHudLayout::RIGHT_PANEL_WIDTH - 20)
+            CHECK(minimap.canvas_scale() < 1.0f);
+        else
+            CHECK(minimap.canvas_scale() == 1.0f);
+
+        const auto canvas_id = source["miniMap"]["canvas"].get_bitmap().id();
+        minimap.set_map_visible(false); // Draw the panel/canvas without stage markers.
+        test_support::draws.clear();
+        minimap.draw(1.0f);
+        const auto* canvas_draw = find_draw(canvas_id);
+        REQUIRE(canvas_draw);
+        CHECK(canvas_draw->bounds.width() <= UIHudLayout::RIGHT_PANEL_WIDTH - 20);
+        CHECK(std::abs(canvas_draw->bounds.width() - source_width * minimap.canvas_scale()) <= 1.0f);
+        CHECK(std::abs(canvas_draw->bounds.height() - source_height * minimap.canvas_scale()) <= 1.0f);
+        test_support::snapshot(test_support::artifact(i == 0 ? "minimap-amherst-modern.ppm" : "minimap-henesys-modern.ppm"),
+            1067, 600);
+        minimap.set_map_visible(true);
+
+        set_hud_style(HudStyle::CLASSIC);
+        minimap.update_hud_layout();
+        CHECK(minimap.normal_width() == classic_widths[i]);
+        CHECK(minimap.canvas_scale() == 1.0f);
+    }
+    CHECK(classic_widths[0] != classic_widths[1]);
+    set_hud_style(HudStyle::MODERN);
+}
+
+TEST_CASE("Quest Helper restores Classic controls and keeps quest links in Modern")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    test_support::NxFile map_data("Map.nx", nl::nx::map);
+    test_support::NxFile quests("Quest.nx", nl::nx::quest);
+    test_support::NxFile strings("String.nx", nl::nx::string);
+    test_support::NxFile npcs("Npc.nx", nl::nx::npc);
+    Constants::set_viewsize(800, 600);
+    Setting<MiniMapType>::get().save(0);
+    Setting<PosQUESTHELPER>::get().save({-1, -1});
+    set_hud_style(HudStyle::CLASSIC);
+
+    StatsEntry entry{};
+    entry.name = "quest helper";
+    CharStats stats(entry);
+    ProbeMiniMap minimap(stats);
+    minimap.max_dimensions = {220, 180};
+    minimap.has_map = true;
+    shown_minimap = &minimap;
+    set_hud_style(HudStyle::MODERN);
+    minimap.update_hud_layout();
+
+    Inventory inventory;
+    Questlog questlog;
+    questlog.add_started(1021, "");
+    ProbeQuestTracker tracker(inventory, questlog);
+    CHECK(tracker.size().x() == UIHudLayout::RIGHT_PANEL_WIDTH);
+    CHECK_FALSE(tracker.button_active(UIQuestTracker::BT_JOURNAL));
+    CHECK_FALSE(tracker.button_active(UIQuestTracker::BT_AUTO));
+    CHECK_FALSE(tracker.button_active(UIQuestTracker::BT_MIN));
+    CHECK_FALSE(tracker.button_active(UIQuestTracker::BT_MAX));
+    REQUIRE_FALSE(tracker.tracked.empty());
+    CHECK(tracker.button_active(UIQuestTracker::BT_QUEST0));
+    CHECK(tracker.location().y() == minimap.get_bounds().b() + 4);
+
+    const Point<int16_t> saved_position = tracker.classic_position;
+    set_hud_style(HudStyle::CLASSIC);
+    tracker.update();
+    CHECK(tracker.size().x() == 223);
+    CHECK(tracker.button_active(UIQuestTracker::BT_JOURNAL));
+    CHECK(tracker.button_active(UIQuestTracker::BT_AUTO));
+    tracker.press(UIQuestTracker::BT_MIN);
+    CHECK(tracker.minimized);
+
+    set_hud_style(HudStyle::MODERN);
+    tracker.update();
+    CHECK(tracker.size().x() == UIHudLayout::RIGHT_PANEL_WIDTH);
+    CHECK_FALSE(tracker.minimized);
+    CHECK_FALSE(tracker.button_active(UIQuestTracker::BT_JOURNAL));
+    CHECK_FALSE(tracker.button_active(UIQuestTracker::BT_AUTO));
+    CHECK_FALSE(tracker.button_active(UIQuestTracker::BT_MIN));
+    CHECK_FALSE(tracker.button_active(UIQuestTracker::BT_MAX));
+    CHECK(tracker.button_active(UIQuestTracker::BT_QUEST0));
+
+    set_hud_style(HudStyle::CLASSIC);
+    tracker.update();
+    CHECK(tracker.minimized);
+    CHECK(tracker.location() == saved_position);
+    CHECK(tracker.button_active(UIQuestTracker::BT_JOURNAL));
+    CHECK(tracker.button_active(UIQuestTracker::BT_AUTO));
+    CHECK_FALSE(tracker.button_active(UIQuestTracker::BT_QUEST0));
+    shown_minimap = nullptr;
+    set_hud_style(HudStyle::MODERN);
 }

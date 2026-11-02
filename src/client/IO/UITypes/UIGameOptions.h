@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../UIWindow.h"
+#include "../HudStyle.h"
 #include "../../Configuration.h"
 #include "../../Graphics/Texture.h"
 
@@ -28,11 +29,17 @@ namespace jrc
         void change_percent(int row, int value);
         void apply_draft();
         void cancel();
+        void draw_hud_selector() const;
         GameSettings draft;
         GameSettings baseline;
         std::array<Texture, 3> background;
         Texture thumb;
         Texture check;
+        std::array<std::array<Texture, 3>, 3> hud_frame;
+        HudStyle draft_hud = hud_style();
+        bool hud_open = false;
+        bool hud_hover = false;
+        int hud_choice = 0;
         int selected = 0;
         int dragging_slider = -1;
         uint64_t last_press = 0;

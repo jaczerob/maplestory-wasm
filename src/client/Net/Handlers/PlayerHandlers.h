@@ -25,6 +25,8 @@ namespace jrc
 {
     class Player;
 
+    void request_extended_quickslots_load();
+
     class GameSettingsHandler : public PacketHandler
     {
         void handle(InPacket& recv) const override;
@@ -36,8 +38,13 @@ namespace jrc
         void handle(InPacket& recv) const override;
     };
 
-    // Restores the eight native quickslot key codes.
+    // Restores the legacy eight quickslot key codes without dropping the saved tail.
     class QuickslotInitHandler : public PacketHandler
+    {
+        void handle(InPacket& recv) const override;
+    };
+
+    class ExtendedQuickslotHandler : public PacketHandler
     {
         void handle(InPacket& recv) const override;
     };

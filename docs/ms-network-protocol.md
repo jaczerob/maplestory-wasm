@@ -3745,6 +3745,10 @@ custom      byte       0 = use native defaults; 1 = custom layout follows
 
 The default layout is `42, 82, 71, 73, 29, 83, 79, 81`. A custom layout has exactly eight int32 values. Clients interpret signed values from -128 through -1 as key codes 128 through 255.
 
+These native packets retain eight entries. Updated clients also request opcode 481
+to load the account's expanded layout. Native updates replace the first eight
+entries without deleting saved entries beyond eight.
+
 ---
 
 ### 0x0150 — AUTO_HP_POT
@@ -4345,3 +4349,23 @@ Client payload: one mode byte (`0` loads; `1` saves). Save appends seven bytes: 
 Server payload: one result byte (`0` loaded, `1` saved, `2` failed). Successful results append the same seven bytes. Failure has no settings payload. Save success is sent after the world-service PostgreSQL upsert commits. The client applies successful snapshots and leaves failed drafts editable.
 
 Settings are account-wide and reload on channel entry. They are independent of character autosaves. HP/MP warning percentages drive quick-slot recovery only while auto-battle is active; zero disables recovery for that resource.
+
+## Kitty expanded quickslots — 0x01E1
+
+Opcode 481 uses the authenticated character's account; the client supplies no
+account ID. Requests contain an operation byte: `0` loads and has no further
+payload; `1` saves, followed by an unsigned count byte and that many unsigned
+key-code bytes. Counts must be 8–24 and lengths must match exactly.
+
+Replies contain a status byte: `0` loaded, `1` saved, or `2` failed. Successful
+replies append count and key bytes in the same order. Failed replies have no
+additional payload. Saves are acknowledged after world-service persistence
+succeeds. The server sends this extension only in response to a request, keeping
+older v83 clients compatible.
+
+Defaults preserve the eight native keys and append F9–F12 (codes 67–70). Legacy
+eight-key layouts expand to these twelve defaults without changing their first
+eight entries. Modern HUD displays twelve slots; Classic displays eight. Editors
+preserve saved entries beyond the visible range, and Auto Battle uses all saved
+slots independently of HUD selection. Skill/item assignments still use the
+existing character keymap; the account layout stores ordered key codes only.

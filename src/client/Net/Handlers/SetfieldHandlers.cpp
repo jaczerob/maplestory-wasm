@@ -21,6 +21,7 @@
 
 #include "Helpers/ItemParser.h"
 #include "Helpers/LoginParser.h"
+#include "PlayerHandlers.h"
 
 #include "../../Console.h"
 #include "../../Constants.h"
@@ -109,6 +110,7 @@ namespace jrc
         GameSettings::loading = true;
         GameSettings{}.store();
         GameSettingsPacket().dispatch();
+        request_extended_quickslots_load();
     }
 
     void SetfieldHandler::parse_character(InPacket& recv) const

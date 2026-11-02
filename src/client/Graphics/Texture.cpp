@@ -64,6 +64,16 @@ namespace jrc
             return;
 
         const auto rect = args.get_rectangle(origin, dimensions);
+        if (args.has_clip())
+        {
+            // shortcut: rotated sprites need GPU scissoring; portrait draws are axis-aligned.
+            const auto clipped = clip_texture_region(rect, dimensions, args.get_clip());
+            if (!clipped.visible) return;
+            if (!args.get_color().invisible())
+                DrawBounds::check(clipped.destination, DrawBounds::Kind::TEXTURE, id);
+            GraphicsGL::get().draw_region(bitmap, clipped.destination, args.get_color(), clipped.source);
+            return;
+        }
         if (!args.get_color().invisible())
             DrawBounds::check(rect, DrawBounds::Kind::TEXTURE, id);
         GraphicsGL::get().draw(bitmap, rect, args.get_color(), args.get_angle());

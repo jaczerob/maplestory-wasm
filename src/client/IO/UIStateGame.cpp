@@ -95,7 +95,7 @@ namespace jrc
         const Inventory& inventory = Stage::get().get_player().get_inventory();
 
         emplace<UIStatusMessenger>();
-        emplace<UIStatusbar>(stats);
+        emplace<UIStatusbar>(stats, &look);
         emplace<UIMiniMap>(stats);
         emplace<UIBuffList>();
         emplace<UIQuestTracker>(

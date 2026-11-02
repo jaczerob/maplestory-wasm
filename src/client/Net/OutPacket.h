@@ -132,6 +132,7 @@ namespace jrc
 
         // Custom
         GAME_SETTINGS = 480,
+        EXTENDED_QUICKSLOTS = 481,
         HASH_CHECK = 30000
     };
 }

@@ -3,6 +3,7 @@
 #include "../UIWindow.h"
 #include "../Keyboard.h"
 #include "../../Graphics/Text.h"
+#include "../../Graphics/Texture.h"
 
 #include <map>
 
@@ -28,11 +29,14 @@ namespace jrc
 
     private:
         int slot_by_position(Point<int16_t> cursorpos) const;
+        void draw_modern_background() const;
         void reset();
         void apply();
 
         Keyboard& keyboard;
         Keyboard::Quickslots staged_keys;
+        Texture background;
+        size_t visible_slot_count() const;
         std::map<uint8_t, Text> key_labels;
         int selected_slot = -1;
         bool dirty = false;

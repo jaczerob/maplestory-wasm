@@ -96,10 +96,9 @@ namespace jrc
 
     void UI::quit()
     {
+        quitted = true;
 #ifdef MS_PLATFORM_WASM
         EM_ASM({ window.location.reload(); });
-#else
-        quitted = true;
 #endif
     }
 
@@ -218,30 +217,30 @@ namespace jrc
             return;
         }
         bool escape = keycode == GLFW_KEY_ESCAPE;
+        static const std::list<UIElement::Type> escape_types = {
+            UIElement::WORLDMAP,
+            UIElement::KEYCONFIG,
+            UIElement::QUICKSLOTCONFIG,
+            UIElement::NPCTALK,
+            UIElement::SHOP,
+            UIElement::ITEMINVENTORY,
+            UIElement::EQUIPINVENTORY,
+            UIElement::SKILLBOOK,
+            UIElement::PARTY,
+            UIElement::STATSINFO,
+            UIElement::QUESTLOG,
+            UIElement::NOTICE,
+            UIElement::CASHDIALOG,
+            UIElement::CASHSHOP,
+            UIElement::MAINMENU,
+            UIElement::SYSTEMMENU,
+            UIElement::GAMEOPTIONS
+        };
+        UIElement* front = state->get_front(escape_types);
 
         if (escape)
         {
-            std::list<UIElement::Type> escape_types = {
-                UIElement::WORLDMAP,
-                UIElement::KEYCONFIG,
-                UIElement::QUICKSLOTCONFIG,
-                UIElement::NPCTALK,
-                UIElement::SHOP,
-                UIElement::ITEMINVENTORY,
-                UIElement::EQUIPINVENTORY,
-                UIElement::SKILLBOOK,
-                UIElement::PARTY,
-                UIElement::STATSINFO,
-                UIElement::QUESTLOG,
-                UIElement::NOTICE,
-                UIElement::CASHDIALOG,
-                UIElement::CASHSHOP,
-                UIElement::MAINMENU,
-                UIElement::SYSTEMMENU,
-                UIElement::GAMEOPTIONS
-            };
-
-            if (UIElement* front = state->get_front(escape_types))
+            if (front)
             {
                 front->send_key(0, pressed, true);
             }
@@ -252,6 +251,25 @@ namespace jrc
 
             is_key_down[keycode] = pressed;
             return;
+        }
+
+        if (front && front->get_type() == UIElement::GAMEOPTIONS)
+        {
+            bool shift =
+                is_key_down[keyboard.shiftcode()] ||
+                is_key_down[GLFW_KEY_RIGHT_SHIFT];
+            Keyboard::Mapping mapping = keyboard.get_text_mapping(keycode, shift);
+            bool navigates_options = mapping.type == KeyType::ACTION &&
+                (mapping.action == KeyAction::TAB || mapping.action == KeyAction::SPACE ||
+                 mapping.action == KeyAction::RETURN || mapping.action == KeyAction::LEFT ||
+                 mapping.action == KeyAction::RIGHT || mapping.action == KeyAction::UP ||
+                 mapping.action == KeyAction::DOWN);
+            if (navigates_options)
+            {
+                front->send_key(mapping.action, pressed, false);
+                is_key_down[keycode] = pressed;
+                return;
+            }
         }
 
         if (pressed)

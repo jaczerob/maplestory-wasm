@@ -1,6 +1,7 @@
 #include "UIQuestTracker.h"
 
 #include "UIQuestLog.h"
+#include "UIMiniMap.h"
 #include "../UI.h"
 #include "../Components/AreaButton.h"
 #include "../Components/MapleButton.h"
@@ -35,22 +36,29 @@ namespace jrc
         for (size_t i = 0; i < MAX_TRACKED; ++i)
             buttons[BT_QUEST0 + i] = std::make_unique<AreaButton>(Point<int16_t>(), Point<int16_t>(PANEL_WIDTH - 16, 18));
         active = true;
+        classic_position = position;
+        if (Setting<PosQUESTHELPER>::get().load().x() < 0)
+            classic_position = {static_cast<int16_t>(std::max(0, screen_width - PANEL_WIDTH - RIGHT_MARGIN)), TOP_MARGIN};
+        set_default_position(classic_position);
         reanchor();
         refresh();
     }
 
     void UIQuestTracker::draw(float inter) const
     {
-        top.draw(position);
+        top.draw(DrawArgument(position, Point<int16_t>(panel_width(), top.height())));
         header.draw(position + Point<int16_t>(24, 3));
         if (!minimized)
         {
             // The original frame is translucent; provide enough contrast on
             // bright maps without altering the bundled artwork.
-            ColorBox(PANEL_WIDTH - 2, body_height, Geometry::BLACK, 0.7f)
+            const bool modern = hud_style() == HudStyle::MODERN;
+            ColorBox(panel_width() - 2, body_height, Geometry::BLACK, modern ? 0.15f : 0.7f)
                 .draw(position + Point<int16_t>(1, 25));
-            center.draw({position + Point<int16_t>(0, 25), Point<int16_t>(PANEL_WIDTH, body_height)});
-            bottom.draw(position + Point<int16_t>(0, 25 + body_height));
+            center.draw(DrawArgument(position + Point<int16_t>(0, 25), Point<int16_t>(panel_width(), body_height)) +
+                (modern ? 0.45f : 1.0f));
+            bottom.draw(DrawArgument(position + Point<int16_t>(0, 25 + body_height),
+                Point<int16_t>(panel_width(), bottom.height())));
             if (tracked.empty()) empty.draw(position + Point<int16_t>(10, 28));
             int16_t y = 27;
             for (const auto& quest : tracked)
@@ -65,6 +73,15 @@ namespace jrc
             }
         }
         draw_buttons(inter);
+    }
+
+    void UIQuestTracker::update()
+    {
+        const auto previous = position;
+        const auto previous_style = layout_style;
+        reanchor();
+        if (previous != position || previous_style != layout_style) refresh();
+        UIElement::update();
     }
 
     void UIQuestTracker::update_screen(int16_t width, int16_t height)
@@ -86,9 +103,42 @@ namespace jrc
 
     UIElement::Type UIQuestTracker::get_type() const { return TYPE; }
 
+    int16_t UIQuestTracker::panel_width() const
+    {
+        return hud_style() == HudStyle::MODERN ? UIHudLayout::RIGHT_PANEL_WIDTH : PANEL_WIDTH;
+    }
+
     void UIQuestTracker::reanchor()
     {
-        set_default_position({static_cast<int16_t>(std::max(0, screen_width - PANEL_WIDTH - RIGHT_MARGIN)), TOP_MARGIN});
+        const auto style = hud_style();
+        if (style != layout_style)
+        {
+            if (style == HudStyle::MODERN)
+            {
+                if (position != Point<int16_t>()) classic_position = position;
+                classic_minimized = minimized;
+                minimized = false;
+            }
+            else
+            {
+                position = classic_position;
+                minimized = classic_minimized;
+            }
+            layout_style = style;
+        }
+        if (style == HudStyle::MODERN)
+        {
+            dragarea = {};
+            int16_t y = 8;
+            if (auto minimap = UI::get().get_element<UIMiniMap>(); minimap && minimap->is_active())
+                y = static_cast<int16_t>(minimap->get_bounds().b() + 4);
+            position = {static_cast<int16_t>(std::max(8, screen_width - panel_width() - RIGHT_MARGIN)), y};
+        }
+        else
+        {
+            dragarea = {PANEL_WIDTH, 25};
+            set_default_position({static_cast<int16_t>(std::max(0, screen_width - panel_width() - RIGHT_MARGIN)), TOP_MARGIN});
+        }
     }
 
     void UIQuestTracker::toggle_quest(int16_t qid)
@@ -160,7 +210,7 @@ namespace jrc
             const auto& data = QuestData::get(qid);
             TrackedQuest quest;
             quest.qid = qid;
-            quest.title = {Text::A11B, Text::LEFT, Text::YELLOW, data.get_name(), PANEL_WIDTH - 20, false};
+            quest.title = {Text::A11B, Text::LEFT, Text::YELLOW, data.get_name(), static_cast<int16_t>(panel_width() - 20), false};
             std::string body;
             const auto& mobs = data.get_mob_requirements();
             for (size_t i = 0; i < mobs.size(); ++i)
@@ -178,22 +228,27 @@ namespace jrc
                 std::string name = QuestText::npc_name(data.get_end_npc());
                 body = name.empty() ? "See quest details." : "Talk to " + name;
             }
-            quest.objectives = {Text::A11M, Text::LEFT, Text::WHITE, body, PANEL_WIDTH - 30};
+            quest.objectives = {Text::A11M, Text::LEFT, Text::WHITE, body, static_cast<int16_t>(panel_width() - 30)};
             quest.height = quest.title.height() + std::min<int16_t>(80, quest.objectives.height()) + 10;
             if (quest.objectives.height() > 80) quest.height += more.height();
             // Keep the helper above the HUD even with several long quest names.
-            if (TOP_MARGIN + 30 + body_height + quest.height > screen_height - 85) break;
+            if (position.y() + 30 + body_height + quest.height > screen_height - 85) break;
             buttons[BT_QUEST0 + tracked.size()] = std::make_unique<AreaButton>(
-                Point<int16_t>(8, 24 + body_height), Point<int16_t>(PANEL_WIDTH - 16, quest.title.height() + 3));
+                Point<int16_t>(8, 24 + body_height), Point<int16_t>(panel_width() - 16, quest.title.height() + 3));
             body_height += quest.height;
             tracked.push_back(std::move(quest));
         }
         if (tracked.empty()) body_height = 25;
         header.change_text("Quest Helper (" + std::to_string(tracked.size()) + ")");
+        const bool classic = hud_style() == HudStyle::CLASSIC;
+        buttons[BT_JOURNAL]->set_active(classic);
+        buttons[BT_AUTO]->set_active(classic);
         buttons[BT_MIN]->set_active(!minimized);
         buttons[BT_MAX]->set_active(minimized);
+        if (!classic)
+            for (auto id : {BT_MIN, BT_MAX}) buttons[id]->set_active(false);
         for (size_t i = 0; i < MAX_TRACKED; ++i) buttons[BT_QUEST0 + i]->set_active(!minimized && i < tracked.size());
-        dimension = {PANEL_WIDTH, static_cast<int16_t>(minimized ? 25 : body_height + 30)};
+        dimension = {panel_width(), static_cast<int16_t>(minimized ? 25 : body_height + 30)};
         keep_on_screen();
     }
 }

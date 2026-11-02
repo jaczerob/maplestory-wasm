@@ -20,6 +20,8 @@
 #include "../UI.h"
 #include "UIMiniMap.h"
 #include "UIQuestTracker.h"
+#include "UIStatusBar.h"
+#include "../HudStyle.h"
 
 #include "../../Data/ItemData.h"
 #include "../../Data/SkillData.h"
@@ -85,6 +87,8 @@ namespace jrc
     void UIBuffList::draw(float alpha) const
     {
         std::vector<Rectangle<int16_t>> reserved;
+        if (hud_style() == HudStyle::MODERN)
+            if (auto status = UI::get().get_element<UIStatusbar>()) reserved.push_back(status->player_panel_bounds());
         if (auto tracker = UI::get().get_element<UIQuestTracker>(); tracker && tracker->is_active())
             reserved.push_back(tracker->get_bounds());
         if (auto minimap = UI::get().get_element<UIMiniMap>(); minimap && minimap->is_active())

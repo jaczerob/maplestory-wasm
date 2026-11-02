@@ -396,7 +396,7 @@ namespace jrc
             if (window.MapleWasmUI) window.MapleWasmUI.flushResize();
         });
         int32_t f11state = glfwGetKey(glwnd, GLFW_KEY_F11);
-        if (f11state == GLFW_PRESS && !f11_down)
+        if (f11state == GLFW_PRESS && !f11_down && UI::get().allows_shortcut(GLFW_KEY_F11))
         {
             fullscreen = !fullscreen;
             EM_ASM({
@@ -422,7 +422,7 @@ namespace jrc
         f11_down = (f11state == GLFW_PRESS);
 #else
         int32_t f11state = glfwGetKey(glwnd, GLFW_KEY_F11);
-        if (f11state == GLFW_PRESS && !f11_down)
+        if (f11state == GLFW_PRESS && !f11_down && UI::get().allows_shortcut(GLFW_KEY_F11))
         {
             fullscreen = !fullscreen;
             initwindow();

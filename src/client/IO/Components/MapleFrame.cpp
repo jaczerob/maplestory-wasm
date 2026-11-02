@@ -78,6 +78,14 @@ namespace jrc
         });
     }
 
+    void MapleFrame::draw_border(Point<int16_t> position, int16_t rwidth, int16_t rheight) const
+    {
+        for_each_tile(position, rwidth, rheight, [this](const Texture& texture, const DrawArgument& args)
+        {
+            if (&texture != &center) texture.draw(args);
+        });
+    }
+
     Rectangle<int16_t> MapleFrame::bounds(Point<int16_t> position, int16_t rwidth, int16_t rheight) const
     {
         Rectangle<int16_t> result;

@@ -165,6 +165,7 @@ namespace jrc
 
         KEYMAP      = 335,
         QUICKSLOT_INIT = 0x9F,
+        EXTENDED_QUICKSLOTS = 481,
         AUTO_HP_POT = 336,
         AUTO_MP_POT = 337,
         GAME_SETTINGS = 480
@@ -224,6 +225,7 @@ namespace jrc
         // Player handlers
         emplace<KEYMAP, KeymapHandler>();
         emplace<QUICKSLOT_INIT, QuickslotInitHandler>();
+        emplace<EXTENDED_QUICKSLOTS, ExtendedQuickslotHandler>();
         emplace<SKILL_MACROS, SkillMacrosHandler>();
         emplace<CHANGE_STATS, ChangeStatsHandler>();
         emplace<GIVE_BUFF, ApplyBuffHandler>();

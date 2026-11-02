@@ -11,6 +11,7 @@
 #include "client/IO/UITypes/UIBuffList.h"
 #include "client/IO/UITypes/UIParty.h"
 #include "client/IO/UITypes/UIStatusMessenger.h"
+#include "client/IO/UITypes/UIStatusBar.h"
 #include "client/Gameplay/Stage.h"
 #include "client/Audio/Audio.h"
 #include "client/Net/OutPacket.h"
@@ -96,6 +97,7 @@ namespace jrc
     uint64_t UI::get_cursor_press_id() const { return cursor_press_id; }
     void UI::focus_textfield(Textfield*) {}
     void UI::blur_textfield(Textfield*) {}
+    Rectangle<int16_t> UIStatusbar::player_panel_bounds() const { return {}; }
     void OutPacket::dispatch() {}
     Keyboard::Keyboard() {}
     Cursor::Cursor() : state(IDLE), hide_counter(0) {}
@@ -227,6 +229,32 @@ TEST_CASE("Chat artwork stays inside its right edge beside the identity panel")
             }
         }
     }
+}
+
+TEST_CASE("Modern HUD chat artwork sits four pixels above the EXP track")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    Constants::set_viewsize(1067, 720);
+
+    UIHudLayout layout;
+    layout.update(Constants::viewwidth(), Constants::viewheight(), 0);
+    ProbeChatbar chat(layout.chat_position);
+    chat.set_width(layout.chat_width);
+    chat.update();
+    test_support::draws.clear();
+    chat.draw(1.0f);
+
+    const size_t field_art_id = ui.root()["StatusBar2.img"]["mainBar"]["chatSpace2"].get_bitmap().id();
+    const auto field_art = std::find_if(test_support::draws.begin(), test_support::draws.end(),
+        [field_art_id](const auto& draw) { return draw.bitmap.id() == field_art_id; });
+    REQUIRE(field_art != test_support::draws.end());
+    CHECK(field_art->bounds.b() == layout.exp_top - 4);
+    CHECK(layout.exp_top - field_art->bounds.b() == 4);
+    const Point<int16_t> field_edge{static_cast<int16_t>(layout.chat_position.x() - 50),
+        static_cast<int16_t>(layout.chat_position.y() - 35)};
+    CHECK(chat.send_cursor(false, field_edge).state == Cursor::CANCLICK);
+    CHECK(chat.send_cursor(false, {field_edge.x(), static_cast<int16_t>(field_edge.y() + 1)}).state == Cursor::IDLE);
 }
 
 TEST_CASE("Buff icons wrap inside the viewport and keep their cooldown cover aligned")

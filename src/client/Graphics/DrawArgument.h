@@ -20,6 +20,10 @@
 
 #include "../Template/Rectangle.h"
 
+#include <algorithm>
+#include <cstdint>
+#include <cstdlib>
+
 namespace jrc
 {
     class DrawArgument
@@ -75,12 +79,16 @@ namespace jrc
             : DrawArgument(p, p, {}, flip ? -1.0f : 1.0f, 1.0f, opc, ang) {}
 
         constexpr DrawArgument(Point<int16_t> p, Point<int16_t> c,
-            Point<int16_t> s, float xs, float ys, float opc, float ang)
-            : pos(p), center(c), stretch(s), xscale(xs), yscale(ys), angle(ang), color(1.0f, 1.0f, 1.0f, opc) {}
+            Point<int16_t> s, float xs, float ys, float opc, float ang,
+            Rectangle<int16_t> clip = {}, bool has_clip = false)
+            : pos(p), center(c), stretch(s), xscale(xs), yscale(ys), angle(ang), color(1.0f, 1.0f, 1.0f, opc),
+              clip_rect(clip), clipped(has_clip) {}
 
         constexpr DrawArgument(Point<int16_t> p, Point<int16_t> c,
-            Point<int16_t> s, float xs, float ys, Color color, float ang)
-            : pos(p), center(c), stretch(s), xscale(xs), yscale(ys), angle(ang), color(color) {}
+            Point<int16_t> s, float xs, float ys, Color color, float ang,
+            Rectangle<int16_t> clip = {}, bool has_clip = false)
+            : pos(p), center(c), stretch(s), xscale(xs), yscale(ys), angle(ang), color(color),
+              clip_rect(clip), clipped(has_clip) {}
 
         constexpr Point<int16_t> getpos() const
         {
@@ -112,12 +120,22 @@ namespace jrc
             return angle;
         }
 
+        constexpr bool has_clip() const { return clipped; }
+        constexpr Rectangle<int16_t> get_clip() const { return clip_rect; }
+
+        constexpr DrawArgument with_clip(Rectangle<int16_t> clip) const
+        {
+            if (clipped)
+                clip = intersect(clip_rect, clip);
+            return {pos, center, stretch, xscale, yscale, color, angle, clip, true};
+        }
+
         constexpr DrawArgument operator + (Point<int16_t> argpos) const
         {
             return {
                 pos + argpos,
                 center + argpos,
-                stretch, xscale, yscale, color, angle
+                stretch, xscale, yscale, color, angle, clip_rect, clipped
             };
         }
 
@@ -126,7 +144,7 @@ namespace jrc
             return {
                 pos, center, stretch, xscale, yscale,
                 color.a() * argopc,
-                angle
+                angle, clip_rect, clipped
             };
         }
 
@@ -139,7 +157,7 @@ namespace jrc
                 xscale * o.xscale,
                 yscale * o.yscale,
                 color * o.color,
-                angle + o.angle
+                angle + o.angle, merged_clip(o), clipped || o.clipped
             };
         }
 
@@ -152,7 +170,7 @@ namespace jrc
                 xscale / o.xscale,
                 yscale / o.yscale,
                 color / o.color,
-                angle - o.angle
+                angle - o.angle, merged_clip(o), clipped || o.clipped
             };
         }
 
@@ -183,6 +201,19 @@ namespace jrc
         }
 
     private:
+        constexpr static Rectangle<int16_t> intersect(Rectangle<int16_t> a, Rectangle<int16_t> b)
+        {
+            return {
+                std::max(a.l(), b.l()), std::min(a.r(), b.r()),
+                std::max(a.t(), b.t()), std::min(a.b(), b.b())
+            };
+        }
+
+        constexpr Rectangle<int16_t> merged_clip(const DrawArgument& other) const
+        {
+            return clipped ? (other.clipped ? intersect(clip_rect, other.clip_rect) : clip_rect) : other.clip_rect;
+        }
+
         Point<int16_t> pos;
         Point<int16_t> center;
         Point<int16_t> stretch;
@@ -190,5 +221,44 @@ namespace jrc
         float yscale;
         float angle;
         Color color;
+        Rectangle<int16_t> clip_rect{};
+        bool clipped = false;
     };
+
+    struct ClippedTextureRegion
+    {
+        Rectangle<int16_t> destination;
+        Rectangle<int16_t> source;
+        bool visible = false;
+    };
+
+    inline ClippedTextureRegion clip_texture_region(Rectangle<int16_t> rectangle,
+        Point<int16_t> dimensions, Rectangle<int16_t> clip)
+    {
+        const int32_t x0 = std::max<int32_t>(std::min(rectangle.l(), rectangle.r()), clip.l());
+        const int32_t x1 = std::min<int32_t>(std::max(rectangle.l(), rectangle.r()), clip.r());
+        const int32_t y0 = std::max<int32_t>(std::min(rectangle.t(), rectangle.b()), clip.t());
+        const int32_t y1 = std::min<int32_t>(std::max(rectangle.t(), rectangle.b()), clip.b());
+        const int32_t width = std::abs(static_cast<int32_t>(rectangle.r()) - rectangle.l());
+        const int32_t height = std::abs(static_cast<int32_t>(rectangle.b()) - rectangle.t());
+        if (x0 >= x1 || y0 >= y1 || width == 0 || height == 0 || dimensions.x() <= 0 || dimensions.y() <= 0)
+            return {};
+
+        const int32_t left_trim = static_cast<int32_t>(static_cast<int64_t>(x0 - std::min(rectangle.l(), rectangle.r())) * dimensions.x() / width);
+        const int32_t right_trim = static_cast<int32_t>(static_cast<int64_t>(std::max(rectangle.l(), rectangle.r()) - x1) * dimensions.x() / width);
+        const int32_t top_trim = static_cast<int32_t>(static_cast<int64_t>(y0 - std::min(rectangle.t(), rectangle.b())) * dimensions.y() / height);
+        const int32_t bottom_trim = static_cast<int32_t>(static_cast<int64_t>(std::max(rectangle.t(), rectangle.b()) - y1) * dimensions.y() / height);
+        const int32_t sx0 = rectangle.l() <= rectangle.r() ? left_trim : right_trim;
+        const int32_t sx1 = dimensions.x() - (rectangle.l() <= rectangle.r() ? right_trim : left_trim);
+        const int32_t sy0 = rectangle.t() <= rectangle.b() ? top_trim : bottom_trim;
+        const int32_t sy1 = dimensions.y() - (rectangle.t() <= rectangle.b() ? bottom_trim : top_trim);
+        const bool xforward = rectangle.l() <= rectangle.r();
+        const bool yforward = rectangle.t() <= rectangle.b();
+        return {
+            {static_cast<int16_t>(xforward ? x0 : x1), static_cast<int16_t>(xforward ? x1 : x0),
+                static_cast<int16_t>(yforward ? y0 : y1), static_cast<int16_t>(yforward ? y1 : y0)},
+            {static_cast<int16_t>(sx0), static_cast<int16_t>(sx1), static_cast<int16_t>(sy0), static_cast<int16_t>(sy1)},
+            true
+        };
+    }
 }

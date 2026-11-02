@@ -19,19 +19,22 @@
 #include "KeyAction.h"
 #include "KeyType.h"
 
-#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace jrc
 {
     class Keyboard
     {
     public:
-        using Quickslots = std::array<uint8_t, 8>;
-        static constexpr Quickslots DEFAULT_QUICKSLOTS{ 42, 82, 71, 73, 29, 83, 79, 81 };
+        using Quickslots = std::vector<uint8_t>;
+        static constexpr size_t MIN_QUICKSLOTS = 8;
+        static constexpr size_t MAX_QUICKSLOTS = 24;
+        inline static const Quickslots DEFAULT_QUICKSLOTS{ 42, 82, 71, 73, 29, 83, 79, 81, 67, 68, 69, 70 };
 
         struct Mapping
         {
@@ -71,7 +74,11 @@ namespace jrc
         Mapping get_text_mapping(int32_t keycode, bool shift) const;
         std::optional<uint8_t> get_maple_key(int32_t glfw_key) const;
         const Quickslots& get_quickslots() const;
+        uint64_t get_quickslots_revision() const;
+        bool get_quickslots_needs_save() const;
         bool set_quickslots(const Quickslots& keys);
+        bool set_quickslots_from_server(const Quickslots& keys);
+        void acknowledge_quickslots(const Quickslots& keys);
 
     private:
         std::map<int32_t, Mapping> keymap;
@@ -79,5 +86,7 @@ namespace jrc
         std::map<int32_t, KeyAction::Id> textactions;
         std::map<int32_t, bool> keystate;
         Quickslots quickslots = DEFAULT_QUICKSLOTS;
+        uint64_t quickslots_revision = 0;
+        bool quickslots_needs_save = false;
     };
 }

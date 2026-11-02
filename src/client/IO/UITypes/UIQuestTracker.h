@@ -1,5 +1,7 @@
 #pragma once
 #include "../UIDragElement.h"
+#include "../HudStyle.h"
+#include "../Components/UIHudLayout.h"
 #include "../../Character/QuestLog.h"
 #include "../../Graphics/Text.h"
 #include "../../Graphics/Texture.h"
@@ -20,6 +22,7 @@ namespace jrc
 
         UIQuestTracker(const Inventory& inventory, const Questlog& questlog);
         void draw(float inter) const override;
+        void update() override;
         void update_screen(int16_t new_width, int16_t new_height) override;
         bool is_in_range(Point<int16_t> cursorpos) const override;
         UIElement::Type get_type() const override;
@@ -40,6 +43,7 @@ namespace jrc
         };
         void reanchor();
         void open_journal(int16_t qid);
+        int16_t panel_width() const;
 
         static constexpr int16_t PANEL_WIDTH = 223;
         static constexpr int16_t TOP_MARGIN = 90;
@@ -61,5 +65,8 @@ namespace jrc
         Text header;
         Text empty;
         Text more;
+        HudStyle layout_style = HudStyle::CLASSIC;
+        Point<int16_t> classic_position;
+        bool classic_minimized = false;
     };
 }

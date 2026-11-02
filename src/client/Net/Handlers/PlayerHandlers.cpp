@@ -28,11 +28,27 @@
 #include "../../Net/Packets/GameplayPackets.h"
 #include "../../Gameplay/CashShop.h"
 #include "Helpers/QuickslotParser.h"
+#include "Helpers/ExtendedQuickslotParser.h"
+#include "../Packets/ExtendedQuickslotPackets.h"
 #include "Helpers/GameSettingsParser.h"
 #include "../../IO/UITypes/UIGameOptions.h"
 
 namespace jrc
 {
+    namespace
+    {
+        // Retain the snapshot through the field session because legacy init has no request ID.
+        std::optional<uint64_t> quickslot_load_revision;
+        bool quickslot_load_received = false;
+    }
+
+    void request_extended_quickslots_load()
+    {
+        quickslot_load_revision = UI::get().get_keyboard().get_quickslots_revision();
+        quickslot_load_received = false;
+        LoadExtendedQuickslotsPacket().dispatch();
+    }
+
     void GameSettingsHandler::handle(InPacket& recv) const
     {
         const auto result = static_cast<uint8_t>(recv.read_byte());
@@ -73,9 +89,34 @@ namespace jrc
 
     void QuickslotInitHandler::handle(InPacket& recv) const
     {
-        Keyboard::Quickslots keys;
+        Keyboard& keyboard = UI::get().get_keyboard();
+        const bool ignore_legacy = quickslot_load_received || (quickslot_load_revision &&
+            keyboard.get_quickslots_revision() != *quickslot_load_revision);
+        Keyboard::Quickslots keys = keyboard.get_quickslots();
         parse_quickslot_init(recv, keys);
-        UI::get().get_keyboard().set_quickslots(keys);
+        if (!ignore_legacy)
+            keyboard.set_quickslots_from_server(keys);
+    }
+
+    void ExtendedQuickslotHandler::handle(InPacket& recv) const
+    {
+        const ExtendedQuickslotResponse response = parse_extended_quickslots(recv);
+        if (response.status == 0)
+        {
+            Keyboard& keyboard = UI::get().get_keyboard();
+            if (quickslot_load_revision && keyboard.get_quickslots_revision() == *quickslot_load_revision)
+                keyboard.set_quickslots_from_server(response.keys);
+            quickslot_load_received = true;
+        }
+        else if (response.status == 1)
+        {
+            UI::get().get_keyboard().acknowledge_quickslots(response.keys);
+        }
+        else if (response.status == 2)
+        {
+            if (auto statusbar = UI::get().get_element<UIStatusbar>())
+                statusbar->send_chatline("Unable to load or save account quickslots.", UIChatbar::RED);
+        }
     }
 
 

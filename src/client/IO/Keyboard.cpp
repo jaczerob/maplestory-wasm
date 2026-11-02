@@ -266,12 +266,41 @@ namespace jrc
         return quickslots;
     }
 
+    uint64_t Keyboard::get_quickslots_revision() const
+    {
+        return quickslots_revision;
+    }
+
+    bool Keyboard::get_quickslots_needs_save() const
+    {
+        return quickslots_needs_save;
+    }
+
     bool Keyboard::set_quickslots(const Quickslots& keys)
     {
-        if (quickslots == keys)
+        if (keys.size() < MIN_QUICKSLOTS || keys.size() > MAX_QUICKSLOTS || quickslots == keys)
             return false;
 
         quickslots = keys;
+        ++quickslots_revision;
+        quickslots_needs_save = true;
         return true;
+    }
+
+    bool Keyboard::set_quickslots_from_server(const Quickslots& keys)
+    {
+        if (keys.size() < MIN_QUICKSLOTS || keys.size() > MAX_QUICKSLOTS)
+            return false;
+
+        const bool changed = quickslots != keys;
+        quickslots = keys;
+        quickslots_needs_save = false;
+        return changed;
+    }
+
+    void Keyboard::acknowledge_quickslots(const Quickslots& keys)
+    {
+        if (keys.size() >= MIN_QUICKSLOTS && keys.size() <= MAX_QUICKSLOTS)
+            quickslots_needs_save = quickslots != keys;
     }
 }

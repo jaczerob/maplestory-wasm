@@ -71,6 +71,7 @@ namespace
         void center() { center_on_screen(); }
         void restore(Point<int16_t> p) { restore_position(p); }
         void resize(Point<int16_t> d) { dimension = d; keep_on_screen(); }
+        void disable_drag() { dragarea = {}; }
         int clicks = 0;
         int moves = 0;
         int saves = 0;
@@ -138,4 +139,16 @@ TEST_CASE("Floating windows preserve dragging and reachable positions")
     window.restore({-500, -500});
     REQUIRE_MESSAGE((window.location() == Point<int16_t>(0, 0)), "Offscreen saved positions must clamp immediately");
     REQUIRE_MESSAGE((window.send_cursor(false, {10, 10}).state == Cursor::CANGRAB), "An oversized window must keep its title bar reachable");
+}
+
+TEST_CASE("Docked windows do not capture dragging at their top edge")
+{
+    Constants::set_viewsize(800, 600);
+    Probe window;
+    window.disable_drag();
+    CHECK_FALSE(window.send_cursor(true, {110, 100}).handled);
+    window.send_cursor(true, {400, 300});
+    window.send_cursor(false, {400, 300});
+    CHECK(window.location() == Point<int16_t>(100, 100));
+    CHECK(window.saves == 0);
 }

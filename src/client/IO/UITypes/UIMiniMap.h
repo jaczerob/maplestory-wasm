@@ -17,6 +17,7 @@
 //////////////////////////////////////////////////////////////////////////////
 #pragma once
 #include "../UIDragElement.h"
+#include "../HudStyle.h"
 
 #include "../Components/Slider.h"
 
@@ -83,6 +84,8 @@ namespace jrc
         void update_static_markers();
         void set_npclist_active(bool active);
         void update_dimensions();
+        void update_hud_layout();
+        void update_type_for_map(bool map_available, bool town);
         void update_npclist();
         void draw_npclist(Point<int16_t> minimap_dims, float alpha) const;
         void select_npclist(int16_t choice);
@@ -109,6 +112,7 @@ namespace jrc
         std::vector<std::pair<std::string, Point<int16_t>>> static_marker_info;
         int16_t map_draw_origin_x;
         int16_t map_draw_origin_y;
+        float map_sprite_scale = 1.0f;
         Point<int16_t> center_offset;
         Point<int16_t> min_dimensions;
         Point<int16_t> normal_dimensions;
@@ -131,5 +135,8 @@ namespace jrc
         Animation selected_marker;
 
         const CharStats& stats;
+        HudStyle layout_style = HudStyle::CLASSIC;
+        int8_t classic_type;
+        Point<int16_t> classic_position;
     };
 }

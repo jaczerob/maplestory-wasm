@@ -37,6 +37,8 @@ namespace jrc
     {
         test_support::draws.push_back({bitmap, bounds, color.a()});
     }
+    void GraphicsGL::draw_region(const nl::bitmap& bitmap, const Rectangle<int16_t>& bounds,
+        const Color& color, Rectangle<int16_t>) { draw(bitmap, bounds, color, 0.0f); }
     Text::Layout GraphicsGL::createlayout(const std::string&, Text::Font, Text::Alignment, int16_t, bool) { return {}; }
     void GraphicsGL::drawtext(const DrawArgument&, const std::string&, const Text::Layout&, Text::Font,
         Text::Color, Text::Background, const Range<int16_t>*) {}

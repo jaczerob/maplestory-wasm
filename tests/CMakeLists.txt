@@ -97,7 +97,8 @@ client_test(ui_window_test unit)
 client_test(keyboard_quickslots_test unit)
 target_sources(keyboard_quickslots_test PRIVATE "${CLIENT}/IO/Keyboard.cpp")
 client_test(quickslot_packet_test unit)
-target_sources(quickslot_packet_test PRIVATE "${CLIENT}/Net/Handlers/Helpers/QuickslotParser.cpp")
+target_sources(quickslot_packet_test PRIVATE "${CLIENT}/Net/Handlers/Helpers/QuickslotParser.cpp"
+    "${CLIENT}/Net/Handlers/Helpers/ExtendedQuickslotParser.cpp")
 client_test(textfield_test unit)
 target_sources(textfield_test PRIVATE "${CLIENT}/IO/Components/Textfield.cpp")
 client_test(ui_login_order_test unit)
@@ -210,6 +211,7 @@ if(TEST_ASSETS)
     target_sources(quickslot_hud_test PRIVATE
         "${CLIENT}/IO/UITypes/UIStatusBar.cpp" "${CLIENT}/IO/Keyboard.cpp"
         "${CLIENT}/IO/Components/Gauge.cpp" "${CLIENT}/Character/ExpTable.cpp"
+        "${CLIENT}/IO/Components/MapleFrame.cpp"
         "${CLIENT}/Data/SkillData.cpp" "${CLIENT}/Graphics/Geometry.cpp")
     client_test(mob_foothold_assets_test assets test_asset_client test_asset_support)
     client_test(autobattle_test assets test_texture_capture test_asset_client test_asset_support)
@@ -233,8 +235,14 @@ if(TEST_ASSETS)
     client_test(hud_menu_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/UITypes/UIHudMenus.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp")
     target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/UITypes/UIGameOptions.cpp")
+    target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/UITypes/UIMiniMap.cpp")
+    target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/UITypes/UIQuestTracker.cpp")
+    target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/Components/AreaButton.cpp"
+        "${CLIENT}/Gameplay/MapleMap/MapObjects.cpp")
     target_sources(hud_menu_test PRIVATE "${CLIENT}/Net/Handlers/PlayerHandlers.cpp"
-        "${CLIENT}/Net/Handlers/Helpers/GameSettingsParser.cpp")
+        "${CLIENT}/Net/Handlers/Helpers/GameSettingsParser.cpp"
+        "${CLIENT}/Net/Handlers/Helpers/QuickslotParser.cpp"
+        "${CLIENT}/Net/Handlers/Helpers/ExtendedQuickslotParser.cpp")
     target_sources(hud_menu_test PRIVATE "${CLIENT}/Configuration.cpp" "${CLIENT}/IO/Components/Textfield.cpp")
     client_test(npc_chat_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(npc_chat_test PRIVATE "${CLIENT}/IO/UITypes/UINpcTalk.cpp"
