@@ -88,6 +88,19 @@ namespace jrc::QuestText
                 case 'o': result += mob_name(id); break;
                 case 'm': result += NxHelper::Map::get_map_info_by_id(id).name; break;
                 case 'c': result += std::to_string(inventory.count_items(id)); break;
+                case 'y':
+                {
+                    const auto& quest = QuestData::get(id);
+                    result += quest.is_valid() ? quest.get_name() : "Quest " + std::to_string(id);
+                    break;
+                }
+                case 'u':
+                    if (id <= std::numeric_limits<int16_t>::max())
+                        result += quests.is_completed(static_cast<int16_t>(id)) ? "Completed" :
+                            quests.is_active(static_cast<int16_t>(id)) ? "In Progress" : "Not Started";
+                    else
+                        result.append(source, i, end + 1 - i);
+                    break;
                 case 'a':
                 {
                     const auto& mobs = QuestData::get(id / 10).get_mob_requirements();

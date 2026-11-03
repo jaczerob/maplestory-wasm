@@ -113,7 +113,7 @@ namespace jrc
 
         uint8_t mobcount = attack.mobcount;
         AttackResult result = attack;
-        std::vector<int32_t> targets = find_closest(range, origin, mobcount);
+        std::vector<int32_t> targets = find_closest(range, origin, mobcount, &attack);
         for (const auto& target : targets)
         {
             if (Optional<Mob> mob = mobs.get(target))
@@ -147,13 +147,13 @@ namespace jrc
     }
 
     std::vector<int32_t> MapMobs::find_closest(Rectangle<int16_t> range,
-        Point<int16_t> origin, size_t mobcount) const {
+        Point<int16_t> origin, size_t mobcount, const Attack* attack) const {
 
         std::multimap<double, int32_t> distances;
         for (const auto& mmo : mobs)
         {
             const Mob* mob = static_cast<const Mob*>(mmo.second.get());
-            if (mob && mob->is_alive() && mob->is_in_range(range))
+            if (mob && mob->is_alive() && (attack ? in_range(mob->get_oid(), *attack) : mob->is_in_range(range)))
             {
                 int32_t oid = mob->get_oid();
                 const double dx = static_cast<double>(mob->get_body_position().x()) - origin.x();
@@ -187,10 +187,12 @@ namespace jrc
         return mob && static_cast<const Mob&>(*mob).is_alive();
     }
 
-    bool MapMobs::in_range(int32_t oid, const Rectangle<int16_t>& range) const
+    bool MapMobs::in_range(int32_t oid, const Attack& attack) const
     {
         auto mob = mobs.get(oid);
-        return mob && static_cast<const Mob&>(*mob).is_alive() && static_cast<const Mob&>(*mob).is_in_range(range);
+        return mob && static_cast<const Mob&>(*mob).is_alive() &&
+            attack.can_target_mob_origin(static_cast<const Mob&>(*mob).get_position()) &&
+            (attack.skill % 10000000 == SkillId::THREE_SNAILS || static_cast<const Mob&>(*mob).is_in_range(attack.get_range()));
     }
 
     std::vector<int32_t> MapMobs::alive_by_distance(Point<int16_t> origin) const

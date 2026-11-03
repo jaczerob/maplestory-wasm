@@ -688,6 +688,57 @@ TEST_CASE("A ranged attack can target a monster across an unreachable gap")
     CHECK((used_skills() == std::vector<int>{0}));
 }
 
+TEST_CASE("Three Snails targeting matches its origin range and facing")
+{
+    Assets assets;
+    BattleWorld world;
+    world.bind(0, SkillId::THREE_SNAILS);
+    world.player.set_direction(true);
+    const auto origin = world.player.get_position();
+    world.spawn(10, origin.x() + 301, origin.y());
+    world.spawn(11, origin.x() + 300, origin.y());
+
+    CHECK(world.combat.can_hit(SkillId::THREE_SNAILS, 11));
+    CHECK_FALSE(world.combat.can_hit(SkillId::THREE_SNAILS, 10));
+
+    Attack attack = world.player.prepare_attack(true);
+    attack.skill = SkillId::THREE_SNAILS;
+    attack.mobcount = 1;
+    CHECK(attack.can_target_mob_origin({static_cast<int16_t>(origin.x() + 300), origin.y()}));
+    CHECK_FALSE(attack.can_target_mob_origin({static_cast<int16_t>(origin.x() + 301), origin.y()}));
+    CHECK(attack.can_target_mob_origin({origin.x(), static_cast<int16_t>(origin.y() + 120)}));
+    CHECK_FALSE(attack.can_target_mob_origin({origin.x(), static_cast<int16_t>(origin.y() + 121)}));
+    CHECK_FALSE(attack.can_target_mob_origin({static_cast<int16_t>(origin.x() - 300), origin.y()}));
+    attack.toleft = true;
+    CHECK(attack.can_target_mob_origin({static_cast<int16_t>(origin.x() - 300), origin.y()}));
+    CHECK_FALSE(attack.can_target_mob_origin({static_cast<int16_t>(origin.x() - 301), origin.y()}));
+    CHECK_FALSE(attack.can_target_mob_origin({static_cast<int16_t>(origin.x() + 300), origin.y()}));
+    attack.toleft = false;
+
+    attack.skill = 10001000;
+    CHECK(attack.can_target_mob_origin({static_cast<int16_t>(origin.x() + 300), origin.y()}));
+    attack.skill = 20001000;
+    CHECK(attack.can_target_mob_origin({static_cast<int16_t>(origin.x() + 300), origin.y()}));
+    attack.skill = SkillId::THREE_SNAILS;
+    const auto result = world.mobs.send_attack(attack);
+    CHECK(result.damagelines.size() == 1);
+    CHECK(result.damagelines.count(11) == 1);
+
+    world.mobs.clear();
+    world.player.set_direction(false);
+    world.spawn(12, origin.x() - 20, origin.y());
+    attack = world.player.prepare_attack(true);
+    attack.skill = SkillId::THREE_SNAILS;
+    attack.mobcount = 1;
+    CHECK(world.mobs.send_attack(attack).damagelines.count(12) == 1);
+
+    world.mobs.clear();
+    world.spawn(13, origin.x() + 301, origin.y());
+    CHECK_FALSE(world.combat.can_hit(SkillId::THREE_SNAILS, 13));
+    attack.mobcount = 1;
+    CHECK(world.mobs.send_attack(attack).damagelines.empty());
+}
+
 TEST_CASE("Active summons and zero-value toggles are not recast")
 {
     Assets assets;

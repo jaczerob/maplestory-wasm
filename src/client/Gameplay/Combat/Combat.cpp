@@ -170,7 +170,7 @@ namespace jrc
             if (first)
                 return false;
         }
-        return mobs.in_range(oid, attack.get_range());
+        return mobs.in_range(oid, attack);
     }
 
     void Combat::apply_move(const SpecialMove& move)

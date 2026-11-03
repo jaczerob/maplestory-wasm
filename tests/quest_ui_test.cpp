@@ -54,6 +54,19 @@ TEST_CASE("Quest descriptions and scrolling reflect current progress")
     REQUIRE_MESSAGE((format("#r1#k#c4000206#") == "#r1#k7"), "Colored digits must remain next to live inventory counters");
     REQUIRE_MESSAGE((format("before#rX#kafter") == "before#rX#kafter"), "Malformed adjacent text must retain color controls");
     REQUIRE_MESSAGE((format("#t02010007#") == "Roger's Apple"), "Padded item ids must resolve");
+    REQUIRE_MESSAGE((format("#y1041# #y1042# #y1043# #y1044#") ==
+        "Mai's First Training Mai's Second Training Mai's Third Training Mai's Last Training"),
+        "Quest title references must resolve");
+    REQUIRE_MESSAGE((format("#u1041#") == "Not Started"), "Quest state must reflect a missing quest");
+    REQUIRE_MESSAGE((format(jrc::QuestData::get(1040).get_desc(jrc::QuestData::IN_PROGRESS)).find(
+        "Mai's First Training #b (Not Started)#k") != std::string::npos),
+        "Chief's Introduction must render its referenced quest and state");
+    log.add_started(1041, "");
+    REQUIRE_MESSAGE((format("#u1041#") == "In Progress"), "Quest state must refresh for an active quest");
+    log.complete(1041, 0);
+    REQUIRE_MESSAGE((format("#u1041#") == "Completed"), "Completed state must take precedence");
+    REQUIRE_MESSAGE((format("#y9999999#") == "Quest 9999999"), "Missing quest names must have a readable fallback");
+    REQUIRE_MESSAGE((format("#u40000#") == "#u40000#"), "Out-of-range quest state references must be preserved");
     REQUIRE_MESSAGE((format("#c4000206#") == "7"), "Inventory counter must be live");
     held_count = 60;
     REQUIRE_MESSAGE((format("#c4000206#") == "60"), "Inventory refresh must update descriptions");

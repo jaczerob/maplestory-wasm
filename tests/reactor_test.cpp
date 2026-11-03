@@ -5,7 +5,7 @@
 
 #include <vector>
 
-TEST_CASE("Only close attacks intersecting reactor bounds send hits")
+TEST_CASE("Only basic close attacks intersecting reactor bounds send hits")
 {
     jrc::Attack attack;
     attack.type = jrc::Attack::CLOSE;
@@ -21,6 +21,10 @@ TEST_CASE("Only close attacks intersecting reactor bounds send hits")
     CHECK_FALSE(attack.hits_reactor({50, 55, 45, 55}));
 
     attack.type = jrc::Attack::RANGED;
+    CHECK_FALSE(attack.hits_reactor({138, 142, 45, 55}));
+
+    attack.type = jrc::Attack::CLOSE;
+    attack.skill = 1000;
     CHECK_FALSE(attack.hits_reactor({138, 142, 45, 55}));
 }
 

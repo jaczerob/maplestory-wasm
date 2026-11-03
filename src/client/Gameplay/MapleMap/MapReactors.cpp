@@ -67,9 +67,6 @@ namespace jrc
 
     void MapReactors::send_attack(const Attack& attack)
     {
-        if (attack.type != Attack::CLOSE)
-            return;
-
         for (const auto& object : reactors)
         {
             const Reactor* reactor = static_cast<const Reactor*>(object.second.get());

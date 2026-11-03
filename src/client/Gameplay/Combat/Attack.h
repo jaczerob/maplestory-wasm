@@ -16,6 +16,7 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #pragma once
+#include "../../Character/SkillId.h"
 #include "../../Template/Rectangle.h"
 
 #include <cstdint>
@@ -77,7 +78,18 @@ namespace jrc
 
         bool hits_reactor(const Rectangle<int16_t>& bounds) const
         {
-            return type == CLOSE && get_range().overlaps(bounds);
+            return type == CLOSE && skill == 0 && get_range().overlaps(bounds);
+        }
+
+        bool can_target_mob_origin(Point<int16_t> position) const
+        {
+            if (skill % 10000000 != SkillId::THREE_SNAILS)
+                return true;
+
+            const int32_t dx = static_cast<int32_t>(position.x()) - origin.x();
+            const int32_t dy = static_cast<int32_t>(position.y()) - origin.y();
+            return dx >= -300 && dx <= 300 && dy >= -120 && dy <= 120 &&
+                (toleft ? dx <= 0 : dx >= 0);
         }
     };
 
