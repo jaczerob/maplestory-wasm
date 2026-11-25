@@ -28,7 +28,11 @@
 
 #include "nlnx/bitmap.hpp"
 
+#ifdef JOURNEY_HEADLESS_BOT
+#include <GL/gl.h>
+#else
 #include "GL/glew.h"
+#endif
 
 #include "ft2build.h"
 #include FT_FREETYPE_H
@@ -220,7 +224,7 @@ namespace jrc
 
             GLshort width;
             GLshort height;
-            Char chars[128];
+            std::array<Char, 128> chars{};
 
             Font(GLshort w, GLshort h)
             {
@@ -232,6 +236,11 @@ namespace jrc
             {
                 width = 0;
                 height = 0;
+            }
+
+            const Char& glyph(unsigned char code) const
+            {
+                return chars[code < chars.size() ? code : '?'];
             }
 
             int16_t linespace() const

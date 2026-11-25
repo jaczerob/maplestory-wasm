@@ -9,8 +9,12 @@ option(DEBUG_SYMBOLS "Enable debug symbols (-g)" OFF)
 option(WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
 option(ERROR_ON_UNUSED_VARIABLES "Fail the build on unused variable warnings" ON)
 option(ENFORCE_UNUSED_INCLUDES "Run include-what-you-use to catch unused includes" ON)
+option(JOURNEY_BUILD_BOT "Build the native headless testing client" OFF)
 
 if(EMSCRIPTEN)
+    if(JOURNEY_BUILD_BOT)
+        message(FATAL_ERROR "JOURNEY_BUILD_BOT requires a native C++ compiler")
+    endif()
     add_compile_definitions(MS_PLATFORM_WASM=1)
     add_compile_options("-fmacro-prefix-map=${CMAKE_SOURCE_DIR}/=/")
     add_compile_options(
@@ -47,7 +51,7 @@ if(EMSCRIPTEN)
         add_compile_options(-g)
         add_link_options(-g3 -gsource-map)
     endif()
-else()
+elseif(NOT JOURNEY_BUILD_BOT)
     # Native Linux flags
     SET(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++17 -O -g -DASIO_STANDALONE -DGLEW_NO_GLU -lglut -lGL -ldl -lXinerama -lXext -lXrandr -lXi -lXcursor -lX11 -lXxf86vm -pthread -ftrapv -Wall -Wextra -Wshadow -Wpointer-arith -Wcast-align -Wstrict-prototypes -Werror-implicit-function-declaration -Wformat=2 -Wnull-dereference -Wstrict-overflow=5 -Wno-unused-private-field -Wno-unused-command-line-argument -Wno-narrowing -Wno-sign-compare")
 endif()
@@ -67,7 +71,7 @@ file(GLOB_RECURSE SOURCES
 
 list(APPEND SOURCES
     "Configuration.cpp"
-    "Journey.cpp"
+    "Runtime/ClientRuntime.cpp"
     "includes/lz4.c"
     "includes/stb/stb_vorbis.c"
     "../nlnx/bitmap.cpp"
@@ -77,23 +81,50 @@ list(APPEND SOURCES
     "../nlnx/nx.cpp"
 )
 
-add_executable(JourneyClient ${SOURCES})
+if(JOURNEY_BUILD_BOT)
+    find_package(Threads REQUIRED)
+    find_package(Freetype REQUIRED)
+    find_path(JOURNEY_ASIO_INCLUDE_DIR asio.hpp)
+    find_path(JOURNEY_GLFW_INCLUDE_DIR GLFW/glfw3.h)
+    if(NOT JOURNEY_ASIO_INCLUDE_DIR OR NOT JOURNEY_GLFW_INCLUDE_DIR)
+        message(FATAL_ERROR "Install Asio and GLFW development headers to build kitty-bot")
+    endif()
+
+    list(FILTER SOURCES EXCLUDE REGEX "/(Audio/Audio|IO/Window|LazyFS/.*|Net/SockInternal)\\.cpp$")
+    set(CLIENT_TARGET kitty-bot)
+    add_executable(${CLIENT_TARGET} ${SOURCES} Bot/Main.cpp Bot/Runtime.cpp Bot/Platform.cpp Bot/Assets.cpp Bot/Gameplay.cpp)
+    target_compile_definitions(${CLIENT_TARGET} PRIVATE JOURNEY_HEADLESS_BOT ASIO_STANDALONE GLFW_INCLUDE_NONE GLEW_NO_GLU
+        JOURNEY_FONT_DIRECTORY="${CMAKE_CURRENT_SOURCE_DIR}/fonts/Arial")
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+        target_compile_options(${CLIENT_TARGET} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wno-narrowing>)
+        set_source_files_properties(../nlnx/bitmap.cpp PROPERTIES COMPILE_OPTIONS -Wno-deprecated-declarations)
+    endif()
+    target_include_directories(${CLIENT_TARGET} SYSTEM PRIVATE ${JOURNEY_ASIO_INCLUDE_DIR} ${JOURNEY_GLFW_INCLUDE_DIR})
+    target_link_libraries(${CLIENT_TARGET} PRIVATE Threads::Threads Freetype::Freetype)
+
+    add_executable(kitty-bot-cli-fixture EXCLUDE_FROM_ALL Bot/Main.cpp ../../tests/support/bot_cli_runtime.cpp)
+    target_include_directories(kitty-bot-cli-fixture SYSTEM PRIVATE ${JOURNEY_GLFW_INCLUDE_DIR})
+    target_link_libraries(kitty-bot-cli-fixture PRIVATE Threads::Threads)
+else()
+    set(CLIENT_TARGET JourneyClient)
+    add_executable(${CLIENT_TARGET} ${SOURCES} Journey.cpp)
+endif()
 
 if(EMSCRIPTEN)
-    set_property(TARGET JourneyClient APPEND PROPERTY LINK_DEPENDS
+    set_property(TARGET ${CLIENT_TARGET} APPEND PROPERTY LINK_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/LazyFS/lazyfs.js")
 endif()
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     if(WARNINGS_AS_ERRORS)
-        target_compile_options(JourneyClient PRIVATE
+        target_compile_options(${CLIENT_TARGET} PRIVATE
             $<$<COMPILE_LANGUAGE:C>:-Werror>
             $<$<COMPILE_LANGUAGE:CXX>:-Werror>
         )
     endif()
 
     if(ERROR_ON_UNUSED_VARIABLES)
-        target_compile_options(JourneyClient PRIVATE
+        target_compile_options(${CLIENT_TARGET} PRIVATE
             $<$<COMPILE_LANGUAGE:C>:-Werror=unused-variable>
             $<$<COMPILE_LANGUAGE:CXX>:-Werror=unused-variable>
             $<$<COMPILE_LANGUAGE:C>:-Werror=unused-but-set-variable>
@@ -106,7 +137,7 @@ endif()
 if(ENFORCE_UNUSED_INCLUDES)
     find_program(IWYU_EXECUTABLE NAMES include-what-you-use iwyu)
     if(IWYU_EXECUTABLE)
-        set_target_properties(JourneyClient PROPERTIES
+        set_target_properties(${CLIENT_TARGET} PROPERTIES
             CXX_INCLUDE_WHAT_YOU_USE "${IWYU_EXECUTABLE};-Xiwyu;--error=1"
         )
     else()

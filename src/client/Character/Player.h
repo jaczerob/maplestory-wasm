@@ -119,6 +119,7 @@ namespace jrc
         void add_cooldown(int32_t skill_id, int32_t time);
         /// Check if a skill is on cooldown.
         bool has_cooldown(int32_t skill_id) const;
+        int32_t cooldown_seconds(int32_t skill_id) const;
 
         /// Change the player's level, display the levelup effect.
         void change_level(uint16_t level);

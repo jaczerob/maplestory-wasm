@@ -1,8 +1,10 @@
 #pragma once
 
+#include "../Components/Button.h"
 #include "../../Constants.h"
 #include "../../Template/Rectangle.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 
@@ -13,8 +15,31 @@ namespace jrc::ShopLayout
 
     inline Point<int16_t> panel_position(int16_t width, int16_t height)
     {
+        if (Constants::touch_first())
+        {
+            const auto& usable = Constants::usable_ui();
+            return {static_cast<int16_t>(usable.l() + std::max(0, (usable.width() - WIDTH) / 2)),
+                    static_cast<int16_t>(usable.t() + std::max(0, (usable.height() - HEIGHT) / 2))};
+        }
         return {static_cast<int16_t>((width - WIDTH) / 2),
                 static_cast<int16_t>((height - HEIGHT) / 2 - Constants::VIEWYOFFSET)};
+    }
+
+    inline void pad_inside(Button& button, Rectangle<int16_t> cell)
+    {
+        if (!Constants::touch_first())
+        {
+            button.set_touch_padding({});
+            return;
+        }
+        const auto art = button.bounds({});
+        if (art.width() <= 0 || art.height() <= 0) return;
+        const int target = Constants::ui_pixels(44);
+        const auto horizontal = std::max(0, std::min({(target - art.width() + 1) / 2,
+            art.l() - cell.l(), cell.r() - art.r()}));
+        const auto vertical = std::max(0, std::min({(target - art.height() + 1) / 2,
+            art.t() - cell.t(), cell.b() - art.b()}));
+        button.set_touch_padding({static_cast<int16_t>(horizontal), static_cast<int16_t>(vertical)});
     }
 
     inline Point<int16_t> card_position(size_t index)

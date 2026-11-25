@@ -165,7 +165,8 @@ namespace jrc
 
         for (auto& btit : buttons)
         {
-            if (btit.second->is_active() && btit.second->bounds(position).contains(pos))
+            const auto target = Constants::touch_first() ? btit.second->touch_bounds(position) : btit.second->bounds(position);
+            if (btit.second->is_active() && target.contains(pos))
             {
                 if (down)
                 {

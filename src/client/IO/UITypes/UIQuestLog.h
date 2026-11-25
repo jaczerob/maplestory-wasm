@@ -55,7 +55,9 @@ namespace jrc
         void rebuild_entries();
         void build_rows();
         void build_detail();
-        void clamp_position();
+        void update_detail_scroll();
+        bool shows_list() const { return !single_pane || selected < 0; }
+        int16_t detail_x() const { return single_pane ? 0 : WIDTH; }
 
         static constexpr int16_t WIDTH = 245;
         static constexpr int16_t DETAIL_WIDTH = 305;
@@ -75,6 +77,11 @@ namespace jrc
         int16_t selected = -1;
         int16_t detail_offset = 0;
         bool over_detail = false;
+        bool single_pane = false;
+        int16_t panel_height = HEIGHT;
+        int16_t list_top = LIST_TOP;
+        int16_t row_height = ROW_HEIGHT;
+        int16_t visible_rows = ROWS;
 
         std::vector<int16_t> entries;
         std::vector<Row> rows;

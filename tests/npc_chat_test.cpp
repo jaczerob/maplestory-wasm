@@ -27,6 +27,8 @@ namespace
 {
     std::vector<size_t> selected_options;
     std::vector<std::vector<int8_t>> sent_packets;
+    jrc::Textfield* focused_editor = nullptr;
+    uint64_t cursor_press = 0;
     struct TextDraw { std::string text; jrc::Point<int16_t> position; int16_t clip_top; int16_t clip_bottom; jrc::Text::Color color; };
     std::vector<TextDraw> text_draws;
 
@@ -34,6 +36,13 @@ namespace
     {
     public:
         void select_next() { button_pressed(1); } // Next button.
+        jrc::Rectangle<int16_t> button_bounds(uint16_t id) const { return buttons.at(id)->bounds(position); }
+        jrc::Point<int16_t> field_point() const
+        {
+            const auto confirm = button_bounds(0);
+            return {static_cast<int16_t>(position.x() + dimension.x() / 2),
+                static_cast<int16_t>(confirm.t() + confirm.height() / 2)};
+        }
     };
 }
 
@@ -50,6 +59,8 @@ namespace jrc
         : Text(f, a, c, NONE, value, width, format) {}
     int16_t Text::width() const { return static_cast<int16_t>(text.size() * 6); }
     int16_t Text::height() const { return text.empty() ? 0 : 16; }
+    uint16_t Text::advance(size_t index) const { return static_cast<uint16_t>(std::min(index, text.size()) * 6); }
+    const std::string& Text::get_text() const { return text; }
     void Text::draw(const DrawArgument&) const {}
     void Text::change_text(const std::string& value) { text = value; }
     void Text::change_color(Color value) { color = value; }
@@ -59,7 +70,9 @@ namespace jrc
     }
 
     UI::UI() : cursor_press_id(0), enabled(true), quitted(false) {}
-    uint64_t UI::get_cursor_press_id() const { return cursor_press_id; }
+    uint64_t UI::get_cursor_press_id() const { return cursor_press; }
+    void UI::focus_textfield(Textfield* editor) { focused_editor = editor; }
+    void UI::blur_textfield(Textfield* editor) { if (focused_editor == editor) focused_editor = nullptr; }
     Keyboard::Keyboard() {}
     Stage& Stage::get() { throw std::logic_error("unexpected Stage access"); }
     Player& Stage::get_player() { throw std::logic_error("unexpected player access"); }
@@ -226,6 +239,70 @@ TEST_CASE("NPC chat advances text, accepts a yes prompt, and completes client qu
     CHECK(sent_packets.size() == 3);
 }
 
+TEST_CASE("Short landscape NPC input retains its editor and footer across resize")
+{
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    test_support::NxFile npc("Npc.nx", nl::nx::npc);
+    test_support::NxFile strings("String.nx", nl::nx::string);
+    using namespace jrc;
+
+    Constants::set_viewport_metrics(568, 320, 1);
+    Constants::set_usable_ui(12, 0, 556, 320, true, false);
+    sent_packets.clear();
+    focused_editor = nullptr;
+    Dialog talk;
+    talk.show_input_prompt(2000, 0, "What should I call you?");
+    ++cursor_press;
+    REQUIRE(talk.send_cursor(true, talk.field_point()).handled);
+    REQUIRE(focused_editor != nullptr);
+    focused_editor->apply_browser_edit("Hero", 4);
+
+    Constants::set_usable_ui(12, 0, 556, 105, true, false);
+    talk.update_screen(Constants::viewwidth(), Constants::viewheight());
+    talk.update();
+    CHECK(Constants::usable_ui().contains(focused_editor->get_bounds().getrb()));
+    CHECK(Constants::usable_ui().contains(talk.button_bounds(3).getrb()));
+    CHECK(Constants::usable_ui().contains(talk.button_bounds(0).getrb()));
+    CHECK(talk.button_bounds(0).height() >= Constants::ui_pixels(44));
+    focused_editor->send_key(KeyType::ACTION, KeyAction::RETURN, true);
+    REQUIRE(sent_packets.size() == 1);
+    CHECK((sent_packets[0] == std::vector<int8_t>{60, 0, 2, 1, 4, 0, 'H', 'e', 'r', 'o'}));
+
+    talk.show_input_prompt(2000, 0, "A second prompt");
+    talk.send_key(0, true, true);
+    REQUIRE(sent_packets.size() == 2);
+    CHECK((sent_packets[1] == std::vector<int8_t>{60, 0, 2, -1, 0, 0}));
+    Constants::set_usable_ui(0, 0, 568, 320, false, false);
+    Constants::set_viewsize(800, 600);
+}
+
+TEST_CASE("NPC number input rejects invalid values and sends an accepted signed result")
+{
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    test_support::NxFile npc("Npc.nx", nl::nx::npc);
+    test_support::NxFile strings("String.nx", nl::nx::string);
+    using namespace jrc;
+
+    Constants::set_viewsize(800, 600);
+    sent_packets.clear();
+    focused_editor = nullptr;
+    Dialog talk;
+    talk.show_input_prompt(2000, 0, "Pick a number", UINpcTalk::NumberPrompt{0, -3, 4});
+    ++cursor_press;
+    REQUIRE(talk.send_cursor(true, talk.field_point()).handled);
+    REQUIRE(focused_editor != nullptr);
+    focused_editor->apply_browser_edit("5", 1);
+    focused_editor->send_key(KeyType::ACTION, KeyAction::RETURN, true);
+    CHECK(talk.is_active());
+    CHECK(sent_packets.empty());
+    CHECK(focused_editor->get_text() == "5");
+    focused_editor->apply_browser_edit("-2", 2);
+    focused_editor->send_key(KeyType::ACTION, KeyAction::RETURN, true);
+    REQUIRE(sent_packets.size() == 1);
+    CHECK((sent_packets[0] == std::vector<int8_t>{60, 0, 3, 1, -2, -1, -1, -1}));
+    CHECK_FALSE(talk.is_active());
+}
+
 TEST_CASE("NPC chat chooses the nearest active NPC and ignores an empty map")
 {
     test_support::NxFile ui("UI.nx", nl::nx::ui);
@@ -249,5 +326,43 @@ TEST_CASE("NPC chat chooses the nearest active NPC and ignores an empty map")
 
     npcs.clear();
     CHECK_FALSE(npcs.interact_nearest({0, 0}));
+    CHECK(sent_packets.size() == 2);
+}
+
+TEST_CASE("Touch talk rechecks the nearest eligible NPC within both axes")
+{
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    test_support::NxFile npc_file("Npc.nx", nl::nx::npc);
+    test_support::NxFile strings("String.nx", nl::nx::string);
+    sent_packets.clear();
+
+    jrc::MapNpcs npcs;
+    auto* objects = npcs.get_npcs();
+    const auto add = [objects](int32_t id, int32_t oid, jrc::Point<int16_t> position) {
+        objects->add(std::make_unique<jrc::Npc>(id, oid, false, 0, false, position));
+    };
+    add(2000, 10, {97, 0});
+    add(2000, 11, {0, -49});
+    add(1012115, 12, {5, 0});
+    CHECK_FALSE(npcs.has_nearby_npc({0, 0}));
+    CHECK_FALSE(npcs.interact_nearby({0, 0}));
+    CHECK(sent_packets.empty());
+
+    add(2000, 13, {96, 48});
+    add(2000, 14, {-15, -12});
+    CHECK(npcs.has_nearby_npc({0, 0}));
+    CHECK(sent_packets.empty());
+    CHECK(npcs.interact_nearby({0, 0}));
+    REQUIRE(sent_packets.size() == 1);
+    CHECK(sent_packets.back()[2] == 14);
+
+    npcs.remove(14);
+    CHECK(npcs.interact_nearby({0, 0}));
+    REQUIRE(sent_packets.size() == 2);
+    CHECK(sent_packets.back()[2] == 13);
+
+    CHECK(npcs.has_nearby_npc({0, 0}));
+    objects->remove(13);
+    CHECK_FALSE(npcs.interact_nearby({0, 0}));
     CHECK(sent_packets.size() == 2);
 }

@@ -25,6 +25,9 @@
 
 #include "nlnx/nx.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 namespace jrc
 {
     UIWorldMap::UIWorldMap()
@@ -41,7 +44,7 @@ namespace jrc
         nl::node background = world_map_search["backgrnd"];
         nl::node helper = nl::nx::map["MapHelper.img"]["worldMap"];
 
-        sprites.emplace_back(border);
+        border_texture = border;
 
         cur_pos = helper["curPos"];
         for (size_t i = 0; i < MAPSPOT_TYPE_MAX; ++i)
@@ -52,18 +55,20 @@ namespace jrc
         search_background = background;
         search_notice = world_map_search["notice"];
 
-        bg_dimensions = Texture(border).get_dimensions();
+        bg_dimensions = border_texture.get_dimensions();
         bg_search_dimensions = search_background.get_dimensions();
         background_dimensions = Point<int16_t>(bg_dimensions.x(), 0);
         base_position = Point<int16_t>(bg_dimensions.x() / 2, bg_dimensions.y() / 2 + 15);
 
-        Point<int16_t> close_pos(bg_dimensions.x() - 22, 4);
-        buttons[BT_CLOSE] = std::make_unique<MapleButton>(close, close_pos);
+        buttons[BT_CLOSE] = std::make_unique<MapleButton>(close);
         buttons[BT_SEARCH] = std::make_unique<MapleButton>(world_map["BtSearch"]);
         buttons[BT_AUTOFLY] = std::make_unique<MapleButton>(world_map["BtAutoFly_1"]);
         buttons[BT_NAVIREG] = std::make_unique<MapleButton>(world_map["BtNaviRegister"]);
-        buttons[BT_SEARCH_CLOSE] = std::make_unique<MapleButton>(close, close_pos + Point<int16_t>(bg_search_dimensions.x(), 0));
-        buttons[BT_ALLSEARCH] = std::make_unique<MapleButton>(world_map_search["BtAllsearch"], background_dimensions);
+        buttons[BT_SEARCH_CLOSE] = std::make_unique<MapleButton>(close);
+        buttons[BT_ALLSEARCH] = std::make_unique<MapleButton>(world_map_search["BtAllsearch"]);
+        buttons[BT_BACK] = std::make_unique<MapleButton>(world_map["BtBefore"]);
+        for (const auto& [id, button] : buttons)
+            button_art[id] = button->bounds({});
 
         Point<int16_t> search_pos = background_dimensions + Point<int16_t>(13, 25);
         search_text = Textfield(
@@ -73,23 +78,23 @@ namespace jrc
             Rectangle<int16_t>(search_pos, search_pos + search_text_dim),
             8
         );
+        search_text.set_browser_input(Textfield::BrowserInput::Text);
 
         set_search(true);
-        dragarea = Point<int16_t>(bg_dimensions.x(), 20);
     }
 
     void UIWorldMap::draw(float alpha) const
     {
-        UIElement::draw_sprites(alpha);
+        border_texture.draw(map_draw());
 
         if (search)
         {
-            search_background.draw(position + background_dimensions);
-            search_notice.draw(position + background_dimensions);
+            search_background.draw(map_draw(background_dimensions));
+            search_notice.draw(map_draw(background_dimensions));
             search_text.draw(position);
         }
 
-        base_img.draw(position + base_position);
+        base_img.draw(map_draw(base_position));
 
         for (const auto& entry : buttons)
         {
@@ -98,7 +103,7 @@ namespace jrc
                 auto image = link_images.find(entry.first);
                 if (image != link_images.end())
                 {
-                    image->second.draw(position + base_position);
+                    image->second.draw(map_draw(base_position));
                     break;
                 }
             }
@@ -106,13 +111,14 @@ namespace jrc
 
         if (show_path_img)
         {
-            path_img.draw(position + base_position);
+            path_img.draw(map_draw(base_position));
         }
 
         bool found = false;
         for (const auto& spot : map_spots)
         {
-            spot.second.marker.draw(position + base_position + spot.first);
+            const auto marker = map_draw(base_position + spot.first);
+            spot.second.marker.draw(marker);
 
             if (found)
             {
@@ -126,15 +132,58 @@ namespace jrc
                     found = true;
                     if (spot.second.type < MAPSPOT_TYPE_MAX)
                     {
-                        npc_pos[spot.second.type].draw(position + base_position + spot.first, alpha);
+                        npc_pos[spot.second.type].draw(marker, alpha);
                     }
-                    cur_pos.draw(position + base_position + spot.first, alpha);
+                    cur_pos.draw(marker, alpha);
                     break;
                 }
             }
         }
 
         UIElement::draw_buttons(alpha);
+    }
+
+    void UIWorldMap::update_screen(int16_t, int16_t)
+    {
+        const auto& usable = Constants::usable_ui();
+        const int16_t full_width = bg_dimensions.x() + (search ? bg_search_dimensions.x() : 0);
+        const bool keyboard_open = Constants::touch_first() && search_text.get_state() == Textfield::FOCUSED &&
+            usable.height() < 240;
+        const auto width_scale = usable.width() / static_cast<float>(std::max<int16_t>(1, full_width));
+        const auto height_scale = usable.height() / static_cast<float>(std::max<int16_t>(1, bg_dimensions.y()));
+        scale = std::min({1.0f, width_scale, keyboard_open ? scale : height_scale});
+        dimension = scaled({full_width, bg_dimensions.y()});
+        dragarea = Point<int16_t>(dimension.x(), std::min<int16_t>(20, scaled({0, 24}).y()));
+
+        const Point<int16_t> close_pos(bg_dimensions.x() - 22, 4);
+        const std::array<Point<int16_t>, BT_LINK0> anchors = {
+            close_pos, {}, {}, {}, background_dimensions, close_pos + Point<int16_t>(bg_search_dimensions.x(), 0), {}};
+        for (uint16_t id = 0; id < BT_LINK0; ++id)
+        {
+            const auto& art = button_art[id];
+            auto* button = static_cast<MapleButton*>(buttons[id].get());
+            button->set_position(scaled(anchors[id] + art.getlt()) - art.getlt());
+            button->set_size(scaled({art.width(), art.height()}));
+        }
+        buttons[BT_BACK]->set_active(Constants::touch_first() && !parent_map.empty());
+        for (const auto& [id, image] : link_images)
+        {
+            const auto start = base_position - image.get_origin();
+            const auto scaled_start = scaled(start);
+            auto& link = buttons[id];
+            if (!link) link = std::make_unique<AreaButton>(Point<int16_t>(), Point<int16_t>());
+            static_cast<AreaButton*>(link.get())->set_size(scaled(start + image.get_dimensions()) - scaled_start);
+            link->set_position(scaled_start);
+            link->set_active(true);
+            link->set_state(Button::NORMAL);
+        }
+        const auto search_start = background_dimensions + Point<int16_t>(13, 25);
+        const auto field_start = scaled(search_start);
+        auto field_end = scaled(search_start + search_text_dim);
+        if (Constants::touch_first()) field_end.set_y(std::max<int16_t>(field_end.y(), field_start.y() + 24));
+        search_text.set_bounds({field_start, field_end});
+        keep_on_screen();
+        search_text.update(position);
     }
 
     void UIWorldMap::update()
@@ -167,7 +216,7 @@ namespace jrc
 
         if (was_active && !active && search_text.get_state() == Textfield::FOCUSED)
         {
-            UI::get().focus_textfield(nullptr);
+            search_text.set_state(Textfield::NORMAL);
         }
 
         if (!active)
@@ -199,28 +248,28 @@ namespace jrc
         }
 
         show_path_img = false;
-
+        const MapSpot* nearest = nullptr;
+        int64_t nearest_distance = 0;
         for (const auto& path : map_spots)
         {
-            Point<int16_t> marker_lt = path.first + position + base_position - Point<int16_t>(10, 10);
-            Point<int16_t> marker_rb = marker_lt + path.second.marker.get_dimensions();
-            Rectangle<int16_t> bounds(marker_lt, marker_rb);
-
-            if (!clicked && bounds.contains(cursorpos))
-            {
-                path_img = path.second.path;
-                show_path_img = path_img.is_valid();
-
-                UI::get().show_map(
-                    Tooltip::WORLDMAP,
-                    path.second.title,
-                    path.second.description,
-                    path.second.map_ids.empty() ? 0 : path.second.map_ids.front(),
-                    path.second.bolded,
-                    false
-                );
-                break;
-            }
+            const auto center = position + scaled(path.first + base_position);
+            const auto marker_lt = center - scaled({10, 10});
+            const auto marker_rb = marker_lt + scaled(path.second.marker.get_dimensions());
+            const auto radius = Constants::ui_pixels(15);
+            const int64_t dx = cursorpos.x() - center.x(), dy = cursorpos.y() - center.y();
+            const int64_t distance = dx * dx + dy * dy;
+            const bool hit = Constants::touch_first() ? distance <= radius * radius :
+                Rectangle<int16_t>(marker_lt, marker_rb).contains(cursorpos);
+            if (!hit || (nearest && distance >= nearest_distance)) continue;
+            nearest = &path.second;
+            nearest_distance = distance;
+        }
+        if (nearest && (!clicked || Constants::touch_first()))
+        {
+            path_img = nearest->path;
+            show_path_img = path_img.is_valid();
+            UI::get().show_map(Tooltip::WORLDMAP, nearest->title, nearest->description,
+                nearest->map_ids.empty() ? 0 : nearest->map_ids.front(), nearest->bolded, false);
         }
 
         return UIWindow::send_window_cursor(clicked, cursorpos);
@@ -270,6 +319,9 @@ namespace jrc
         case BT_SEARCH_CLOSE:
             set_search(false);
             return Button::NORMAL;
+        case BT_BACK:
+            if (!parent_map.empty()) update_world(parent_map);
+            return Button::NORMAL;
         default:
             return Button::DISABLED;
         }
@@ -277,16 +329,11 @@ namespace jrc
 
     void UIWorldMap::set_search(bool enable)
     {
-        if (!enable && search_text.get_state() == Textfield::FOCUSED)
-        {
-            UI::get().focus_textfield(nullptr);
-        }
-
         search = enable;
         buttons[BT_SEARCH_CLOSE]->set_active(enable);
         buttons[BT_ALLSEARCH]->set_active(enable);
         search_text.set_state(enable ? Textfield::NORMAL : Textfield::DISABLED);
-        dimension = enable ? bg_dimensions + Point<int16_t>(bg_search_dimensions.x(), 0) : bg_dimensions;
+        update_screen(Constants::viewwidth(), Constants::viewheight());
     }
 
     void UIWorldMap::update_world(const std::string& map)
@@ -324,11 +371,6 @@ namespace jrc
 
             link_images[link_id] = link_image;
             link_maps[link_id] = link_info["linkMap"].get_string();
-            buttons[link_id] = std::make_unique<AreaButton>(
-                base_position - link_image.get_origin(),
-                link_image.get_dimensions()
-            );
-            buttons[link_id]->set_active(true);
             ++link_id;
         }
 
@@ -371,10 +413,16 @@ namespace jrc
                 }
             );
         }
+        update_screen(Constants::viewwidth(), Constants::viewheight());
     }
 
-    Point<int16_t> UIWorldMap::get_search_pos() const
+    Point<int16_t> UIWorldMap::scaled(Point<int16_t> point) const
     {
-        return position + background_dimensions + Point<int16_t>(13, 25);
+        return Point<int16_t>(std::lround(point.x() * scale), std::lround(point.y() * scale));
+    }
+
+    DrawArgument UIWorldMap::map_draw(Point<int16_t> point) const
+    {
+        return {position + scaled(point), scale, scale};
     }
 }

@@ -36,8 +36,13 @@ namespace jrc
 
     void Icon::draw(Point<int16_t> position) const
     {
+        draw_scaled(position, 1.0f);
+    }
+
+    void Icon::draw_scaled(Point<int16_t> position, float scale) const
+    {
         float opacity = dragged ? 0.5f : 1.0f;
-        texture.draw({ position, opacity });
+        texture.draw({position, scale, scale, opacity});
 
         if (showcount)
         {

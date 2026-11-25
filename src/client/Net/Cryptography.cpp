@@ -87,7 +87,7 @@ namespace jrc
             headermask |= static_cast<uint8_t>(bytes[i]) << (8 * i);
         }
 
-        return static_cast<int16_t>(
+        return static_cast<uint16_t>(
             (headermask >> 16) ^ (headermask & 0xFFFF)
         );
 #else

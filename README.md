@@ -190,6 +190,9 @@ or `../docker/frontend/scripts/docker_run_tests.sh` when the native toolchain is
 See [the testing guide](docs/testing.md) for filtering, sanitizers, reports, and
 adding cases. These tests require no Cosmic server.
 
+See [the responsive MapleStory UI plan](docs/mobile-ui/README.md) for the mobile
+requirements, implementation slices, and browser acceptance checks.
+
 ## 📂 Project Structure
 
 ```

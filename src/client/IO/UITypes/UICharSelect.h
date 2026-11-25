@@ -25,6 +25,8 @@
 #include "../../Graphics/Sprite.h"
 #include "../../Net/Login.h"
 
+#include <array>
+
 namespace jrc
 {
     // The character selection screen.
@@ -59,7 +61,7 @@ namespace jrc
             NONE,
             REGISTER,
             SELECT,
-            DELETE
+            DELETE_CHARACTER
         };
 
         void dispatch_pic_action(PicAction action, int32_t cid, const std::string& pic, bool auto_submit);
@@ -68,6 +70,7 @@ namespace jrc
         void send_deletion();
         void update_selection();
         void update_counts();
+        void clear_selection_appearance();
         std::string get_label_string(size_t label) const;
         Point<int16_t> get_label_pos(size_t label) const;
         Point<int16_t> get_char_pos(size_t id) const;
@@ -87,11 +90,16 @@ namespace jrc
         static constexpr uint8_t PAGESIZE = 8;
 
         Sprite emptyslot;
+        Texture info_panel;
+        std::array<Texture, 4> world_badge;
         Charset levelset;
         nl::node nametag;
 
         Point<int16_t> selworldpos;
         Point<int16_t> charinfopos;
+        Point<int16_t> roster_first;
+        Point<int16_t> roster_step;
+        Point<int16_t> background_position;
 
         std::vector<CharEntry> characters;
         std::vector<CharLook> charlooks;

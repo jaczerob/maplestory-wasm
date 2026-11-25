@@ -24,6 +24,7 @@
 #include "../../Graphics/Texture.h"
 
 #include <map>
+#include <array>
 #include <string>
 #include <vector>
 
@@ -40,6 +41,7 @@ namespace jrc
 
         void draw(float inter) const override;
         void update() override;
+        void update_screen(int16_t width, int16_t height) override;
         void toggle_active() override;
 
         bool remove_window_cursor(bool clicked, Point<int16_t> cursorpos) override;
@@ -65,7 +67,8 @@ namespace jrc
 
         void set_search(bool enable);
         void update_world(const std::string& parent_map);
-        Point<int16_t> get_search_pos() const;
+        Point<int16_t> scaled(Point<int16_t> point) const;
+        DrawArgument map_draw(Point<int16_t> point = {}) const;
 
         enum Buttons
         {
@@ -75,6 +78,7 @@ namespace jrc
             BT_NAVIREG,
             BT_ALLSEARCH,
             BT_SEARCH_CLOSE,
+            BT_BACK,
             BT_LINK0,
             BT_LINK1,
             BT_LINK2,
@@ -95,6 +99,7 @@ namespace jrc
 
         Texture search_background;
         Texture search_notice;
+        Texture border_texture;
         Texture base_img;
         Texture path_img;
 
@@ -105,6 +110,7 @@ namespace jrc
 
         std::map<uint16_t, Texture> link_images;
         std::map<uint16_t, std::string> link_maps;
+        std::array<Rectangle<int16_t>, BT_LINK0> button_art;
         std::vector<std::pair<Point<int16_t>, MapSpot>> map_spots;
 
         Point<int16_t> bg_dimensions;
@@ -112,5 +118,6 @@ namespace jrc
         Point<int16_t> background_dimensions;
         Point<int16_t> base_position;
         Point<int16_t> search_text_dim;
+        float scale = 1.0f;
     };
 }

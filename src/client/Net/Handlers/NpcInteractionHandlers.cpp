@@ -23,6 +23,7 @@
 #include "../../IO/UITypes/UIShop.h"
 #include "../../IO/UITypes/UIStorage.h"
 
+#include <optional>
 #include <vector>
 
 namespace jrc
@@ -178,11 +179,25 @@ namespace jrc
             has_navigation_flags = true;
         }
 
+        std::optional<UINpcTalk::NumberPrompt> number;
+        if (msgtype == 3)
+        {
+            if (recv.length() < 12) return;
+            number = UINpcTalk::NumberPrompt{recv.read_int(), recv.read_int(), recv.read_int()};
+            if (number->minimum > number->maximum) return;
+        }
+
         UI::get().emplace<UINpcTalk>();
         UI::get().enable();
 
         if (auto npctalk = UI::get().get_element<UINpcTalk>())
-            npctalk->change_text(npcid, msgtype, style, has_navigation_flags, speaker, text);
+        {
+            // Kitty sends text prompts as type 2 and number prompts as type 3.
+            if (msgtype == 2 || number)
+                npctalk->show_input_prompt(npcid, speaker, text, number);
+            else
+                npctalk->change_text(npcid, msgtype, style, has_navigation_flags, speaker, text);
+        }
     }
 
 

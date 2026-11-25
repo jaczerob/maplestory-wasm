@@ -50,6 +50,25 @@ TEST_CASE("Oversized tooltips retain a reachable top-left edge")
     CHECK((tooltip_position({310, 190}, {-5, 500, -2, 240}) == Point<int16_t>(5, 2)));
 }
 
+TEST_CASE("Tooltip placement flips at safe insets and the keyboard edge")
+{
+    Constants::set_viewport_metrics(568, 320, 1);
+    Constants::set_usable_ui(16, 12, 552, 165, true, false);
+    const auto viewport = Constants::usable_ui();
+    const Rectangle<int16_t> bounds(-5, 210, -2, 125);
+    const Point<int16_t> cursor{static_cast<int16_t>(viewport.r() - 4),
+        static_cast<int16_t>(viewport.b() - 4)};
+    const auto anchor = tooltip_position(cursor, bounds);
+    CHECK(viewport.contains(anchor + bounds.getlt()));
+    CHECK(viewport.contains(anchor + bounds.getrb()));
+    CHECK(anchor.x() < cursor.x());
+    CHECK(anchor.y() < cursor.y());
+
+    const Rectangle<int16_t> oversized(-5, 800, -2, 500);
+    CHECK(tooltip_position(cursor, oversized) + oversized.getlt() == viewport.getlt());
+    Constants::set_viewsize(800, 600);
+}
+
 TEST_CASE("Text, map, skill, and item tooltip textures stay in the viewport at every corner")
 {
     test_support::NxFile ui("UI.nx", nl::nx::ui);

@@ -44,6 +44,9 @@ namespace jrc
         void send_attack(const Attack& attack);
         // Remove all reactors.
         void clear();
+#ifdef JOURNEY_HEADLESS_BOT
+        const MapObjects& visible_reactors() const { return reactors; }
+#endif
 
     private:
         MapObjects reactors;

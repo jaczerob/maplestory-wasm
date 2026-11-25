@@ -27,7 +27,7 @@ namespace
     {
     public:
         Point<int16_t> location() const { return position; }
-        Rectangle<int16_t> button_bounds(uint16_t id) const { return buttons.at(id)->bounds(position); }
+        jrc::Rectangle<int16_t> button_bounds(uint16_t id) const { return buttons.at(id)->bounds(position); }
     };
 
     class WorldView : public UIWorldSelect
@@ -35,7 +35,7 @@ namespace
     public:
         using UIWorldSelect::UIWorldSelect;
         Point<int16_t> location() const { return position; }
-        Rectangle<int16_t> button_bounds(uint16_t id) const { return buttons.at(id)->bounds(position); }
+        jrc::Rectangle<int16_t> button_bounds(uint16_t id) const { return buttons.at(id)->bounds(position); }
         bool has_button(uint16_t id) const { return buttons.count(id) != 0; }
     };
 
@@ -179,4 +179,58 @@ TEST_CASE("Login dialogs recenter on resize and keep a dragged location")
     CHECK(wait.location() == Point<int16_t>(359, 278));
     CHECK(softkey.location() == Point<int16_t>(430, 210));
     Constants::set_viewsize(800, 600);
+}
+
+TEST_CASE("Landscape login keeps fields and submit above the keyboard")
+{
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    test_support::NxFile map("Map.nx", nl::nx::map);
+    using namespace jrc;
+
+    Constants::set_viewport_metrics(568, 320, 1);
+    Constants::set_usable_ui(0, 0, 568, 100, true, false);
+    LoginView login;
+    login.update();
+    const auto account = login.location() + Point<int16_t>(320, 255);
+    const auto password = login.location() + Point<int16_t>(320, 281);
+    const auto submit = login.button_bounds(0);
+    const auto area = Constants::usable_ui();
+    CHECK(area.contains(account));
+    CHECK(area.contains(password));
+    CHECK(area.contains(submit.getlt()));
+    CHECK(area.contains(submit.getrb()));
+    CHECK(login.send_cursor(true, account).handled);
+    CHECK(login.send_cursor(true, password).handled);
+    CHECK_FALSE(login.send_cursor(true, {0, 0}).handled);
+
+    Constants::set_usable_ui(0, 0, 568, 320, false, false);
+    Constants::set_viewsize(800, 600);
+}
+
+TEST_CASE("Compact channel rows keep separate tap targets")
+{
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    test_support::NxFile map("Map.nx", nl::nx::map);
+    using namespace jrc;
+
+    Constants::set_viewport_metrics(568, 320, 1);
+    Constants::set_usable_ui(12, 0, 556, 320, true, false);
+    World world{};
+    world.channelcount = 10;
+    WorldView selection({world}, 1);
+    const auto first = selection.button_bounds(17);
+    const auto sixth = selection.button_bounds(22);
+    CHECK(Constants::usable_ui().contains(selection.button_bounds(1).getlt()));
+    CHECK(Constants::usable_ui().contains(selection.button_bounds(0).getrb()));
+    CHECK(first.height() >= Constants::ui_pixels(44));
+    CHECK(sixth.t() > first.b());
+    CHECK_FALSE(selection.send_cursor(false, {first.l(), static_cast<int16_t>(first.b() + 1)}).handled);
+    CHECK(selection.send_cursor(true, sixth.getlt()).handled);
+    CHECK(selection.get_channel_id() == 5);
+
+    Constants::set_usable_ui(0, 0, 568, 320, false, false);
+    Constants::set_viewsize(800, 600);
+    selection.update_screen(800, 600);
+    CHECK(selection.get_channel_id() == 5);
+    CHECK(selection.button_bounds(17).height() < first.height());
 }

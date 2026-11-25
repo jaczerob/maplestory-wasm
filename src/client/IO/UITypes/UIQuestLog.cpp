@@ -51,8 +51,7 @@ namespace jrc
         {
             notices[i] = quest["notice" + std::to_string(i)];
             tab_labels[i] = quest["Tab"]["enabled"][std::to_string(i)];
-            buttons[BT_TAB0 + i] = std::make_unique<AreaButton>(
-                Point<int16_t>(5 + 65 * i, 22), Point<int16_t>(64, 21));
+            buttons[BT_TAB0 + i] = std::make_unique<AreaButton>(Point<int16_t>(5 + 65 * i, 22), Point<int16_t>());
         }
         for (size_t i = 0; i < 2; ++i)
         {
@@ -66,9 +65,7 @@ namespace jrc
         buttons[BT_FORFEIT] = std::make_unique<MapleButton>(quest["BtGiveup"], WIDTH + 243, 373);
         buttons[BT_HELPER] = std::make_unique<MapleButton>(quest["BtAlert"], WIDTH + 151, 373);
         for (int16_t i = 0; i < ROWS; ++i)
-            buttons[BT_ROW0 + i] = std::make_unique<AreaButton>(
-                Point<int16_t>(8, LIST_TOP + i * ROW_HEIGHT), Point<int16_t>(210, ROW_HEIGHT));
-
+            buttons[BT_ROW0 + i] = std::make_unique<AreaButton>(Point<int16_t>(), Point<int16_t>());
         list_slider = {0, {48, 349}, 227, ROWS, 0, [this](bool up) {
             offset += up ? -1 : 1;
             update_rows();
@@ -77,53 +74,68 @@ namespace jrc
             detail_offset += up ? -1 : 1;
         }};
         count_label = {Text::A11M, Text::LEFT, Text::DARKGREY};
+        update_screen(Constants::viewwidth(), Constants::viewheight());
         change_tab(TAB_IN_PROGRESS);
-        clamp_position();
     }
 
     void UIQuestLog::draw(float inter) const
     {
-        list_background.draw(position);
-        for (uint16_t i = 0; i < NUM_TABS; ++i)
+        const auto draw_frame = [&](const Texture& frame, Point<int16_t> anchor) {
+            if (panel_height == HEIGHT)
+            {
+                frame.draw(anchor);
+                return;
+            }
+            const int16_t footer = anchor.y() + panel_height - 35;
+            frame.draw_clipped(anchor, {anchor.y(), footer});
+            frame.draw_clipped(anchor + Point<int16_t>(0, panel_height - HEIGHT),
+                {footer, static_cast<int16_t>(anchor.y() + panel_height)});
+        };
+        if (shows_list())
         {
-            const size_t state = i == tab ? 1 : 0;
-            Point<int16_t> pos = position + Point<int16_t>(5 + 65 * i, 22);
-            tab_left[state].draw(pos);
-            tab_fill[state].draw({pos + Point<int16_t>(tab_left[state].width(), 0),
-                Point<int16_t>(64 - tab_left[state].width() - tab_right[state].width(), tab_fill[state].height())});
-            tab_right[state].draw(pos + Point<int16_t>(64 - tab_right[state].width(), 0));
-            tab_labels[i].draw(pos + Point<int16_t>((64 - tab_labels[i].width()) / 2, 4));
-        }
-        if (entries.empty())
-            notices[tab].draw(position + Point<int16_t>((WIDTH - notices[tab].width()) / 2, 180));
+            draw_frame(list_background, position);
+            for (uint16_t i = 0; i < NUM_TABS; ++i)
+            {
+                const size_t state = i == tab ? 1 : 0;
+                Point<int16_t> pos = position + Point<int16_t>(5 + 65 * i, 22);
+                tab_left[state].draw(pos);
+                tab_fill[state].draw({pos + Point<int16_t>(tab_left[state].width(), 0),
+                    Point<int16_t>(64 - tab_left[state].width() - tab_right[state].width(), tab_fill[state].height())});
+                tab_right[state].draw(pos + Point<int16_t>(64 - tab_right[state].width(), 0));
+                tab_labels[i].draw(pos + Point<int16_t>((64 - tab_labels[i].width()) / 2, 4));
+            }
+            if (entries.empty())
+                notices[tab].draw(position + Point<int16_t>((WIDTH - notices[tab].width()) / 2, panel_height / 2 - 18));
 
-        for (int16_t i = 0; i < ROWS && offset + i < static_cast<int16_t>(rows.size()); ++i)
-        {
-            const auto& row = rows[offset + i];
-            Point<int16_t> pos = position + Point<int16_t>(8, LIST_TOP + i * ROW_HEIGHT);
-            if (row.qid < 0)
+            for (int16_t i = 0; i < visible_rows && offset + i < static_cast<int16_t>(rows.size()); ++i)
             {
-                fill(pos, 210, 19, 0.60f, 0.73f, 0.79f);
-                fill(pos + Point<int16_t>(3, 4), 11, 11, 0.22f, 0.52f, 0.67f);
-                fill(pos + Point<int16_t>(5, 9), 7, 1, 1, 1, 1);
-                if (collapsed.count(row.category))
-                    fill(pos + Point<int16_t>(8, 6), 1, 7, 1, 1, 1);
+                const auto& row = rows[offset + i];
+                Point<int16_t> pos = position + Point<int16_t>(8, list_top + i * row_height);
+                const int16_t inset = (row_height - ROW_HEIGHT) / 2;
+                if (row.qid < 0)
+                {
+                    fill(pos, 210, row_height - 2, 0.60f, 0.73f, 0.79f);
+                    fill(pos + Point<int16_t>(3, 4 + inset), 11, 11, 0.22f, 0.52f, 0.67f);
+                    fill(pos + Point<int16_t>(5, 9 + inset), 7, 1, 1, 1, 1);
+                    if (collapsed.count(row.category))
+                        fill(pos + Point<int16_t>(8, 6 + inset), 1, 7, 1, 1, 1);
+                }
+                else
+                {
+                    if (row.qid == selected)
+                        fill(pos + Point<int16_t>(16, 0), 194, row_height - 2, 0.20f, 0.40f, 0.60f);
+                    row.icon.draw(pos + Point<int16_t>(2, 3 + inset));
+                }
+                row.label.draw(pos + Point<int16_t>(18, 1 + inset));
             }
-            else
-            {
-                if (row.qid == selected)
-                    fill(pos + Point<int16_t>(16, 0), 194, 19, 0.20f, 0.40f, 0.60f);
-                row.icon.draw(pos + Point<int16_t>(2, 3));
-            }
-            row.label.draw(pos + Point<int16_t>(18, 1));
+            list_slider.draw(position);
+            count_label.draw(position + Point<int16_t>(10, panel_height - 23));
         }
-        list_slider.draw(position);
-        count_label.draw(position + Point<int16_t>(10, 373));
 
         if (selected >= 0)
         {
-            Point<int16_t> detail = position + Point<int16_t>(WIDTH, 0);
-            detail_background.draw(detail);
+            Point<int16_t> detail = position + Point<int16_t>(detail_x(), 0);
+            draw_frame(detail_background, detail);
             detail_name.draw_clipped(detail + Point<int16_t>(28, 34), {static_cast<int16_t>(detail.y() + 31), static_cast<int16_t>(detail.y() + 83)});
             detail_level.draw(detail + Point<int16_t>(28, 87));
             npc_label.draw(detail + Point<int16_t>(238, 103));
@@ -134,8 +146,8 @@ namespace jrc
                     static_cast<int16_t>(100 - npc.height() * scale)), scale, scale});
             }
             detail_body.draw_clipped(detail + Point<int16_t>(18, DETAIL_TOP - detail_offset * SCROLL_STEP),
-                {static_cast<int16_t>(position.y() + DETAIL_TOP), static_cast<int16_t>(position.y() + DETAIL_BOTTOM)});
-            detail_slider.draw(position);
+                {static_cast<int16_t>(position.y() + DETAIL_TOP), static_cast<int16_t>(position.y() + panel_height - (HEIGHT - DETAIL_BOTTOM))});
+            detail_slider.draw(detail - Point<int16_t>(WIDTH, 0));
         }
         draw_buttons(inter);
     }
@@ -157,10 +169,11 @@ namespace jrc
     UIElement::CursorResult UIQuestLog::send_window_cursor(bool clicked, Point<int16_t> cursorpos)
     {
         Point<int16_t> relative = cursorpos - position;
-        over_detail = relative.x() >= WIDTH;
+        over_detail = selected >= 0 && relative.x() >= detail_x();
         Slider& slider = over_detail && selected >= 0 ? detail_slider : list_slider;
+        if (over_detail) relative.shift_x(WIDTH - detail_x());
         if (Cursor::State state = slider.send_cursor(relative, clicked))
-            return {state, true};
+            return {Constants::touch_first() && state == Cursor::CANCLICK ? Cursor::CANGRAB : state, true};
         return UIWindow::send_window_cursor(clicked, cursorpos);
     }
 
@@ -174,13 +187,25 @@ namespace jrc
 
     void UIQuestLog::update_screen(int16_t, int16_t)
     {
-        clamp_position();
-    }
-
-    void UIQuestLog::clamp_position()
-    {
-        position.set_x(std::clamp<int16_t>(position.x(), 0, std::max<int16_t>(0, Constants::viewwidth() - dimension.x())));
-        position.set_y(std::clamp<int16_t>(position.y(), 0, std::max<int16_t>(0, Constants::viewheight() - HEIGHT - 30)));
+        const auto& usable = Constants::usable_ui();
+        const bool touch = Constants::touch_first();
+        panel_height = std::clamp<int>(usable.height(), 176, HEIGHT);
+        single_pane = usable.width() < WIDTH + DETAIL_WIDTH;
+        list_top = touch ? 56 : LIST_TOP;
+        row_height = touch ? std::max<int16_t>(ROW_HEIGHT, Constants::ui_pixels(38)) : ROW_HEIGHT;
+        visible_rows = std::clamp<int>((panel_height - 35 - list_top) / row_height, 1, ROWS);
+        for (int16_t i = 0; i < ROWS; ++i)
+        {
+            auto* button = static_cast<AreaButton*>(buttons[BT_ROW0 + i].get());
+            button->set_position(Point<int16_t>(8, list_top + i * row_height));
+            button->set_size(Point<int16_t>(210, touch ? row_height - 1 : ROW_HEIGHT));
+        }
+        for (uint16_t i = 0; i < NUM_TABS; ++i)
+            static_cast<AreaButton*>(buttons[BT_TAB0 + i].get())->set_size({64, static_cast<int16_t>(touch ? 32 : 21)});
+        list_slider.setvertical({list_top, static_cast<int16_t>(panel_height - 47)});
+        detail_slider.setvertical({DETAIL_TOP, static_cast<int16_t>(panel_height - 47)});
+        update_rows();
+        update_detail_scroll();
     }
 
     UIElement::Type UIQuestLog::get_type() const { return TYPE; }
@@ -209,7 +234,6 @@ namespace jrc
         build_detail();
         update_rows();
         makeactive();
-        clamp_position();
     }
 
     Button::State UIQuestLog::button_pressed(uint16_t id)
@@ -326,7 +350,6 @@ namespace jrc
         }
         build_rows();
         update_rows();
-        clamp_position();
     }
 
     void UIQuestLog::build_detail()
@@ -381,7 +404,13 @@ namespace jrc
         else if (tab == TAB_AVAILABLE && !npcname.empty())
             body += "\\n\\nTalk to #b" + npcname + "#k to begin this quest.";
         detail_body = {Text::A12M, Text::LEFT, Text::DARKGREY, body, 263};
-        int16_t steps = std::max(0, (detail_body.height() - (DETAIL_BOTTOM - DETAIL_TOP) + SCROLL_STEP - 1) / SCROLL_STEP);
+        update_detail_scroll();
+    }
+
+    void UIQuestLog::update_detail_scroll()
+    {
+        const int visible = panel_height - (HEIGHT - DETAIL_BOTTOM) - DETAIL_TOP;
+        int16_t steps = std::max(0, (detail_body.height() - visible + SCROLL_STEP - 1) / SCROLL_STEP);
         detail_offset = std::min(detail_offset, steps);
         detail_slider.setrows(detail_offset, 1, steps + 1);
         detail_slider.setenabled(steps > 0);
@@ -390,15 +419,22 @@ namespace jrc
     void UIQuestLog::update_rows()
     {
         int16_t count = static_cast<int16_t>(rows.size());
-        offset = std::clamp<int16_t>(offset, 0, std::max<int16_t>(0, count - ROWS));
-        list_slider.setrows(offset, ROWS, count);
-        list_slider.setenabled(count > ROWS);
-        for (int16_t i = 0; i < ROWS; ++i) buttons[BT_ROW0 + i]->set_active(offset + i < count);
+        offset = std::clamp<int16_t>(offset, 0, std::max<int16_t>(0, count - visible_rows));
+        list_slider.setrows(offset, visible_rows, count);
+        list_slider.setenabled(shows_list() && count > visible_rows);
+        for (int16_t i = 0; i < ROWS; ++i)
+            buttons[BT_ROW0 + i]->set_active(shows_list() && i < visible_rows && offset + i < count);
+        for (uint16_t i = 0; i < NUM_TABS; ++i) buttons[BT_TAB0 + i]->set_active(shows_list());
+        buttons[BT_CLOSE]->set_active(shows_list());
         bool in_progress = selected >= 0 && tab == TAB_IN_PROGRESS;
         buttons[BT_FORFEIT]->set_active(in_progress);
         buttons[BT_HELPER]->set_active(in_progress);
         buttons[BT_DETAIL_CLOSE]->set_active(selected >= 0);
-        dimension = {static_cast<int16_t>(WIDTH + (selected >= 0 ? DETAIL_WIDTH : 0)), HEIGHT};
+        buttons[BT_FORFEIT]->set_position(Point<int16_t>(detail_x() + 243, panel_height - 23));
+        buttons[BT_HELPER]->set_position(Point<int16_t>(detail_x() + 151, panel_height - 23));
+        buttons[BT_DETAIL_CLOSE]->set_position(Point<int16_t>(detail_x() + DETAIL_WIDTH - 18, 6));
+        dimension = {static_cast<int16_t>((shows_list() ? WIDTH : 0) + (selected >= 0 ? DETAIL_WIDTH : 0)), panel_height};
         dragarea = {dimension.x(), 20};
+        keep_on_screen();
     }
 }

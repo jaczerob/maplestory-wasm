@@ -41,6 +41,11 @@ namespace jrc
     MapleButton::MapleButton(nl::node src, Point<int16_t> pos, Point<int16_t> target_size)
         : MapleButton(src, pos)
     {
+        set_size(target_size);
+    }
+
+    void MapleButton::set_size(Point<int16_t> target_size)
+    {
         size = {std::max<int16_t>(0, target_size.x()), std::max<int16_t>(0, target_size.y())};
     }
 

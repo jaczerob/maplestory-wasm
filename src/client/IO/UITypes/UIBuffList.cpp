@@ -18,6 +18,7 @@
 #include "UIBuffList.h"
 
 #include "../UI.h"
+#include "../Components/UIHudLayout.h"
 #include "UIMiniMap.h"
 #include "UIQuestTracker.h"
 #include "UIStatusBar.h"
@@ -87,30 +88,40 @@ namespace jrc
     void UIBuffList::draw(float alpha) const
     {
         std::vector<Rectangle<int16_t>> reserved;
-        if (hud_style() == HudStyle::MODERN)
+        if (Constants::touch_first())
+        {
+            const auto layout = TouchHudLayout::current();
+            reserved = {layout.player, layout.quest, layout.map, layout.menu, layout.notifications,
+                layout.movement, layout.chat, layout.attack, layout.jump, layout.talk, layout.loot,
+                layout.potion, layout.page, layout.exp};
+            reserved.insert(reserved.end(), layout.quickslots.begin(), layout.quickslots.end());
+        }
+        else if (hud_style() == HudStyle::MODERN)
             if (auto status = UI::get().get_element<UIStatusbar>()) reserved.push_back(status->player_panel_bounds());
         if (auto tracker = UI::get().get_element<UIQuestTracker>(); tracker && tracker->is_active())
             reserved.push_back(tracker->get_bounds());
         if (auto minimap = UI::get().get_element<UIMiniMap>(); minimap && minimap->is_active())
             reserved.push_back(minimap->get_bounds());
 
-        int32_t width = Constants::viewwidth();
-        int32_t height = Constants::viewheight();
-        int32_t columns = std::max(1, (width - 50) / 36 + 1);
-        int32_t rows = std::max(1, (height - 72) / 36 + 1);
+        const auto usable = Constants::usable_ui();
+        const auto right = usable.r() - 50;
+        const auto top = usable.t() + 40;
+        const int32_t columns = std::max(0, (usable.width() - 50) / 36 + 1);
+        const int32_t rows = std::max(0, (usable.b() - top - 32) / 36 + 1);
         size_t slot = 0;
         for (auto& icon : icons)
         {
             while (slot < static_cast<size_t>(columns * rows))
             {
-                int32_t x = width - 50 - static_cast<int32_t>(slot % columns) * 36;
-                int32_t y = 40 + static_cast<int32_t>(slot / columns) * 36;
+                int32_t x = right - static_cast<int32_t>(slot % columns) * 36;
+                int32_t y = top + static_cast<int32_t>(slot / columns) * 36;
                 ++slot;
                 Rectangle<int16_t> bounds(
                     static_cast<int16_t>(x), static_cast<int16_t>(x + 32),
                     static_cast<int16_t>(y), static_cast<int16_t>(y + 32));
-                if (std::none_of(reserved.begin(), reserved.end(), [&bounds](const auto& area) {
-                    return bounds.overlaps(area);
+                if (usable.contains(bounds.getlt()) && usable.contains(bounds.getrb()) &&
+                    std::none_of(reserved.begin(), reserved.end(), [&bounds](const auto& area) {
+                        return !area.empty() && bounds.overlaps(area);
                 }))
                 {
                     icon.second.draw(bounds.getlt(), alpha);
@@ -136,11 +147,12 @@ namespace jrc
         }
     }
 
-    void UIBuffList::update_screen(int16_t new_width, int16_t)
+    void UIBuffList::update_screen(int16_t, int16_t)
     {
+        const auto usable = Constants::usable_ui();
         position = {
-            static_cast<int16_t>(new_width - 50),
-            40
+            static_cast<int16_t>(std::max<int>(usable.l(), usable.r() - 50)),
+            static_cast<int16_t>(usable.t() + 40)
         };
         dimension = { 32, 32 };
     }
@@ -148,6 +160,11 @@ namespace jrc
     UIElement::CursorResult UIBuffList::send_cursor(bool pressed, Point<int16_t> cursorposition)
     {
         return UIElement::send_cursor(pressed, cursorposition);
+    }
+
+    bool UIBuffList::is_in_range(Point<int16_t> cursorposition) const
+    {
+        return !Constants::touch_first() && UIElement::is_in_range(cursorposition);
     }
 
     void UIBuffList::add_buff(int32_t buffid, int32_t duration)

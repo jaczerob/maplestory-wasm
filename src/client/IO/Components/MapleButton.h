@@ -30,6 +30,7 @@ namespace jrc
         MapleButton(nl::node src, Point<int16_t> position, Point<int16_t> size);
         MapleButton(nl::node src, int16_t x, int16_t y);
         MapleButton(nl::node src);
+        void set_size(Point<int16_t> size);
 
         void draw(Point<int16_t> position) const;
         Rectangle<int16_t> bounds(Point<int16_t> parentpos) const;

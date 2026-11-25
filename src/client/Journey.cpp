@@ -24,14 +24,13 @@
 #include "Timer.h"
 
 #include "Audio/Audio.h"
-#include "Character/Char.h"
-#include "Gameplay/Combat/DamageNumber.h"
 #include "Gameplay/Stage.h"
 #include "Gameplay/CashShop.h"
 #include "Graphics/GraphicsGL.h"
 #include "IO/UI.h"
 #include "IO/Window.h"
 #include "Net/Session.h"
+#include "Runtime/ClientRuntime.h"
 #include "Util/NxFiles.h"
 
 #include <iostream>
@@ -78,39 +77,7 @@ namespace jrc
             return error;
         }
 
-        if (Error error = Window::get().init())
-        {
-            return error;
-        }
-
-        if (Error error = Sound::init())
-        {
-            return error;
-        }
-
-        if (Error error = Music::init())
-        {
-            return error;
-        }
-
-        Char::init();
-        DamageNumber::init();
-        MapPortals::init();
-        Stage::get().init();
-        UI::get().init();
-
-        return Error::NONE;
-    }
-
-    void update()
-    {
-        Window::get().check_events();
-        Window::get().update();
-        CashShop::get().update();
-        if (!CashShop::get().active())
-            Stage::get().update();
-        UI::get().update();
-        Session::get().read();
+        return init_game();
     }
 
     void draw(float alpha)
@@ -167,7 +134,7 @@ namespace jrc
         int64_t elapsed = std::min<int64_t>(Timer::get().stop(), 100000);
 
         for (accumulator += elapsed; accumulator >= timestep; accumulator -= timestep)
-            update();
+            update_game();
 
         float alpha = static_cast<float>(accumulator) / timestep;
         draw(alpha);
@@ -210,7 +177,7 @@ namespace jrc
             // Update game with constant timestep as many times as possible.
             for (accumulator += elapsed; accumulator >= timestep; accumulator -= timestep)
             {
-                update();
+                update_game();
             }
 
             // Draw the game. Interpolate to account for remaining time.

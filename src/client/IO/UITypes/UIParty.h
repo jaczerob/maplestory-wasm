@@ -25,6 +25,7 @@ namespace jrc
 
 		void draw(float alpha) const override;
 		void update() override;
+		void update_screen(int16_t width, int16_t height) override;
 
 		CursorResult send_window_cursor(bool clicked, Point<int16_t> cursorpos) override;
 		void send_key(int32_t keycode, bool pressed, bool escape) override;
@@ -69,6 +70,8 @@ namespace jrc
 		std::map<uint16_t, Text> button_labels;
 
 		Textfield invite_field;
+		int16_t invite_y = 160;
+		bool invite_only = false;
 
 		int32_t party_id;
 		int32_t party_leader_id;

@@ -16,6 +16,7 @@
 #include "nlnx/nx.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace jrc
 {
@@ -105,35 +106,33 @@ namespace jrc
         nl::node button_src = nl::nx::ui["UIWindow2.img"]["KeyConfig"];
         icon = src["icon"];
 
-        Texture bg1 = Texture(src["backgrnd"]);
-        Texture bg2 = Texture(src["backgrnd2"]);
-        Texture bg3 = Texture(src["backgrnd3"]);
-        sprites.emplace_back(src["backgrnd"],  DrawArgument(bg1.get_origin()));
-        sprites.emplace_back(src["backgrnd2"], DrawArgument(bg2.get_origin()));
-        sprites.emplace_back(src["backgrnd3"], DrawArgument(bg3.get_origin()));
+        keyboard_art = {Texture(src["backgrnd"]), Texture(src["backgrnd2"]), Texture(src["backgrnd3"])};
+        for (auto& layer : keyboard_art) layer.shift(layer.get_origin());
+        native_size = keyboard_art[0].get_dimensions();
 
         nl::node close = nl::nx::ui["Basic.img"]["BtClose"];
 
-        Point<int16_t> bgdim = Texture(src["backgrnd"]).get_dimensions();
-        buttons[CLOSE] = std::make_unique<MapleButton>(close, Point<int16_t>(bgdim.x() - 12, 9));
+        buttons[CLOSE] = std::make_unique<MapleButton>(close);
         buttons[CANCEL] = std::make_unique<MapleButton>(button_src["BtCancel"]);
         buttons[DEFAULT] = std::make_unique<MapleButton>(button_src["BtDefault"]);
         buttons[DELETE] = std::make_unique<MapleButton>(button_src["BtDelete"]);
         buttons[KEYSETTING] = std::make_unique<MapleButton>(button_src["BtQuickSlot"]);
         buttons[OK] = std::make_unique<MapleButton>(button_src["BtOK"]);
 
-        dimension = bgdim;
-        dragarea = { bgdim.x(), 20 };
+        for (const auto& [id, button] : buttons)
+            button_art[id] = button->bounds({});
 
         load_key_bounds();
         load_action_icons();
         load_unbound_action_positions();
         reset_from_keyboard();
+        update_screen(Constants::viewwidth(), Constants::viewheight());
     }
 
     void UIKeyConfig::draw(float alpha) const
     {
-        UIElement::draw(alpha);
+        for (const auto& layer : keyboard_art) layer.draw({position, scale, scale});
+        draw_buttons(alpha);
 
         for (const auto& kv : staged_mappings)
         {
@@ -146,7 +145,7 @@ namespace jrc
             Icon* mapped = icon_for_mapping(kv.second);
             if (mapped)
             {
-                mapped->draw(position + key_icon_position(key_slot));
+                mapped->draw_scaled(position + scaled(key_icon_position(key_slot)), scale);
             }
         }
 
@@ -160,9 +159,36 @@ namespace jrc
             auto pit = unbound_action_pos.find(kv.first);
             if (pit != unbound_action_pos.end())
             {
-                kv.second->draw(position + pit->second);
+                kv.second->draw_scaled(position + scaled(pit->second), scale);
             }
         }
+    }
+
+    void UIKeyConfig::update_screen(int16_t, int16_t)
+    {
+        const auto& usable = Constants::usable_ui();
+        scale = std::min({1.0f, usable.width() / static_cast<float>(std::max<int16_t>(1, native_size.x())),
+            usable.height() / static_cast<float>(std::max<int16_t>(1, native_size.y()))});
+        dimension = scaled(native_size);
+        dragarea = {dimension.x(), std::min<int16_t>(20, scaled({0, 24}).y())};
+        for (const auto& [id, button] : buttons)
+        {
+            const auto& art = button_art[id];
+            auto anchor = art.getlt();
+            if (id == CLOSE) anchor += Point<int16_t>(native_size.x() - 12, 9);
+            auto size = scaled({art.width(), art.height()});
+            if (Constants::touch_first() && id != CLOSE)
+            {
+                if (id == OK) anchor.shift_x(-24);
+                if (id == CANCEL) anchor.shift_x(-6);
+                if (id == OK || id == CANCEL) size.set_x(scaled({56, 0}).x());
+                size.set_y(scaled({0, 24}).y());
+            }
+            auto* maple = static_cast<MapleButton*>(button.get());
+            maple->set_position(scaled(anchor) - art.getlt());
+            maple->set_size(size);
+        }
+        keep_on_screen();
     }
 
     UIElement::CursorResult UIKeyConfig::send_window_cursor(bool clicked, Point<int16_t> cursorpos)
@@ -176,7 +202,7 @@ namespace jrc
             {
                 if (clicked)
                 {
-                    it->second->start_drag(cursorpos - position - pit->second);
+                    it->second->start_drag(cursorpos - position - scaled(pit->second));
                     UI::get().drag_icon(it->second.get());
                     return { Cursor::GRABBING, true };
                 }
@@ -194,7 +220,7 @@ namespace jrc
             {
                 if (clicked)
                 {
-                    mapped->start_drag(cursorpos - position - key_icon_position(key_slot));
+                    mapped->start_drag(cursorpos - position - scaled(key_icon_position(key_slot)));
                     UI::get().drag_icon(mapped);
                     return { Cursor::GRABBING, true };
                 }
@@ -583,9 +609,7 @@ namespace jrc
 
     void UIKeyConfig::rebuild_dynamic_icons()
     {
-        skill_icons.clear();
-        item_icons.clear();
-
+        // A drop can change bindings while the dispatcher still owns the dragged icon.
         for (const auto& kv : staged_mappings)
         {
             const Keyboard::Mapping& mapping = kv.second;
@@ -751,6 +775,20 @@ namespace jrc
         };
     }
 
+    Point<int16_t> UIKeyConfig::scaled(Point<int16_t> point) const
+    {
+        return Point<int16_t>(std::lround(point.x() * scale), std::lround(point.y() * scale));
+    }
+
+    Point<int16_t> UIKeyConfig::authored_position(Point<int16_t> cursorpos) const
+    {
+        const auto local = cursorpos - position;
+        const auto restore = [this](int16_t coordinate) {
+            return static_cast<int16_t>(std::clamp(std::lround(coordinate / scale), -32768l, 32767l));
+        };
+        return {restore(local.x()), restore(local.y())};
+    }
+
     Keyboard::Mapping UIKeyConfig::staged_mapping(int32_t keycode) const
     {
         auto it = staged_mappings.find(keycode);
@@ -764,11 +802,10 @@ namespace jrc
 
     KeyConfig::Key UIKeyConfig::key_by_position(Point<int16_t> cursorpos) const
     {
+        const auto point = authored_position(cursorpos);
         for (const auto& kv : key_bounds)
         {
-            Rectangle<int16_t> rect = kv.second;
-            rect.shift(position);
-            if (rect.contains(cursorpos))
+            if (kv.second.contains(point))
             {
                 return kv.first;
             }
@@ -779,6 +816,7 @@ namespace jrc
 
     int32_t UIKeyConfig::unbound_action_by_position(Point<int16_t> cursorpos) const
     {
+        const auto point = authored_position(cursorpos);
         for (const auto& kv : unbound_action_pos)
         {
             if (bound_actions.count(kv.first) > 0)
@@ -786,8 +824,8 @@ namespace jrc
                 continue;
             }
 
-            Rectangle<int16_t> rect(position + kv.second, position + kv.second + Point<int16_t>(32, 32));
-            if (rect.contains(cursorpos))
+            Rectangle<int16_t> rect(kv.second, kv.second + Point<int16_t>(32, 32));
+            if (rect.contains(point))
             {
                 return kv.first;
             }

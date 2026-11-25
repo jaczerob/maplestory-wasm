@@ -54,6 +54,13 @@ namespace jrc
     };
 
 
+    class UIRotationNotice : public UINotice
+    {
+    public:
+        UIRotationNotice();
+        void draw(float alpha) const override;
+    };
+
     class UIYesNo : public UINotice
     {
     public:

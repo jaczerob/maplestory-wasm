@@ -37,6 +37,9 @@ namespace jrc
         Rectangle<int16_t> get_bounds() const;
         void hit(int8_t newstate, Point<int16_t> position);
         void destroy(int8_t state, Point<int16_t> position);
+#ifdef JOURNEY_HEADLESS_BOT
+        int8_t bot_state() const { return state; }
+#endif
 
     private:
         int32_t oid;

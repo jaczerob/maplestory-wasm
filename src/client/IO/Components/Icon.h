@@ -51,6 +51,7 @@ namespace jrc
         Icon();
 
         void draw(Point<int16_t> position) const;
+        void draw_scaled(Point<int16_t> position, float scale) const;
         void dragdraw(Point<int16_t> cursorpos) const;
         void drop_on_stage() const;
         void drop_on_equips(Equipslot::Id eqslot) const;

@@ -32,6 +32,7 @@ namespace jrc
         UIWorldSelect(std::vector<World> worlds, uint8_t worldcount);
 
         void draw(float alpha) const override;
+        void update() override;
         void update_screen(int16_t width, int16_t height) override;
 
         uint8_t get_world_id() const;
@@ -50,6 +51,14 @@ namespace jrc
 
         uint8_t worldid;
         uint8_t channelid;
+        uint8_t channelcount = 0;
+        Sprite backdrop;
+        Sprite world_panel;
+        Sprite frame;
+        Sprite channel_panel;
+        Sprite channel_title;
+        Point<int16_t> world_shift;
+        Point<int16_t> channel_shift;
     };
 }
 

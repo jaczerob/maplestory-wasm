@@ -42,7 +42,10 @@ namespace
     Textfield* focused_field = nullptr;
     UIGameOptions* shown_options = nullptr;
     UIMiniMap* shown_minimap = nullptr;
+    UIQuestLog* shown_journal = nullptr;
+    int16_t opened_quest = -1;
     UIElement* shown_front = nullptr;
+    std::vector<UIElement::Type> opened_panels;
     Keyboard::Mapping f11_mapping{};
     int audio_updates = 0;
 
@@ -58,10 +61,27 @@ namespace
         {
             if (type == UIElement::GAMEOPTIONS) return shown_options;
             if (type == UIElement::MINIMAP) return shown_minimap;
+            if (type == UIElement::QUESTLOG) return shown_journal;
             return nullptr;
+        }
+        Iterator pre_add(UIElement::Type type, bool, bool) override
+        {
+            opened_panels.push_back(type);
+            return {nullptr, UIElement::NUM_TYPES};
         }
         UIElement* get_front(const std::list<UIElement::Type>&) override { return shown_front; }
     };
+
+    void touch_landscape(int16_t height = 320)
+    {
+        Constants::set_viewport_metrics(568, height, 1);
+        Constants::set_usable_ui(12, 0, 550, height, true, false);
+    }
+
+    Point<int16_t> midpoint(const Rectangle<int16_t>& area)
+    {
+        return {area.get_horizontal().center(), area.get_vertical().center()};
+    }
 
     void receive_settings(const std::vector<int8_t>& bytes)
     {
@@ -91,10 +111,11 @@ namespace
 
         Point<int16_t> button_center(uint16_t id) const
         {
-            const auto bounds = buttons.at(id)->bounds(position);
-            return { static_cast<int16_t>((bounds.l() + bounds.r()) / 2),
-                     static_cast<int16_t>((bounds.t() + bounds.b()) / 2) };
+            return midpoint(button_bounds(id));
         }
+
+        Rectangle<int16_t> button_bounds(uint16_t id) const { return buttons.at(id)->bounds(position); }
+        bool button_active(uint16_t id) const { return buttons.at(id)->is_active(); }
 
         Point<int16_t> empty_panel_point() const
         {
@@ -124,12 +145,13 @@ namespace
     public:
         Point<int16_t> location() const { return position; }
         void press_button(uint16_t id) { button_pressed(id); }
-        Point<int16_t> ok_point() const
+        Point<int16_t> button_point(uint16_t id) const
         {
-            const auto bounds = buttons.at(0)->bounds({});
+            const auto bounds = buttons.at(id)->bounds({});
             return {static_cast<int16_t>((bounds.l() + bounds.r()) / 2),
                 static_cast<int16_t>((bounds.t() + bounds.b()) / 2)};
         }
+        Point<int16_t> ok_point() const { return button_point(0); }
     };
 
     class ProbeMiniMap : public UIMiniMap
@@ -248,6 +270,7 @@ namespace jrc
     Questlog& Player::get_quests() { throw std::logic_error("unexpected quest log player access"); }
     UIWorldMap::UIWorldMap() : UIDragElement<PosMAP>({1, 0}) {}
     void UIWorldMap::draw(float) const {}
+    void UIWorldMap::update_screen(int16_t, int16_t) {}
     void UIWorldMap::update() {}
     void UIWorldMap::toggle_active() {}
     bool UIWorldMap::remove_window_cursor(bool, Point<int16_t>) { return false; }
@@ -264,7 +287,7 @@ namespace jrc
     void UIQuestLog::update_screen(int16_t, int16_t) {}
     UIElement::Type UIQuestLog::get_type() const { return TYPE; }
     void UIQuestLog::refresh() {}
-    void UIQuestLog::show_quest(int16_t) {}
+    void UIQuestLog::show_quest(int16_t qid) { opened_quest = qid; }
     Button::State UIQuestLog::button_pressed(uint16_t) { return Button::NORMAL; }
     void OutPacket::dispatch() { settings_packets.push_back(data()); }
 }
@@ -446,6 +469,47 @@ TEST_CASE("System menu opens key settings and closes")
     CHECK_FALSE(menu.is_active());
 }
 
+TEST_CASE("Touch drawer dispatches the existing menus and scrolls to hidden actions")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    touch_landscape();
+    actions.clear();
+    opened_panels.clear();
+    ProbeMainMenu menu;
+    const std::vector<KeyAction::Id> expected{KeyAction::EQUIPS, KeyAction::INVENTORY,
+        KeyAction::QUESTLOG, KeyAction::SKILLBOOK, KeyAction::CHARSTATS, KeyAction::CASHSHOP, KeyAction::MTS};
+    for (uint16_t id = 0; id < expected.size(); ++id)
+    {
+        menu.makeactive();
+        REQUIRE(menu.button_active(id));
+        const auto bounds = menu.button_bounds(id);
+        CHECK(bounds.height() >= Constants::ui_pixels(44));
+        CHECK(bounds.width() >= Constants::ui_pixels(44));
+        CHECK(TouchHudLayout::current().drawer.contains(bounds.getlt()));
+        CHECK(TouchHudLayout::current().drawer.contains(bounds.getrb()));
+        ++press_id;
+        CHECK(menu.send_cursor(true, menu.button_center(id)).handled);
+        CHECK_FALSE(menu.is_active());
+        menu.send_cursor(true, menu.button_center(id));
+    }
+    CHECK(actions == expected);
+    CHECK(opened_panels.empty());
+
+    touch_landscape(190);
+    menu.update_screen(Constants::viewwidth(), Constants::viewheight());
+    menu.makeactive();
+    CHECK_FALSE(menu.button_active(7));
+    menu.send_scroll(-1.0);
+    REQUIRE(menu.button_active(7));
+    CHECK_FALSE(menu.button_active(0));
+    ++press_id;
+    CHECK(menu.send_cursor(true, menu.button_center(7)).handled);
+    CHECK_FALSE(menu.is_active());
+    CHECK((opened_panels == std::vector<UIElement::Type>{UIElement::SYSTEMMENU}));
+    CHECK(actions == expected);
+}
+
 TEST_CASE("The shared auto HP setting starts at 50 percent and validates changes")
 {
     using namespace jrc;
@@ -572,6 +636,46 @@ TEST_CASE("Game options discard cancelled edits and clamp keyboard percentages")
     CHECK(settings_packets[0][4] == 100);
     CHECK(settings_packets[0][5] == 1);
     GameSettings{}.store();
+}
+
+TEST_CASE("Compact game options keep touch slider edits and cancel after resize")
+{
+    using namespace jrc;
+    struct RestoreView
+    {
+        ~RestoreView()
+        {
+            Constants::set_viewsize(800, 600);
+            Constants::set_usable_ui(0, 0, 800, 600, false, false);
+        }
+    } restore_view;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    Constants::set_viewport_metrics(568, 320, 2);
+    Constants::set_usable_ui(18, 5, 550, 316, true, false);
+    GameSettings{{50, 50, 50, 50}, false, false}.store();
+    GameSettings::ready = true;
+    settings_packets.clear();
+    ProbeGameOptions options;
+
+    const auto start = options.location() + Point<int16_t>(117, 24);
+    const auto end = options.location() + Point<int16_t>(168, 24);
+    CHECK(options.send_cursor(false, start).state == Cursor::CANGRAB);
+    ++press_id;
+    CHECK(options.send_cursor(true, start).handled);
+    CHECK(options.send_cursor(true, end).handled);
+    CHECK(options.send_cursor(false, end).handled);
+    CHECK(Setting<BGMVolume>::get().load() == 93);
+
+    Constants::set_usable_ui(84, 70, 500, 280, true, false);
+    options.update_screen(Constants::viewwidth(), Constants::viewheight());
+    CHECK(Setting<BGMVolume>::get().load() == 93);
+    const auto cancel = options.location() + options.button_point(1);
+    CHECK(Constants::usable_ui().contains(cancel));
+    ++press_id;
+    CHECK(options.send_cursor(true, cancel).handled);
+    CHECK_FALSE(options.is_active());
+    CHECK(Setting<BGMVolume>::get().load() == 50);
+    CHECK(settings_packets.empty());
 }
 
 TEST_CASE("Game options roll back on destruction without undoing later settings")
@@ -1079,4 +1183,75 @@ TEST_CASE("Quest Helper restores Classic controls and keeps quest links in Moder
     CHECK_FALSE(tracker.button_active(UIQuestTracker::BT_QUEST0));
     shown_minimap = nullptr;
     set_hud_style(HudStyle::MODERN);
+}
+
+TEST_CASE("Touch map and quest popovers have independent tap bounds and destinations")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    test_support::NxFile map_data("Map.nx", nl::nx::map);
+    test_support::NxFile quests("Quest.nx", nl::nx::quest);
+    test_support::NxFile strings("String.nx", nl::nx::string);
+    test_support::NxFile npcs("Npc.nx", nl::nx::npc);
+    Constants::set_viewsize(800, 600);
+    Setting<MiniMapType>::get().save(UIMiniMap::MIN);
+    set_hud_style(HudStyle::CLASSIC);
+    StatsEntry entry{};
+    CharStats stats(entry);
+    ProbeMiniMap minimap(stats);
+    minimap.set_location({123, 77});
+    Inventory inventory;
+    Questlog questlog;
+    questlog.add_started(1021, "");
+    ProbeQuestTracker tracker(inventory, questlog);
+    UIQuestLog journal(stats, inventory, questlog);
+    shown_journal = &journal;
+    journal.deactivate();
+    opened_panels.clear();
+    opened_quest = -1;
+
+    touch_landscape();
+    minimap.update_screen(Constants::viewwidth(), Constants::viewheight());
+    tracker.update_screen(Constants::viewwidth(), Constants::viewheight());
+    const auto layout = TouchHudLayout::current();
+    const auto map_body = midpoint(layout.map_panel);
+    const auto quest_body = midpoint(layout.quest_panel);
+    const auto tap = [](UIWindow& window, Point<int16_t> at) {
+        ++press_id;
+        const bool handled = window.send_cursor(true, at).handled;
+        window.send_cursor(false, at);
+        return handled;
+    };
+    CHECK_FALSE(minimap.is_in_range(map_body));
+    CHECK_FALSE(tracker.is_in_range(quest_body));
+    CHECK(tap(minimap, midpoint(layout.map)));
+    CHECK(minimap.is_in_range(map_body));
+    CHECK_FALSE(tracker.is_in_range(quest_body));
+    CHECK(tap(tracker, midpoint(layout.quest)));
+    CHECK(tracker.is_in_range(quest_body));
+    CHECK(tap(minimap, map_body));
+    CHECK(tap(tracker, quest_body));
+    CHECK(opened_panels.empty());
+    CHECK_FALSE(journal.is_active());
+    CHECK(tap(minimap, midpoint(minimap.touch_world_button())));
+    CHECK((opened_panels == std::vector<UIElement::Type>{UIElement::WORLDMAP}));
+    CHECK(tap(tracker, midpoint(tracker.touch_journal_button())));
+    CHECK(journal.is_active());
+    CHECK(opened_quest == 1021);
+
+    questlog.complete(1021, 0);
+    tracker.refresh();
+    CHECK(tracker.is_in_range(quest_body));
+    CHECK(tap(tracker, midpoint(layout.quest)));
+    CHECK_FALSE(tracker.is_in_range(quest_body));
+    CHECK(minimap.is_in_range(map_body));
+    CHECK(tap(minimap, midpoint(layout.map)));
+    CHECK_FALSE(minimap.is_in_range(map_body));
+
+    Constants::set_viewsize(800, 600);
+    minimap.update_screen(800, 600);
+    CHECK(minimap.location() == Point<int16_t>(123, 77));
+    CHECK(minimap.type == UIMiniMap::MIN);
+    CHECK(Setting<MiniMapType>::get().load() == UIMiniMap::MIN);
+    shown_journal = nullptr;
 }

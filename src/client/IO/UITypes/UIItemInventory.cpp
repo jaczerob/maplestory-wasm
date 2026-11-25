@@ -23,6 +23,7 @@
 #include "../Components/TwoSpriteButton.h"
 #include "UIKeyConfig.h"
 
+#include "../../Constants.h"
 #include "../../Data/ItemData.h"
 #include "../../Gameplay/Stage.h"
 #include "../../Net/Packets/InventoryPackets.h"
@@ -63,6 +64,9 @@ namespace jrc
         buttons[BT_UPGRADE]= std::make_unique<MapleButton>(src["BtUpgrade3"]);
         buttons[BT_MAGNIFY]= std::make_unique<MapleButton>(src["BtAppraise3"]);
         buttons[BT_BITCASE]= std::make_unique<MapleButton>(src["BtBits3"]);
+        buttons[BT_CLOSE] = std::make_unique<MapleButton>(nl::nx::ui["Basic.img"]["BtClose"],
+            Point<int16_t>(151, 5), Point<int16_t>(16, 16));
+        buttons[BT_CLOSE]->set_active(Constants::touch_first());
 
         tab = InventoryType::EQUIP;
         slotrange.first = 1;
@@ -76,7 +80,7 @@ namespace jrc
         mesolabel = { Text::A11M, Text::RIGHT, Text::LIGHTGREY };
 
         slider = {
-            11, { 50, 248 }, 152, 6, 1 + inventory.get_slotmax(tab) / 4,
+            11, { 50, 248 }, 152, 6, (inventory.get_slotmax(tab) + 3) / 4,
             [&](bool upwards) {
             int16_t shift = upwards ? -4 : 4;
             bool above = slotrange.first + shift > 0;
@@ -92,6 +96,12 @@ namespace jrc
         active = true;
 
         load_icons();
+    }
+
+    void UIItemInventory::update_screen(int16_t width, int16_t height)
+    {
+        buttons[BT_CLOSE]->set_active(Constants::touch_first());
+        UIWindow::update_screen(width, height);
     }
 
     void UIItemInventory::draw(float alpha) const
@@ -178,8 +188,8 @@ namespace jrc
     {
         icons.clear();
 
-        uint8_t numslots = inventory.get_slotmax(tab);
-        for (uint8_t i = 1; i < numslots; ++i)
+        const int16_t numslots = inventory.get_slotmax(tab);
+        for (int16_t i = 1; i <= numslots; ++i)
         {
             update_slot(i);
         }
@@ -190,6 +200,9 @@ namespace jrc
         InventoryType::Id oldtab = tab;
         switch (buttonid)
         {
+        case BT_CLOSE:
+            toggle_active();
+            return Button::NORMAL;
         case BT_TAB_EQUIP:
             tab = InventoryType::EQUIP;
             break;
@@ -223,7 +236,7 @@ namespace jrc
             slotrange.first = 1;
             slotrange.second = 24;
 
-            slider.setrows(6, 1 + inventory.get_slotmax(tab) / 4);
+            slider.setrows(6, (inventory.get_slotmax(tab) + 3) / 4);
 
             buttons[button_by_tab(oldtab)]->set_state(Button::NORMAL);
 
@@ -402,6 +415,12 @@ namespace jrc
         return slider.remove_cursor(clicked);
     }
 
+    void UIItemInventory::send_scroll(double yoffset)
+    {
+        slider.send_scroll(yoffset);
+        clear_tooltip();
+    }
+
     void UIItemInventory::send_key(int32_t, bool pressed, bool escape)
     {
         if (pressed && escape)
@@ -435,7 +454,7 @@ namespace jrc
 
     bool UIItemInventory::is_not_visible(int16_t slot) const
     {
-        return slot < slotrange.first || slot > slotrange.second;
+        return slot < slotrange.first || slot > slotrange.second || slot > inventory.get_slotmax(tab);
     }
 
     int16_t UIItemInventory::slot_by_position(Point<int16_t> cursorpos) const

@@ -73,6 +73,9 @@ namespace jrc
         void send_key(KeyType::Id keytype, int32_t keycode, bool pressed);
         bool toggle_autobattle();
         void set_foreground(bool value);
+        bool accepts_touch_actions() const;
+        bool can_talk_to_nearby_npc() const;
+        bool try_talk_to_nearby_npc();
         // Send mouse input to the stage.
         Cursor::State send_cursor(bool pressed, Point<int16_t> position);
 
@@ -93,6 +96,7 @@ namespace jrc
         Player& get_player();
         // Returns the id of the current map.
         int32_t get_mapid() const;
+        bool is_map_ready() const;
         // Return a reference to the attack and buff component.
         Combat& get_combat();
 

@@ -18,6 +18,7 @@
 //#pragma once
 #include "UILoginWait.h"
 
+#include "../../Constants.h"
 #include "../../Graphics/Sprite.h"
 
 #include "nlnx/nx.hpp"
@@ -33,7 +34,7 @@ namespace jrc
         circle     = { src["circle"], { 125, 72 } };
 
         dimension = { 282, 144 };
-        center_on_screen();
+        update_screen(Constants::viewwidth(), Constants::viewheight());
         active    = true;
     }
 
@@ -48,8 +49,17 @@ namespace jrc
         circle.update();
     }
 
-    void UILoginwait::update_screen(int16_t, int16_t)
+    void UILoginwait::update_screen(int16_t width, int16_t height)
     {
-        center_on_screen();
+        if (width >= 800 && height >= 600 && !Constants::touch_first())
+        {
+            center_on_screen();
+            return;
+        }
+        const auto& area = Constants::usable_ui();
+        set_default_position({
+            static_cast<int16_t>(area.l() + std::max(0, (area.width() - dimension.x()) / 2)),
+            static_cast<int16_t>(area.t() + std::max(0, (area.height() - dimension.y()) / 2))
+        });
     }
 }

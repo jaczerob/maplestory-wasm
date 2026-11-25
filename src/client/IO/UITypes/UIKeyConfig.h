@@ -10,6 +10,7 @@
 #include "../../Character/Inventory/Inventory.h"
 #include "../../Character/SkillBook.h"
 
+#include <array>
 #include <map>
 #include <memory>
 #include <set>
@@ -26,6 +27,7 @@ namespace jrc
         UIKeyConfig(const Inventory& inventory, const Skillbook& skillbook);
 
         void draw(float alpha) const override;
+        void update_screen(int16_t width, int16_t height) override;
         CursorResult send_window_cursor(bool clicked, Point<int16_t> cursorpos) override;
         void send_icon(const Icon& icon, Point<int16_t> cursorpos) override;
         void send_key(int32_t keycode, bool pressed, bool escape) override;
@@ -68,6 +70,8 @@ namespace jrc
 
         Icon* icon_for_mapping(const Keyboard::Mapping& mapping) const;
         Point<int16_t> key_icon_position(KeyConfig::Key key) const;
+        Point<int16_t> scaled(Point<int16_t> point) const;
+        Point<int16_t> authored_position(Point<int16_t> cursorpos) const;
         Keyboard::Mapping staged_mapping(int32_t key) const;
         KeyConfig::Key key_by_position(Point<int16_t> cursorpos) const;
         int32_t unbound_action_by_position(Point<int16_t> cursorpos) const;
@@ -99,7 +103,13 @@ namespace jrc
             DEFAULT,
             DELETE,
             KEYSETTING,
-            OK
+            OK,
+            BUTTON_COUNT
         };
+
+        std::array<Texture, 3> keyboard_art;
+        std::array<Rectangle<int16_t>, BUTTON_COUNT> button_art;
+        Point<int16_t> native_size;
+        float scale = 1.0f;
     };
 }

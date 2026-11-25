@@ -14,9 +14,10 @@ namespace jrc
         constexpr int16_t LEFT = 112;
         constexpr int16_t row_y(int row) { return 35 + row * 30; }
         constexpr int16_t right(int row) { return row < 2 ? 172 : 218; }
-        constexpr int16_t HUD_X = 93, HUD_Y = 149, HUD_WIDTH = 147, HUD_HEIGHT = 17;
-        Rectangle<int16_t> hud_field() { return {HUD_X, HUD_X + HUD_WIDTH, HUD_Y, HUD_Y + HUD_HEIGHT}; }
-        Rectangle<int16_t> hud_list() { return {HUD_X, HUD_X + HUD_WIDTH, HUD_Y - 2 * HUD_HEIGHT, HUD_Y - 1}; }
+        constexpr int16_t HUD_X = 93, HUD_Y = 149, HUD_WIDTH = 147;
+        int16_t hud_height() { return Constants::touch_first() ? 24 : 17; }
+        Rectangle<int16_t> hud_field() { return {HUD_X, HUD_X + HUD_WIDTH, HUD_Y, HUD_Y + hud_height()}; }
+        Rectangle<int16_t> hud_list() { return {HUD_X, HUD_X + HUD_WIDTH, HUD_Y - 2 * hud_height(), HUD_Y - 1}; }
     }
 
     UIGameOptions::UIGameOptions() : draft(GameSettings::load()), baseline(draft), loaded(GameSettings::ready)
@@ -34,8 +35,8 @@ namespace jrc
         buttons[CANCEL] = std::make_unique<MapleButton>(src["BtCancle"], 0, -356);
         hud_choice = draft_hud == HudStyle::CLASSIC ? 1 : 0;
         dimension = {283, 202};
-        set_default_position({static_cast<int16_t>((Constants::viewwidth() - dimension.x()) / 2),
-            static_cast<int16_t>((Constants::viewheight() - dimension.y()) / 2)});
+        center_on_screen();
+        update_screen(Constants::viewwidth(), Constants::viewheight());
         if (!loaded && !GameSettings::loading)
         {
             GameSettings::loading = true;
@@ -47,6 +48,19 @@ namespace jrc
     {
         if (!committed)
             cancel();
+    }
+
+    void UIGameOptions::update_screen(int16_t width, int16_t height)
+    {
+        const bool touch = Constants::touch_first();
+        auto* ok = static_cast<MapleButton*>(buttons[OK].get());
+        auto* cancel_button = static_cast<MapleButton*>(buttons[CANCEL].get());
+        const auto size = touch ? Point<int16_t>(55, 22) : Point<int16_t>();
+        ok->set_position(touch ? Point<int16_t>(-15, -359) : Point<int16_t>(0, -356));
+        cancel_button->set_position(touch ? Point<int16_t>(13, -359) : Point<int16_t>(0, -356));
+        ok->set_size(size);
+        cancel_button->set_size(size);
+        UIWindow::update_screen(width, height);
     }
 
     void UIGameOptions::draw(float) const
@@ -93,18 +107,19 @@ namespace jrc
             .draw(position + Point<int16_t>(34, 147));
         const auto& frame = hud_frame[hud_open || selected == 6 ? 2 : hud_hover ? 1 : 0];
         const Point<int16_t> field = position + Point<int16_t>(HUD_X, HUD_Y);
-        frame[0].draw(field + frame[0].get_origin());
+        frame[0].draw({field + frame[0].get_origin(), Point<int16_t>(frame[0].width(), hud_height())});
         frame[1].draw({field + Point<int16_t>(frame[0].width(), 0) + frame[1].get_origin(),
-            Point<int16_t>(HUD_WIDTH - frame[0].width() - frame[2].width(), HUD_HEIGHT)});
-        frame[2].draw(field + Point<int16_t>(HUD_WIDTH - frame[2].width(), 0) + frame[2].get_origin());
+            Point<int16_t>(HUD_WIDTH - frame[0].width() - frame[2].width(), hud_height())});
+        frame[2].draw({field + Point<int16_t>(HUD_WIDTH - frame[2].width(), 0) + frame[2].get_origin(),
+            Point<int16_t>(frame[2].width(), hud_height())});
         Text(Text::A11M, Text::LEFT, Text::DARKGREY, draft_hud == HudStyle::CLASSIC ? "Classic" : "Modern")
             .draw(field + Point<int16_t>(5, 0));
         if (hud_open)
             for (int row = 0; row < 2; ++row)
             {
-                const Point<int16_t> point = position + Point<int16_t>(HUD_X, HUD_Y - (2 - row) * HUD_HEIGHT);
+                const Point<int16_t> point = position + Point<int16_t>(HUD_X, HUD_Y - (2 - row) * hud_height());
                 const auto& texture = hud_frame[row == hud_choice ? 2 : 0][1];
-                texture.draw({point + texture.get_origin(), Point<int16_t>(HUD_WIDTH, HUD_HEIGHT)});
+                texture.draw({point + texture.get_origin(), Point<int16_t>(HUD_WIDTH, hud_height())});
                 Text(Text::A11M, Text::LEFT, Text::DARKGREY, row == 0 ? "Modern" : "Classic")
                     .draw(point + Point<int16_t>(5, 0));
             }
@@ -153,7 +168,7 @@ namespace jrc
         hud_hover = hud_field().contains(point);
         if (hud_open && hud_list().contains(point))
         {
-            hud_choice = (point.y() - HUD_Y + 2 * HUD_HEIGHT) / HUD_HEIGHT;
+            hud_choice = (point.y() - HUD_Y + 2 * hud_height()) / hud_height();
             if (down && last_press != UI::get().get_cursor_press_id())
             {
                 last_press = UI::get().get_cursor_press_id();
@@ -176,21 +191,24 @@ namespace jrc
         if (hud_open && down) hud_open = false;
         if (loaded)
         {
+            const bool touch = Constants::touch_first();
+            const int half_slider = touch ? 13 : 8;
             for (int row = 0; row < 4; ++row)
-                if (Rectangle<int16_t>(LEFT - 14, right(row) + 14, row_y(row) - 8, row_y(row) + 8).contains(point))
+                if (Rectangle<int16_t>(LEFT - 14, right(row) + 14, row_y(row) - half_slider, row_y(row) + half_slider).contains(point))
                 {
                     if (down)
                     {
                         dragging_slider = row;
                         change_percent(row, (point.x() - LEFT) * 100 / (right(row) - LEFT));
                     }
-                    return {down ? Cursor::CLICKING : Cursor::CANCLICK, true};
+                    return {down ? Cursor::CLICKING : touch ? Cursor::CANGRAB : Cursor::CANCLICK, true};
                 }
             for (int box = 0; box < 2; ++box)
             {
                 const int x = 226;
                 const int y = 28 + box * 30;
-                if (Rectangle<int16_t>(x, x + 14, y, y + 14).contains(point))
+                const int padding = touch ? 8 : 0;
+                if (Rectangle<int16_t>(x - padding, x + 14 + padding, y - padding, y + 14 + padding).contains(point))
                 {
                     if (down && last_press != UI::get().get_cursor_press_id())
                     {

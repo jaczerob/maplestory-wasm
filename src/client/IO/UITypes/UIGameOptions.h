@@ -17,6 +17,7 @@ namespace jrc
         UIGameOptions();
         ~UIGameOptions() override;
         void draw(float alpha) const override;
+        void update_screen(int16_t width, int16_t height) override;
         void send_key(int32_t key, bool pressed, bool escape) override;
         void received();
 

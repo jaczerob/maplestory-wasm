@@ -54,10 +54,17 @@
 namespace nl {
     namespace {
 #ifndef MS_PLATFORM_WASM
+#ifdef JOURNEY_HEADLESS_BOT
+        std::filesystem::path asset_root;
+#endif
         std::filesystem::path metadata_path(const std::string& name) {
             std::filesystem::path path(name);
             if (path.extension() != ".nx") return path;
             auto stem = path.stem().string();
+#ifdef JOURNEY_HEADLESS_BOT
+            if (!asset_root.empty() && !path.has_parent_path())
+                return asset_root / "shared" / (stem + ".meta");
+#endif
             for (const auto& candidate : {path.parent_path() / "shared" / (stem + ".meta"),
                                          path.parent_path() / "assets" / "shared" / (stem + ".meta")})
                 if (std::filesystem::is_regular_file(candidate)) return candidate;
@@ -86,6 +93,11 @@ namespace nl {
         }
         return *this;
     }
+#ifdef JOURNEY_HEADLESS_BOT
+    void file::set_asset_root(const std::filesystem::path& root) {
+        asset_root = root;
+    }
+#endif
     bool file::exists(std::string const & name) {
 #ifdef MS_PLATFORM_WASM
         return true;

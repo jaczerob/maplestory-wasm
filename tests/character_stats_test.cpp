@@ -95,6 +95,20 @@ namespace jrc
     void OutPacket::dispatch() { packets.push_back(data()); }
 }
 
+TEST_CASE("Monster contact deals damage with and without equipped defense")
+{
+    using namespace jrc;
+    CharStats stats(StatsEntry{});
+
+    CHECK(stats.calculate_damage(20) == 30);
+
+    stats.set_total(Equipstat::WDEF, 4);
+    CHECK(stats.calculate_damage(20) == 15);
+
+    stats.set_reducedamage(0.2f);
+    CHECK(stats.calculate_damage(20) == 12);
+}
+
 TEST_CASE("Stat panel input and drawing follow live character stats")
 {
     using namespace jrc;
@@ -225,4 +239,30 @@ TEST_CASE("Stat panel input and drawing follow live character stats")
     }
     frame.draw({-1000, -1000});
     REQUIRE_MESSAGE((violations == 5), "World draws outside a UI scope must not warn");
+}
+
+TEST_CASE("Expanded stat details and their controls fit compact landscape")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    Constants::set_viewport_metrics(568, 320, 1);
+    Constants::set_usable_ui(16, 0, 552, 320, true, false);
+    const CharStats stats(StatsEntry{});
+    Panel panel(stats);
+    LogCapture log;
+    panel.move({680, 340});
+    panel.click({160, 296});
+    REQUIRE(panel.is_in_range(panel.location() + Point<int16_t>(250, 325)));
+    panel.render();
+    CHECK(labels.size() == 27);
+    CHECK(log.str().empty());
+    const auto usable = Constants::usable_ui();
+    for (const auto& draw : draws)
+    {
+        CHECK(usable.contains(draw.bounds.getlt()));
+        CHECK(usable.contains(draw.bounds.getrb()));
+    }
+    panel.click({160, 296});
+    CHECK_FALSE(panel.is_in_range(panel.location() + Point<int16_t>(250, 325)));
+    Constants::set_viewsize(800, 600);
 }

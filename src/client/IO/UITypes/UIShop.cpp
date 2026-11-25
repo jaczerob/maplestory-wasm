@@ -118,6 +118,15 @@ namespace jrc
 
     void UIShop::update_screen(int16_t, int16_t)
     {
+        const bool touch = Constants::touch_first();
+        buttons[BUY_ITEM]->set_position({0, static_cast<int16_t>(touch ? 17 : 0)});
+        buttons[SELL_ITEM]->set_position({0, static_cast<int16_t>(touch ? 17 : 0)});
+        buttons[EXIT]->set_position({0, static_cast<int16_t>(touch ? -9 : 0)});
+        for (auto id : {BUY_ITEM, SELL_ITEM})
+            buttons[id]->set_touch_padding({7, 14});
+        buttons[EXIT]->set_touch_padding({7, 15});
+        for (uint16_t i = BUY0; i <= SELL4; ++i)
+            buttons[i]->set_touch_padding({0, 2});
         center_on_screen();
     }
 
@@ -305,6 +314,8 @@ namespace jrc
 
     void UIShop::rightclick(Point<int16_t> cursorpos)
     {
+        if (Constants::touch_first()) return;
+
         Point<int16_t> cursoroffset = cursorpos - position;
         int16_t slot = slot_by_position(cursoroffset.y());
         if (slot < 0 || slot > 4)
@@ -369,6 +380,46 @@ namespace jrc
         sellslider.setrows(5, sellstate.lastslot);
         update_recharge_buttons();
     }
+
+#ifdef JOURNEY_HEADLESS_BOT
+    std::vector<int32_t> UIShop::bot_stock() const
+    {
+        std::vector<int32_t> stock;
+        for (const auto& item : buystate.items)
+            stock.push_back(item.get_id());
+        return stock;
+    }
+
+    bool UIShop::bot_buy(int32_t id)
+    {
+        for (size_t index = 0; index < buystate.items.size(); ++index)
+        {
+            if (buystate.items[index].get_id() != id)
+                continue;
+            buystate.selection = static_cast<int16_t>(index);
+            buystate.buy();
+            return true;
+        }
+        return false;
+    }
+
+    bool UIShop::bot_sell(int32_t id)
+    {
+        const auto tab = InventoryType::by_item_id(id);
+        if (tab == InventoryType::NONE || !inventory.find_item(tab, id))
+            return false;
+        changeselltab(tab);
+        for (size_t index = 0; index < sellstate.items.size(); ++index)
+        {
+            if (sellstate.items[index].get_id() != id)
+                continue;
+            sellstate.selection = static_cast<int16_t>(index);
+            sellstate.sell();
+            return true;
+        }
+        return false;
+    }
+#endif
 
     void UIShop::update_recharge_buttons()
     {
@@ -679,7 +730,11 @@ namespace jrc
     void UIShop::BuyState::select(int16_t selected)
     {
         int16_t slot = selected + offset;
-        if (slot == selection)
+        if (slot >= lastslot)
+        {
+            selection = -1;
+        }
+        else if (slot == selection && !Constants::touch_first())
         {
             buy();
         }
@@ -820,7 +875,11 @@ namespace jrc
     void UIShop::SellState::select(int16_t selected)
     {
         int16_t slot = selected + offset;
-        if (slot == selection)
+        if (slot >= lastslot)
+        {
+            selection = -1;
+        }
+        else if (slot == selection && !Constants::touch_first())
         {
             sell();
         }

@@ -41,14 +41,15 @@ namespace jrc
     inline Point<int16_t> tooltip_position(Point<int16_t> cursor, Rectangle<int16_t> bounds)
     {
         constexpr int16_t OFFSET = 16;
+        const auto& viewport = Constants::usable_ui();
         int32_t x = cursor.x() + OFFSET - bounds.l();
         int32_t y = cursor.y() + OFFSET - bounds.t();
-        if (x + bounds.r() > Constants::viewwidth()) x = cursor.x() - OFFSET - bounds.r();
-        if (y + bounds.b() > Constants::viewheight()) y = cursor.y() - OFFSET - bounds.b();
-        const int32_t min_x = -bounds.l();
-        const int32_t min_y = -bounds.t();
-        const int32_t max_x = Constants::viewwidth() - bounds.r();
-        const int32_t max_y = Constants::viewheight() - bounds.b();
+        if (x + bounds.r() > viewport.r()) x = cursor.x() - OFFSET - bounds.r();
+        if (y + bounds.b() > viewport.b()) y = cursor.y() - OFFSET - bounds.b();
+        const int32_t min_x = viewport.l() - bounds.l();
+        const int32_t min_y = viewport.t() - bounds.t();
+        const int32_t max_x = viewport.r() - bounds.r();
+        const int32_t max_y = viewport.b() - bounds.b();
         x = min_x <= max_x ? std::clamp(x, min_x, max_x) : min_x;
         y = min_y <= max_y ? std::clamp(y, min_y, max_y) : min_y;
         return {static_cast<int16_t>(x), static_cast<int16_t>(y)};

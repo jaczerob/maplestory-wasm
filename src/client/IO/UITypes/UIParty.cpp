@@ -77,6 +77,7 @@ namespace jrc
 			Rectangle<int16_t>(53, 207, 160, 178),
 			13
 		);
+		invite_field.set_browser_input(Textfield::BrowserInput::Text);
 		invite_field.set_state(Textfield::NORMAL);
 		invite_field.set_enter_callback(
 			[&](std::string)
@@ -109,11 +110,15 @@ namespace jrc
 		background.draw(position);
 		header.draw(position);
 		divider.draw(position + Point<int16_t>(20, 24));
-		divider.draw(position + Point<int16_t>(20, 146));
 		invite_field.draw(position);
 		UIElement::draw_buttons(alpha);
 
 		title.draw(position + Point<int16_t>(12, 6));
+		invite_label.draw(position + Point<int16_t>(20, invite_y));
+		draw_button_labels();
+		if (invite_only) return;
+
+		divider.draw(position + Point<int16_t>(20, 146));
 		party_info.draw(position + Point<int16_t>(20, 30));
 
 		for (size_t i = 0; i < PARTY_SIZE; i++)
@@ -122,14 +127,33 @@ namespace jrc
 		}
 
 		invite_info.draw(position + Point<int16_t>(20, 132));
-		invite_label.draw(position + Point<int16_t>(20, 160));
 		help_info.draw(position + Point<int16_t>(20, 214));
-		draw_button_labels();
 	}
 
 	void UIParty::update()
 	{
 		UIElement::update();
+		invite_field.update(position);
+	}
+
+	void UIParty::update_screen(int16_t, int16_t)
+	{
+		const auto& usable = Constants::usable_ui();
+		const bool touch = Constants::touch_first();
+		invite_only = touch && usable.height() < 230;
+		dimension.set_y(invite_only ? std::min<int16_t>(82, usable.height()) : 230);
+		invite_y = invite_only ? std::clamp<int>(dimension.y() - 30, 28, 48) : 160;
+		background.setheight(dimension.y());
+		invite_field.set_bounds({53, static_cast<int16_t>(touch ? 223 : 207), invite_y,
+			static_cast<int16_t>(invite_y + (touch ? 24 : 18))});
+		buttons[BT_INVITE]->set_position({static_cast<int16_t>(touch ? 231 : 240), static_cast<int16_t>(invite_y - 3)});
+		for (uint16_t id = BT_CREATE; id <= BT_INVITE; ++id)
+		{
+			auto* button = static_cast<MapleButton*>(buttons[id].get());
+			button->set_active(id == BT_INVITE || !invite_only);
+			button->set_size(touch ? Point<int16_t>(55, 22) : Point<int16_t>());
+		}
+		keep_on_screen();
 		invite_field.update(position);
 	}
 

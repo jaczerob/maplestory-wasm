@@ -109,6 +109,8 @@ client_test(recovery_packet_test unit)
 client_test(facing_protocol_test unit)
 client_test(viewport_test unit)
 client_test(input_queue_test unit)
+client_test(touch_controls_test unit)
+target_sources(touch_controls_test PRIVATE "${CLIENT}/IO/UITypes/UITouchControls.cpp")
 client_test(render_spaces_test unit)
 client_test(text_density_test unit)
 client_test(camera_test unit)
@@ -207,7 +209,7 @@ if(TEST_ASSETS)
     target_sources(quickslot_ui_test PRIVATE "${CLIENT}/IO/UITypes/UIQuickSlot.cpp" "${CLIENT}/IO/Keyboard.cpp")
     client_test(quickslot_binding_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(quickslot_binding_test PRIVATE "${CLIENT}/IO/UITypes/UIKeyConfig.cpp" "${CLIENT}/IO/Keyboard.cpp" "${CLIENT}/Data/SkillData.cpp")
-    client_test(quickslot_hud_test assets test_texture_capture test_asset_client test_asset_support)
+    client_test(quickslot_hud_test assets test_texture_capture test_inventory_stub test_asset_client test_asset_support)
     target_sources(quickslot_hud_test PRIVATE
         "${CLIENT}/IO/UITypes/UIStatusBar.cpp" "${CLIENT}/IO/Keyboard.cpp"
         "${CLIENT}/IO/Components/Gauge.cpp" "${CLIENT}/Character/ExpTable.cpp"
@@ -245,6 +247,7 @@ if(TEST_ASSETS)
         "${CLIENT}/Net/Handlers/Helpers/ExtendedQuickslotParser.cpp")
     target_sources(hud_menu_test PRIVATE "${CLIENT}/Configuration.cpp" "${CLIENT}/IO/Components/Textfield.cpp")
     client_test(npc_chat_test assets test_texture_capture test_asset_client test_asset_support)
+    target_sources(npc_chat_test PRIVATE "${CLIENT}/IO/Components/Textfield.cpp")
     target_sources(npc_chat_test PRIVATE "${CLIENT}/IO/UITypes/UINpcTalk.cpp"
         "${CLIENT}/Gameplay/MapleMap/MapNpcs.cpp" "${CLIENT}/Gameplay/MapleMap/MapObjects.cpp")
     client_test(login_layout_test assets test_texture_capture test_asset_client test_asset_support)
@@ -266,6 +269,14 @@ if(TEST_ASSETS)
         "${CLIENT}/IO/Components/SkillTooltip.cpp" "${CLIENT}/IO/Components/MapleFrame.cpp"
         "${CLIENT}/Graphics/Geometry.cpp" "${CLIENT}/Data/SkillData.cpp")
     client_test(shop_layout_test assets test_texture_capture test_asset_client test_asset_support)
+    client_test(npc_shop_storage_test assets test_texture_capture test_asset_client test_asset_support)
+    target_sources(npc_shop_storage_test PRIVATE
+        "${CLIENT}/Graphics/Geometry.cpp"
+        "${CLIENT}/IO/Components/AreaButton.cpp"
+        "${CLIENT}/IO/Components/Textfield.cpp"
+        "${CLIENT}/IO/UITypes/UINotice.cpp"
+        "${CLIENT}/IO/UITypes/UIShop.cpp"
+        "${CLIENT}/IO/UITypes/UIStorage.cpp")
     target_sources(shop_layout_test PRIVATE
         "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Textfield.cpp"
         "${CLIENT}/Graphics/Geometry.cpp" "${CLIENT}/IO/UITypes/UICashShopDialog.cpp")

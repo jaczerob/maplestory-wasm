@@ -397,6 +397,21 @@ namespace jrc
         }
     }
 
+    bool Stage::accepts_touch_actions() const
+    {
+        return state == ACTIVE && playable && !player.is_dead() && !is_intro_input_locked();
+    }
+
+    bool Stage::can_talk_to_nearby_npc() const
+    {
+        return accepts_touch_actions() && npcs.has_nearby_npc(player.get_position());
+    }
+
+    bool Stage::try_talk_to_nearby_npc()
+    {
+        return accepts_touch_actions() && npcs.interact_nearby(player.get_position());
+    }
+
     void Stage::send_key(KeyType::Id type, int32_t action, bool down)
     {
         if (type == KeyType::ACTION && action == KeyAction::NPCCHAT)
@@ -408,6 +423,8 @@ namespace jrc
 
         if (state != ACTIVE || !playable)
         {
+            if (!down && type == KeyType::ACTION && playable)
+                playable->send_action(KeyAction::actionbyid(action), false);
             return;
         }
 
@@ -532,6 +549,11 @@ namespace jrc
     int32_t Stage::get_mapid() const
     {
         return mapid;
+    }
+
+    bool Stage::is_map_ready() const
+    {
+        return state == ACTIVE && playable;
     }
 
     Combat& Stage::get_combat()

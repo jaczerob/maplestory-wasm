@@ -20,11 +20,13 @@
 #include "../UI.h"
 #include "../Components/MapleButton.h"
 
+#include "../../Constants.h"
 #include "../../Net/Packets/PlayerPackets.h"
 
 #include "nlnx/nx.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 
 namespace jrc
@@ -106,14 +108,13 @@ namespace jrc
     {
         UIElement::draw(alpha);
 
+        const Point<int16_t> detail_pos = position + Point<int16_t>(main_dimensions.x() + 1, 0);
         if (showdetail)
         {
-            Point<int16_t> detail_pos(position + Point<int16_t>(main_dimensions.x() + 1, 0));
+            const DrawArgument art(detail_pos, detail_scale, detail_scale);
             for (auto& texture : textures_detail)
-            {
-                texture.draw(detail_pos);
-            }
-            abilities[NONE].draw({ detail_pos });
+                texture.draw(art);
+            abilities[NONE].draw(art);
         }
 
         size_t last = showdetail ? NUMLABELS : NUMNORMAL;
@@ -122,11 +123,18 @@ namespace jrc
             Point<int16_t> labelpos = position + statoffsets[i];
             if (i >= NUMNORMAL)
             {
-                labelpos.shift_x(main_dimensions.x() + 1);
+                labelpos = detail_pos + Point<int16_t>(
+                    static_cast<int16_t>(std::lround(statoffsets[i].x() * detail_scale)),
+                    static_cast<int16_t>(std::lround(statoffsets[i].y() * detail_scale)));
             }
 
             statlabels[i].draw(labelpos);
         }
+    }
+
+    void UIStatsinfo::update_screen(int16_t, int16_t)
+    {
+        set_detail(showdetail);
     }
 
     void UIStatsinfo::send_key(int32_t, bool pressed, bool escape)
@@ -273,9 +281,15 @@ namespace jrc
         buttons[BT_DETAILOPEN]->set_active(!visible);
         buttons[BT_DETAILCLOSE]->set_active(visible);
         dimension = main_dimensions;
-        if (visible)
-            dimension = {static_cast<int16_t>(main_dimensions.x() + 1 + detail_dimensions.x()),
-                std::max(main_dimensions.y(), detail_dimensions.y())};
+        if (visible && detail_dimensions.x() > 0 && detail_dimensions.y() > 0)
+        {
+            const auto& usable = Constants::usable_ui();
+            const float width = std::max(1, usable.width() - main_dimensions.x() - 1);
+            const float height = std::max<int>(1, usable.height());
+            detail_scale = std::min({1.0f, width / detail_dimensions.x(), height / detail_dimensions.y()});
+            dimension = {static_cast<int16_t>(main_dimensions.x() + 1 + std::lround(detail_dimensions.x() * detail_scale)),
+                std::max(main_dimensions.y(), static_cast<int16_t>(std::lround(detail_dimensions.y() * detail_scale)))};
+        }
         // The expanded panel must participate in input routing and screen clamping.
         keep_on_screen();
     }

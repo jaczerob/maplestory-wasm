@@ -35,6 +35,8 @@
 
 #include "nlnx/nx.hpp"
 
+#include <algorithm>
+
 namespace jrc
 {
     namespace
@@ -53,7 +55,7 @@ namespace jrc
     {
         selected_absolute = Setting<DefaultCharacter>::get().load();
         selected_relative = selected_absolute % PAGESIZE;
-        page              = selected_absolute / PAGESIZE;
+        page = std::min<int>(selected_absolute / PAGESIZE, std::max(0, (s - 1) / PAGESIZE));
 
         nl::node back       = nl::nx::map["Back"]["login.img"]["back"];
         nl::node title      = nl::nx::ui["Login.img"]["Title"];
@@ -86,39 +88,22 @@ namespace jrc
             Console::get().print("[UICharSelect] Missing Login.img/Common/frame for this UI.nx variant.");
         }
 
-        // Post BB
-        /*
-        selworldpos = Point<int16_t>(578, 42);
-        charinfopos = Point<int16_t>(662, 355);
-        buttons[BT_ARBEIT] = std::make_unique<MapleButton>(charsel["arbeit"], Point<int16_t>(580, 115)));
-        buttons[BT_CARDS] = std::make_unique<MapleButton>(charsel["characterCard"], Point<int16_t>(665, 115)));
-        */
-
-        // Pre BB
-        charinfopos = Point<int16_t>(662, 305);
-        selworldpos = Point<int16_t>(578, 112);
-
-        sprites.emplace_back(charselect["charInfo"],                        charinfopos);
-        sprites.emplace_back(common["selectWorld"],                         selworldpos);
-        sprites.emplace_back(charselect["selectedWorld"]["icon"]["15"],     selworldpos);
-        sprites.emplace_back(charselect["selectedWorld"]["name"]["15"],     selworldpos);
-        sprites.emplace_back(charselect["selectedWorld"]["ch"][channel_id], selworldpos);
+        info_panel = charselect["charInfo"];
+        world_badge = {Texture(common["selectWorld"]), Texture(charselect["selectedWorld"]["icon"]["15"]),
+            Texture(charselect["selectedWorld"]["name"]["15"]), Texture(charselect["selectedWorld"]["ch"][channel_id])};
 
         emptyslot = charselect["buyCharacter"];
         nametag   = charselect["nameTag"];
 
-        buttons[BT_SELECTCHAR] = std::make_unique<MapleButton>(charselect["BtSelect"], charinfopos + Point<int16_t>(-76, 72));
-        buttons[BT_CREATECHAR] = std::make_unique<MapleButton>(charselect["BtNew"],    Point<int16_t>(200, 495));
-        buttons[BT_DELETECHAR] = std::make_unique<MapleButton>(charselect["BtDelete"], Point<int16_t>(320, 495));
-        buttons[BT_PAGELEFT]   = std::make_unique<MapleButton>(charselect["pageL"],    Point<int16_t>(100, 490));
-        buttons[BT_PAGERIGHT]  = std::make_unique<MapleButton>(charselect["pageR"],    Point<int16_t>(490, 490));
+        buttons[BT_SELECTCHAR] = std::make_unique<MapleButton>(charselect["BtSelect"]);
+        buttons[BT_CREATECHAR] = std::make_unique<MapleButton>(charselect["BtNew"]);
+        buttons[BT_DELETECHAR] = std::make_unique<MapleButton>(charselect["BtDelete"]);
+        buttons[BT_PAGELEFT]   = std::make_unique<MapleButton>(charselect["pageL"]);
+        buttons[BT_PAGERIGHT]  = std::make_unique<MapleButton>(charselect["pageR"]);
 
         for (uint8_t i = 0; i < PAGESIZE; ++i)
         {
-            buttons[BT_CHAR0 + i] = std::make_unique<AreaButton>(
-                Point<int16_t>(105 + (120 * (i % 4)), 170 + (200 * (i > 3))),
-                Point<int16_t>(50, 80)
-            );
+            buttons[BT_CHAR0 + i] = std::make_unique<AreaButton>(Point<int16_t>(), Point<int16_t>(50, 80));
         }
 
         levelset = { charselect["lv"], Charset::CENTER };
@@ -138,7 +123,6 @@ namespace jrc
         update_counts();
         update_selection();
 
-        dimension = { 800, 600 };
         update_screen(Constants::viewwidth(), Constants::viewheight());
         active    = true;
     }
@@ -146,7 +130,10 @@ namespace jrc
     void UICharSelect::draw(float alpha) const
     {
         GraphicsGL::get().drawscreenfill(0.0f, 0.0f, 0.0f, 1.0f);
-        UIElement::draw(alpha);
+        for (const auto& sprite : sprites) sprite.draw(background_position, alpha);
+        info_panel.draw(position + charinfopos);
+        for (const auto& badge : world_badge) badge.draw(position + selworldpos);
+        draw_buttons(alpha);
 
         for (uint8_t i = 0; i < charcount_relative; ++i)
         {
@@ -156,7 +143,7 @@ namespace jrc
             nametags[index].draw(charpos);
         }
 
-        if (selected_absolute < charcount_absolute)
+        if (selected_relative < charcount_relative)
         {
             const StatsEntry& stats = characters[selected_absolute].stats;
 
@@ -182,8 +169,42 @@ namespace jrc
 
     void UICharSelect::update_screen(int16_t width, int16_t height)
     {
-        position = { static_cast<int16_t>((width - dimension.x()) / 2),
-            static_cast<int16_t>((height - dimension.y()) / 2) };
+        const auto& usable = Constants::usable_ui();
+        const bool compact = width < 800 || height < 600 ||
+            (Constants::touch_first() && (usable.width() < 800 || usable.height() < 580));
+        background_position = Point<int16_t>((width - 800) / 2, (height - 600) / 2);
+        if (compact)
+        {
+            position = usable.getlt();
+            dimension = {usable.width(), usable.height()};
+            const int16_t roster_width = dimension.x() - 196;
+            const int16_t controls_y = dimension.y() - 53;
+            const int16_t row_gap = std::max<int16_t>(83, (dimension.y() - 142) / 2);
+            roster_first = {static_cast<int16_t>(roster_width / 8), static_cast<int16_t>(controls_y - 14 - row_gap)};
+            roster_step = {static_cast<int16_t>(roster_width / 4), row_gap};
+            selworldpos = Point<int16_t>((roster_width - world_badge[0].width()) / 2, 5);
+            charinfopos = Point<int16_t>(dimension.x() - info_panel.width() / 2 - 6, dimension.y() / 2);
+            buttons[BT_CREATECHAR]->set_position(Point<int16_t>(roster_width / 2 - 115, controls_y + 5));
+            buttons[BT_DELETECHAR]->set_position(Point<int16_t>(roster_width / 2 + 5, controls_y + 5));
+            buttons[BT_PAGELEFT]->set_position(Point<int16_t>(4, controls_y));
+            buttons[BT_PAGERIGHT]->set_position(Point<int16_t>(roster_width - 43, controls_y));
+        }
+        else
+        {
+            position = background_position;
+            dimension = {800, 600};
+            roster_first = {130, 250};
+            roster_step = {120, 200};
+            selworldpos = {578, 112};
+            charinfopos = {662, 305};
+            buttons[BT_CREATECHAR]->set_position({200, 495});
+            buttons[BT_DELETECHAR]->set_position({320, 495});
+            buttons[BT_PAGELEFT]->set_position({100, 490});
+            buttons[BT_PAGERIGHT]->set_position({490, 490});
+        }
+        buttons[BT_SELECTCHAR]->set_position(charinfopos + Point<int16_t>(-76, 72));
+        for (uint8_t i = 0; i < PAGESIZE; ++i)
+            buttons[BT_CHAR0 + i]->set_position(get_char_pos(i) - Point<int16_t>(25, 80));
     }
 
     void UICharSelect::update()
@@ -202,11 +223,10 @@ namespace jrc
     {
         if (bid >= BT_CHAR0)
         {
-            nametags[selected_absolute].set_selected(false);
-            charlooks[selected_absolute].set_stance(Stance::STAND1);
-            buttons[BT_CHAR0 + selected_relative]->set_state(Button::NORMAL);
-
-            selected_relative = static_cast<uint8_t>(bid - BT_CHAR0);
+            const auto slot = bid - BT_CHAR0;
+            if (slot >= charcount_relative) return Button::IDENTITY;
+            clear_selection_appearance();
+            selected_relative = static_cast<uint8_t>(slot);
             selected_absolute = selected_relative + page * PAGESIZE;
             update_selection();
 
@@ -227,11 +247,15 @@ namespace jrc
                 send_deletion();
                 return Button::PRESSED;
             case BT_PAGERIGHT:
+                if (static_cast<int>(page + 1) * PAGESIZE >= slots_absolute) return Button::IDENTITY;
+                clear_selection_appearance();
                 page++;
                 update_counts();
                 update_selection();
                 return Button::IDENTITY;
             case BT_PAGELEFT:
+                if (!page) return Button::IDENTITY;
+                clear_selection_appearance();
                 page--;
                 update_counts();
                 update_selection();
@@ -261,6 +285,14 @@ namespace jrc
         }
     }
 
+    void UICharSelect::clear_selection_appearance()
+    {
+        if (selected_absolute >= charcount_absolute) return;
+        nametags[selected_absolute].set_selected(false);
+        charlooks[selected_absolute].set_stance(Stance::STAND1);
+        buttons[BT_CHAR0 + selected_relative]->set_state(Button::NORMAL);
+    }
+
     void UICharSelect::update_counts()
     {
         if (page > 0)
@@ -272,7 +304,8 @@ namespace jrc
             buttons[BT_PAGELEFT]->set_state(Button::DISABLED);
         }
 
-        if (page < slots_absolute / PAGESIZE)
+        const int first_slot = page * PAGESIZE;
+        if (first_slot + PAGESIZE < slots_absolute)
         {
             buttons[BT_PAGERIGHT]->set_state(Button::NORMAL);
         }
@@ -281,36 +314,12 @@ namespace jrc
             buttons[BT_PAGERIGHT]->set_state(Button::DISABLED);
         }
 
-        charcount_relative = charcount_absolute;
-        if (charcount_relative > (page + 1) * PAGESIZE)
-        {
-            charcount_relative = PAGESIZE;
-        }
-        else if (charcount_relative < page * PAGESIZE)
-        {
-            charcount_relative = 0;
-        }
-        else
-        {
-            charcount_relative -= page * PAGESIZE;
-        }
-
-        if (selected_absolute >= charcount_absolute)
-        {
-            selected_absolute = 0;
-        }
-
-        selected_relative = selected_absolute % PAGESIZE;
-        if (selected_relative >= charcount_relative)
-        {
-            selected_relative = 0;
-        }
-
-        slots_relative = slots_absolute - page * PAGESIZE;
-        if (slots_relative > PAGESIZE)
-        {
-            slots_relative = PAGESIZE;
-        }
+        charcount_relative = std::clamp<int>(charcount_absolute - first_slot, 0, PAGESIZE);
+        slots_relative = std::clamp<int>(slots_absolute - first_slot, 0, PAGESIZE);
+        if (selected_absolute < first_slot || selected_absolute >= first_slot + charcount_relative)
+            selected_absolute = first_slot;
+        selected_relative = selected_absolute - first_slot;
+        buttons[BT_SELECTCHAR]->set_state(charcount_relative ? Button::NORMAL : Button::DISABLED);
 
         if (charcount_relative < slots_relative)
         {
@@ -360,15 +369,12 @@ namespace jrc
         switch (action)
         {
         case PicAction::REGISTER:
-            Console::get().print((auto_submit ? "Registering" : "Retrying registration with") + std::string(" PIC ") + pic);
             RegisterPicPacket(cid, pic).dispatch();
             break;
         case PicAction::SELECT:
-            Console::get().print((auto_submit ? "Selecting character with" : "Retrying character select with") + std::string(" PIC ") + pic);
             SelectCharPicPacket(pic, cid).dispatch();
             break;
-        case PicAction::DELETE:
-            Console::get().print((auto_submit ? "Deleting character with" : "Retrying deletion with") + std::string(" PIC ") + pic);
+        case PicAction::DELETE_CHARACTER:
             DeleteCharPacket(pic, cid).dispatch();
             break;
         case PicAction::NONE:
@@ -456,7 +462,7 @@ namespace jrc
         }
 
         int32_t cid = characters[selected_absolute].cid;
-        dispatch_pic_action(PicAction::DELETE, cid, AUTO_PIC, true);
+        dispatch_pic_action(PicAction::DELETE_CHARACTER, cid, AUTO_PIC, true);
     }
 
     void UICharSelect::add_character(CharEntry&& character)
@@ -504,12 +510,13 @@ namespace jrc
             return;
         }
 
+        clear_selection_appearance();
+        if (index < selected_absolute) --selected_absolute;
         characters.erase(characters.begin() + index);
         charlooks.erase(charlooks.begin() + index);
         nametags.erase(nametags.begin() + index);
 
         charcount_absolute--;
-        charcount_relative--;
         update_counts();
         update_selection();
     }
@@ -582,8 +589,6 @@ namespace jrc
 
     Point<int16_t> UICharSelect::get_char_pos(size_t i) const
     {
-        int16_t x = 130 + (120 * (i % 4));
-        int16_t y = 250 + (200 * (i > 3));
-        return { x, y };
+        return roster_first + Point<int16_t>(roster_step.x() * (i % 4), roster_step.y() * (i / 4));
     }
 }

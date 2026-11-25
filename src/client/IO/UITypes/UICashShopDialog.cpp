@@ -1,4 +1,5 @@
 #include "UICashShopDialog.h"
+#include "ShopLayout.h"
 #include "../UI.h"
 #include "../KeyAction.h"
 #include "../Components/MapleButton.h"
@@ -15,56 +16,51 @@ namespace jrc
         : submit(std::move(callback)),
           title(Text::A12B, Text::CENTER, Text::DARKGREY, heading, 224, false),
           detail(Text::A11M, Text::LEFT, Text::DARKGREY, description, 224, false),
-          error(Text::A11M, Text::LEFT, Text::DARKRED, "", 224, false), payment(with_payment), cost(price)
+          error(Text::A11M, Text::LEFT, Text::DARKRED, "", 224, false), description_text(description),
+          payment(with_payment), cost(price)
     {
         const auto basic = nl::nx::ui["Basic.img"];
         top = basic["Notice6"]["t"];
         middle = basic["Notice6"]["box"];
         bottom = basic["Notice6"]["s_box"];
-        fields_y = static_cast<int16_t>(45 + detail.height());
-        for (size_t i = 0; i < definitions.size(); ++i)
+        const auto font = Constants::touch_first() ? Text::A13M : Text::A11M;
+        for (const auto& definition : definitions)
         {
-            const auto y = static_cast<int16_t>(fields_y + 38 * i);
-            labels.emplace_back(Text::A11M, Text::LEFT, Text::DARKGREY, definitions[i].label);
-            auto field = std::make_unique<Textfield>(Text::A11M, Text::LEFT, Text::BLACK,
-                Rectangle<int16_t>(18, 240, y + 14, y + 32), definitions[i].limit);
-            field->set_enter_callback([this](std::string) { confirm(); });
+            labels.emplace_back(font, Text::LEFT, Text::DARKGREY, definition.label);
+            auto field = std::make_unique<Textfield>(font, Text::LEFT, Text::BLACK,
+                Rectangle<int16_t>{}, definition.limit);
+            field->set_browser_input(definition.browser);
+            field->set_key_callback(KeyAction::RETURN, [this] { confirm(); });
             field->set_key_callback(KeyAction::TAB, [this] { focus_next(); });
             fields.push_back(std::move(field));
         }
-        payment_y = static_cast<int16_t>(fields_y + definitions.size() * 38 + 4);
-        buttons_y = static_cast<int16_t>(payment_y + (payment ? 58 : 0) + 42);
-        dimension = {260, static_cast<int16_t>(buttons_y + 38)};
-        set_default_position({static_cast<int16_t>((Constants::viewwidth() - 260) / 2),
-                              static_cast<int16_t>((Constants::viewheight() - dimension.y()) / 2)});
-        buttons[0] = std::make_unique<MapleButton>(basic["BtOK4"], 85, buttons_y);
-        buttons[1] = std::make_unique<MapleButton>(basic["BtCancel4"], 135, buttons_y);
+        buttons[0] = std::make_unique<MapleButton>(basic["BtOK4"]);
+        buttons[1] = std::make_unique<MapleButton>(basic["BtCancel4"]);
         if (payment)
         {
-            for (uint16_t i = 0; i < 3; ++i)
-                buttons[2 + i] = std::make_unique<AreaButton>(Point<int16_t>(18 + i * 76, payment_y), Point<int16_t>(74, 50));
             auto& shop = CashShop::get();
             currency = shop.balance(1) ? 1 : shop.balance(4) ? 4 : 2;
         }
         if (!fields.empty())
             fields.front()->set_state(Textfield::FOCUSED);
+        update_screen(Constants::viewwidth(), Constants::viewheight());
     }
 
     void UICashShopDialog::draw(float alpha) const
     {
         ColorBox(Constants::viewwidth(), Constants::viewheight(), Geometry::BLACK, 0.35f).draw({0, 0});
-        top.draw(position);
+        top.draw({position, {dimension.x(), 0}});
         middle.draw({position + Point<int16_t>(0, top.height()),
-                     Point<int16_t>(0, static_cast<int16_t>(dimension.y() - top.height() - bottom.height()))});
-        bottom.draw(position + Point<int16_t>(0, dimension.y() - bottom.height()));
-        title.draw(position + Point<int16_t>(130, 16));
-        detail.draw(position + Point<int16_t>(18, 39));
+                     Point<int16_t>(dimension.x(), static_cast<int16_t>(dimension.y() - top.height() - bottom.height()))});
+        bottom.draw({position + Point<int16_t>(0, dimension.y() - bottom.height()), {dimension.x(), 0}});
+        title.draw(position + Point<int16_t>(dimension.x() / 2, 16));
+        if (show_detail) detail.draw(position + Point<int16_t>(18, 39));
         for (size_t i = 0; i < fields.size(); ++i)
         {
-            auto y = static_cast<int16_t>(fields_y + 38 * i);
+            auto y = static_cast<int16_t>(fields_y + field_pitch * i);
             labels[i].draw(position + Point<int16_t>(18, y));
-            ColorBox(224, 20, Geometry::BLACK, 0.15f).draw(position + Point<int16_t>(17, y + 13));
-            ColorBox(222, 18, Geometry::WHITE, 1.0f).draw(position + Point<int16_t>(18, y + 14));
+            ColorBox(dimension.x() - 36, field_height + 2, Geometry::BLACK, 0.15f).draw(position + Point<int16_t>(17, y + 13));
+            ColorBox(dimension.x() - 38, field_height, Geometry::WHITE, 1.0f).draw(position + Point<int16_t>(18, y + 14));
             fields[i]->draw(position);
         }
         if (payment)
@@ -73,16 +69,17 @@ namespace jrc
             const char* names[] = {"NX Credit", "Maple Points", "NX Prepaid"};
             for (size_t i = 0; i < 3; ++i)
             {
-                auto at = position + Point<int16_t>(18 + i * 76, payment_y);
-                ColorBox(73, 49, Geometry::BLACK, currency == currencies[i] ? 0.22f : 0.08f).draw(at);
-                Text(Text::A11B, Text::CENTER, Text::DARKGREY, names[i]).draw(at + Point<int16_t>(36, 2));
-                Text(Text::A11M, Text::CENTER, Text::BLUE, std::to_string(CashShop::get().balance(currencies[i]))).draw(at + Point<int16_t>(36, 17));
+                auto at = position + Point<int16_t>(18 + i * payment_step, payment_y);
+                auto center = static_cast<int16_t>((payment_step - 3) / 2);
+                ColorBox(payment_step - 3, 49, Geometry::BLACK, currency == currencies[i] ? 0.22f : 0.08f).draw(at);
+                Text(Text::A11B, Text::CENTER, Text::DARKGREY, names[i]).draw(at + Point<int16_t>(center, 2));
+                Text(Text::A11M, Text::CENTER, Text::BLUE, std::to_string(CashShop::get().balance(currencies[i]))).draw(at + Point<int16_t>(center, 17));
                 const int64_t remaining = CashShop::get().balance(currencies[i]) - cost;
                 Text(Text::A11M, Text::CENTER, remaining < 0 ? Text::DARKRED : Text::DARKGREY,
-                     "After: " + std::to_string(remaining)).draw(at + Point<int16_t>(36, 32));
+                     "After: " + std::to_string(remaining)).draw(at + Point<int16_t>(center, 32));
             }
         }
-        error.draw(position + Point<int16_t>(18, buttons_y - 37));
+        error.draw(position + Point<int16_t>(18, error_y));
         UIElement::draw(alpha);
     }
 
@@ -93,9 +90,49 @@ namespace jrc
             field->update(position);
     }
 
-    void UICashShopDialog::update_screen(int16_t, int16_t)
+    void UICashShopDialog::update_screen(int16_t width, int16_t height)
     {
-        center_on_screen();
+        const auto& usable = Constants::usable_ui();
+        const bool touch = Constants::touch_first();
+        const bool short_editor = touch && !fields.empty() && usable.height() < 320;
+        const int16_t panel_width = touch ? std::min<int16_t>(usable.width(), std::max<int16_t>(260, Constants::ui_pixels(215))) : 260;
+        if (panel_width != dimension.x() && panel_width > 36)
+            detail = {touch ? Text::A13M : Text::A11M, Text::LEFT, Text::DARKGREY, description_text,
+                static_cast<uint16_t>(panel_width - 36), false};
+        show_detail = !short_editor;
+        fields_y = short_editor ? 27 : static_cast<int16_t>(45 + detail.height());
+        field_pitch = short_editor ? 30 : (touch ? 44 : 38);
+        field_height = short_editor ? 15 : (touch ? 24 : 18);
+        payment_step = touch ? (panel_width - 36) / 3 : 76;
+        payment_y = static_cast<int16_t>(fields_y + fields.size() * field_pitch + 4);
+        buttons_y = static_cast<int16_t>(payment_y + (payment ? 58 : 0) + (short_editor ? 19 : 42));
+        error_y = buttons_y - (short_editor ? 18 : 37);
+        dimension = {panel_width, static_cast<int16_t>(buttons_y + (touch && !short_editor ? 58 : 38))};
+        for (size_t i = 0; i < fields.size(); ++i)
+        {
+            const auto y = static_cast<int16_t>(fields_y + field_pitch * i + 14);
+            fields[i]->set_bounds({18, static_cast<int16_t>(panel_width - 20), y, static_cast<int16_t>(y + field_height)});
+        }
+
+        buttons[0]->set_position({static_cast<int16_t>(touch ? panel_width / 4 : 85), buttons_y});
+        buttons[1]->set_position({static_cast<int16_t>(touch ? panel_width * 3 / 4 - 38 : 135), buttons_y});
+        const auto action_top = static_cast<int16_t>(buttons_y - (short_editor ? 6 : 36));
+        ShopLayout::pad_inside(*buttons[0], {18, static_cast<int16_t>(panel_width / 2 - 1),
+            action_top, dimension.y()});
+        ShopLayout::pad_inside(*buttons[1], {static_cast<int16_t>(panel_width / 2 + 1), static_cast<int16_t>(panel_width - 18),
+            action_top, dimension.y()});
+        if (payment)
+        {
+            for (uint16_t i = 0; i < 3; ++i)
+                buttons[2 + i] = std::make_unique<AreaButton>(Point<int16_t>(18 + i * payment_step, payment_y),
+                    Point<int16_t>(payment_step - 2, 50));
+        }
+
+        if (touch)
+            center_on_screen();
+        else
+            set_default_position({static_cast<int16_t>((width - dimension.x()) / 2),
+                static_cast<int16_t>((height - dimension.y()) / 2)});
     }
 
     UIElement::CursorResult UICashShopDialog::send_window_cursor(bool down, Point<int16_t> pos)

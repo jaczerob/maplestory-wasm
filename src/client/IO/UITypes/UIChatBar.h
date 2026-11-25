@@ -31,6 +31,8 @@
 
 namespace jrc
 {
+    struct TouchHudLayout;
+
     class UIChatbar : public UIElement
     {
     public:
@@ -72,11 +74,17 @@ namespace jrc
         void update() override;
         void set_position(Point<int16_t> pos);
         // Width includes the panel and is anchored ten pixels left of position.x().
-        void set_width(int16_t width);
+        void set_width(int16_t width, bool compact = false);
+        bool is_editing() const;
+        void set_touch_layout(const TouchHudLayout& layout);
+        void clear_touch_layout();
+        bool is_touch_tray_open() const;
+        void dismiss_touch_tray();
 
         bool is_in_range(Point<int16_t> cursorpos) const override;
         bool remove_cursor(bool clicked, Point<int16_t> cursorpos) override;
         CursorResult send_cursor(bool pressed, Point<int16_t> cursorpos) override;
+        void send_scroll(double yoffset) override;
 
         void send_line(const std::string& line, LineType type);
         void focus_chatfield();
@@ -93,12 +101,17 @@ namespace jrc
         int32_t get_pending_party_invite_id() const;
         const std::string& get_pending_party_inviter() const;
         const std::vector<PartyMember>& get_party_members() const;
+#ifdef JOURNEY_HEADLESS_BOT
+        void bot_party_chat(const std::string& message) { send_party_message(message); }
+        int32_t bot_chat_lines() const { return rowmax; }
+#endif
 
     protected:
         Button::State button_pressed(uint16_t buttonid) override;
 
     private:
         void set_chat_open(bool open);
+        void draw_touch(float alpha) const;
         int32_t resolve_party_member_id(const std::string& token) const;
         bool handle_party_command(const std::string& message);
         void send_chat_message(const std::string& message);
@@ -106,12 +119,14 @@ namespace jrc
         void send_party_message(const std::string& message);
         int16_t getchattop() const;
         int16_t getchatleft() const;
+        int16_t visible_rows() const;
 
         enum Buttons : uint16_t
         {
             BT_OPENCHAT,
             BT_CLOSECHAT,
-            BT_CHATTARGETS
+            BT_CHATTARGETS,
+            BT_SEND
         };
 
         static constexpr int16_t CHATYOFFSET = 65;
@@ -120,6 +135,7 @@ namespace jrc
         static constexpr int16_t MINCHATROWS = 1;
         static constexpr int16_t DEFAULT_CHAT_WIDTH = 502;
         static constexpr int16_t MIN_CHAT_WIDTH = 108;
+        static constexpr size_t TOUCH_CHAT_LIMIT = 80;
 
         Textfield chatfield;
         Texture chatspace[2];
@@ -149,5 +165,14 @@ namespace jrc
         int16_t rowmax;
         Slider slider;
         bool dragchattop;
+        bool compact_layout = false;
+        bool touch_layout = false;
+        bool desktop_chat_open = true;
+        Rectangle<int16_t> touch_launcher;
+        Rectangle<int16_t> touch_tray;
+        Rectangle<int16_t> touch_field;
+        int16_t touch_footer_top = 0;
+        Text touch_launcher_label{Text::A12M, Text::CENTER, Text::WHITE, "Chat"};
+        double scroll_remainder = 0;
     };
 }

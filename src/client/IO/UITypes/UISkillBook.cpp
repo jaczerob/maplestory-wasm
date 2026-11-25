@@ -218,6 +218,10 @@ namespace jrc
             buttons[i] = std::make_unique<MapleButton>(main["BtSpUp"], spup_position);
         }
 
+        buttons[BT_CLOSE] = std::make_unique<MapleButton>(nl::nx::ui["Basic.img"]["BtClose"],
+            Point<int16_t>(153, 5), Point<int16_t>(16, 16));
+        buttons[BT_CLOSE]->set_active(Constants::touch_first());
+
         booktext = { Text::A12M, Text::CENTER, Text::WHITE,     "", 100 };
         splabel  = { Text::A11M, Text::RIGHT,  Text::LIGHTGREY          };
 
@@ -238,6 +242,12 @@ namespace jrc
         change_sp(stats.get_stat(Maplestat::SP));
 
         dimension = { 174, 299 };
+    }
+
+    void UISkillbook::update_screen(int16_t width, int16_t height)
+    {
+        buttons[BT_CLOSE]->set_active(Constants::touch_first());
+        UIWindow::update_screen(width, height);
     }
 
     void UISkillbook::draw(float alpha) const
@@ -282,6 +292,10 @@ namespace jrc
     {
         switch (id)
         {
+        case BT_CLOSE:
+            clear_tooltip();
+            deactivate();
+            return Button::NORMAL;
         case BT_TAB0:
         case BT_TAB1:
         case BT_TAB2:
@@ -361,12 +375,17 @@ namespace jrc
                     {
                     case Cursor::GRABBING:
                     {
-                        clear_tooltip();
-                        grabbing = true;
-
                         int32_t skill_id = iter->get_id();
                         int32_t skill_level = skillbook.get_level(skill_id);
-                        if (skill_level > 0 && !SkillData::get(skill_id).is_passive())
+                        const bool usable = skill_level > 0 && !SkillData::get(skill_id).is_passive();
+                        if (Constants::touch_first() && !usable)
+                        {
+                            show_skill(skill_id);
+                            return { Cursor::IDLE, true };
+                        }
+                        clear_tooltip();
+                        grabbing = true;
+                        if (usable)
                         {
                             if (Icon* icon = iter->get_drag_icon())
                             {
@@ -380,8 +399,14 @@ namespace jrc
                         return { Cursor::IDLE, true };
                     }
                     case Cursor::CANGRAB:
-                        show_skill(iter->get_id());
+                    {
+                        const auto skill_id = iter->get_id();
+                        show_skill(skill_id);
+                        if (Constants::touch_first() && skillbook.get_level(skill_id) > 0 &&
+                            !SkillData::get(skill_id).is_passive())
+                            return { Cursor::CANGRAB, true };
                         return { Cursor::IDLE, true };
+                    }
                     default:
                         break;
                     }
@@ -398,6 +423,12 @@ namespace jrc
         }
 
         return UIWindow::send_window_cursor(clicked, cursorpos);
+    }
+
+    void UISkillbook::send_scroll(double yoffset)
+    {
+        slider.send_scroll(yoffset);
+        clear_tooltip();
     }
 
     void UISkillbook::send_key(int32_t, bool pressed, bool escape)

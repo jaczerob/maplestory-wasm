@@ -10,6 +10,7 @@
 #include "client/IO/UI.h"
 #include "client/IO/UITypes/UICharCreation.h"
 #include "client/IO/UITypes/UICharSelect.h"
+#include "client/IO/UITypes/UISoftKey.h"
 #include "client/Net/OutPacket.h"
 #include "nlnx/nx.hpp"
 
@@ -19,26 +20,61 @@ namespace
 {
     using namespace jrc;
     std::vector<float> screen_fills;
+    std::vector<std::string> drawn_texts;
     Textfield* focused_textfield = nullptr;
+    uint64_t press_id = 1;
 
-    class CharacterSelection : public UICharSelect
+    template<class Element>
+    class TestElement : public Element
     {
     public:
-        using UICharSelect::UICharSelect;
+        using Element::Element;
+        auto button_bounds(uint16_t id) const { return this->buttons.at(id)->bounds(this->position); }
+        Button::State button_state(uint16_t id) const { return this->buttons.at(id)->get_state(); }
+
+        bool tap(uint16_t id)
+        {
+            const auto bounds = button_bounds(id);
+            const Point<int16_t> pin((bounds.l() + bounds.r()) / 2, (bounds.t() + bounds.b()) / 2);
+            ++press_id;
+            const auto handled = this->send_cursor(true, pin).handled;
+            this->send_cursor(false, pin);
+            return handled;
+        }
+    };
+
+    class CharacterSelection : public TestElement<UICharSelect>
+    {
+    public:
+        using TestElement::TestElement;
         Point<int16_t> location() const { return position; }
     };
 
-    class CharacterCreation : public UICharcreation
+    class CharacterCreation : public TestElement<UICharcreation>
     {
     public:
         Point<int16_t> location() const { return position; }
-        Rectangle<int16_t> button_bounds(uint16_t id) const { return buttons.at(id)->bounds(position); }
     };
 
     struct ResetView
     {
-        ~ResetView() { Constants::set_viewsize(800, 600); }
+        ~ResetView()
+        {
+            Constants::set_viewsize(800, 600);
+            Constants::set_usable_ui(0, 0, 800, 600, false, false);
+        }
     };
+
+    void landscape(double visible_height = 320)
+    {
+        Constants::set_viewport_metrics(568, 320, 2);
+        Constants::set_usable_ui(16, 0, 552, visible_height, true, false);
+    }
+
+    bool inside(const jrc::Rectangle<int16_t>& bounds)
+    {
+        return Constants::usable_ui().contains(bounds.getlt()) && Constants::usable_ui().contains(bounds.getrb());
+    }
 
     auto find_bitmap(size_t id)
     {
@@ -55,8 +91,8 @@ namespace jrc
     void GraphicsGL::draw(const nl::bitmap&, const Rectangle<int16_t>&, const Color&, float) {}
     void GraphicsGL::addbitmap(const nl::bitmap&) {}
     Text::Layout GraphicsGL::createlayout(const std::string&, Text::Font, Text::Alignment, int16_t, bool) { return {}; }
-    void GraphicsGL::drawtext(const DrawArgument&, const std::string&, const Text::Layout&, Text::Font,
-        Text::Color, Text::Background, const Range<int16_t>*) {}
+    void GraphicsGL::drawtext(const DrawArgument&, const std::string& text, const Text::Layout&, Text::Font,
+        Text::Color, Text::Background, const Range<int16_t>*) { drawn_texts.push_back(text); }
 
     void OutPacket::dispatch() {}
 
@@ -64,7 +100,7 @@ namespace jrc
     void UI::disable() { enabled = false; }
     void UI::enable() { enabled = true; }
     void UI::quit() { quitted = true; }
-    uint64_t UI::get_cursor_press_id() const { return cursor_press_id; }
+    uint64_t UI::get_cursor_press_id() const { return press_id; }
     void UI::focus_textfield(Textfield* textfield) { focused_textfield = textfield; }
     void UI::blur_textfield(Textfield* textfield) { if (focused_textfield == textfield) focused_textfield = nullptr; }
     void UI::remove_textfield() { focused_textfield = nullptr; }
@@ -141,6 +177,27 @@ TEST_CASE("Character selection centers populated actors, name tags and empty slo
     CHECK(std::count_if(test_support::draws.begin(), test_support::draws.end(),
         [slot_id](const auto& draw) { return draw.bitmap.id() == slot_id; }) == 1);
     CHECK(find_bitmap(body) == test_support::draws.end());
+
+    landscape();
+    selection.update_screen(Constants::viewwidth(), Constants::viewheight());
+    CHECK(inside(selection.button_bounds(0)));
+    CHECK(inside(selection.button_bounds(1)));
+    CHECK(inside(selection.button_bounds(2)));
+    CHECK(selection.button_state(2) == Button::DISABLED);
+    CHECK_FALSE(selection.tap(2));
+    CHECK(selection.tap(5));
+    CHECK(selection.button_state(7) == Button::PRESSED);
+
+    std::vector<CharEntry> characters_on_two_pages(9, entry);
+    characters_on_two_pages.back().stats.name = "SecondPageHero";
+    CharacterSelection paged(std::move(characters_on_two_pages), 9, 9, 0, -1);
+    CHECK(paged.tap(6));
+    drawn_texts.clear();
+    paged.draw(1.0f);
+    CHECK(std::find(drawn_texts.begin(), drawn_texts.end(), "SecondPageHero") != drawn_texts.end());
+    CHECK(std::find(drawn_texts.begin(), drawn_texts.end(), "ViewportHero") == drawn_texts.end());
+    CHECK(paged.button_state(7) == Button::PRESSED);
+    CHECK(paged.button_state(6) == Button::DISABLED);
 }
 
 TEST_CASE("Character creation recenters its naming field and controls")
@@ -198,4 +255,43 @@ TEST_CASE("Character creation recenters its naming field and controls")
     CHECK(named_ok.l() == 586);
     CHECK(named_ok.t() == 495);
     CHECK(namefield->get_text() == "Kitty");
+
+    landscape();
+    creation.update_screen(Constants::viewwidth(), Constants::viewheight());
+    for (uint16_t id = 0; id < 20; ++id)
+        CHECK(inside(creation.button_bounds(id)));
+    CHECK(creation.tap(1));
+    CHECK(creation.is_active());
+
+    landscape(93);
+    creation.update_screen(Constants::viewwidth(), Constants::viewheight());
+    CHECK(inside(namefield->get_bounds()));
+    CHECK(inside(creation.button_bounds(0)));
+    CHECK(inside(creation.button_bounds(1)));
+    CHECK(namefield->get_browser_input() == Textfield::BrowserInput::Text);
+    creation.send_naming_result(true);
+    CHECK(namefield->get_text() == "Kitty");
+}
+
+TEST_CASE("The original PIC keypad fits the touch safe area and keeps its minimum length")
+{
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    ResetView reset_view;
+    landscape();
+
+    std::string submitted;
+    TestElement<UISoftkey> key([&](const std::string& digits) { submitted = digits; });
+    for (uint16_t id = 0; id < 14; ++id)
+        CHECK(inside(key.button_bounds(id)));
+    CHECK_FALSE(key.tap(13));
+    CHECK(submitted.empty());
+    for (uint16_t id = 0; id < 4; ++id)
+        CHECK(key.tap(id));
+    const auto before = key.button_bounds(0);
+
+    landscape(270);
+    key.update_screen(Constants::viewwidth(), Constants::viewheight());
+    CHECK(key.button_bounds(0).width() < before.width());
+    CHECK(key.tap(13));
+    CHECK(submitted == "0123");
 }

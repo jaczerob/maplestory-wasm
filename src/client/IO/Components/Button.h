@@ -44,6 +44,12 @@ namespace jrc
         virtual void draw(Point<int16_t> parentpos) const = 0;
         virtual Rectangle<int16_t> bounds(Point<int16_t> parentpos) const = 0;
 
+        Rectangle<int16_t> touch_bounds(Point<int16_t> parentpos) const
+        {
+            const auto box = bounds(parentpos);
+            return {box.getlt() - touch_padding, box.getrb() + touch_padding};
+        }
+
         int16_t width() const
         {
             return bounds({}).width();
@@ -57,6 +63,7 @@ namespace jrc
         void set_position(Point<int16_t> position);
         void set_state(State state);
         void set_active(bool active);
+        void set_touch_padding(Point<int16_t> padding) { touch_padding = padding; }
 
         bool is_active() const;
         // Disabled buttons still render and must participate in layout checks.
@@ -67,5 +74,8 @@ namespace jrc
         State state;
         Point<int16_t> position;
         bool active;
+
+    private:
+        Point<int16_t> touch_padding;
     };
 }

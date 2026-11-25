@@ -25,13 +25,17 @@
 #include "../../Net/Packets/NpcInteractionPackets.h"
 
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 
 namespace jrc
 {
     namespace
     {
-        bool interact_with_npc(Npc& npc)
+        constexpr int TALK_HORIZONTAL_RANGE = 96;
+        constexpr int TALK_VERTICAL_RANGE = 48;
+
+        bool interact_with_npc(const Npc& npc)
         {
             if (!QuestDelivery::offer_quests(npc.get_id(), npc.get_oid(), npc.isscripted()))
                 TalkToNPCPacket(npc.get_oid()).dispatch();
@@ -129,19 +133,21 @@ namespace jrc
         return Cursor::IDLE;
     }
 
-    bool MapNpcs::interact_nearest(Point<int16_t> position)
+    const Npc* MapNpcs::find_nearest(Point<int16_t> position, bool nearby_only) const
     {
-        Npc* nearest = nullptr;
+        const Npc* nearest = nullptr;
         int64_t nearest_distance = std::numeric_limits<int64_t>::max();
         for (auto& entry : npcs)
         {
-            auto* npc = static_cast<Npc*>(entry.second.get());
+            auto* npc = static_cast<const Npc*>(entry.second.get());
             if (!npc || !npc->is_active() || npc->is_mouse_only())
                 continue;
 
             const Point<int16_t> npc_position = npc->get_position();
             const int64_t dx = npc_position.x() - position.x();
             const int64_t dy = npc_position.y() - position.y();
+            if (nearby_only && (std::abs(dx) > TALK_HORIZONTAL_RANGE || std::abs(dy) > TALK_VERTICAL_RANGE))
+                continue;
             const int64_t distance = dx * dx + dy * dy;
             if (distance < nearest_distance)
             {
@@ -150,9 +156,36 @@ namespace jrc
             }
         }
 
-        if (!nearest)
-            return false;
-
-        return interact_with_npc(*nearest);
+        return nearest;
     }
+
+    bool MapNpcs::interact_nearest(Point<int16_t> position)
+    {
+        const auto* npc = find_nearest(position, false);
+        return npc && interact_with_npc(*npc);
+    }
+
+    bool MapNpcs::has_nearby_npc(Point<int16_t> position) const
+    {
+        return find_nearest(position, true) != nullptr;
+    }
+
+    bool MapNpcs::interact_nearby(Point<int16_t> position)
+    {
+        const auto* npc = find_nearest(position, true);
+        return npc && interact_with_npc(*npc);
+    }
+
+#ifdef JOURNEY_HEADLESS_BOT
+    bool MapNpcs::interact_by_id(int32_t npc_id)
+    {
+        for (auto& entry : npcs)
+        {
+            auto& npc = static_cast<Npc&>(*entry.second);
+            if (npc.is_active() && npc.get_id() == npc_id)
+                return interact_with_npc(npc);
+        }
+        return false;
+    }
+#endif
 }

@@ -157,6 +157,10 @@ namespace jrc
 
     void key_callback(GLFWwindow*, int key, int, int action, int)
     {
+#ifdef MS_PLATFORM_WASM
+        if (action != GLFW_RELEASE && EM_ASM_INT({ return Number(window.MapleWasmUI?.input?.editorActive() ?? false); }))
+            return;
+#endif
         dispatch_input([key, pressed = action != GLFW_RELEASE] {
             UI::get().send_key(key, pressed);
         });
@@ -329,6 +333,7 @@ namespace jrc
 
             if (!guard.installed) {
                 var preventKeyDefaults = function(event) {
+                    if (event.target.id === 'game-editor') return;
                     if (guard.preventedKeys.indexOf(event.key) !== -1) {
                         event.preventDefault();
                     }
@@ -393,7 +398,8 @@ namespace jrc
     {
 #ifdef MS_PLATFORM_WASM
         EM_ASM({
-            if (window.MapleWasmUI) window.MapleWasmUI.flushResize();
+            window.MapleWasmUI?.flushResize();
+            window.MapleWasmUI?.input?.flush();
         });
         int32_t f11state = glfwGetKey(glwnd, GLFW_KEY_F11);
         if (f11state == GLFW_PRESS && !f11_down && UI::get().allows_shortcut(GLFW_KEY_F11))
@@ -405,11 +411,12 @@ namespace jrc
                     return;
                 }
 
-                const isCanvasFullscreen = document.fullscreenElement === canvas;
+                const container = canvas.parentElement;
+                const isCanvasFullscreen = document.fullscreenElement === container;
                 const next = !isCanvasFullscreen;
 
                 if (next) {
-                    canvas.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
+                    container.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
                 } else if (document.fullscreenElement) {
                     document.exitFullscreen().catch(() => {});
                 }
@@ -465,12 +472,31 @@ namespace jrc
 }
 
 #ifdef MS_PLATFORM_WASM
-extern "C" EMSCRIPTEN_KEEPALIVE void setViewportMetrics(int width, int height, double density)
+extern "C" EMSCRIPTEN_KEEPALIVE void setViewportMetrics(int width, int height, double density,
+    double left, double top, double right, double bottom, int touch, int portrait, int editor_open)
 {
     if (width <= 0 || height <= 0) return;
     jrc::Constants::set_viewport_metrics(width, height, density);
+    jrc::Constants::set_usable_ui(left, top, right, bottom, touch != 0, portrait != 0, editor_open != 0);
+    jrc::dispatch_input([] { jrc::UI::get().cancel_touch(); });
     glViewport(0, 0, static_cast<GLsizei>(jrc::Constants::framebufferwidth()),
         static_cast<GLsizei>(jrc::Constants::framebufferheight()));
     jrc::GraphicsGL::get().set_screensize(jrc::Constants::viewwidth(), jrc::Constants::viewheight());
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void browserTouch(int id, int phase, double x, double y)
+{
+    if (phase < 0 || phase > static_cast<int>(jrc::TouchPhase::Cancel)) return;
+    const auto [lx, ly] = jrc::Constants::ui_pointer(x, y, false);
+    const jrc::Point<int16_t> point{lx, ly};
+    jrc::dispatch_input([=] { jrc::UI::get().send_touch(id, static_cast<jrc::TouchPhase>(phase), point); });
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void browserText(uint32_t id, int phase, const char* value, uint32_t caret)
+{
+    if (phase < 0 || phase > 3) return;
+    jrc::dispatch_input([id, phase, text = std::string(value), caret] {
+        jrc::UI::get().apply_browser_text(id, phase, text, caret);
+    });
 }
 #endif

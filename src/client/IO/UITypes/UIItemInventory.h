@@ -38,12 +38,14 @@ namespace jrc
 
         void draw(float inter) const override;
         void update() override;
+        void update_screen(int16_t width, int16_t height) override;
 
         void doubleclick(Point<int16_t> position) override;
         void send_icon(const Icon& icon, Point<int16_t> position) override;
         void toggle_active() override;
         bool remove_window_cursor(bool clicked, Point<int16_t> cursorpos) override;
         CursorResult send_window_cursor(bool pressed, Point<int16_t> position) override;
+        void send_scroll(double yoffset) override;
         void send_key(int32_t keycode, bool pressed, bool escape) override;
 
         void modify(InventoryType::Id type, int16_t pos, int8_t mode, int16_t arg);
@@ -99,7 +101,8 @@ namespace jrc
             BT_ITEMPOT,
             BT_UPGRADE,
             BT_MAGNIFY,
-            BT_BITCASE
+            BT_BITCASE,
+            BT_CLOSE
         };
 
         const Inventory& inventory;

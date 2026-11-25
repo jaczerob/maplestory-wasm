@@ -80,6 +80,13 @@ namespace jrc
     }
 
 
+    UIRotationNotice::UIRotationNotice() : UINotice("Rotate your device to play.") {}
+
+    void UIRotationNotice::draw(float) const
+    {
+        UINotice::draw(false);
+    }
+
     UIYesNo::UIYesNo(std::string q, std::function<void(bool)> yh)
         : UINotice(q) {
 
@@ -197,6 +204,7 @@ namespace jrc
 
         Rectangle<int16_t> area(26, 232, belowtext, belowtext + 20);
         numfield = Textfield(Text::A11M, Text::LEFT, Text::LIGHTGREY, area, 9);
+        numfield.set_browser_input(min < 0 ? Textfield::BrowserInput::Text : Textfield::BrowserInput::Number);
         numfield.set_state(Textfield::FOCUSED);
         numfield.change_text(std::to_string(de));
         numfield.set_enter_callback([&](std::string numstr){

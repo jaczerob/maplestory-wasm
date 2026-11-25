@@ -19,6 +19,8 @@
 #include "Cryptography.h"
 #include "PacketSwitch.h"
 
+#include <vector>
+
 #include "../Error.h"
 
 #include "../Template/Singleton.h"
@@ -51,15 +53,14 @@ namespace jrc
 
     private:
         bool init(const char* host, const char* port);
-        void process(const int8_t* bytes, size_t available);
 
         Cryptography cryptography;
         PacketSwitch packetswitch;
 
         int8_t buffer[MAX_PACKET_LENGTH];
-        size_t length;
-        size_t pos;
         bool connected;
+        std::vector<int8_t> incoming;
+        uint64_t connection_generation = 0;
 
 #ifdef JOURNEY_USE_ASIO
         SocketAsio socket;

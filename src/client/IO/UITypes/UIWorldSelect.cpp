@@ -30,9 +30,43 @@
 
 namespace jrc
 {
+    namespace
+    {
+        constexpr Point<int16_t> WORLD_BUTTON{650, 20};
+        constexpr Point<int16_t> CHANNEL_PANEL{200, 170};
+        constexpr int16_t CHANNEL_ROW_PITCH = 30;
+        constexpr uint8_t CHANNEL_COLUMNS = 5;
+
+        class ChannelButton : public TwoSpriteButton
+        {
+        public:
+            ChannelButton(nl::node source)
+                : TwoSpriteButton(source["normal"]["0"], source["keyFocused"]["0"], {}),
+                  artwork(TwoSpriteButton::bounds({})) {}
+
+            void place(Point<int16_t> anchor, int16_t target_height)
+            {
+                set_position(anchor);
+                extra_height = std::max<int16_t>(0, target_height - artwork.height());
+            }
+
+            Rectangle<int16_t> bounds(Point<int16_t> parentpos) const override
+            {
+                auto lt = parentpos + position + artwork.getlt();
+                auto rb = parentpos + position + artwork.getrb();
+                lt.shift_y(-extra_height / 2);
+                rb.shift_y(extra_height - extra_height / 2);
+                return {lt, rb};
+            }
+
+        private:
+            Rectangle<int16_t> artwork;
+            int16_t extra_height = 0;
+        };
+    }
+
     UIWorldSelect::UIWorldSelect(std::vector<World> worlds, uint8_t worldcount)
-        : UIElement({ static_cast<int16_t>((Constants::viewwidth() - 800) / 2),
-              static_cast<int16_t>((Constants::viewheight() - 600) / 2) }, { 800, 600 }) {
+        : UIElement({}, { 800, 600 }) {
 
         worldid = Setting<DefaultWorld>::get().load();
         channelid = Setting<DefaultChannel>::get().load();
@@ -40,53 +74,98 @@ namespace jrc
         nl::node back = nl::nx::map["Back"]["login.img"]["back"];
         nl::node worldsrc = nl::nx::ui["Login.img"]["WorldSelect"]["BtWorld"]["release"];
         nl::node channelsrc = nl::nx::ui["Login.img"]["WorldSelect"]["BtChannel"];
-        nl::node frame = nl::nx::ui["Login.img"]["Common"]["frame"];
-
-        sprites.emplace_back(back["11"], Point<int16_t>(370, 300));
-        sprites.emplace_back(worldsrc["layer:bg"], Point<int16_t>(650, 45));
-        sprites.emplace_back(frame, Point<int16_t>(400, 290));
+        backdrop = {back["11"], Point<int16_t>(370, 300)};
+        world_panel = {worldsrc["layer:bg"], Point<int16_t>(650, 45)};
+        frame = {nl::nx::ui["Login.img"]["Common"]["frame"], Point<int16_t>(400, 290)};
 
         buttons[BT_ENTERWORLD] = std::make_unique<MapleButton>(
             channelsrc["button:GoWorld"],
-            Point<int16_t>(200, 170)
+            CHANNEL_PANEL
             );
 
-        if (worldcount <= 0)
+        if (worldcount == 0 || worlds.empty())
+        {
+            buttons[BT_ENTERWORLD]->set_state(Button::DISABLED);
+            update_screen(Constants::viewwidth(), Constants::viewheight());
             return;
+        }
 
         const World& world = worlds.front();
 
-        buttons[BT_WORLD0] = std::make_unique<MapleButton>(worldsrc["button:15"], Point<int16_t>(650, 20));
+        buttons[BT_WORLD0] = std::make_unique<MapleButton>(worldsrc["button:15"], WORLD_BUTTON);
         buttons[BT_WORLD0]->set_state(Button::PRESSED);
 
-        sprites.emplace_back(channelsrc["layer:bg"], Point<int16_t>(200, 170));
-        sprites.emplace_back(channelsrc["release"]["layer:15"], Point<int16_t>(200, 170));
+        channel_panel = {channelsrc["layer:bg"], CHANNEL_PANEL};
+        channel_title = {channelsrc["release"]["layer:15"], CHANNEL_PANEL};
 
         if (channelid >= world.channelcount)
             channelid = 0;
 
-        for (uint8_t i = 0; i < world.channelcount; ++i)
+        channelcount = world.channelcount;
+        if (!channelcount) buttons[BT_ENTERWORLD]->set_state(Button::DISABLED);
+        for (uint8_t i = 0; i < channelcount; ++i)
         {
             nl::node chnode = channelsrc["button:" + std::to_string(i)];
-            buttons[BT_CHANNEL0 + i] = std::make_unique<TwoSpriteButton>(
-                chnode["normal"]["0"], chnode["keyFocused"]["0"],
-                Point<int16_t>(200, 170)
-                );
+            buttons[BT_CHANNEL0 + i] = std::make_unique<ChannelButton>(chnode);
             if (i == channelid)
                 buttons[BT_CHANNEL0 + i]->set_state(Button::PRESSED);
         }
+        update_screen(Constants::viewwidth(), Constants::viewheight());
     }
 
     void UIWorldSelect::draw(float alpha) const
     {
         GraphicsGL::get().drawscreenfill(0.0f, 0.0f, 0.0f, 1.0f);
+        backdrop.draw(position, alpha);
+        world_panel.draw(position + world_shift, alpha);
+        frame.draw(position, alpha);
+        channel_panel.draw(position + channel_shift, alpha);
+        channel_title.draw(position + channel_shift, alpha);
         UIElement::draw(alpha);
+    }
+
+    void UIWorldSelect::update()
+    {
+        backdrop.update();
+        world_panel.update();
+        frame.update();
+        channel_panel.update();
+        channel_title.update();
+        UIElement::update();
     }
 
     void UIWorldSelect::update_screen(int16_t width, int16_t height)
     {
         position = { static_cast<int16_t>((width - dimension.x()) / 2),
             static_cast<int16_t>((height - dimension.y()) / 2) };
+        const bool touch = Constants::touch_first();
+        const auto& usable = Constants::usable_ui();
+        const int16_t row_height = touch ? Constants::ui_pixels(44) : 0;
+        const auto row_pitch = std::max<int16_t>(CHANNEL_ROW_PITCH, row_height + 2);
+        world_shift = {};
+        channel_shift = {};
+        if (width < dimension.x() || height < dimension.y() || touch)
+        {
+            constexpr int16_t CHANNEL_WIDTH = 396;
+            constexpr int16_t WORLD_WIDTH = 144;
+            constexpr int16_t GAP = 12;
+            const bool side_by_side = usable.width() >= CHANNEL_WIDTH + WORLD_WIDTH + GAP;
+            const int16_t group_width = side_by_side ? CHANNEL_WIDTH + WORLD_WIDTH + GAP : CHANNEL_WIDTH;
+            const auto x = static_cast<int16_t>(usable.l() + (usable.width() - group_width) / 2);
+            const auto y = static_cast<int16_t>(usable.t() + std::min<int16_t>(24, usable.height() / 12));
+            const auto world_x = static_cast<int16_t>(x + (side_by_side ? CHANNEL_WIDTH + GAP : (CHANNEL_WIDTH - WORLD_WIDTH) / 2));
+            world_shift = Point<int16_t>(world_x, y) - position - Point<int16_t>(646, 41);
+            channel_shift = Point<int16_t>(x, static_cast<int16_t>(y + (side_by_side ? 0 : 50))) - position - CHANNEL_PANEL;
+        }
+        if (auto world = buttons.find(BT_WORLD0); world != buttons.end())
+            world->second->set_position(WORLD_BUTTON + world_shift);
+        buttons.at(BT_ENTERWORLD)->set_position(CHANNEL_PANEL + channel_shift);
+        for (uint8_t i = 0; i < channelcount; ++i)
+        {
+            const auto row_shift = static_cast<int16_t>((i / CHANNEL_COLUMNS) * (row_pitch - CHANNEL_ROW_PITCH));
+            auto& button = static_cast<ChannelButton&>(*buttons.at(BT_CHANNEL0 + i));
+            button.place(CHANNEL_PANEL + channel_shift + Point<int16_t>(0, row_shift), row_height);
+        }
     }
 
     uint8_t UIWorldSelect::get_world_id() const
@@ -112,7 +191,8 @@ namespace jrc
         }
         else if (id >= BT_WORLD0 && id < BT_CHANNEL0)
         {
-            buttons[BT_WORLD0 + worldid]->set_state(Button::NORMAL);
+            if (auto previous = buttons.find(BT_WORLD0 + worldid); previous != buttons.end())
+                previous->second->set_state(Button::NORMAL);
             worldid = static_cast<uint8_t>(id - BT_WORLD0);
             return Button::PRESSED;
         }

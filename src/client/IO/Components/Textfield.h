@@ -38,6 +38,8 @@ namespace jrc
             FOCUSED
         };
 
+        enum class BrowserInput { None, Text, Username, Password, Number };
+
         Textfield(Text::Font font,
                   Text::Alignment alignment,
                   Text::Color color,
@@ -53,8 +55,14 @@ namespace jrc
 
         void set_state(State state);
         void set_bounds(Rectangle<int16_t> bounds);
+        void set_limit(size_t text_limit) { limit = text_limit; }
         void change_text(const std::string& text);
         void set_cryptchar(int8_t character);
+        void set_browser_input(BrowserInput input) { browser_input = input; }
+        void apply_browser_edit(const std::string& value, size_t caret);
+        BrowserInput get_browser_input() const { return browser_input; }
+        size_t get_limit() const { return limit; }
+        uint32_t get_browser_id() const { return browser_id; }
 
         void set_enter_callback(std::function<void(std::string)> onreturn);
         void set_key_callback(KeyAction::Id key, std::function<void(void)> action);
@@ -84,6 +92,8 @@ namespace jrc
         size_t limit;
         int8_t crypt;
         State state;
+        BrowserInput browser_input = BrowserInput::None;
+        uint32_t browser_id = 0;
 
         std::map<int32_t, std::function<void(void)>> callbacks;
         std::function<void(std::string)> onreturn;

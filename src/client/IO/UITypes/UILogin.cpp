@@ -132,6 +132,7 @@ namespace jrc
         account.set_enter_callback([&](std::string) {
             login();
         });
+        account.set_browser_input(Textfield::BrowserInput::Username);
         accountbg = title["ID"];
 
         password = {
@@ -149,6 +150,7 @@ namespace jrc
             login();
         });
         password.set_cryptchar('*');
+        password.set_browser_input(Textfield::BrowserInput::Password);
         passwordbg = title["PW"];
 
         saveid = Setting<SaveLogin>::get().load();
@@ -162,11 +164,8 @@ namespace jrc
             account.set_state(Textfield::FOCUSED);
         }
 
-        position = {
-            static_cast<int16_t>((Constants::viewwidth() - 800) / 2),
-            static_cast<int16_t>((Constants::viewheight() - 600) / 2)
-        };
         dimension = {800, 600};
+        update_screen(Constants::viewwidth(), Constants::viewheight());
         active = true;
     }
 
@@ -203,6 +202,18 @@ namespace jrc
     {
         position = { static_cast<int16_t>((width - dimension.x()) / 2),
             static_cast<int16_t>((height - dimension.y()) / 2) };
+        const auto& usable = Constants::usable_ui();
+        if (width >= dimension.x() && height >= dimension.y() && !Constants::touch_first())
+            return;
+
+        // Keep the authored form together. The title and scene frame can crop
+        // when the keyboard leaves room for just the sign-in controls.
+        constexpr int16_t FORM_CENTER_X = 417;
+        const int16_t form_center_y = usable.height() >= 132 ? 288 : 274;
+        position = {
+            static_cast<int16_t>(usable.l() + usable.width() / 2 - FORM_CENTER_X),
+            static_cast<int16_t>(usable.t() + usable.height() / 2 - form_center_y)
+        };
     }
 
     void UILogin::login()

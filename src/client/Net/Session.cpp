@@ -18,6 +18,8 @@
 #include "Session.h"
 #include "OutPacket.h"
 
+#include <cstring>
+
 #include "../Configuration.h"
 #include "../Console.h"
 #ifdef MS_PLATFORM_WASM
@@ -63,8 +65,6 @@ namespace jrc
     Session::Session()
     {
         connected = false;
-        length    = 0;
-        pos       = 0;
     }
 
     Session::~Session()
@@ -121,6 +121,8 @@ namespace jrc
 
     void Session::reconnect(const char* address, const char* port)
     {
+        ++connection_generation;
+        incoming.clear();
         // Close the current connection and open a new one.
         bool success = socket.close();
 
@@ -128,65 +130,11 @@ namespace jrc
         {
             std::string target_address = resolve_channel_address(address);
             const char* target_port = (port != nullptr) ? port : "";
-            length = 0;
-            pos = 0;
             init(target_address.c_str(), target_port);
         }
         else
         {
             connected = false;
-        }
-    }
-
-    void Session::process(const int8_t* bytes, size_t available)
-    {
-        if (pos == 0)
-        {
-            // Pos is 0, meaning this is the start of a new packet.
-            // Start by determining length.
-            length = cryptography.check_length(bytes);
-            // Reading the length means we processed the header.
-            // Move forward by the header length.
-            bytes = bytes + HEADER_LENGTH;
-            available -= HEADER_LENGTH;
-        }
-
-        // Determine how much we can write. Write data into the buffer.
-        size_t towrite = length - pos;
-
-        if (towrite > available)
-        {
-            towrite = available;
-        }
-
-        memcpy(buffer + pos, bytes, towrite);
-        pos += towrite;
-
-        // Check if the current packet has been fully processed.
-        if (pos >= length)
-        {
-            cryptography.decrypt(buffer, length);
-
-            try
-            {
-                packetswitch.forward(buffer, length);
-            }
-            catch (const PacketError& err)
-            {
-                Console::get().print(err.what());
-            }
-
-            pos    = 0;
-            length = 0;
-
-            // Check if there is more available.
-            size_t remaining = available - towrite;
-
-            if (remaining >= MIN_PACKET_LENGTH)
-            {
-                // More packets are available, so we start over.
-                process(bytes + towrite, remaining);
-            }
         }
     }
 
@@ -201,22 +149,60 @@ namespace jrc
         cryptography.create_header(header, packet_length);
         cryptography.encrypt(packet_bytes, packet_length);
 
+#ifdef JOURNEY_USE_ASIO
+        connected = socket.dispatch(header, HEADER_LENGTH) && socket.dispatch(packet_bytes, packet_length);
+#else
         socket.dispatch(header, HEADER_LENGTH);
         socket.dispatch(packet_bytes, packet_length);
+#endif
     }
 
     void Session::read()
     {
-        // Check if a packet has arrived. Handle if data is sufficient:
-        //     4 bytes(header) + 2 bytes(opcode) = 6.
-        size_t result = socket.receive(&connected);
+        if (!connected)
+            return;
+        const size_t result = socket.receive(&connected);
+        if (!connected || result == 0)
+            return;
 
-        if (result >= MIN_PACKET_LENGTH || length > 0)
+        // Both transports can split an encrypted game packet across reads.
+        const int8_t* bytes = socket.get_buffer();
+        incoming.insert(incoming.end(), bytes, bytes + result);
+        size_t consumed = 0;
+        while (connected && incoming.size() - consumed >= HEADER_LENGTH)
         {
-            // Retrieve buffer from the socket and process it.
-            const int8_t* bytes = socket.get_buffer();
-            process(bytes, result);
+            const int8_t* frame = incoming.data() + consumed;
+            const size_t payload_size = cryptography.check_length(frame);
+            if (payload_size < OPCODE_LENGTH || payload_size > sizeof(buffer))
+            {
+                socket.close();
+                connected = false;
+                incoming.clear();
+                return;
+            }
+
+            const size_t frame_size = HEADER_LENGTH + payload_size;
+            if (incoming.size() - consumed < frame_size)
+                break;
+
+            const auto generation = connection_generation;
+            std::memcpy(buffer, frame + HEADER_LENGTH, payload_size);
+            cryptography.decrypt(buffer, payload_size);
+            try
+            {
+                packetswitch.forward(buffer, payload_size);
+            }
+            catch (const PacketError& err)
+            {
+                Console::get().print(err.what());
+            }
+
+            // The channel handoff can replace the socket during dispatch.
+            if (generation != connection_generation)
+                return;
+            consumed += frame_size;
         }
+        incoming.erase(incoming.begin(), incoming.begin() + consumed);
     }
 
     bool Session::is_connected() const

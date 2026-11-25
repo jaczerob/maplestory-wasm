@@ -32,6 +32,9 @@
 
 #include "../Console.h"
 
+#ifdef JOURNEY_HEADLESS_BOT
+#include "../Bot/Trade.h"
+#endif
 
 namespace jrc
 {
@@ -173,6 +176,9 @@ namespace jrc
 
     PacketSwitch::PacketSwitch()
     {
+#ifdef JOURNEY_HEADLESS_BOT
+        emplace<0x13A, bot::TradeHandler>();
+#endif
         // Common handlers
         emplace<PING, PingHandler>();
         emplace<GAME_SETTINGS, GameSettingsHandler>();

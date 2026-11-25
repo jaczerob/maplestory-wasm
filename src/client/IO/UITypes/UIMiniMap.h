@@ -40,6 +40,9 @@ namespace jrc
 
         void draw(float alpha) const override;
         void update() override;
+        void update_screen(int16_t width, int16_t height) override;
+        bool is_in_range(Point<int16_t> cursorpos) const override;
+        Rectangle<int16_t> get_bounds() const;
 
         bool remove_window_cursor(bool clicked, Point<int16_t> cursorpos) override;
         CursorResult send_window_cursor(bool clicked, Point<int16_t> cursorpos) override;
@@ -48,6 +51,7 @@ namespace jrc
 
     protected:
         Button::State button_pressed(uint16_t buttonid) override;
+        std::optional<Rectangle<int16_t>> draw_bounds() const override { return get_bounds(); }
 
     private:
         static constexpr int16_t CENTER_START_X = 64;
@@ -80,7 +84,8 @@ namespace jrc
         void toggle_buttons();
         void update_text();
         void update_canvas();
-        void draw_movable_markers(Point<int16_t> init_pos, float alpha) const;
+        void draw_map_markers(Point<int16_t> origin, float ratio, float alpha,
+            const Rectangle<int16_t>& clip = {}) const;
         void update_static_markers();
         void set_npclist_active(bool active);
         void update_dimensions();
@@ -89,6 +94,9 @@ namespace jrc
         void update_npclist();
         void draw_npclist(Point<int16_t> minimap_dims, float alpha) const;
         void select_npclist(int16_t choice);
+        void draw_touch(float alpha) const;
+        void update_touch_title();
+        Rectangle<int16_t> touch_world_button() const;
 
         int32_t mapid;
         int8_t type;
@@ -138,5 +146,13 @@ namespace jrc
         HudStyle layout_style = HudStyle::CLASSIC;
         int8_t classic_type;
         Point<int16_t> classic_position;
+        bool touch_layout = false;
+        bool touch_expanded = false;
+        uint64_t touch_press = 0;
+        std::string touch_area_name;
+        Text touch_title;
+        Text missing_map;
+        Texture touch_background;
+        Texture world_button_art;
     };
 }

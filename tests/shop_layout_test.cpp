@@ -25,7 +25,8 @@ namespace
     public:
         using UICashShopDialog::UICashShopDialog;
         bool active_state() const { return active; }
-        Rectangle<int16_t> button_bounds(uint16_t id) const { return buttons.at(id)->bounds(position); }
+        jrc::Rectangle<int16_t> button_bounds(uint16_t id) const { return buttons.at(id)->bounds(position); }
+        jrc::Rectangle<int16_t> touch_bounds(uint16_t id) const { return buttons.at(id)->touch_bounds(position); }
     };
 }
 
@@ -67,7 +68,7 @@ TEST_CASE("Cash shop and MTS keep authored geometry centered in the viewport")
         CHECK(panel.y() + ShopLayout::HEIGHT <= height);
         std::array<bool, 10> populated{};
         populated.fill(true);
-        std::array<Rectangle<int16_t>, 10> bounds;
+        std::array<jrc::Rectangle<int16_t>, 10> bounds;
         for (size_t i = 0; i < bounds.size(); ++i)
         {
             bounds[i] = ShopLayout::card_bounds(i, card_size);
@@ -167,5 +168,42 @@ TEST_CASE("Cash shop modal recenters on resize and keeps a dragged position")
     CHECK(submissions == 1);
     CHECK_FALSE(dialog.active_state());
 
+    Constants::set_viewsize(800, 600);
+}
+
+TEST_CASE("Touch shop keeps the panel and separated modal controls inside the safe area")
+{
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    using namespace jrc;
+
+    Constants::set_viewport_metrics(568, 320, 1);
+    Constants::set_usable_ui(27, 0, 548, 320, true, false);
+    Constants::fit_shop_ui(true);
+    const auto panel = ShopLayout::panel_position(Constants::viewwidth(), Constants::viewheight());
+    CHECK(Constants::usable_ui().contains(panel));
+    CHECK(Constants::usable_ui().contains(panel + Point<int16_t>(ShopLayout::WIDTH, ShopLayout::HEIGHT)));
+
+    int submissions = 0;
+    DialogProbe dialog("Send a Gift", "Check the recipient before you submit.",
+        {{"Character name", 13}, {"Message", 73}, {"Birthday", 8, Textfield::BrowserInput::Number}}, false,
+        [&submissions](const std::vector<std::string>&, int32_t) { ++submissions; return false; });
+    const auto confirm = dialog.touch_bounds(0);
+    const auto cancel = dialog.touch_bounds(1);
+    CHECK(confirm.width() > dialog.button_bounds(0).width());
+    CHECK(confirm.height() > dialog.button_bounds(0).height());
+    CHECK(confirm.r() < cancel.l());
+    CHECK(Constants::usable_ui().contains(confirm.getrb()));
+
+    Constants::set_usable_ui(27, 0, 548, 105, true, false, true);
+    dialog.update_screen(Constants::viewwidth(), Constants::viewheight());
+    dialog.update();
+    CHECK(Constants::usable_ui().contains(dialog.touch_bounds(0).getrb()));
+    CHECK(Constants::usable_ui().contains(dialog.touch_bounds(1).getrb()));
+    dialog.button_pressed(1);
+    CHECK_FALSE(dialog.active_state());
+    CHECK(submissions == 0);
+
+    Constants::fit_shop_ui(false);
+    Constants::set_usable_ui(0, 0, 568, 320, false, false);
     Constants::set_viewsize(800, 600);
 }

@@ -25,6 +25,7 @@ namespace jrc
     {
     public:
         AreaButton(Point<int16_t> position, Point<int16_t> dimensions);
+        void set_size(Point<int16_t> size) { dimension = size; }
 
         void draw(Point<int16_t>) const {}
         Rectangle<int16_t> bounds(Point<int16_t> parentpos) const;

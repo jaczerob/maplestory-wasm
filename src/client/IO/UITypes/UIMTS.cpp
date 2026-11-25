@@ -50,6 +50,19 @@ namespace jrc
     void UIMTS::update_screen(int16_t width, int16_t height)
     {
         position = ShopLayout::panel_position(width, height);
+        ShopLayout::pad_inside(*buttons.at(EXIT), {660, 799, 520, 598});
+        ShopLayout::pad_inside(*buttons.at(PREVIOUS), {279, 378, 520, 598});
+        ShopLayout::pad_inside(*buttons.at(NEXT), {421, 520, 520, 598});
+        for (uint16_t i = 0; i < views.size(); ++i)
+        {
+            const int16_t left = 158 + i * 160;
+            ShopLayout::pad_inside(*buttons.at(VIEW_FIRST + i), {left, static_cast<int16_t>(left + 157), 35, 77});
+        }
+        for (uint16_t i = 0; i < categories.size(); ++i)
+        {
+            const int16_t left = 40 + i * 120;
+            ShopLayout::pad_inside(*buttons.at(CATEGORY_FIRST + i), {left, static_cast<int16_t>(left + 119), 78, 117});
+        }
     }
 
     void UIMTS::draw(float alpha) const

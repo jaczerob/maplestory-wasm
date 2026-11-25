@@ -18,6 +18,8 @@
 #include "SocketAsio.h"
 #ifdef JOURNEY_USE_ASIO
 
+#include <chrono>
+
 namespace jrc
 {
     SocketAsio::SocketAsio() : resolver(ioservice), socket(ioservice) {}
@@ -31,18 +33,47 @@ namespace jrc
         }
     }
 
-    bool SocketAsio::open(const char* adress, const char* port)
+    bool SocketAsio::open(const char* address, const char* port)
     {
-        tcp::resolver::query query(adress, port);
-        tcp::resolver::iterator endpointiter = resolver.resolve(query);
-        error_code error;
-        asio::connect(socket, endpointiter, error);
-        if (!error)
+        ioservice.restart();
+        asio::steady_timer deadline(ioservice, std::chrono::seconds(5));
+        bool ready = false;
+        bool timed_out = false;
+        auto finish = [&](const error_code& error)
         {
-            size_t result = socket.read_some(asio::buffer(buffer), error);
-            return !error && (result == HANDSHAKE_LEN);
+            ready = !error && !timed_out;
+            deadline.cancel();
+        };
+
+        deadline.async_wait([&](const error_code& error) {
+            if (error || ready)
+                return;
+            timed_out = true;
+            resolver.cancel();
+            error_code ignored;
+            socket.close(ignored);
+        });
+        resolver.async_resolve(address, port, [&](const error_code& error, const tcp::resolver::results_type& endpoints) {
+            if (error || timed_out)
+                return finish(error);
+            asio::async_connect(socket, endpoints, [&](const error_code& connect_error, const tcp::endpoint&) {
+                if (connect_error || timed_out)
+                    return finish(connect_error);
+                asio::async_read(socket, asio::buffer(buffer, HANDSHAKE_LEN),
+                    [&](const error_code& read_error, size_t) { finish(read_error); });
+            });
+        });
+        ioservice.run();
+
+        error_code error;
+        if (ready)
+        {
+            socket.non_blocking(true, error);
+            if (!error)
+                return true;
         }
-        return !error;
+        socket.close(error);
+        return false;
     }
 
     bool SocketAsio::close()
@@ -55,14 +86,10 @@ namespace jrc
 
     size_t SocketAsio::receive(bool* recvok)
     {
-        if (socket.available() > 0)
-        {
-            error_code error;
-            size_t result = socket.read_some(asio::buffer(buffer), error);
-            *recvok = !error;
-            return result;
-        }
-        return 0;
+        error_code error;
+        const size_t result = socket.read_some(asio::buffer(buffer), error);
+        *recvok = !error || error == asio::error::would_block || error == asio::error::try_again;
+        return result;
     }
 
     const int8_t* SocketAsio::get_buffer() const

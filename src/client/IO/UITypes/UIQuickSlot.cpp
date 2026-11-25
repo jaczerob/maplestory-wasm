@@ -90,10 +90,13 @@ namespace jrc
             }
         }
 
-        set_default_position({
-            static_cast<int16_t>((Constants::viewwidth() - dimension.x()) / 2),
-            static_cast<int16_t>((Constants::viewheight() - dimension.y()) / 2)
-        });
+        if (Constants::touch_first())
+            center_on_screen();
+        else
+            set_default_position({
+                static_cast<int16_t>((Constants::viewwidth() - dimension.x()) / 2),
+                static_cast<int16_t>((Constants::viewheight() - dimension.y()) / 2)
+            });
     }
 
     void UIQuickSlot::draw(float) const

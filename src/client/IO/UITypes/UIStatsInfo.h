@@ -33,6 +33,7 @@ namespace jrc
         UIStatsinfo(const CharStats& stats);
 
         void draw(float alpha) const override;
+        void update_screen(int16_t width, int16_t height) override;
         void send_key(int32_t keycode, bool pressed, bool escape) override;
 
         void update_all_stats();
@@ -96,6 +97,7 @@ namespace jrc
         bool showdetail;
         Point<int16_t> main_dimensions;
         Point<int16_t> detail_dimensions;
+        float detail_scale = 1.0f;
 
         bool hasap;
 

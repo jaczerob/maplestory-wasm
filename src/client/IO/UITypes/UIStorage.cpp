@@ -148,6 +148,27 @@ namespace jrc
 
     void UIStorage::update_screen(int16_t, int16_t)
     {
+        constexpr Buttons action_row[] = {EXIT, GET, SORT, PUT};
+        const bool touch = Constants::touch_first();
+        for (int16_t i = 0; i < 4; ++i)
+        {
+            auto& button = buttons[action_row[i]];
+            button->set_position({});
+            if (touch)
+            {
+                const Point<int16_t> target(static_cast<int16_t>(10 + 83 * i), 39);
+                button->set_position(target - button->bounds({}).getlt());
+            }
+            button->set_touch_padding({3, 15});
+        }
+        for (int16_t i = 0; i < ROWS_VISIBLE; ++i)
+        {
+            buttons[STORAGE_ROW0 + i]->set_touch_padding({0, 2});
+            buttons[INVENTORY_ROW0 + i]->set_touch_padding({0, static_cast<int16_t>(i == 0 ? 0 : 2)});
+        }
+        buttons[INVENTORY_ROW0]->set_position({RIGHT_ROW_X, static_cast<int16_t>(ROW_TOP + (touch ? 2 : 0))});
+        buttons[IN_COIN]->set_touch_padding({10, 8});
+        buttons[OUT_COIN]->set_touch_padding({10, 8});
         center_on_screen();
     }
 
@@ -290,6 +311,8 @@ namespace jrc
 
     void UIStorage::rightclick(Point<int16_t> cursorpos)
     {
+        if (Constants::touch_first()) return;
+
         Point<int16_t> cursoroffset = cursorpos - position;
         int16_t row = slot_by_position(cursoroffset.y());
         if (row < 0)
@@ -399,7 +422,7 @@ namespace jrc
             int16_t slot = static_cast<int16_t>(visible_slot + storage_offset);
             if (slot >= 0 && slot < static_cast<int16_t>(storage_items[tab].size()))
             {
-                if (slot == storage_selection)
+                if (slot == storage_selection && !Constants::touch_first())
                 {
                     request_take_selected();
                 }
@@ -418,7 +441,7 @@ namespace jrc
             int16_t slot = static_cast<int16_t>(visible_slot + inventory_offset);
             if (slot >= 0 && slot < static_cast<int16_t>(inventory_items.size()))
             {
-                if (slot == inventory_selection)
+                if (slot == inventory_selection && !Constants::touch_first())
                 {
                     request_store_selected();
                 }
@@ -568,7 +591,9 @@ namespace jrc
             return;
         }
 
-        StorageActionPacket(tab, static_cast<uint8_t>(storage_selection)).dispatch();
+        const auto selected = static_cast<uint8_t>(storage_selection);
+        if (Constants::touch_first()) storage_selection = -1;
+        StorageActionPacket(tab, selected).dispatch();
     }
 
     void UIStorage::request_store_selected()
@@ -583,7 +608,8 @@ namespace jrc
 
         if (tab != InventoryType::EQUIP && max_quantity > 1)
         {
-            auto on_enter = [entry](int32_t quantity) {
+            auto on_enter = [this, entry](int32_t quantity) {
+                if (Constants::touch_first()) inventory_selection = -1;
                 StorageActionPacket(
                     entry.slot,
                     entry.itemid,
@@ -600,6 +626,7 @@ namespace jrc
             return;
         }
 
+        if (Constants::touch_first()) inventory_selection = -1;
         StorageActionPacket(entry.slot, entry.itemid, 1).dispatch();
     }
 

@@ -40,6 +40,8 @@
 #include <map>
 #include <utility>
 #include <array>
+#include <functional>
+#include <optional>
 
 namespace jrc
 {
@@ -50,7 +52,8 @@ namespace jrc
         static constexpr bool FOCUSED = false;
         static constexpr bool TOGGLED = true;
 
-        UIStatusbar(const CharStats& stats, const CharLook* look = nullptr);
+        UIStatusbar(const CharStats& stats, const CharLook* look = nullptr,
+            const Inventory* inventory = nullptr, std::function<int32_t(int32_t)> skill_cooldown = {});
 
         void draw(float alpha) const override;
         void update() override;
@@ -58,10 +61,16 @@ namespace jrc
         bool is_in_range(Point<int16_t> cursorpos) const override;
         bool remove_cursor(bool clicked, Point<int16_t> cursorpos) override;
         CursorResult send_cursor(bool pressed, Point<int16_t> cursorpos) override;
+        void send_scroll(double yoffset) override;
         void send_icon(const Icon& icon, Point<int16_t> cursorpos) override;
 
         void send_chatline(const std::string& line, UIChatbar::LineType type);
         void focus_chatfield();
+        bool is_touch_chat_open() const;
+        void dismiss_touch_chat();
+        void begin_touch_quickslot(Point<int16_t> cursorpos);
+        void validate_touch_quickslot(Point<int16_t> cursorpos);
+        void clear_touch_quickslot();
         void display_message(Messages::Type line, UIChatbar::LineType type);
         void set_chat_target(UIChatbar::ChatTarget target);
         void cycle_chat_target();
@@ -80,6 +89,10 @@ namespace jrc
         int32_t get_pending_party_invite_id() const;
         const std::string& get_pending_party_inviter() const;
         const std::vector<UIChatbar::PartyMember>& get_party_members() const;
+#ifdef JOURNEY_HEADLESS_BOT
+        void bot_party_chat(const std::string& message) { chatbar.bot_party_chat(message); }
+        int32_t bot_chat_lines() const { return chatbar.bot_chat_lines(); }
+#endif
 
     protected:
         Button::State button_pressed(uint16_t buttonid) override;
@@ -89,11 +102,20 @@ namespace jrc
         void update_stat_labels();
         void update_quickslot_icons();
         void draw_quickslot_icons() const;
+        void draw_touch_quickslot(Rectangle<int16_t> cell, int slot) const;
+        void update_touch_slot_order();
+        int touch_slot_at(int cell) const;
+        int32_t touch_slot_label(Keyboard::Mapping mapping) const;
+        bool touch_slot_usable(Keyboard::Mapping mapping) const;
         Rectangle<int16_t> quickslot_bounds() const;
         int quickslot_by_position(Point<int16_t> cursorpos) const;
         bool is_modern() const;
+        bool is_compact() const;
         void draw_modern(float alpha) const;
+        void draw_player_panel(float alpha) const;
         void layout_modern();
+        void layout_compact();
+        void layout_touch();
         float getexppercent() const;
         float gethppercent() const;
         float getmppercent() const;
@@ -113,7 +135,9 @@ namespace jrc
             BT_EQUIPS,
             BT_SKILL,
             BT_QSOPEN,
-            BT_QSCLOSE
+            BT_QSCLOSE,
+            BT_QSPREV,
+            BT_QSNEXT
         };
 
         static constexpr std::array<std::pair<Buttons, const char*>, 8> ICON_BUTTONS = {{
@@ -133,6 +157,8 @@ namespace jrc
         const CharStats& stats;
         const CharLook* look;
         Keyboard* keyboard;
+        const Inventory* inventory;
+        std::function<int32_t(int32_t)> skill_cooldown;
 
         EnumMap<Messages::Type, time_t> message_cooldowns;
 
@@ -166,6 +192,25 @@ namespace jrc
         Point<int16_t> player_frame_anchor;
         Texture quickslot;
         bool quickslot_open = false;
+        bool compact_editing = false;
+        int compact_slot_count = 0;
+        int compact_page_size = 1;
+        int compact_first_slot = 0;
+        struct TouchSlotPress
+        {
+            int slot;
+            uint8_t key;
+            Keyboard::Mapping mapping;
+            uint32_t viewport_revision;
+        };
+        std::optional<TouchSlotPress> touch_slot_press;
+        TouchHudLayout touch_layout;
+        Point<int16_t> touch_player_frame_size;
+        std::vector<int> touch_slot_order;
+        int touch_potion_slot = -1;
+        int touch_first_slot = 0;
+        std::optional<uint8_t> touch_first_key;
+        bool using_touch_layout = false;
         std::array<std::unique_ptr<Icon>, 24> quickslot_icons;
         std::array<Keyboard::Mapping, 24> quickslot_mappings;
         std::array<uint8_t, 24> displayed_quickslots{};

@@ -38,6 +38,7 @@
 #include "UITypes/UIQuestLog.h"
 #include "UITypes/UIQuestTracker.h"
 #include "UITypes/UIHudMenus.h"
+#include "Components/UIHudLayout.h"
 
 #include "../Constants.h"
 #include "../Character/Inventory/InventoryType.h"
@@ -95,7 +96,9 @@ namespace jrc
         const Inventory& inventory = Stage::get().get_player().get_inventory();
 
         emplace<UIStatusMessenger>();
-        emplace<UIStatusbar>(stats, &look);
+        emplace<UIStatusbar>(stats, &look, &inventory, [](int32_t skill_id) {
+            return Stage::get().get_player().cooldown_seconds(skill_id);
+        });
         emplace<UIMiniMap>(stats);
         emplace<UIBuffList>();
         emplace<UIQuestTracker>(
@@ -109,14 +112,19 @@ namespace jrc
 
     void UIStateGame::draw(float inter, Point<int16_t> cursor) const
     {
+        const auto* modal = touch_modal();
+        if (!modal && touch_controls_visible && touch_controls)
+            touch_controls->draw(TouchHudLayout::current(), Stage::get().can_talk_to_nearby_npc());
+
         for (const auto& type : elementorder)
         {
             auto& element = elements[type];
-            if (element && element->is_active())
+            if (element && element.get() != modal && element->is_active())
             {
                 element->draw_checked(inter);
             }
         }
+        if (modal) modal->draw_checked(inter);
 
         if (tooltip)
         {
@@ -131,13 +139,22 @@ namespace jrc
 
     void UIStateGame::update()
     {
+        if (allows_touch_controls())
+        {
+            if (!touch_controls) touch_controls = std::make_unique<UITouchControls>();
+            touch_controls_visible = true;
+        }
+        else
+            cancel_touch_controls();
+
         int16_t new_width = Constants::viewwidth();
         int16_t new_height = Constants::viewheight();
-        bool screen_changed = new_width != view_width || new_height != view_height;
+        bool screen_changed = viewport_revision != Constants::viewport_revision();
         if (screen_changed)
         {
             view_width = new_width;
             view_height = new_height;
+            viewport_revision = Constants::viewport_revision();
         }
 
         for (const auto& type : elementorder)
@@ -150,9 +167,112 @@ namespace jrc
                     element->update_screen(new_width, new_height);
                 }
                 if (element->is_active())
+                {
+#ifdef MS_PLATFORM_WASM
+                    UI::get().set_browser_field_owner(element.get());
+#endif
                     element->update();
+                }
             }
         }
+    }
+
+    UIElement* UIStateGame::active_modal()
+    {
+        if (auto* modal = touch_modal()) return modal;
+        auto* element = get(focused);
+        return element && element->is_active() ? element : nullptr;
+    }
+
+    UIElement* UIStateGame::touch_modal() const
+    {
+        if (!Constants::touch_first() || cash_shop) return nullptr;
+        const auto active = [this](UIElement::Type type) -> UIElement* {
+            const auto& element = elements[type];
+            return element && element->is_active() ? element.get() : nullptr;
+        };
+        if (auto* modal = active(focused)) return modal;
+        for (auto type : {UIElement::NPCTALK, UIElement::SHOP, UIElement::STORAGE,
+             UIElement::WORLDMAP, UIElement::SYSTEMMENU, UIElement::MAINMENU})
+        {
+            if (auto* modal = active(type)) return modal;
+        }
+        if (auto* statusbar = static_cast<UIStatusbar*>(active(UIElement::STATUSBAR));
+            statusbar && statusbar->is_touch_chat_open())
+            return statusbar;
+        return nullptr;
+    }
+
+    bool UIStateGame::allows_touch_controls()
+    {
+        if (!Constants::touch_first() || cash_shop || CashShop::get().active() ||
+            !UI::get().accepts_touch_actions() || !Stage::get().accepts_touch_actions() || active_modal())
+            return false;
+        return !get_front({UIElement::NPCTALK, UIElement::SHOP, UIElement::STORAGE});
+    }
+
+    bool UIStateGame::dispatch_touch_action(KeyAction::Id action, bool pressed)
+    {
+        if (pressed && !allows_touch_controls()) return false;
+        if (action == KeyAction::NPCCHAT)
+            return !pressed || Stage::get().try_talk_to_nearby_npc();
+        if (!keyboard_actions.count(action)) Stage::get().send_key(KeyType::ACTION, action, pressed);
+        return true;
+    }
+
+    bool UIStateGame::touch_controls_pointer(int id, TouchPhase phase, Point<int16_t> pos)
+    {
+        if (!allows_touch_controls())
+        {
+            cancel_touch_controls();
+            return false;
+        }
+        if (!touch_controls) touch_controls = std::make_unique<UITouchControls>();
+        if (phase == TouchPhase::Down && !touch_controls->captures_pointer(id) && get_front(pos)) return false;
+        return touch_controls->handle_pointer(id, phase, pos, TouchHudLayout::current(),
+            Stage::get().can_talk_to_nearby_npc(), [this](KeyAction::Id action, bool pressed) {
+                return dispatch_touch_action(action, pressed);
+            });
+    }
+
+    void UIStateGame::cancel_touch_controls()
+    {
+        touch_controls_visible = false;
+        if (touch_controls)
+            touch_controls->release_all([this](KeyAction::Id action, bool pressed) {
+                return dispatch_touch_action(action, pressed);
+            });
+    }
+
+    void UIStateGame::begin_primary_touch(Point<int16_t> pos)
+    {
+        if (!allows_touch_controls()) return;
+        if (auto* front = get_front(pos); front && front->get_type() == UIElement::STATUSBAR)
+            static_cast<UIStatusbar*>(front)->begin_touch_quickslot(pos);
+    }
+
+    void UIStateGame::validate_primary_touch(Point<int16_t> pos)
+    {
+        auto* statusbar = static_cast<UIStatusbar*>(get(UIElement::STATUSBAR));
+        if (!statusbar) return;
+        if (!allows_touch_controls() || get_front(pos) != statusbar)
+            statusbar->clear_touch_quickslot();
+        else
+            statusbar->validate_touch_quickslot(pos);
+    }
+
+    void UIStateGame::clear_primary_touch()
+    {
+        if (auto* statusbar = static_cast<UIStatusbar*>(get(UIElement::STATUSBAR)))
+            statusbar->clear_touch_quickslot();
+    }
+
+    bool UIStateGame::release_game_action(int32_t action)
+    {
+        if (!keyboard_actions.erase(action)) return false;
+        if (!touch_controls || !touch_controls->holds(KeyAction::actionbyid(action)))
+            Stage::get().send_key(KeyType::ACTION, action, false);
+        return true;
     }
 
     void UIStateGame::drop_icon(const Icon& icon, Point<int16_t> pos)
@@ -187,6 +307,16 @@ namespace jrc
 
     void UIStateGame::send_key(KeyType::Id type, int32_t action, bool pressed, bool escape)
     {
+        route_key(type, action, pressed, escape, true);
+    }
+
+    void UIStateGame::send_action(KeyType::Id type, int32_t action, bool pressed)
+    {
+        route_key(type, action, pressed, false, false);
+    }
+
+    void UIStateGame::route_key(KeyType::Id type, int32_t action, bool pressed, bool escape, bool keyboard_input)
+    {
         if (UIElement* focusedelement = get(focused))
         {
             if (focusedelement->is_active())
@@ -206,6 +336,29 @@ namespace jrc
         }
         if (CashShop::get().active())
             return;
+        if (auto* modal = touch_modal())
+        {
+            const auto modal_type = modal->get_type();
+            if (pressed && escape)
+            {
+                if (modal_type == UIElement::STATUSBAR)
+                    static_cast<UIStatusbar*>(modal)->dismiss_touch_chat();
+                else if (modal_type == UIElement::WORLDMAP)
+                    modal->deactivate();
+                else
+                    modal->send_key(action, pressed, escape);
+                return;
+            }
+            if (type == KeyType::ACTION || type == KeyType::SKILL || type == KeyType::ITEM || type == KeyType::FACE)
+            {
+                if (modal_type == UIElement::STATUSBAR && type == KeyType::ACTION &&
+                    action == KeyAction::RETURN && pressed)
+                    static_cast<UIStatusbar*>(modal)->focus_chatfield();
+                else if (modal_type == UIElement::NPCTALK && type == KeyType::ACTION)
+                    modal->send_key(action, pressed, escape);
+                return;
+            }
+        }
         if (pressed && escape)
         {
             if (auto statusbar = UI::get().get_element<UIStatusbar>())
@@ -336,6 +489,14 @@ namespace jrc
             }
             break;
         case KeyType::ACTION:
+            if (action != KeyAction::NPCCHAT)
+            {
+                if (keyboard_input && pressed) keyboard_actions.insert(action);
+                if (!keyboard_input && keyboard_actions.count(action)) break;
+                if (touch_controls && touch_controls->holds(KeyAction::actionbyid(action))) break;
+            }
+            Stage::get().send_key(type, action, pressed);
+            break;
         case KeyType::FACE:
         case KeyType::ITEM:
         case KeyType::SKILL:
@@ -365,6 +526,27 @@ namespace jrc
         else
         {
             bool clicked = mst == Cursor::CLICKING;
+            if (auto* modal = touch_modal())
+            {
+                const auto type = modal->get_type();
+                const bool chat = type == UIElement::STATUSBAR;
+                const bool outside = chat ? !TouchHudLayout::current().chat_tray.contains(pos) : !modal->is_in_range(pos);
+                if (outside && cursor_captured != type &&
+                    (chat || type == UIElement::MAINMENU || type == UIElement::SYSTEMMENU))
+                {
+                    if (clicked)
+                    {
+                        if (chat) static_cast<UIStatusbar*>(modal)->dismiss_touch_chat();
+                        else modal->deactivate();
+                        cursor_captured = UIElement::NONE;
+                    }
+                    return Cursor::IDLE;
+                }
+                clear_cursors(clicked, pos, type);
+                const auto result = modal->send_cursor(clicked, pos);
+                cursor_captured = clicked && result.handled && touch_modal() == modal ? type : UIElement::NONE;
+                return result.state;
+            }
             if (UIElement* capturedelement = get(cursor_captured))
             {
                 if (capturedelement->is_active())
@@ -679,6 +861,7 @@ namespace jrc
 
     UIElement* UIStateGame::get_front(Point<int16_t> pos)
     {
+        if (auto* modal = touch_modal()) return modal;
         if (cash_shop)
             if (auto* modal = get(focused); modal && modal->is_active())
                 return modal;

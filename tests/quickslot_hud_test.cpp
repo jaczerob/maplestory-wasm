@@ -1,4 +1,5 @@
 #include "support/assets.h"
+#include "support/inventory_stub.h"
 #include "support/render_capture.h"
 #include <doctest/doctest.h>
 
@@ -47,6 +48,13 @@ namespace
     std::vector<DrawnRectangle> drawn_rectangles;
     Point<int16_t> chat_position;
     std::vector<KeyAction::Id> sent_menus;
+    struct SlotAction
+    {
+        Keyboard::Mapping mapping;
+        bool pressed;
+    };
+    std::vector<SlotAction> sent_slot_actions;
+    uint64_t touch_press_id = 0;
 
     class ProbeIconType : public Icon::Type
     {
@@ -299,8 +307,13 @@ namespace jrc
 
     UI::UI() : cursor_press_id(0), enabled(true), quitted(false) {}
     Keyboard& UI::get_keyboard() { return keyboard; }
-    uint64_t UI::get_cursor_press_id() const { return cursor_press_id; }
+    uint64_t UI::get_cursor_press_id() const { return cursor_press_id + touch_press_id; }
     void UI::send_menu(KeyAction::Id action) { sent_menus.push_back(action); }
+    bool UI::send_action(KeyType::Id type, int32_t action, bool pressed)
+    {
+        sent_slot_actions.push_back({{type, action}, pressed});
+        return true;
+    }
 
     UISystemMenu::UISystemMenu(Point<int16_t>) : UIWindow({1, 0}) {}
     void UISystemMenu::update_screen(int16_t, int16_t) {}
@@ -322,10 +335,16 @@ namespace jrc
     void UIChatbar::draw(float) const {}
     void UIChatbar::update() {}
     void UIChatbar::set_position(Point<int16_t> pos) { position = pos; chat_position = pos; }
-    void UIChatbar::set_width(int16_t) {}
+    void UIChatbar::set_width(int16_t, bool) {}
+    void UIChatbar::set_touch_layout(const TouchHudLayout&) {}
+    void UIChatbar::clear_touch_layout() {}
+    bool UIChatbar::is_touch_tray_open() const { return false; }
+    void UIChatbar::dismiss_touch_tray() {}
+    bool UIChatbar::is_editing() const { return false; }
     bool UIChatbar::is_in_range(Point<int16_t>) const { return false; }
     bool UIChatbar::remove_cursor(bool, Point<int16_t>) { return false; }
     UIElement::CursorResult UIChatbar::send_cursor(bool, Point<int16_t>) { return {}; }
+    void UIChatbar::send_scroll(double) {}
     void UIChatbar::send_line(const std::string&, LineType) {}
     void UIChatbar::focus_chatfield() {}
     void UIChatbar::set_chat_target(ChatTarget) {}
@@ -351,6 +370,164 @@ namespace jrc
     {
         assigned.push_back({key, mapping});
     }
+}
+
+TEST_CASE("Touch HUD pages bindings around a fixed potion and dispatches only valid taps")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    test_support::NxFile strings("String.nx", nl::nx::string);
+    test_support::NxFile skill("Skill.nx", nl::nx::skill);
+    test_support::NxFile item("Item.nx", nl::nx::item);
+    set_hud_style(HudStyle::MODERN);
+    Constants::set_viewport_metrics(568, 320, 1);
+    Constants::set_usable_ui(16, 0, 552, 320, true, false);
+
+    const auto stats = make_stats();
+    const Inventory inventory;
+    test_support::InventoryFixture items;
+    test_support::held_items = {{2000000, 25}, {2000001, 11}, {2000003, 6}};
+    auto& keyboard = UI::get().get_keyboard();
+    keyboard.set_quickslots(Keyboard::DEFAULT_QUICKSLOTS);
+    const auto keys = keyboard.get_quickslots();
+    for (const auto key : keys) keyboard.remove(key);
+    const Keyboard::Mapping mana(KeyType::ITEM, 2000003);
+    const Keyboard::Mapping health(KeyType::ITEM, 2000000);
+    const Keyboard::Mapping skill_mapping(KeyType::SKILL, 1001004);
+    const Keyboard::Mapping jump(KeyType::ACTION, KeyAction::JUMP);
+    keyboard.assign(keys[0], mana.type, mana.action);
+    keyboard.assign(keys[1], health.type, health.action);
+    keyboard.assign(keys[2], health.type, health.action);
+    keyboard.assign(keys[4], skill_mapping.type, skill_mapping.action);
+    keyboard.assign(keys[5], jump.type, jump.action);
+    int32_t cooldown = 9;
+    ProbeStatusbar bar(stats, nullptr, &inventory, [&](int32_t skill_id) {
+        return skill_id == skill_mapping.action ? cooldown : 0;
+    });
+    bar.render();
+
+    auto layout = TouchHudLayout::current();
+    REQUIRE(layout.slot_count == 4);
+    const auto has_label = [](const Rectangle<int16_t>& cell, const std::string& label) {
+        return std::any_of(text_placements.begin(), text_placements.end(), [&](const auto& text) {
+            return text.text == label && cell.contains(text.position);
+        });
+    };
+    const auto center = [](const Rectangle<int16_t>& cell) {
+        return cell.getlt() + Point<int16_t>(cell.width() / 2, cell.height() / 2);
+    };
+    auto tap = [&](const Rectangle<int16_t>& cell) {
+        ++touch_press_id;
+        const auto point = center(cell);
+        bar.begin_touch_quickslot(point);
+        CHECK(bar.send_cursor(true, point));
+        bar.send_cursor(true, point);
+        bar.send_cursor(false, point);
+    };
+    const auto check_press = [](size_t index, Keyboard::Mapping expected) {
+        REQUIRE(sent_slot_actions.size() > index);
+        CHECK(sent_slot_actions[index].mapping == expected);
+        CHECK(sent_slot_actions[index].pressed);
+    };
+    CHECK(has_label(layout.potion, "25"));
+    CHECK(has_label(layout.quickslots[3], "9"));
+    sent_slot_actions.clear();
+    tap(layout.potion);
+    tap(layout.quickslots[0]);
+    tap(layout.quickslots[1]);
+    tap(layout.quickslots[2]);
+    tap(layout.quickslots[3]);
+    REQUIRE(sent_slot_actions.size() == 3);
+    check_press(0, health);
+    check_press(1, mana);
+    check_press(2, health);
+
+    cooldown = 0;
+    tap(layout.quickslots[3]);
+    REQUIRE(sent_slot_actions.size() == 4);
+    check_press(3, skill_mapping);
+    tap(layout.page);
+    tap(layout.potion);
+    tap(layout.quickslots[0]);
+    REQUIRE(sent_slot_actions.size() == 7);
+    check_press(4, health);
+    check_press(5, jump);
+    CHECK(sent_slot_actions[6].mapping == jump);
+    CHECK_FALSE(sent_slot_actions[6].pressed);
+
+    Constants::set_viewport_metrics(568, 250, 1);
+    Constants::set_usable_ui(16, 0, 552, 250, true, false);
+    bar.update();
+    layout = TouchHudLayout::current();
+    REQUIRE(layout.slot_count == 2);
+    tap(layout.quickslots[0]);
+    check_press(7, jump);
+    REQUIRE(sent_slot_actions.size() == 9);
+
+    test_support::held_items[health.action] = 0;
+    bar.render();
+    CHECK(has_label(layout.potion, "0"));
+    tap(layout.potion);
+    CHECK(sent_slot_actions.size() == 9);
+    test_support::held_items[health.action] = 25;
+    const auto potion = center(layout.potion);
+    bar.begin_touch_quickslot(potion);
+    bar.validate_touch_quickslot(center(layout.chat));
+    CHECK(bar.send_cursor(true, potion));
+    CHECK(sent_slot_actions.size() == 9);
+    bar.begin_touch_quickslot(potion);
+    keyboard.assign(keys[1], KeyType::ITEM, 2000001);
+    CHECK(bar.send_cursor(true, potion));
+    CHECK(sent_slot_actions.size() == 9);
+    bar.update();
+    tap(layout.potion);
+    check_press(9, {KeyType::ITEM, 2000001});
+    keyboard.remove(keys[1]);
+    keyboard.remove(keys[2]);
+    bar.update();
+    tap(layout.potion);
+    check_press(10, mana);
+
+    Keyboard::Quickslots expanded = keys;
+    for (int key = 1; expanded.size() < Keyboard::MAX_QUICKSLOTS && key < 256; ++key)
+        if (Keyboard::is_bindable_key(static_cast<uint8_t>(key)) &&
+            std::find(expanded.begin(), expanded.end(), key) == expanded.end())
+            expanded.push_back(static_cast<uint8_t>(key));
+    REQUIRE(expanded.size() == Keyboard::MAX_QUICKSLOTS);
+    keyboard.set_quickslots(expanded);
+    for (size_t slot = 0; slot < expanded.size(); ++slot)
+        keyboard.assign(expanded[slot], KeyType::FACE, static_cast<int32_t>(slot));
+    Constants::set_viewport_metrics(568, 320, 1);
+    Constants::set_usable_ui(16, 0, 552, 320, true, false);
+    bar.update();
+    layout = TouchHudLayout::current();
+    REQUIRE(layout.slot_count == 4);
+    CHECK_FALSE(bar.is_in_range(center(layout.potion)));
+    sent_slot_actions.clear();
+    for (size_t page = 0; page < expanded.size() / layout.slot_count; ++page)
+    {
+        for (const auto& cell : layout.quickslots) tap(cell);
+        tap(layout.page);
+    }
+    REQUIRE(sent_slot_actions.size() == expanded.size());
+    std::vector<int32_t> seen_bindings;
+    for (const auto& action : sent_slot_actions)
+    {
+        CHECK(action.mapping.type == KeyType::FACE);
+        CHECK(action.pressed);
+        seen_bindings.push_back(action.mapping.action);
+    }
+    std::sort(seen_bindings.begin(), seen_bindings.end());
+    for (size_t slot = 0; slot < expanded.size(); ++slot)
+        CHECK(seen_bindings[slot] == static_cast<int32_t>(slot));
+    const auto loop_start = sent_slot_actions.front().mapping;
+    tap(layout.quickslots[0]);
+    check_press(expanded.size(), loop_start);
+
+    for (const auto key : expanded) keyboard.remove(key);
+    keyboard.set_quickslots(keys);
+    Constants::set_viewsize(800, 600);
+    Constants::set_usable_ui(0, 0, 800, 600, false, false);
 }
 
 TEST_CASE("Status HUD controls and open quickslots stay inside resized viewports")

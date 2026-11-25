@@ -16,6 +16,8 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #pragma once
+#include "Template/Rectangle.h"
+
 #include <cstdint>
 #include <algorithm>
 #include <cmath>
@@ -45,6 +47,14 @@ namespace jrc
         inline double runtime_density = 1.0;
         inline double runtime_ui_scale = 1.0;
         inline double runtime_world_scale = 1.0;
+        inline Rectangle<int16_t> runtime_usable_ui{0, VIEWWIDTH, 0, VIEWHEIGHT};
+        inline Rectangle<double> runtime_usable_css{0, VIEWWIDTH, 0, VIEWHEIGHT};
+        inline Rectangle<double> runtime_layout_css{0, VIEWWIDTH, 0, VIEWHEIGHT};
+        inline uint32_t runtime_viewport_revision = 0;
+        inline bool runtime_touch_first = false;
+        inline bool runtime_portrait_blocked = false;
+        inline bool runtime_fit_shop = false;
+        inline bool runtime_editor_open = false;
 
         inline int16_t viewwidth()
         {
@@ -65,6 +75,12 @@ namespace jrc
             runtime_framebuffer_height = height > 0 ? static_cast<uint32_t>(std::min(height, 32767)) : runtime_framebuffer_height;
             if (width > 0) runtime_css_width = std::min(width, 32767);
             if (height > 0) runtime_css_height = std::min(height, 32767);
+            runtime_usable_ui = {0, runtime_view_width, 0, runtime_view_height};
+            runtime_usable_css = {0, runtime_css_width, 0, runtime_css_height};
+            runtime_layout_css = runtime_usable_css;
+            runtime_touch_first = runtime_portrait_blocked = false;
+            runtime_fit_shop = runtime_editor_open = false;
+            ++runtime_viewport_revision;
         }
 
         inline int16_t worldwidth() { return runtime_world_width; }
@@ -76,6 +92,33 @@ namespace jrc
         inline double density() { return runtime_density; }
         inline double uiscale() { return runtime_ui_scale; }
         inline double worldscale() { return runtime_world_scale; }
+        inline const Rectangle<int16_t>& usable_ui() { return runtime_usable_ui; }
+        inline uint32_t viewport_revision() { return runtime_viewport_revision; }
+        inline bool touch_first() { return runtime_touch_first; }
+        inline bool portrait_blocked() { return runtime_portrait_blocked; }
+
+        inline double ui_scale_for(double width, double height)
+        {
+            return std::clamp(std::min(width / VIEWWIDTH, height / VIEWHEIGHT), 0.8, 1.5);
+        }
+
+        inline int16_t ui_pixels(double css_pixels)
+        {
+            return static_cast<int16_t>(std::ceil(css_pixels * viewwidth() / csswidth()));
+        }
+
+        inline int16_t touch_side_width()
+        {
+            return touch_first() ? std::min<int16_t>(ui_pixels(124), usable_ui().width() / 4) : 0;
+        }
+
+        inline Rectangle<int16_t> hud_area()
+        {
+            const auto& bounds = usable_ui();
+            const auto side = touch_side_width();
+            return {static_cast<int16_t>(bounds.l() + side), static_cast<int16_t>(bounds.r() - side),
+                bounds.t(), bounds.b()};
+        }
 
         inline std::pair<int16_t, int16_t> ui_pointer(double x, double y, bool backing_pixels)
         {
@@ -120,7 +163,7 @@ namespace jrc
                 return;
             }
             double world_scale = std::min({2.0, css_width / VIEWWIDTH, css_height / VIEWHEIGHT});
-            double ui_scale = std::min({1.5, css_width / VIEWWIDTH, css_height / VIEWHEIGHT});
+            double ui_scale = ui_scale_for(css_width, css_height);
             if (world_scale <= 0 || ui_scale <= 0) return;
             if (css_width / world_scale > 32767 || css_height / world_scale > 32767 ||
                 css_width / ui_scale > 32767 || css_height / ui_scale > 32767) return;
@@ -137,10 +180,51 @@ namespace jrc
             runtime_view_width = static_cast<int16_t>(std::lround(css_width / ui_scale));
             runtime_view_height = static_cast<int16_t>(std::lround(css_height / ui_scale));
             runtime_density = density;
+            if (runtime_css_width != css_width || runtime_css_height != css_height)
+                runtime_layout_css = {0, css_width, 0, css_height};
             runtime_css_width = css_width;
             runtime_css_height = css_height;
             runtime_framebuffer_width = static_cast<uint32_t>(std::clamp(std::round(framebuffer_width > 0 ? framebuffer_width : css_width * density), 1.0, 2147483647.0));
             runtime_framebuffer_height = static_cast<uint32_t>(std::clamp(std::round(framebuffer_height > 0 ? framebuffer_height : css_height * density), 1.0, 2147483647.0));
+            runtime_usable_ui = {0, viewwidth(), 0, viewheight()};
+            runtime_usable_css = {0, css_width, 0, css_height};
+            ++runtime_viewport_revision;
+        }
+
+        inline void set_usable_ui(double left, double top, double right, double bottom, bool touch, bool portrait,
+            bool editor_open = false)
+        {
+            if (!std::isfinite(left) || !std::isfinite(top) || !std::isfinite(right) || !std::isfinite(bottom) ||
+                left >= right || top >= bottom) return;
+            runtime_usable_css = {left, right, top, bottom};
+            runtime_editor_open = editor_open;
+            if (!editor_open) runtime_layout_css = runtime_usable_css;
+            const double normal_scale = ui_scale_for(csswidth(), cssheight());
+            const double fitting_scale = std::min({normal_scale, runtime_layout_css.width() / VIEWWIDTH,
+                runtime_layout_css.height() / (VIEWHEIGHT + VIEWYOFFSET)});
+            const double scale = runtime_fit_shop ? fitting_scale : normal_scale;
+            if (csswidth() / scale <= 32767 && cssheight() / scale <= 32767)
+            {
+                runtime_ui_scale = scale;
+                runtime_view_width = static_cast<int16_t>(std::lround(csswidth() / scale));
+                runtime_view_height = static_cast<int16_t>(std::lround(cssheight() / scale));
+            }
+            const auto [l, t] = ui_pointer(left, top, false);
+            const auto [r, b] = ui_pointer(right, bottom, false);
+            if (l < r && std::max<int16_t>(0, t) < b)
+                runtime_usable_ui = {l, r, std::max<int16_t>(0, t), b};
+            runtime_touch_first = touch;
+            runtime_portrait_blocked = touch && portrait;
+            ++runtime_viewport_revision;
+        }
+
+        inline bool fit_shop_ui(bool fit)
+        {
+            if (fit == runtime_fit_shop) return false;
+            runtime_fit_shop = fit;
+            const auto bounds = runtime_usable_css;
+            set_usable_ui(bounds.l(), bounds.t(), bounds.r(), bounds.b(), touch_first(), portrait_blocked(), runtime_editor_open);
+            return true;
         }
     }
 }

@@ -98,9 +98,6 @@ namespace jrc
         buttons[SUB_PREVIOUS] = std::make_unique<AreaButton>(Point<int16_t>(277, 73), Point<int16_t>(26, 21));
         buttons[SUB_NEXT] = std::make_unique<AreaButton>(Point<int16_t>(658, 73), Point<int16_t>(26, 21));
         buttons[TURN] = std::make_unique<AreaButton>(Point<int16_t>(20, 211), Point<int16_t>(223, 20));
-        const int16_t tab_edges[] = {274, 342, 394, 446, 497, 549, 601, 653, 721, 782};
-        for (uint16_t i = 0; i < 9; ++i)
-            buttons[TAB_FIRST + i] = std::make_unique<AreaButton>(Point<int16_t>(tab_edges[i], 26), Point<int16_t>(tab_edges[i + 1] - tab_edges[i], 44));
         for (uint16_t i = 0; i < 5; ++i)
         {
             const int16_t x[] = {20, 53, 86, 119, 152};
@@ -137,6 +134,40 @@ namespace jrc
     void UICashShop::update_screen(int16_t width, int16_t height)
     {
         position = ShopLayout::panel_position(width, height);
+        const bool touch = Constants::touch_first();
+        constexpr int16_t tab_edges[] = {274, 342, 394, 446, 497, 549, 601, 653, 721, 782};
+        for (uint16_t i = 0; i < tabs.size(); ++i)
+        {
+            buttons[TAB_FIRST + i] = std::make_unique<AreaButton>(Point<int16_t>(tab_edges[i], touch ? 15 : 26),
+                Point<int16_t>(tab_edges[i + 1] - tab_edges[i] - (touch ? 1 : 0), touch ? 55 : 44));
+        }
+        update_touch_targets();
+    }
+
+    void UICashShop::update_touch_targets()
+    {
+        const auto pad = [&](uint16_t id, Rectangle<int16_t> cell) {
+            ShopLayout::pad_inside(*buttons.at(id), cell);
+        };
+        pad(EXIT, {632, 800, 532, 599});
+        pad(REFRESH, {538, 579, 532, 599});
+        pad(COUPON, {580, 621, 532, 599});
+        pad(CHARGE, {496, 537, 532, 599});
+        pad(SEARCH, {685, 798, 81, 146});
+        pad(PREVIOUS, {260, 348, 503, 539});
+        pad(NEXT, {614, 698, 503, 539});
+        pad(SUB_PREVIOUS, {257, 342, 71, 97});
+        pad(SUB_NEXT, {614, 685, 71, 97});
+        for (size_t i = 0; i < cards.size(); ++i)
+        {
+            const auto p = ShopLayout::card_position(i);
+            for (uint16_t j = 0; j < 3; ++j)
+            {
+                const int16_t l = p.x() + 76 + 40 * j;
+                pad(BUY_FIRST + j * 20 + i, {l, static_cast<int16_t>(l + 39),
+                    static_cast<int16_t>(p.y() + 47), static_cast<int16_t>(p.y() + 80)});
+            }
+        }
     }
 
     void UICashShop::rebuild()
@@ -162,6 +193,10 @@ namespace jrc
         });
         const int pages = std::max(1, static_cast<int>((filtered.size() + 9) / 10));
         page = std::clamp(page, 0, pages - 1);
+        buttons[PREVIOUS]->set_active(page > 0);
+        buttons[NEXT]->set_active(page + 1 < pages);
+        buttons[SUB_PREVIOUS]->set_active(category == 2);
+        buttons[SUB_NEXT]->set_active(category == 2);
         page_label.change_text(std::to_string(page + 1) + " / " + std::to_string(pages));
         subcategory_label.change_text(!search.empty() ? "Search: " + short_name(search, 38) :
             category == 2 && subcategory >= 0 ? equip_categories[subcategory] : "All Items");
@@ -191,6 +226,7 @@ namespace jrc
         const size_t gender = Stage::get().get_player().is_female() ? 1 : 0;
         for (size_t i = 0; i < best.size(); ++i)
             fill(best[i], catalog.find(shop.bestsellers[best_category][gender][i]), true);
+        update_touch_targets();
         clear_tooltip();
     }
 
@@ -364,6 +400,12 @@ namespace jrc
         if (index >= 0)
         {
             show_details(cards[index].sn);
+            // Touch uses the existing preview action directly on the item card.
+            if (down && Constants::touch_first() && last_click != UI::get().get_cursor_press_id())
+            {
+                last_click = UI::get().get_cursor_press_id();
+                doubleclick(pos);
+            }
             return {Cursor::CANCLICK, true};
         }
         const int locker_index = locker_at(pos);
@@ -371,8 +413,9 @@ namespace jrc
         {
             const auto& item = CashShop::get().locker.at(locker_ids[locker_index]);
             UI::get().show_text(Tooltip::SHOP, CashShopCatalog::item_name(item.item_id) + " x" + std::to_string(item.count) +
-                "\n" + expiration(item.expiration) + "\nDouble-click to move to Item Inventory.");
-            return {Cursor::CANCLICK, true};
+                "\n" + expiration(item.expiration) + (Constants::touch_first() ?
+                    "\nDouble-tap to move to Item Inventory." : "\nDouble-click to move to Item Inventory."));
+            return {Constants::touch_first() ? Cursor::CANGRAB : Cursor::CANCLICK, true};
         }
         const int inventory_index = inventory_at(pos);
         if (inventory_index >= 0)
@@ -381,8 +424,9 @@ namespace jrc
             const auto slot = inventory_slots[inventory_index];
             UI::get().show_text(Tooltip::SHOP, CashShopCatalog::item_name(inventory.get_item_id(inventory_tab, slot)) +
                 "\n" + expiration(inventory.get_expiration(inventory_tab, slot)) +
-                (inventory.is_cash(inventory_tab, slot) ? "\nDouble-click to move to Cash Inventory." : "\nThis is not a cash item."));
-            return {Cursor::CANCLICK, true};
+                (inventory.is_cash(inventory_tab, slot) ? (Constants::touch_first() ?
+                    "\nDouble-tap to move to Cash Inventory." : "\nDouble-click to move to Cash Inventory.") : "\nThis is not a cash item."));
+            return {Constants::touch_first() ? Cursor::CANGRAB : Cursor::CANCLICK, true};
         }
         auto p = pos - position;
         const int best_index = ShopLayout::bestseller_at(p,
@@ -390,6 +434,11 @@ namespace jrc
         if (best_index >= 0)
         {
             show_details(best[best_index].sn);
+            if (down && Constants::touch_first() && last_click != UI::get().get_cursor_press_id())
+            {
+                last_click = UI::get().get_cursor_press_id();
+                preview(best[best_index].sn);
+            }
             return {Cursor::CANCLICK, true};
         }
         clear_tooltip();
@@ -484,7 +533,8 @@ namespace jrc
         if (send_gift)
         {
             UI::get().emplace<UICashShopDialog>("Send a Gift", detail,
-                std::vector<UICashShopDialog::Field>{{"Character name", 13}, {"Message", 73}, {"Account birthday (YYYYMMDD)", 8}}, false,
+                std::vector<UICashShopDialog::Field>{{"Character name", 13}, {"Message", 73},
+                    {"Account birthday (YYYYMMDD)", 8, Textfield::BrowserInput::Number}}, false,
                 [sn](const std::vector<std::string>& fields, int32_t) {
                     if (fields.size() != 3 || fields[2].size() != 8 ||
                         fields[2].find_first_not_of("0123456789") != std::string::npos) return false;

@@ -56,6 +56,7 @@ namespace jrc
         UIElement* get(UIElement::Type type) override;
         UIElement* get_front(const std::list<UIElement::Type>& types) override;
         UIElement* get_front(Point<int16_t> pos) override;
+        UIElement* active_modal() override;
 
     private:
         void clear_cursors(bool clicked, Point<int16_t> pos, UIElement::Type except);
@@ -67,5 +68,6 @@ namespace jrc
         UIElement::Type cursor_captured;
         int16_t view_width;
         int16_t view_height;
+        uint32_t viewport_revision = 0;
     };
 }

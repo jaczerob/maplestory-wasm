@@ -91,9 +91,10 @@ namespace jrc
 
     void UIWindow::center_on_screen()
     {
+        const auto& usable = Constants::usable_ui();
         set_default_position({
-            static_cast<int16_t>(Constants::viewwidth() / 2 - dimension.x() / 2),
-            static_cast<int16_t>(Constants::viewheight() / 2 - dimension.y() / 2)
+            static_cast<int16_t>(usable.l() + usable.width() / 2 - dimension.x() / 2),
+            static_cast<int16_t>(usable.t() + usable.height() / 2 - dimension.y() / 2)
         });
     }
 
@@ -107,10 +108,11 @@ namespace jrc
 
     void UIWindow::keep_on_screen()
     {
-        position.set_x(std::clamp<int16_t>(position.x(), 0,
-            std::max<int16_t>(0, Constants::viewwidth() - dimension.x())));
-        position.set_y(std::clamp<int16_t>(position.y(), 0,
-            std::max<int16_t>(0, Constants::viewheight() - dimension.y())));
+        const auto& usable = Constants::usable_ui();
+        position.set_x(static_cast<int16_t>(std::clamp<int>(position.x(), usable.l(),
+            std::max<int>(usable.l(), usable.r() - dimension.x()))));
+        position.set_y(static_cast<int16_t>(std::clamp<int>(position.y(), usable.t(),
+            std::max<int>(usable.t(), usable.b() - dimension.y()))));
     }
 
     void UIWindow::update_screen(int16_t, int16_t)

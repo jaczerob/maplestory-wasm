@@ -8,12 +8,13 @@ const iife = script.slice(script.indexOf('(function ()'), script.indexOf('})();'
 const canvas = { style: {}, addEventListener() {}, focus() {} };
 const windowEvents = {};
 const documentEvents = {};
+const touchQuery = { matches: false, addEventListener() {} };
 const window = {
     innerWidth: 1920,
     innerHeight: 1080,
     devicePixelRatio: 2,
     addEventListener: (name, callback) => windowEvents[name] = callback,
-    matchMedia: () => ({ addEventListener() {}, removeEventListener() {} })
+    matchMedia: name => name.includes('pointer') ? touchQuery : ({ addEventListener() {}, removeEventListener() {} })
 };
 const document = {
     documentElement: { clientWidth: 0, clientHeight: 0 },
@@ -24,6 +25,8 @@ const calls = [];
 const Module = {
     setCanvasSize(width, height) {
         calls.push(['size', width, height]);
+        canvas.width = width;
+        canvas.height = height;
         canvas.style.width = '';
         canvas.style.height = '';
     },
@@ -66,18 +69,17 @@ documentEvents.fullscreenchange();
 window.MapleWasmUI.flushResize();
 assert.equal(canvas.style.width, '4000px');
 
-// Narrow windows retain a readable game surface instead of shrinking its HUD.
+// Narrow desktop windows fit their canvas without opting into touch controls.
 window.devicePixelRatio = 1;
 window.innerWidth = 1000;
 window.innerHeight = 600;
 windowEvents.resize();
 window.MapleWasmUI.flushResize();
-assert.equal(canvas.style.width, '1280px');
-assert.equal(canvas.style.height, '720px');
-assert.deepEqual(calls.filter(call => call[0] === 'size').at(-1), ['size', 1280, 720]);
+assert.equal(canvas.style.width, '1000px');
+assert.equal(canvas.style.height, '600px');
+assert.deepEqual(calls.filter(call => call[0] === 'size').at(-1), ['size', 1000, 600]);
+assert.deepEqual(calls.at(-1)[4].slice(7, 9), [0, 0]);
 const minimumCalls = calls.length;
-window.innerWidth = 1280;
-window.innerHeight = 720;
 windowEvents.resize();
 window.MapleWasmUI.flushResize();
 assert.equal(calls.length, minimumCalls);
@@ -90,7 +92,7 @@ window.innerHeight = 700;
 windowEvents.resize();
 window.MapleWasmUI.flushResize();
 assert.equal(canvas.style.width, '1485px');
-assert.equal(canvas.style.height, '720px');
+assert.equal(canvas.style.height, '700px');
 document.documentElement.clientWidth = 0;
 document.documentElement.clientHeight = 0;
 window.innerWidth = 0;
@@ -109,8 +111,7 @@ windowEvents.resize();
 assert.equal(calls.length, validCalls);
 window.MapleWasmUI.flushResize();
 assert.deepEqual(calls.at(-2), ['size', 1920, 1080]);
-assert.deepEqual(calls.at(-1), ['metrics', 'setViewportMetrics', null,
-    ['number', 'number', 'number'], [1920, 1080, 1]]);
+assert.deepEqual(calls.at(-1)[4], [1920, 1080, 1, 0, 0, 1920, 1080, 0, 0, 0]);
 assert.equal(calls.length, validCalls + 2);
 window.MapleWasmUI.flushResize();
 assert.equal(calls.length, validCalls + 2);
@@ -122,3 +123,25 @@ window.innerWidth = 1920;
 windowEvents.resize();
 window.MapleWasmUI.flushResize();
 assert.equal(calls.length, validCalls + 2);
+
+// A real rotation and the visible keyboard rectangle are separate signals.
+window.innerWidth = 568;
+window.innerHeight = 320;
+window.navigator = { maxTouchPoints: 5 };
+window.screen = { orientation: { type: 'landscape-primary' } };
+touchQuery.matches = true;
+window.getComputedStyle = () => ({ getPropertyValue: key => key === '--safe-left' ? '21px' : '0px' });
+window.visualViewport = { width: 568, height: 190, offsetLeft: 0, offsetTop: 8 };
+windowEvents.resize();
+window.MapleWasmUI.flushResize();
+assert.deepEqual(calls.at(-1)[4], [568, 320, 1, 21, 8, 568, 198, 1, 0, 0]);
+const countBeforeKeyboardResize = calls.length;
+window.visualViewport.height = 145;
+windowEvents.resize();
+window.MapleWasmUI.flushResize();
+assert.equal(calls.length, countBeforeKeyboardResize + 1);
+assert.deepEqual(calls.at(-1)[4], [568, 320, 1, 21, 8, 568, 153, 1, 0, 0]);
+window.screen.orientation.type = 'portrait-primary';
+windowEvents.resize();
+window.MapleWasmUI.flushResize();
+assert.equal(calls.at(-1)[4][8], 1);

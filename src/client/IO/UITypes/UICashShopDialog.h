@@ -18,7 +18,12 @@ namespace jrc
         static constexpr Type TYPE = CASHDIALOG;
         static constexpr bool FOCUSED = true;
         static constexpr bool TOGGLED = false;
-        struct Field { std::string label; size_t limit; };
+        struct Field
+        {
+            std::string label;
+            size_t limit;
+            Textfield::BrowserInput browser = Textfield::BrowserInput::Text;
+        };
         using Submit = std::function<bool(const std::vector<std::string>&, int32_t)>;
 
         UICashShopDialog(const std::string& title, const std::string& detail,
@@ -43,11 +48,17 @@ namespace jrc
         Text title;
         Text detail;
         Text error;
+        std::string description_text;
         bool payment;
         int64_t cost;
         int32_t currency = 1;
         int16_t fields_y = 0;
+        int16_t field_pitch = 38;
+        int16_t field_height = 18;
+        int16_t payment_step = 76;
         int16_t payment_y = 0;
         int16_t buttons_y = 0;
+        int16_t error_y = 0;
+        bool show_detail = true;
     };
 }

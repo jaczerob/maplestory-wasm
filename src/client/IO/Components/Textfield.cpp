@@ -41,7 +41,12 @@ namespace jrc
 
     Textfield::Textfield() = default;
 
-    Textfield::~Textfield() = default;
+    Textfield::~Textfield()
+    {
+#ifdef MS_PLATFORM_WASM
+        if (browser_id) UI::get().retire_browser_field(this);
+#endif
+    }
 
     void Textfield::draw(Point<int16_t> parent) const
     {
@@ -72,6 +77,14 @@ namespace jrc
         }
 
         parentpos = parent;
+#ifdef MS_PLATFORM_WASM
+        if (browser_input != BrowserInput::None)
+        {
+            static uint32_t next_browser_id = 0;
+            if (!browser_id) browser_id = ++next_browser_id;
+            UI::get().publish_browser_field(this);
+        }
+#endif
 
         elapsed += Constants::TIMESTEP;
         if (elapsed > 256)
@@ -225,6 +238,7 @@ namespace jrc
         }
 
         text = t;
+        markerpos = std::min(markerpos, text.size());
         update_visible_text();
     }
 
@@ -299,6 +313,30 @@ namespace jrc
     {
         modifytext(t);
         markerpos = text.size();
+        update_visible_text();
+    }
+
+    void Textfield::apply_browser_edit(const std::string& value, size_t caret)
+    {
+        std::string accepted;
+        size_t accepted_caret = 0;
+        for (size_t i = 0; i < value.size(); ++i)
+        {
+            const auto ch = static_cast<unsigned char>(value[i]);
+            if (ch < 32 || ch > 126 || (browser_input == BrowserInput::Number && (ch < '0' || ch > '9')))
+                continue;
+            if (limit && accepted.size() == limit) break;
+            accepted.push_back(static_cast<char>(ch));
+            if (i < caret) ++accepted_caret;
+        }
+        modifytext(accepted);
+        if (!limit)
+        {
+            while (!accepted.empty() && textlabel.advance(accepted.size() - 1) + 50 >= bounds.width())
+                accepted.pop_back();
+            if (accepted.size() != text.size()) modifytext(accepted);
+        }
+        markerpos = std::min(accepted.size(), accepted_caret);
         update_visible_text();
     }
 

@@ -53,11 +53,12 @@ namespace jrc
     {
         int16_t new_width = Constants::viewwidth();
         int16_t new_height = Constants::viewheight();
-        bool screen_changed = new_width != view_width || new_height != view_height;
+        bool screen_changed = viewport_revision != Constants::viewport_revision();
         if (screen_changed)
         {
             view_width = new_width;
             view_height = new_height;
+            viewport_revision = Constants::viewport_revision();
         }
 
         for (auto iter : elements)
@@ -70,9 +71,20 @@ namespace jrc
                     element->update_screen(new_width, new_height);
                 }
                 if (element->is_active())
+                {
+#ifdef MS_PLATFORM_WASM
+                    UI::get().set_browser_field_owner(element);
+#endif
                     element->update();
+                }
             }
         }
+    }
+
+    UIElement* UIStateLogin::active_modal()
+    {
+        auto* element = get(focused);
+        return element && element->is_active() ? element : nullptr;
     }
 
     void UIStateLogin::doubleclick(Point<int16_t>) {}

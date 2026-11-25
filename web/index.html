@@ -3,21 +3,25 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>MapleStory WASM Client</title>
     <style>
         body {
             margin: 0;
             padding: 0;
             background-color: #000;
-            overflow: auto;
+            overflow: hidden;
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
             color: #fff;
         }
 
         #container {
-            width: 100%;
-            min-height: 100vh;
+            position: fixed;
+            inset: 0;
+            --safe-left: env(safe-area-inset-left, 0px);
+            --safe-top: env(safe-area-inset-top, 0px);
+            --safe-right: env(safe-area-inset-right, 0px);
+            --safe-bottom: env(safe-area-inset-bottom, 0px);
         }
 
         #canvas {
@@ -28,6 +32,15 @@
             cursor: none;
             image-rendering: pixelated;
             image-rendering: crisp-edges;
+            touch-action: none;
+        }
+
+        #game-editor {
+            position: fixed;
+            z-index: 1;
+            opacity: 0;
+            font-size: 16px;
+            box-sizing: border-box;
         }
 
         #disconnect-recovery {
@@ -56,6 +69,7 @@
 <body>
     <div id="container">
         <canvas id="canvas" tabindex="-1"></canvas>
+        <input id="game-editor" tabindex="-1" hidden>
     </div>
     <div id="disconnect-recovery" role="alert" hidden>
         <div>
@@ -72,6 +86,8 @@
             let pendingResize;
             const disconnectRecovery = document.getElementById('disconnect-recovery');
             const disconnectReload = document.getElementById('disconnect-reload');
+            const touchQuery = window.matchMedia('(pointer: coarse) and (hover: none)');
+            const container = document.getElementById('container');
 
             disconnectReload.addEventListener('click', function () {
                 window.location.reload();
@@ -86,8 +102,8 @@
                 const availableWidth = Math.floor(document.documentElement.clientWidth || window.innerWidth);
                 const availableHeight = Math.floor(document.documentElement.clientHeight || window.innerHeight);
                 if (availableWidth <= 0 || availableHeight <= 0) return;
-                const width = Math.max(1280, availableWidth);
-                const height = Math.max(720, availableHeight);
+                const width = availableWidth;
+                const height = availableHeight;
                 let density = Math.min(window.devicePixelRatio || 1, 2,
                     Math.sqrt(8294400 / (width * height)));
                 while (Math.round(width * density) * Math.round(height * density) > 8294400) {
@@ -95,9 +111,23 @@
                 }
                 const physicalWidth = Math.max(1, Math.round(width * density));
                 const physicalHeight = Math.max(1, Math.round(height * density));
-                const metrics = [width, height, density].join(':');
+                const viewport = window.visualViewport;
+                const insets = window.getComputedStyle?.(container);
+                const inset = side => parseFloat(insets?.getPropertyValue('--safe-' + side)) || 0;
+                const touch = touchQuery.matches && window.navigator?.maxTouchPoints > 0;
+                const orientation = window.screen?.orientation?.type;
+                const portrait = orientation ? orientation.startsWith('portrait') :
+                    typeof window.orientation === 'number' ? window.orientation % 180 === 0 : width < height;
+                const left = Math.max(viewport?.offsetLeft || 0, inset('left'));
+                const top = Math.max(viewport?.offsetTop || 0, inset('top'));
+                const right = Math.min(width - inset('right'), (viewport?.offsetLeft || 0) + (viewport?.width || width));
+                const bottom = Math.min(height - inset('bottom'), (viewport?.offsetTop || 0) + (viewport?.height || height));
+                const editorOpen = window.MapleWasmUI?.input?.editorActive();
+                const values = [width, height, density, left, top, right, bottom,
+                    Number(!!touch), Number(!!touch && portrait), Number(!!editorOpen)];
+                const metrics = values.join(':');
                 pendingResize = metrics !== lastMetrics ?
-                    { width, height, density, physicalWidth, physicalHeight, metrics } : null;
+                    { values, physicalWidth, physicalHeight, metrics } : null;
                 canvas.style.width = width + 'px';
                 canvas.style.height = height + 'px';
             }
@@ -124,16 +154,24 @@
                     const size = pendingResize;
                     pendingResize = null;
                     lastMetrics = size.metrics;
-                    Module.setCanvasSize(size.physicalWidth, size.physicalHeight);
-                    Module.ccall('setViewportMetrics', null, ['number', 'number', 'number'],
-                        [size.width, size.height, size.density]);
+                    const canvas = document.getElementById('canvas');
+                    if (canvas.width !== size.physicalWidth || canvas.height !== size.physicalHeight) {
+                        Module.setCanvasSize(size.physicalWidth, size.physicalHeight);
+                    }
+                    Module.ccall('setViewportMetrics', null, Array(size.values.length).fill('number'), size.values);
+                    window.MapleWasmUI.input?.setOrientation(Boolean(size.values[8]), true);
                     fitCanvas();
                 }
             };
 
             window.addEventListener('resize', fitCanvas);
+            touchQuery.addEventListener('change', fitCanvas);
+            window.screen?.orientation?.addEventListener('change', fitCanvas);
             document.addEventListener('fullscreenchange', fitCanvas);
-            if (window.visualViewport) window.visualViewport.addEventListener('resize', fitCanvas);
+            if (window.visualViewport) {
+                window.visualViewport.addEventListener('resize', fitCanvas);
+                window.visualViewport.addEventListener('scroll', fitCanvas);
+            }
             let densityQuery;
             function watchDensity() {
                 if (densityQuery) densityQuery.removeEventListener('change', densityChanged);
@@ -159,7 +197,7 @@
                     e.preventDefault();
                 }, false);
                 canvas.addEventListener("click", function () {
-                    canvas.focus();
+                    if (!window.MapleWasmUI.input?.editorActive()) canvas.focus();
                 });
                 return canvas;
             })(),
@@ -220,7 +258,6 @@
             })
             .then(config => {
                 if (config) {
-                    let hasConfig = false;
                     const lazyConfig = {};
 
                     const lazyConfigKeys = [
@@ -233,11 +270,16 @@
                         if (config[key] !== undefined && config[key] !== null) {
                             lazyConfig[key] = config[key];
                             console.log(`[config] Set ${key} from config.json:`, config[key]);
-                            hasConfig = true;
                         }
                     });
 
-                    if (hasConfig) {
+                    if (config.AssetsServerPath) {
+                        const url = new URL(config.AssetsServerPath, window.location.origin);
+                        url.protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+                        lazyConfig.ASSETS_WS_URL = new URLSearchParams(window.location.search).get('assets_url') || url.href;
+                    }
+
+                    if (Object.keys(lazyConfig).length) {
                         Module.LazyFS = Object.assign(Module.LazyFS || {}, lazyConfig);
                     }
                 }
@@ -254,6 +296,191 @@
             script.async = true;
             document.body.appendChild(script);
         }
+    </script>
+    <script>
+        window.createMapleBrowserInput = function () {
+            const canvas = document.getElementById('canvas');
+            const editor = document.getElementById('game-editor');
+            const events = [];
+            const touches = new Map();
+            let fields = [];
+            let nextFields = [];
+            let active = 0;
+            let blurAfterTouch = 0;
+            let blocked = false;
+            let composing = false;
+
+            function sendText(phase) {
+                if (active) events.push(['browserText', active, phase, editor.value, editor.selectionEnd ?? editor.value.length]);
+            }
+
+            function closeEditor() {
+                if (!active) return;
+                editor.blur();
+                editor.value = '';
+                editor.hidden = true;
+                active = 0;
+                composing = false;
+            }
+
+            function positionEditor(field) {
+                const rect = canvas.getBoundingClientRect();
+                editor.style.left = `${rect.left + field.left}px`;
+                editor.style.top = `${rect.top + field.top}px`;
+                editor.style.width = `${field.right - field.left}px`;
+                editor.style.height = `${field.bottom - field.top}px`;
+            }
+
+            function focusEditor(field) {
+                if (active !== field.id) {
+                    closeEditor();
+                    active = field.id;
+                    editor.type = field.mode === 3 ? 'password' : 'text';
+                    editor.inputMode = field.mode === 4 ? 'numeric' : 'text';
+                    editor.autocomplete = field.mode === 2 ? 'username' : field.mode === 3 ? 'current-password' : 'off';
+                    editor.autocapitalize = 'off';
+                    editor.spellcheck = false;
+                    if (field.limit) editor.maxLength = field.limit;
+                    else editor.removeAttribute('maxlength');
+                    editor.value = field.value;
+                }
+                positionEditor(field);
+                editor.hidden = false;
+                editor.focus({ preventScroll: true });
+                sendText(3);
+            }
+
+            function sendTouch(event, phase, x, y) {
+                events.push(['browserTouch', event.pointerId, phase, x, y]);
+            }
+
+            function localPoint(event) {
+                const bounds = canvas.getBoundingClientRect();
+                return [event.clientX - bounds.left, event.clientY - bounds.top];
+            }
+
+            function inside(field, x, y) {
+                return x >= field.left && x <= field.right && y >= field.top && y <= field.bottom;
+            }
+
+            function cancelTouches() {
+                for (const [id, touch] of touches) {
+                    if (!touch.field) events.push(['browserTouch', id, 3, 0, 0]);
+                }
+                touches.clear();
+            }
+
+            if (window.PointerEvent) {
+                // GLFW maps legacy canvas touch events to mouse clicks.
+                for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
+                    window.addEventListener(type, event => {
+                        if (event.target !== canvas) return;
+                        event.preventDefault();
+                        event.stopPropagation();
+                    }, { capture: true, passive: false });
+                }
+            }
+
+            canvas.addEventListener('pointerdown', event => {
+                if (!['touch', 'pen'].includes(event.pointerType)) return;
+                event.preventDefault();
+                if (blocked) return;
+                const [x, y] = localPoint(event);
+                const field = fields.find(candidate => inside(candidate, x, y));
+                touches.set(event.pointerId, { field: field?.id });
+                canvas.setPointerCapture(event.pointerId);
+                if (!field) sendTouch(event, 0, x, y);
+            });
+
+            canvas.addEventListener('pointermove', event => {
+                const touch = touches.get(event.pointerId);
+                if (touch && !touch.field) sendTouch(event, 1, ...localPoint(event));
+            });
+
+            canvas.addEventListener('pointerup', event => {
+                const touch = touches.get(event.pointerId);
+                if (!touch) return;
+                touches.delete(event.pointerId);
+                const [x, y] = localPoint(event);
+                if (!touch.field) {
+                    sendTouch(event, 2, x, y);
+                    blurAfterTouch = active;
+                } else {
+                    const field = fields.find(candidate => candidate.id === touch.field && inside(candidate, x, y));
+                    if (field) focusEditor(field);
+                }
+            });
+
+            function cancel(event) {
+                const touch = touches.get(event.pointerId);
+                if (touch && !touch.field) sendTouch(event, 3, 0, 0);
+                touches.delete(event.pointerId);
+            }
+
+            canvas.addEventListener('pointercancel', cancel);
+            canvas.addEventListener('lostpointercapture', cancel);
+            window.addEventListener('blur', () => { cancelTouches(); closeEditor(); });
+            document.addEventListener('visibilitychange', () => {
+                if (document.hidden) { cancelTouches(); closeEditor(); }
+            });
+
+            editor.addEventListener('input', () => { if (!composing) sendText(0); });
+            editor.addEventListener('select', () => { if (!composing) sendText(0); });
+            editor.addEventListener('compositionstart', () => { composing = true; });
+            editor.addEventListener('compositionend', () => { composing = false; sendText(0); });
+            editor.addEventListener('blur', () => {
+                sendText(2);
+                active = 0;
+                composing = false;
+                editor.value = '';
+                editor.hidden = true;
+            });
+            editor.addEventListener('keydown', event => {
+                event.stopPropagation();
+                if (event.key === 'Enter' && !event.isComposing && !composing) {
+                    event.preventDefault();
+                    sendText(1);
+                    closeEditor();
+                }
+            });
+            editor.addEventListener('keyup', event => event.stopPropagation());
+
+            return {
+                editorActive() { return active !== 0; },
+                setOrientation(denied, layoutChanged = false) {
+                    blocked = denied;
+                    if (blocked || layoutChanged) {
+                        for (let i = events.length - 1; i >= 0; --i) {
+                            if (events[i][0] === 'browserTouch') events.splice(i, 1);
+                        }
+                        cancelTouches();
+                        blurAfterTouch = 0;
+                    }
+                    if (blocked) closeEditor();
+                },
+                beginFields() { nextFields = []; },
+                addField(id, mode, left, top, right, bottom, limit, value) {
+                    nextFields.push({ id, mode, left, top, right, bottom, limit, value });
+                },
+                endFields() {
+                    fields = nextFields;
+                    if (!active) return;
+                    const field = fields.find(candidate => candidate.id === active);
+                    if (field) positionEditor(field);
+                    else closeEditor();
+                },
+                flush() {
+                    const pending = events.splice(0);
+                    for (const [method, ...args] of pending) {
+                        Module.ccall(method, null, method === 'browserText' ?
+                            ['number', 'number', 'string', 'number'] : ['number', 'number', 'number', 'number'], args);
+                    }
+                    if (blurAfterTouch && active === blurAfterTouch) closeEditor();
+                    blurAfterTouch = 0;
+                }
+            };
+        };
+        window.MapleWasmUI.input = window.createMapleBrowserInput();
     </script>
 </body>
 

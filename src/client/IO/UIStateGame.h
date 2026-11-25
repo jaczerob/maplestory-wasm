@@ -23,12 +23,14 @@
 #include "Components/MapTooltip.h"
 #include "Components/SkillTooltip.h"
 #include "Components/TextTooltip.h"
+#include "UITypes/UITouchControls.h"
 
 #include "../Template/EnumMap.h"
 #include "../Template/Optional.h"
 
 #include <list>
 #include <memory>
+#include <unordered_set>
 
 namespace jrc
 {
@@ -63,6 +65,14 @@ namespace jrc
         UIElement* get(UIElement::Type type) override;
         UIElement* get_front(const std::list<UIElement::Type>& types) override;
         UIElement* get_front(Point<int16_t> pos) override;
+        UIElement* active_modal() override;
+        bool touch_controls_pointer(int id, TouchPhase phase, Point<int16_t> pos) override;
+        void cancel_touch_controls() override;
+        void begin_primary_touch(Point<int16_t> pos) override;
+        void validate_primary_touch(Point<int16_t> pos) override;
+        void clear_primary_touch() override;
+        bool release_game_action(int32_t action) override;
+        void send_action(KeyType::Id type, int32_t action, bool pressed) override;
 
     private:
         void clear_cursors(bool clicked, Point<int16_t> pos, UIElement::Type except);
@@ -85,7 +95,15 @@ namespace jrc
 
         Optional<Icon> draggedicon;
         bool cash_shop;
+        std::unique_ptr<UITouchControls> touch_controls;
+        std::unordered_set<int32_t> keyboard_actions;
+        bool touch_controls_visible = false;
+        UIElement* touch_modal() const;
+        bool allows_touch_controls();
+        bool dispatch_touch_action(KeyAction::Id action, bool pressed);
+        void route_key(KeyType::Id type, int32_t action, bool pressed, bool escape, bool keyboard_input);
         int16_t view_width;
         int16_t view_height;
+        uint32_t viewport_revision = 0;
     };
 }

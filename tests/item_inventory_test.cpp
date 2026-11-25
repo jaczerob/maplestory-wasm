@@ -13,6 +13,12 @@
 
 #include <stdexcept>
 
+namespace
+{
+    int32_t inspected_item = 0;
+    uint64_t press_id = 0;
+}
+
 namespace jrc
 {
     Configuration::Configuration() = default;
@@ -20,10 +26,10 @@ namespace jrc
     Point<int16_t> Configuration::PointEntry::load() const { return {-1, -1}; }
     void Configuration::PointEntry::save(Point<int16_t>) {}
     UI::UI() : cursor_press_id(0), enabled(true), quitted(false) {}
-    uint64_t UI::get_cursor_press_id() const { return cursor_press_id; }
+    uint64_t UI::get_cursor_press_id() const { return press_id; }
     void UI::clear_tooltip(Tooltip::Parent) {}
     void UI::show_equip(Tooltip::Parent, int16_t) { throw std::logic_error("unexpected tooltip"); }
-    void UI::show_item(Tooltip::Parent, int32_t) { throw std::logic_error("unexpected tooltip"); }
+    void UI::show_item(Tooltip::Parent, int32_t item_id) { inspected_item = item_id; }
     void UI::drag_icon(Icon*) { throw std::logic_error("unexpected drag"); }
     Keyboard::Keyboard() {}
     Cursor::Cursor() : state(IDLE), hide_counter(0) {}
@@ -126,4 +132,45 @@ TEST_CASE("Removing a new item clears its inventory tab notification")
     REQUIRE(window.highlights().size() == 1);
     window.modify(InventoryType::ETC, 1, Inventory::REMOVE, 0);
     CHECK(window.highlights().empty());
+}
+
+TEST_CASE("Compact inventory scrolls to the final slot and closes inside safe bounds")
+{
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    test_support::NxFile item("Item.nx", nl::nx::item);
+    test_support::NxFile strings("String.nx", nl::nx::string);
+    Constants::set_viewport_metrics(568, 320, 1);
+    Constants::set_usable_ui(12, 0, 556, 320, true, false);
+    Inventory inventory;
+    inventory.set_slotmax(InventoryType::USE, 25);
+    inventory.add_item(InventoryType::USE, 25, 2000000, false, -1, 1, "", 0);
+    InventoryWindow window(inventory);
+    window.select(USE_TAB);
+    window.update_screen(Constants::viewwidth(), Constants::viewheight());
+    const auto bounds = window.get_bounds();
+    CHECK(Constants::usable_ui().contains(bounds.getlt()));
+    CHECK(Constants::usable_ui().contains(bounds.getrb()));
+
+    const auto last_slot = bounds.getlt() + Point<int16_t>(27, 242);
+    inspected_item = 0;
+    window.send_cursor(false, last_slot);
+    CHECK(inspected_item == 0);
+    window.send_scroll(-1);
+    CHECK(window.send_cursor(false, last_slot).state == Cursor::CANGRAB);
+    CHECK(inspected_item == 2000000);
+    inspected_item = 0;
+    window.send_cursor(false, last_slot + Point<int16_t>(36, 0));
+    CHECK(inspected_item == 0);
+
+    test_support::draws.clear();
+    window.draw(1.0f);
+    const auto close = ui.root()["Basic.img"]["BtClose"]["normal"]["0"].get_bitmap().id();
+    const auto image = std::find_if(test_support::draws.begin(), test_support::draws.end(),
+        [close](const auto& draw) { return draw.bitmap.id() == close; });
+    REQUIRE(image != test_support::draws.end());
+    CHECK(Constants::usable_ui().contains(image->bounds.getrb()));
+    ++press_id;
+    CHECK(window.send_cursor(true, image->bounds.getlt() + Point<int16_t>(5, 5)).handled);
+    CHECK_FALSE(window.is_active());
+    Constants::set_viewsize(800, 600);
 }

@@ -17,12 +17,16 @@ Default configuration:
 import asyncio
 import websockets
 import argparse
+import json
 import sys
 import os
 
 
 class MapleStoryProxy:
     """Proxy that forwards data between WebSocket and TCP connections."""
+
+    def __init__(self, allowed_targets=None):
+        self.allowed_targets = allowed_targets
 
     async def handle_client(self, websocket):
         """Handle a WebSocket client connection."""
@@ -46,6 +50,12 @@ class MapleStoryProxy:
             try:
                 tcp_host, tcp_port = target_str.strip().split(':')
                 tcp_port = int(tcp_port)
+
+                if self.allowed_targets is not None:
+                    tcp_host = self.allowed_targets.get(f"{tcp_host}:{tcp_port}")
+                    if tcp_host is None:
+                        await websocket.close(code=1008, reason="Game destination not allowed")
+                        return
 
                 # If target is localhost/127.0.0.1 and we're in Docker, remap it to a routable host.
                 # Browser "localhost" is the user's machine, but container "localhost" is the container itself.
@@ -152,7 +162,12 @@ async def main():
     args = parser.parse_args()
 
     # Create proxy instance
-    proxy = MapleStoryProxy()
+    allowed_targets = os.environ.get("WS_PROXY_ALLOWED_TARGETS")
+    if allowed_targets is not None:
+        allowed_targets = json.loads(allowed_targets)
+        if not isinstance(allowed_targets, dict):
+            parser.error("WS_PROXY_ALLOWED_TARGETS must be a JSON object")
+    proxy = MapleStoryProxy(allowed_targets)
 
     # Start WebSocket server
     print("=" * 60)

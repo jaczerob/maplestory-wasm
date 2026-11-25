@@ -18,12 +18,14 @@
 #pragma once
 #include "../UIWindow.h"
 #include "../Components/NpcText.h"
+#include "../Components/Textfield.h"
 
 #include "../../Data/QuestData.h"
 #include "../../Gameplay/QuestQuiz.h"
 #include "../../Graphics/Text.h"
 #include "../../Graphics/Texture.h"
 #include <memory>
+#include <optional>
 #include <functional>
 #include <string>
 #include <vector>
@@ -39,7 +41,10 @@ namespace jrc
 
         UINpcTalk();
 
+        struct NumberPrompt { int32_t initial; int32_t minimum; int32_t maximum; };
+
         void draw(float inter) const override;
+        void update() override;
         void update_screen(int16_t width, int16_t height) override;
         bool is_in_range(Point<int16_t> cursorpos) const override;
         void send_key(int32_t keycode, bool pressed, bool escape) override;
@@ -54,6 +59,8 @@ namespace jrc
             int8_t speaker,
             const std::string& text
         );
+        void show_input_prompt(int32_t npcid, int8_t speaker, const std::string& text,
+            std::optional<NumberPrompt> number = std::nullopt);
 
         // Begin a client-driven quest conversation. Lines are navigated with
         // Next/Prev; the final line asks to accept (start) or hand in
@@ -72,6 +79,12 @@ namespace jrc
         // Continue the local conversation only after a quest record update
         // confirms that the server accepted the requested action.
         void quest_action_result(int16_t qid, bool started);
+#ifdef JOURNEY_HEADLESS_BOT
+        const std::string& bot_prompt() const { return prompttext; }
+        const std::vector<std::string>& bot_options() const { return selection_texts; }
+        bool bot_choose(int32_t index);
+        bool bot_decline();
+#endif
 
     protected:
         Button::State button_pressed(uint16_t buttonid) override;
@@ -83,6 +96,7 @@ namespace jrc
             YES_NO,
             ACCEPT_DECLINE,
             SELECTION,
+            INPUT,
             UNKNOWN
         };
 
@@ -110,9 +124,14 @@ namespace jrc
             int16_t style,
             bool has_navigation_flags,
             int8_t speaker,
-            const std::string& text
+            const std::string& text,
+            bool input = false
         );
         void update_layout();
+        void rebuild_text();
+        void place_dialogue();
+        bool submit_input();
+        void close_server_dialogue();
         void show_quest_line();
         void show_quest_rewards();
         void submit_quest(int16_t selection = -1);
@@ -129,6 +148,7 @@ namespace jrc
         int16_t get_dialogue_text_y() const;
         int32_t get_options_start_y() const;
         int32_t get_option_at(Point<int16_t> relative) const;
+        int32_t option_height(size_t index) const;
 
         enum Buttons
         {
@@ -144,12 +164,22 @@ namespace jrc
         Texture fill;
         Texture bottom;
         Texture nametag;
+        Texture input_art;
 
         NpcText text;
+        Textfield input;
+        std::optional<NumberPrompt> number_prompt;
+        std::string input_error;
         Texture speaker;
         Text name;
         int16_t height;
         int16_t vtile;
+        int16_t footer_height = 0;
+        int16_t text_padding = 16;
+        int16_t text_left = 156;
+        int16_t text_width = 320;
+        int16_t option_min_height = 0;
+        bool show_speaker = true;
         DialogueMode dialogue_mode;
         bool slider;
 

@@ -1,8 +1,49 @@
 #include <doctest/doctest.h>
 #include "client/Constants.h"
+#include "client/IO/Components/UIHudLayout.h"
 #include <limits>
 
 using namespace jrc;
+
+TEST_CASE("Touch HUD targets fit safe landscape and retain primary controls on short surfaces")
+{
+    Constants::set_viewport_metrics(568, 320, 2);
+    Constants::set_usable_ui(17, 5, 559, 311, true, false);
+    const auto layout = TouchHudLayout::current();
+    const auto usable = Constants::usable_ui();
+    const std::array targets{layout.attack, layout.jump, layout.loot, layout.talk, layout.movement,
+        layout.chat, layout.menu, layout.map, layout.quest, layout.potion, layout.page,
+        layout.quickslots[0], layout.quickslots[1], layout.quickslots[2], layout.quickslots[3]};
+    REQUIRE(layout.slot_count == 4);
+    for (size_t i = 0; i < targets.size(); ++i)
+    {
+        CHECK(usable.contains(targets[i].getlt()));
+        CHECK(usable.contains(targets[i].getrb()));
+        CHECK(targets[i].width() >= Constants::ui_pixels(44));
+        CHECK(targets[i].height() >= Constants::ui_pixels(44));
+        for (size_t j = i + 1; j < targets.size(); ++j)
+            CHECK_FALSE(targets[i].overlaps(targets[j]));
+    }
+    CHECK(layout.attack.width() >= Constants::ui_pixels(64));
+    CHECK(layout.jump.width() >= Constants::ui_pixels(56));
+
+    Constants::set_usable_ui(17, 5, 559, 250, true, false);
+    const auto shorter = TouchHudLayout::current();
+    CHECK(shorter.slot_count == 2);
+    CHECK(shorter.quickslots[2].empty());
+    CHECK(shorter.quickslots[3].empty());
+    CHECK(shorter.attack.width() == layout.attack.width());
+    CHECK(shorter.potion.l() == layout.potion.l());
+    CHECK(shorter.quest.width() == Constants::ui_pixels(44));
+
+    Constants::set_usable_ui(17, 5, 559, 134, true, false, true);
+    const auto editing = TouchHudLayout::current();
+    CHECK(editing.attack.empty());
+    CHECK(editing.slot_count == 0);
+    CHECK(Constants::usable_ui().contains(editing.chat_tray.getlt()));
+    CHECK(Constants::usable_ui().contains(editing.chat_tray.getrb()));
+    Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
+}
 
 TEST_CASE("Viewport metrics separate apparent size from framebuffer density")
 {
@@ -122,4 +163,44 @@ TEST_CASE("Legacy view size updates retain safe partial dimensions")
     Constants::set_viewsize(std::numeric_limits<int32_t>::max(), -1);
     CHECK(Constants::viewwidth() == 32767);
     CHECK(Constants::viewheight() == 500);
+}
+
+TEST_CASE("A compact surface separates usable insets and touch controls from world zoom")
+{
+    Constants::set_viewport_metrics(568, 320, 2);
+    const auto world_width = Constants::worldwidth();
+    const auto world_height = Constants::worldheight();
+    Constants::set_usable_ui(24, 12, 546, 210, true, false);
+
+    CHECK(Constants::usable_ui().l() == 30);
+    CHECK(Constants::usable_ui().b() == 253);
+    CHECK(Constants::hud_area().l() > Constants::usable_ui().l());
+    CHECK(Constants::hud_area().r() < Constants::usable_ui().r());
+    CHECK(!Constants::portrait_blocked());
+    CHECK(Constants::worldwidth() == world_width);
+    CHECK(Constants::worldheight() == world_height);
+
+    Constants::set_usable_ui(24, 12, 546, 210, false, true);
+    CHECK(Constants::hud_area().l() == Constants::usable_ui().l());
+    CHECK(!Constants::portrait_blocked());
+    Constants::set_usable_ui(24, 12, 546, 210, true, true);
+    CHECK(Constants::portrait_blocked());
+}
+
+TEST_CASE("Authored shop fits the safe area without shrinking again during editing")
+{
+    Constants::set_viewport_metrics(568, 320, 1);
+    Constants::set_usable_ui(22, 0, 546, 305, true, false);
+    const auto world_width = Constants::worldwidth();
+    REQUIRE(Constants::fit_shop_ui(true));
+    const auto shop_scale = Constants::uiscale();
+    CHECK(Constants::usable_ui().width() >= 800);
+    CHECK(Constants::usable_ui().height() >= 600);
+
+    Constants::set_usable_ui(22, 0, 546, 145, true, false, true);
+    CHECK(Constants::uiscale() == shop_scale);
+    CHECK(Constants::usable_ui().height() < 600);
+    CHECK(Constants::worldwidth() == world_width);
+    REQUIRE(Constants::fit_shop_ui(false));
+    CHECK(Constants::uiscale() == 0.8);
 }

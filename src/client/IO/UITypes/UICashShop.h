@@ -45,6 +45,7 @@ namespace jrc
         int inventory_at(Point<int16_t> pos) const;
         void show_details(int32_t sn);
         void clear_tooltip();
+        void update_touch_targets();
 
         struct Card
         {

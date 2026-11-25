@@ -28,8 +28,17 @@
 
 #include "nlnx/nx.hpp"
 
+#include <algorithm>
+
 namespace jrc
 {
+    namespace
+    {
+        constexpr int16_t APPEARANCE_WIDTH = 434;
+        constexpr int16_t APPEARANCE_HEADER = 57;
+        constexpr int16_t APPEARANCE_FOOTER = 62;
+    }
+
     UICharcreation::UICharcreation()
     {
         nl::node src = nl::nx::ui["Login.img"];
@@ -47,58 +56,18 @@ namespace jrc
 
         nameboard = crsrc["charName"];
 
-        sprites_lookboard.emplace_back(crsrc["charSet"], Point<int16_t>(450, 115));
-        sprites_lookboard.emplace_back(crsrc["avatarSel"]["0"]["normal"], Point<int16_t>(461, 217));
-        sprites_lookboard.emplace_back(crsrc["avatarSel"]["1"]["normal"], Point<int16_t>(461, 236));
-        sprites_lookboard.emplace_back(crsrc["avatarSel"]["2"]["normal"], Point<int16_t>(461, 255));
-        sprites_lookboard.emplace_back(crsrc["avatarSel"]["3"]["normal"], Point<int16_t>(461, 274));
-        sprites_lookboard.emplace_back(crsrc["avatarSel"]["4"]["normal"], Point<int16_t>(461, 293));
-        sprites_lookboard.emplace_back(crsrc["avatarSel"]["5"]["normal"], Point<int16_t>(461, 312));
-        sprites_lookboard.emplace_back(crsrc["avatarSel"]["6"]["normal"], Point<int16_t>(461, 331));
-        sprites_lookboard.emplace_back(crsrc["avatarSel"]["7"]["normal"], Point<int16_t>(461, 350));
-        sprites_lookboard.emplace_back(crsrc["avatarSel"]["8"]["normal"], Point<int16_t>(461, 369));
+        appearance_board = crsrc["charSet"];
+        for (size_t row = 0; row < appearance_rows.size(); ++row)
+            appearance_rows[row] = crsrc["avatarSel"][row]["normal"];
 
-        buttons[BT_CHARC_OK] = std::make_unique<MapleButton>(crsrc["BtYes"], Point<int16_t>(482, 292));
-        buttons[BT_CHARC_CANCEL] = std::make_unique<MapleButton>(crsrc["BtNo"], Point<int16_t>(555, 292));
-        buttons[BT_CHARC_FACEL] = std::make_unique<MapleButton>(crsrc["BtLeft"], Point<int16_t>(521, 216));
-        buttons[BT_CHARC_FACER] = std::make_unique<MapleButton>(crsrc["BtRight"], Point<int16_t>(645, 216));
-        buttons[BT_CHARC_HAIRL] = std::make_unique<MapleButton>(crsrc["BtLeft"], Point<int16_t>(521, 235));
-        buttons[BT_CHARC_HAIRR] = std::make_unique<MapleButton>(crsrc["BtRight"], Point<int16_t>(645, 235));
-        buttons[BT_CHARC_HAIRCL] = std::make_unique<MapleButton>(crsrc["BtLeft"], Point<int16_t>(521, 254));
-        buttons[BT_CHARC_HAIRCR] = std::make_unique<MapleButton>(crsrc["BtRight"], Point<int16_t>(645, 254));
-        buttons[BT_CHARC_SKINL] = std::make_unique<MapleButton>(crsrc["BtLeft"], Point<int16_t>(521, 273));
-        buttons[BT_CHARC_SKINR] = std::make_unique<MapleButton>(crsrc["BtRight"], Point<int16_t>(645, 273));
-        buttons[BT_CHARC_TOPL] = std::make_unique<MapleButton>(crsrc["BtLeft"], Point<int16_t>(521, 292));
-        buttons[BT_CHARC_TOPR] = std::make_unique<MapleButton>(crsrc["BtRight"], Point<int16_t>(645, 292));
-        buttons[BT_CHARC_BOTL] = std::make_unique<MapleButton>(crsrc["BtLeft"], Point<int16_t>(521, 311));
-        buttons[BT_CHARC_BOTR] = std::make_unique<MapleButton>(crsrc["BtRight"], Point<int16_t>(645, 311));
-        buttons[BT_CHARC_SHOESL] = std::make_unique<MapleButton>(crsrc["BtLeft"], Point<int16_t>(521, 330));
-        buttons[BT_CHARC_SHOESR] = std::make_unique<MapleButton>(crsrc["BtRight"], Point<int16_t>(645, 330));
-        buttons[BT_CHARC_WEPL] = std::make_unique<MapleButton>(crsrc["BtLeft"], Point<int16_t>(521, 349));
-        buttons[BT_CHARC_WEPR] = std::make_unique<MapleButton>(crsrc["BtRight"], Point<int16_t>(645, 348));
-        buttons[BT_CHARC_GENDERL] = std::make_unique<MapleButton>(crsrc["BtLeft"], Point<int16_t>(521, 368));
-        buttons[BT_CHARC_GEMDERR] = std::make_unique<MapleButton>(crsrc["BtRight"], Point<int16_t>(645, 368));
-
-        buttons[BT_CHARC_FACEL]->set_active(false);
-        buttons[BT_CHARC_FACER]->set_active(false);
-        buttons[BT_CHARC_HAIRL]->set_active(false);
-        buttons[BT_CHARC_HAIRR]->set_active(false);
-        buttons[BT_CHARC_HAIRCL]->set_active(false);
-        buttons[BT_CHARC_HAIRCR]->set_active(false);
-        buttons[BT_CHARC_SKINL]->set_active(false);
-        buttons[BT_CHARC_SKINR]->set_active(false);
-        buttons[BT_CHARC_TOPL]->set_active(false);
-        buttons[BT_CHARC_TOPR]->set_active(false);
-        buttons[BT_CHARC_BOTL]->set_active(false);
-        buttons[BT_CHARC_BOTR]->set_active(false);
-        buttons[BT_CHARC_SHOESL]->set_active(false);
-        buttons[BT_CHARC_SHOESR]->set_active(false);
-        buttons[BT_CHARC_WEPL]->set_active(false);
-        buttons[BT_CHARC_WEPR]->set_active(false);
-        buttons[BT_CHARC_GENDERL]->set_active(false);
-        buttons[BT_CHARC_GEMDERR]->set_active(false);
+        buttons[BT_CHARC_OK] = std::make_unique<MapleButton>(crsrc["BtYes"]);
+        buttons[BT_CHARC_CANCEL] = std::make_unique<MapleButton>(crsrc["BtNo"]);
+        for (uint16_t id = BT_CHARC_FACEL; id <= BT_CHARC_GEMDERR; ++id)
+            buttons[id] = std::make_unique<MapleButton>(crsrc[(id - BT_CHARC_FACEL) % 2 ? "BtRight" : "BtLeft"]);
 
         namechar = { Text::A13M, Text::LEFT, Text::WHITE, { { 490, 219 }, { 630, 243 } }, 12 };
+        namechar.set_browser_input(Textfield::BrowserInput::Text);
+        namechar.set_key_callback(KeyAction::RETURN, [this] { button_pressed(BT_CHARC_OK); });
         namechar.set_state(Textfield::FOCUSED);
 
         facename = { Text::A11M, Text::CENTER, Text::BLACK };
@@ -169,8 +138,6 @@ namespace jrc
 
         newchar.set_direction(true);
 
-        position = { 0, 0 };
-        dimension = { 800, 600 };
         update_screen(Constants::viewwidth(), Constants::viewheight());
         active = true;
         cloudfx = 200.0f;
@@ -248,34 +215,16 @@ namespace jrc
         case BT_CHARC_CANCEL:
             if (named)
             {
-                buttons[BT_CHARC_OK]->set_position({ 482, 292 });
-                buttons[BT_CHARC_CANCEL]->set_position({ 555, 292 });
-                buttons[BT_CHARC_FACEL]->set_active(false);
-                buttons[BT_CHARC_FACER]->set_active(false);
-                buttons[BT_CHARC_HAIRL]->set_active(false);
-                buttons[BT_CHARC_HAIRR]->set_active(false);
-                buttons[BT_CHARC_HAIRCL]->set_active(false);
-                buttons[BT_CHARC_HAIRCR]->set_active(false);
-                buttons[BT_CHARC_SKINL]->set_active(false);
-                buttons[BT_CHARC_SKINR]->set_active(false);
-                buttons[BT_CHARC_TOPL]->set_active(false);
-                buttons[BT_CHARC_TOPR]->set_active(false);
-                buttons[BT_CHARC_BOTL]->set_active(false);
-                buttons[BT_CHARC_BOTR]->set_active(false);
-                buttons[BT_CHARC_SHOESL]->set_active(false);
-                buttons[BT_CHARC_SHOESR]->set_active(false);
-                buttons[BT_CHARC_WEPL]->set_active(false);
-                buttons[BT_CHARC_WEPR]->set_active(false);
-                buttons[BT_CHARC_GENDERL]->set_active(false);
-                buttons[BT_CHARC_GEMDERR]->set_active(false);
                 buttons[BT_CHARC_CANCEL]->set_state(Button::NORMAL);
                 namechar.set_state(Textfield::NORMAL);
                 named = false;
+                update_screen(Constants::viewwidth(), Constants::viewheight());
                 return Button::NORMAL;
             }
             else
             {
                 active = false;
+                namechar.set_state(Textfield::DISABLED);
                 if (auto charselect = UI::get().get_element<UICharSelect>())
                     charselect->makeactive();
                 return Button::PRESSED;
@@ -382,44 +331,30 @@ namespace jrc
         if (Cursor::State new_state = namechar.send_cursor(cursorpos, clicked))
             return { new_state, true };
 
+        if (named && compact && Constants::touch_first())
+        {
+            const int16_t target_height = std::min(appearance_row_height, Constants::ui_pixels(44));
+            const int16_t target_width = Constants::ui_pixels(44);
+            for (uint16_t id = BT_CHARC_FACEL; id <= BT_CHARC_GEMDERR; ++id)
+            {
+                const auto hit = buttons[id]->bounds(position);
+                const Point<int16_t> center((hit.l() + hit.r()) / 2, (hit.t() + hit.b()) / 2);
+                const Point<int16_t> padding(target_width / 2, target_height / 2);
+                if (Rectangle<int16_t>(center - padding, center + padding).contains(cursorpos))
+                    return UIElement::send_cursor(clicked, center);
+            }
+        }
         return UIElement::send_cursor(clicked, cursorpos);
     }
 
     void UICharcreation::send_naming_result(bool nameused)
     {
-        if (!named)
-        {
-            if (nameused)
-            {
-                namechar.change_text("");
-            }
-            else
-            {
-                named = true;
-                buttons[BT_CHARC_OK]->set_position(Point<int16_t>(486, 445));
-                buttons[BT_CHARC_CANCEL]->set_position(Point<int16_t>(560, 445));
-                buttons[BT_CHARC_FACEL]->set_active(true);
-                buttons[BT_CHARC_FACER]->set_active(true);
-                buttons[BT_CHARC_HAIRL]->set_active(true);
-                buttons[BT_CHARC_HAIRR]->set_active(true);
-                buttons[BT_CHARC_HAIRCL]->set_active(true);
-                buttons[BT_CHARC_HAIRCR]->set_active(true);
-                buttons[BT_CHARC_SKINL]->set_active(true);
-                buttons[BT_CHARC_SKINR]->set_active(true);
-                buttons[BT_CHARC_TOPL]->set_active(true);
-                buttons[BT_CHARC_TOPR]->set_active(true);
-                buttons[BT_CHARC_BOTL]->set_active(true);
-                buttons[BT_CHARC_BOTR]->set_active(true);
-                buttons[BT_CHARC_SHOESL]->set_active(true);
-                buttons[BT_CHARC_SHOESR]->set_active(true);
-                buttons[BT_CHARC_WEPL]->set_active(true);
-                buttons[BT_CHARC_WEPR]->set_active(true);
-                buttons[BT_CHARC_GENDERL]->set_active(true);
-                buttons[BT_CHARC_GEMDERR]->set_active(true);
-                namechar.set_state(Textfield::DISABLED);
-            }
-            buttons[BT_CHARC_OK]->set_state(Button::NORMAL);
-        }
+        if (named) return;
+        buttons[BT_CHARC_OK]->set_state(Button::NORMAL);
+        if (nameused) return;
+        named = true;
+        namechar.set_state(Textfield::DISABLED);
+        update_screen(Constants::viewwidth(), Constants::viewheight());
     }
 
     void UICharcreation::draw(float alpha) const
@@ -442,53 +377,139 @@ namespace jrc
 
         if (!named)
         {
-            nameboard.draw(position + Point<int16_t>(455, 115));
+            nameboard.draw(position + board_position);
             namechar.draw(position);
         }
         else
         {
-            for (auto& sprite : sprites_lookboard)
-            {
-                sprite.draw(position, alpha);
-            }
+            draw_appearance_board();
+            for (size_t row = 0; row < appearance_rows.size(); ++row)
+                appearance_rows[row].draw(position + appearance_row_position(row));
         }
 
-        UIElement::draw(alpha);
+        for (const auto& sprite : sprites) sprite.draw(background_position, alpha);
+        draw_buttons(alpha);
 
-        newchar.draw(DrawArgument(position + Point<int16_t>(360, 348)), alpha);
+        if (named || !compact || dimension.y() >= nameboard.height())
+            newchar.draw(DrawArgument(position + preview_position), alpha);
 
         if (named)
         {
-            facename.draw(position + Point<int16_t>(591, 214));
-            hairname.draw(position + Point<int16_t>(591, 233));
-            haircname.draw(position + Point<int16_t>(591, 252));
-            bodyname.draw(position + Point<int16_t>(591, 271));
-            topname.draw(position + Point<int16_t>(591, 290));
-            botname.draw(position + Point<int16_t>(591, 309));
-            shoename.draw(position + Point<int16_t>(591, 328));
-            wepname.draw(position + Point<int16_t>(591, 347));
-            gendername.draw(position + Point<int16_t>(591, 366));
+            const std::array<const Text*, APPEARANCE_ROWS> labels = {
+                &facename, &hairname, &haircname, &bodyname, &topname, &botname, &shoename, &wepname, &gendername};
+            for (size_t row = 0; row < labels.size(); ++row)
+                labels[row]->draw(position + appearance_row_position(row) + Point<int16_t>(130, -3));
         }
+    }
+
+    void UICharcreation::draw_appearance_board() const
+    {
+        const auto anchor = position + board_position;
+        if (!compact)
+        {
+            appearance_board.draw(anchor);
+            return;
+        }
+
+        // Widen the quiet strip between the original title and the corner ornaments.
+        const auto strip = [&](int16_t top, int16_t bottom, int16_t y, int16_t height)
+        {
+            const auto draw_part = [&](int16_t left, int16_t right, int16_t x, int16_t width)
+            {
+                const Rectangle<int16_t> source(left, right, top, bottom);
+                const auto target = anchor + Point<int16_t>(x, y) + appearance_board.get_origin() - source.getlt();
+                appearance_board.draw_region({target, Point<int16_t>(width, height)}, source);
+            };
+            const int16_t end = appearance_board.width();
+            const int16_t middle_width = APPEARANCE_WIDTH - end + 1;
+            draw_part(0, 146, 0, 146);
+            draw_part(146, 147, 146, middle_width);
+            draw_part(147, end, 146 + middle_width, end - 147);
+        };
+        const int16_t rows_height = appearance_row_height * 5;
+        strip(42, 99, 0, APPEARANCE_HEADER);
+        strip(99, 275, APPEARANCE_HEADER, rows_height);
+        strip(275, appearance_board.height(), APPEARANCE_HEADER + rows_height, APPEARANCE_FOOTER);
+    }
+
+    Point<int16_t> UICharcreation::appearance_row_position(size_t row) const
+    {
+        if (!compact) return board_position + Point<int16_t>(11, 102 + row * 19);
+        return board_position + Point<int16_t>(12 + (row / 5) * 212,
+            APPEARANCE_HEADER + (row % 5) * appearance_row_height + (appearance_row_height - 17) / 2);
     }
 
     void UICharcreation::update_screen(int16_t width, int16_t height)
     {
-        position = { static_cast<int16_t>((width - dimension.x()) / 2),
-            static_cast<int16_t>((height - dimension.y()) / 2) };
+        const auto& usable = Constants::usable_ui();
+        background_position = Point<int16_t>((width - 800) / 2, (height - 600) / 2);
+        compact = width < 800 || height < 600 ||
+            (Constants::touch_first() && (usable.width() < 800 || usable.height() < 580));
+
+        if (!compact)
+        {
+            position = background_position;
+            dimension = {800, 600};
+            board_position = named ? Point<int16_t>(450, 115) : Point<int16_t>(455, 115);
+            preview_position = {360, 348};
+            buttons[BT_CHARC_OK]->set_position(named ? Point<int16_t>(486, 445) : Point<int16_t>(482, 292));
+            buttons[BT_CHARC_CANCEL]->set_position(named ? Point<int16_t>(560, 445) : Point<int16_t>(555, 292));
+        }
+        else
+        {
+            position = usable.getlt();
+            dimension = {usable.width(), usable.height()};
+            if (named)
+            {
+                appearance_row_height = std::clamp<int>((dimension.y() - APPEARANCE_HEADER - APPEARANCE_FOOTER) / 5, 20, 56);
+                const int16_t pane_height = APPEARANCE_HEADER + 5 * appearance_row_height + APPEARANCE_FOOTER;
+                board_position = Point<int16_t>(std::clamp((dimension.x() - APPEARANCE_WIDTH + 92) / 2,
+                    0, std::max(0, dimension.x() - APPEARANCE_WIDTH)), std::max(0, (dimension.y() - pane_height) / 2));
+                const int16_t actions_y = pane_height - 49;
+                buttons[BT_CHARC_OK]->set_position(board_position + Point<int16_t>(132, actions_y));
+                buttons[BT_CHARC_CANCEL]->set_position(board_position + Point<int16_t>(222, actions_y));
+            }
+            else if (dimension.y() < 130)
+            {
+                board_position = Point<int16_t>(std::max(0, (dimension.x() - nameboard.width() - 180) / 2),
+                    dimension.y() / 2 - 116);
+                buttons[BT_CHARC_OK]->set_position(Point<int16_t>(board_position.x() + nameboard.width() + 8,
+                    std::max(0, dimension.y() / 2 - 20)));
+                buttons[BT_CHARC_CANCEL]->set_position(Point<int16_t>(board_position.x() + nameboard.width() + 98,
+                    std::max(0, dimension.y() / 2 - 20)));
+            }
+            else
+            {
+                const int16_t spare_height = dimension.y() - nameboard.height();
+                board_position = Point<int16_t>((dimension.x() - nameboard.width() + 94) / 2,
+                    spare_height < 0 ? spare_height : spare_height / 2);
+                buttons[BT_CHARC_OK]->set_position(board_position + Point<int16_t>(15, 177));
+                buttons[BT_CHARC_CANCEL]->set_position(board_position + Point<int16_t>(101, 177));
+            }
+            preview_position = Point<int16_t>(std::max(25, board_position.x() / 2), dimension.y() / 2 + 44);
+        }
+
+        namechar.set_bounds({board_position + Point<int16_t>(35, 104), board_position + Point<int16_t>(175, 128)});
+        for (size_t row = 0; row < appearance_rows.size(); ++row)
+        {
+            const auto start = appearance_row_position(row);
+            const auto id = BT_CHARC_FACEL + row * 2;
+            auto* left = static_cast<MapleButton*>(buttons[id].get());
+            auto* right = static_cast<MapleButton*>(buttons[id + 1].get());
+            left->set_active(named);
+            right->set_active(named);
+            left->set_position(start + (compact ? Point<int16_t>(58, -4) : Point<int16_t>(60, -1)));
+            right->set_position(start + (compact ? Point<int16_t>(173, -4) : Point<int16_t>(184, row == 7 ? -2 : -1)));
+            const auto size = compact ? Point<int16_t>(24, 26) : Point<int16_t>();
+            left->set_size(size);
+            right->set_size(size);
+        }
         namechar.update(position);
     }
 
     void UICharcreation::update()
     {
         UIElement::update();
-
-        if (named)
-        {
-            for (auto& sprite : sprites_lookboard)
-            {
-                sprite.update();
-            }
-        }
 
         newchar.update(Constants::TIMESTEP);
         namechar.update(position);

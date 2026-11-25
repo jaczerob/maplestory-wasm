@@ -14,16 +14,17 @@ namespace jrc
         int32_t max_scroll;
 
         static NpcDialogLayout measure(int32_t content_height, int16_t top_height,
-            int16_t tile_height, int16_t bottom_height, int16_t screen_height)
+            int16_t tile_height, int16_t bottom_height, int16_t screen_height,
+            int16_t margin = 40, int16_t padding = PADDING, int16_t minimum_tiles = 8)
         {
             tile_height = std::max<int16_t>(1, tile_height);
-            const int32_t required = std::max<int32_t>(8, (content_height + 2 * PADDING + tile_height - 1) / tile_height);
-            const int32_t capacity = std::max<int32_t>(1, (screen_height - top_height - bottom_height - 40) / tile_height);
+            const int32_t required = std::max<int32_t>(minimum_tiles, (content_height + 2 * padding + tile_height - 1) / tile_height);
+            const int32_t capacity = std::max<int32_t>(1, (screen_height - top_height - bottom_height - margin) / tile_height);
             const int16_t tiles = static_cast<int16_t>(std::min(required, capacity));
-            const int16_t visible = std::max<int16_t>(1, tiles * tile_height - 2 * PADDING);
+            const int16_t visible = std::max<int16_t>(1, tiles * tile_height - 2 * padding);
             // Text starts inside the same viewport that clips it. Centering
             // overflowing content would make its first lines unreachable.
-            return {tiles, static_cast<int16_t>(top_height + PADDING), visible,
+            return {tiles, static_cast<int16_t>(top_height + padding), visible,
                 std::max<int32_t>(0, content_height - visible)};
         }
 

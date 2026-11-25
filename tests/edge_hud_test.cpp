@@ -9,7 +9,9 @@
 #include "client/IO/Components/ScrollingNotice.h"
 #include "client/IO/UITypes/UIChatBar.h"
 #include "client/IO/UITypes/UIBuffList.h"
+#include "client/IO/UITypes/UIMiniMap.h"
 #include "client/IO/UITypes/UIParty.h"
+#include "client/IO/UITypes/UIQuestTracker.h"
 #include "client/IO/UITypes/UIStatusMessenger.h"
 #include "client/IO/UITypes/UIStatusBar.h"
 #include "client/Gameplay/Stage.h"
@@ -48,6 +50,9 @@ namespace
 
     std::vector<TextDraw> text_draws;
     std::vector<jrc::Rectangle<int16_t>> rectangles;
+    jrc::Textfield* focused_chat_field = nullptr;
+    int chat_dispatches = 0;
+    uint64_t chat_press_id = 1;
 }
 
 namespace jrc
@@ -79,6 +84,7 @@ namespace jrc
     uint16_t Text::advance(size_t position) const { return static_cast<uint16_t>(position * 8); }
     const std::string& Text::get_text() const { return text; }
     void Text::draw(const DrawArgument& args) const { text_draws.push_back({text, args.getpos(), maxwidth}); }
+    void Text::draw_clipped(const DrawArgument& args, Range<int16_t>) const { draw(args); }
     void Text::change_text(const std::string& value) { text = value; }
 
     ColorBox::ColorBox(int16_t w, int16_t h, Geometry::Color c, float o)
@@ -94,11 +100,16 @@ namespace jrc
 
     UI::UI()
         : state(std::make_unique<UIStateNull>()), cursor_press_id(1), enabled(true), quitted(false) {}
-    uint64_t UI::get_cursor_press_id() const { return cursor_press_id; }
-    void UI::focus_textfield(Textfield*) {}
-    void UI::blur_textfield(Textfield*) {}
+    uint64_t UI::get_cursor_press_id() const { return chat_press_id; }
+    void UI::focus_textfield(Textfield* field) { focused_chat_field = field; }
+    void UI::blur_textfield(Textfield* field)
+    {
+        if (focused_chat_field == field) focused_chat_field = nullptr;
+    }
     Rectangle<int16_t> UIStatusbar::player_panel_bounds() const { return {}; }
-    void OutPacket::dispatch() {}
+    Rectangle<int16_t> UIMiniMap::get_bounds() const { return UIWindow::get_bounds(); }
+    Rectangle<int16_t> UIQuestTracker::get_bounds() const { return UIWindow::get_bounds(); }
+    void OutPacket::dispatch() { ++chat_dispatches; }
     Keyboard::Keyboard() {}
     Cursor::Cursor() : state(IDLE), hide_counter(0) {}
     ScrollingNotice::ScrollingNotice() : active(false) {}
@@ -257,6 +268,144 @@ TEST_CASE("Modern HUD chat artwork sits four pixels above the EXP track")
     CHECK(chat.send_cursor(false, {field_edge.x(), static_cast<int16_t>(field_edge.y() + 1)}).state == Cursor::IDLE);
 }
 
+TEST_CASE("Compact chat keeps its scrolled transcript and draft through a resize")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    Constants::set_viewsize(710, 390);
+    ProbeChatbar chat({580, 320});
+    chat.set_width(360, true);
+    chat.update();
+    chat.send_line("first line", UIChatbar::WHITE);
+    chat.send_line("second line", UIChatbar::WHITE);
+    chat.send_line("latest line", UIChatbar::WHITE);
+    chat.send_scroll(2);
+    chat.focus_chatfield();
+    REQUIRE(focused_chat_field);
+    focused_chat_field->apply_browser_edit("draft text", 10);
+
+    chat.set_width(300, true);
+    chat.set_position({500, 210});
+    chat.update();
+    text_draws.clear();
+    test_support::draws.clear();
+    chat.draw(1.0f);
+    const auto has_text = [](const std::string& value) {
+        return std::any_of(text_draws.begin(), text_draws.end(),
+            [&](const auto& draw) { return draw.text == value; });
+    };
+    CHECK(has_text("first line"));
+    CHECK_FALSE(has_text("latest line"));
+    CHECK(has_text("draft text"));
+
+    const auto send = ui.root()["Basic.img"]["BtOK4"]["normal"]["0"].get_bitmap().id();
+    const auto image = std::find_if(test_support::draws.begin(), test_support::draws.end(),
+        [send](const auto& draw) { return draw.bitmap.id() == send; });
+    REQUIRE(image != test_support::draws.end());
+    chat_dispatches = 0;
+    CHECK(chat.send_cursor(true, image->bounds.getlt() + Point<int16_t>(2, 2)).handled);
+    CHECK(chat_dispatches == 1);
+    CHECK(focused_chat_field->empty());
+    focused_chat_field = nullptr;
+}
+
+TEST_CASE("Touch chat opens on demand and keeps draft, channel, and history when reopened")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    Constants::set_viewport_metrics(568, 320, 1);
+    Constants::set_usable_ui(0, 0, 568, 320, true, false);
+    TouchHudLayout layout;
+    layout.chat = {236, 320, 266, 310};
+    layout.chat_tray = {12, 366, 90, 310};
+    ProbeChatbar chat(Point<int16_t>{});
+    chat.set_touch_layout(layout);
+    chat.update();
+    chat.send_line("first line", UIChatbar::WHITE);
+    chat.send_line("second line", UIChatbar::WHITE);
+
+    const Point<int16_t> launcher{278, 288};
+    const auto tap = [&](Point<int16_t> point) {
+        ++chat_press_id;
+        const auto result = chat.send_cursor(true, point);
+        chat.send_cursor(false, point);
+        return result.handled;
+    };
+    const auto draw = [&] {
+        text_draws.clear();
+        test_support::draws.clear();
+        chat.draw(1.0f);
+    };
+    const auto art_center = [&](size_t id) {
+        const auto it = std::find_if(test_support::draws.begin(), test_support::draws.end(),
+            [id](const auto& image) { return image.bitmap.id() == id; });
+        REQUIRE(it != test_support::draws.end());
+        CHECK(layout.chat_tray.contains(it->bounds.getlt()));
+        CHECK(layout.chat_tray.contains(it->bounds.getrb()));
+        return Point<int16_t>(it->bounds.get_horizontal().center(), it->bounds.get_vertical().center());
+    };
+    const auto has_text = [](const std::string& text) {
+        return std::any_of(text_draws.begin(), text_draws.end(), [&](const auto& entry) { return entry.text == text; });
+    };
+    const auto main = ui.root()["StatusBar2.img"]["mainBar"];
+    const auto field_art = main["chatSpace2"].get_bitmap().id();
+    const auto all_art = main["chatTarget"]["all"].get_bitmap().id();
+    const auto buddy_art = main["chatTarget"]["friend"].get_bitmap().id();
+    const auto send_art = ui.root()["Basic.img"]["BtOK4"]["normal"]["0"].get_bitmap().id();
+
+    CHECK_FALSE(chat.is_touch_tray_open());
+    CHECK_FALSE(tap({30, 160}));
+    draw();
+    CHECK(has_text("Chat"));
+    CHECK_FALSE(has_text("second line"));
+    CHECK(tap(launcher));
+    CHECK(chat.is_touch_tray_open());
+    CHECK_FALSE(focused_chat_field);
+    chat.update();
+    draw();
+    CHECK(tap(art_center(all_art)));
+    CHECK(tap(art_center(field_art)));
+    REQUIRE(focused_chat_field);
+    auto* field = focused_chat_field;
+    field->apply_browser_edit(std::string(100, 'a'), 100);
+    CHECK(field->get_text().size() == field->get_limit());
+    field->apply_browser_edit("draft text", 10);
+    CHECK(field->get_text() == "draft text");
+    chat.send_scroll(1);
+
+    layout.chat_tray = {16, 340, 24, 138};
+    chat.set_touch_layout(layout);
+    chat.update();
+    CHECK(focused_chat_field == field);
+    draw();
+    CHECK(field->get_text() == "draft text");
+    CHECK(has_text("first line"));
+    CHECK_FALSE(has_text("second line"));
+
+    chat_dispatches = 0;
+    chat.dismiss_touch_tray();
+    CHECK_FALSE(chat.is_touch_tray_open());
+    CHECK_FALSE(focused_chat_field);
+    CHECK(field->get_state() == Textfield::DISABLED);
+    chat.send_line("third line", UIChatbar::WHITE);
+    CHECK_FALSE(tap({30, 80}));
+    CHECK(chat_dispatches == 0);
+    CHECK(tap(launcher));
+    chat.update();
+    draw();
+    CHECK(field->get_text() == "draft text");
+    CHECK(has_text("first line"));
+    CHECK_FALSE(has_text("third line"));
+    CHECK(layout.chat_tray.contains(art_center(buddy_art)));
+    const auto send = art_center(send_art);
+    CHECK(tap(send));
+    CHECK(chat_dispatches == 1);
+    CHECK(tap(send));
+    CHECK(chat_dispatches == 1);
+    chat.dismiss_touch_tray();
+    Constants::set_viewsize(800, 600);
+}
+
 TEST_CASE("Buff icons wrap inside the viewport and keep their cooldown cover aligned")
 {
     using namespace jrc;
@@ -291,4 +440,30 @@ TEST_CASE("Buff icons wrap inside the viewport and keep their cooldown cover ali
     CHECK(rectangles[0].t() == 31);
     CHECK(rectangles[0].r() == 51);
     CHECK(rectangles[0].b() == 61);
+}
+
+TEST_CASE("Touch buffs leave the HUD targets and notification slot available")
+{
+    using namespace jrc;
+    test_support::NxFile skill("Skill.nx", nl::nx::skill);
+    Constants::set_viewport_metrics(568, 320, 1);
+    Constants::set_usable_ui(16, 0, 552, 320, true, false);
+    const auto layout = TouchHudLayout::current();
+    UIBuffList buffs;
+    buffs.add_buff(1001004, 60'000);
+    buffs.add_buff(2001002, 60'000);
+    buffs.add_buff(3001004, 60'000);
+
+    test_support::draws.clear();
+    buffs.draw(1.0f);
+    REQUIRE(test_support::draws.size() == 3);
+    for (const auto& draw : test_support::draws)
+    {
+        CHECK_FALSE(draw.bounds.overlaps(layout.menu));
+        CHECK_FALSE(draw.bounds.overlaps(layout.map));
+        CHECK_FALSE(draw.bounds.overlaps(layout.notifications));
+        CHECK_FALSE(draw.bounds.overlaps(layout.movement));
+        CHECK_FALSE(buffs.is_in_range(draw.bounds.getlt()));
+    }
+    Constants::set_viewsize(800, 600);
 }

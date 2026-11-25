@@ -19,6 +19,8 @@
 
 #include "StatCaps.h"
 
+#include <algorithm>
+
 namespace jrc
 {
     CharStats::CharStats(const StatsEntry& s)
@@ -223,7 +225,8 @@ namespace jrc
     int32_t CharStats::calculate_damage(int32_t mobatk) const
     {
         // random stuff, need to find the actual formula somewhere
-        int32_t reduceatk = mobatk / 2 + mobatk / get_total(Equipstat::WDEF);
+        const int32_t defense = std::max(get_total(Equipstat::WDEF), 1);
+        int32_t reduceatk = mobatk / 2 + mobatk / defense;
         return reduceatk - static_cast<int32_t>(reduceatk * reducedamage);
     }
 

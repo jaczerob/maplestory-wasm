@@ -26,6 +26,8 @@
 
 namespace jrc
 {
+    class Npc;
+
     class MapNpcs
     {
     public:
@@ -45,6 +47,11 @@ namespace jrc
         Cursor::State send_cursor(bool pressed, Point<int16_t> position, Point<int16_t> viewpos);
         // Interact with the active NPC closest to the player.
         bool interact_nearest(Point<int16_t> position);
+        bool has_nearby_npc(Point<int16_t> position) const;
+        bool interact_nearby(Point<int16_t> position);
+#ifdef JOURNEY_HEADLESS_BOT
+        bool interact_by_id(int32_t npc_id);
+#endif
 
         MapObjects* get_npcs()
         {
@@ -57,6 +64,8 @@ namespace jrc
         }
 
     private:
+        const Npc* find_nearest(Point<int16_t> position, bool nearby_only) const;
+
         MapObjects npcs;
 
         std::queue<NpcSpawn> spawns;

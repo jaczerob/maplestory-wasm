@@ -19,6 +19,7 @@
 #include "Cursor.h"
 #include "Keyboard.h"
 #include "UIState.h"
+#include "TouchPhase.h"
 
 #include "Components/Icon.h"
 #include "Components/Textfield.h"
@@ -29,6 +30,7 @@
 #include "../Template/Optional.h"
 
 #include <unordered_map>
+#include <vector>
 #include <unordered_set>
 
 namespace jrc
@@ -69,6 +71,17 @@ namespace jrc
         void send_key(int32_t keycode, bool pressed);
         bool allows_shortcut(int32_t keycode);
         void send_menu(KeyAction::Id action);
+        bool send_action(KeyType::Id type, int32_t action, bool pressed);
+        bool accepts_touch_actions() const { return enabled && foreground && !focusedtextfield && !Constants::portrait_blocked(); }
+        void send_touch(int id, TouchPhase phase, Point<int16_t> position);
+        void cancel_touch();
+
+#ifdef MS_PLATFORM_WASM
+        void publish_browser_field(Textfield* field);
+        void retire_browser_field(Textfield* field);
+        void apply_browser_text(uint32_t id, int phase, const std::string& value, size_t caret);
+        void set_browser_field_owner(UIElement* owner) { browser_field_owner = owner; }
+#endif
 
         void set_scrollnotice(const std::string& notice);
         void focus_textfield(Textfield* textfield);
@@ -96,7 +109,14 @@ namespace jrc
         void remove(UIElement::Type type);
 
     private:
+#ifdef MS_PLATFORM_WASM
+        struct PublishedField { Textfield* field; UIElement* owner; };
+        std::vector<PublishedField> browser_fields;
+        UIElement* browser_field_owner = nullptr;
+        void sync_browser_fields() const;
+#endif
         std::unique_ptr<UIState> state;
+        void cancel_primary_touch();
         Keyboard keyboard;
         Cursor cursor;
         ScrollingNotice scrollingnotice;
@@ -109,6 +129,19 @@ namespace jrc
         bool enabled;
         bool quitted;
         bool foreground = true;
+        int primary_touch = -1;
+        const UIElement* touch_modal_owner = nullptr;
+        const UIElement* touch_target = nullptr;
+        Point<int16_t> touch_start;
+        Point<int16_t> last_touch;
+        Point<int16_t> last_tap;
+        UIElement::Type last_tap_type = UIElement::NONE;
+        double touch_down_time = 0;
+        double last_tap_time = -1;
+        uint32_t touch_revision = 0;
+        bool touch_moved = false;
+        bool touch_dragging = false;
+        int touch_scroll_delta = 0;
     };
 
     inline bool UI::allows_shortcut(int32_t keycode)

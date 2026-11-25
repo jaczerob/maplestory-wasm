@@ -19,6 +19,10 @@
 
 #include "Helpers/LoginParser.h"
 
+#ifdef JOURNEY_HEADLESS_BOT
+#include "../../Bot/Login.h"
+#endif
+
 #include "../Session.h"
 #include "../Packets/LoginPackets.h"
 
@@ -41,6 +45,9 @@ namespace jrc
         // The packet should contain a 'reason' integer which can signify various things.
         if (int32_t reason = recv.read_int())
         {
+#ifdef JOURNEY_HEADLESS_BOT
+            bot::login_result(reason);
+#else
             printf("Login failed. reason=%d\n", reason);
             int8_t reasonbyte = static_cast<int8_t>(reason - 1);
 
@@ -80,9 +87,15 @@ namespace jrc
             }
 
             UI::get().enable();
+#endif
         }
         else
         {
+#ifdef JOURNEY_HEADLESS_BOT
+            LoginParser::parse_account(recv);
+            if (!bot::login_result(0))
+                return;
+#else
             printf("Login successful.\n");
             // Login successful. The packet contains information on the account, so we initialise the account with it.
             Account account = LoginParser::parse_account(recv);
@@ -93,6 +106,7 @@ namespace jrc
                 //printf("Setting<SaveLogin>::get().load()\n");
                 Setting<DefaultAccount>::get().save(account.name);
             }
+#endif
 
             // Request the list of worlds and channels online.
             ServerRequestPacket().dispatch();
@@ -104,35 +118,40 @@ namespace jrc
     {
         // Parse all worlds.
         std::vector<World> worlds;
-        uint8_t worldcount = 0;
         while (recv.available())
         {
             World world = LoginParser::parse_world(recv);
             if (world.wid != -1)
             {
                 worlds.emplace_back(std::move(world));
-                worldcount++;
             }
             else
             {
                 // "End of serverlist" packet.
+#ifdef JOURNEY_HEADLESS_BOT
+                bot::server_list(worlds, true);
+#endif
                 return;
             }
         }
 
+#ifdef JOURNEY_HEADLESS_BOT
+        bot::server_list(worlds, false);
+#else
         // Remove previous UIs.
         UI::get().remove(UIElement::LOGIN);
         UI::get().remove(UIElement::CHARSELECT);
 
         // Add the world selection screen to the ui.
-        UI::get().emplace<UIWorldSelect>(worlds, worldcount);
+        UI::get().emplace<UIWorldSelect>(worlds, static_cast<uint8_t>(worlds.size()));
         UI::get().enable();
+#endif
     }
 
 
     void CharlistHandler::handle(InPacket& recv) const
     {
-        uint8_t channel_id = recv.read_byte();
+        [[maybe_unused]] uint8_t channel_id = recv.read_byte();
 
         // Parse all characters.
         std::vector<CharEntry> characters;
@@ -144,8 +163,11 @@ namespace jrc
             );
         }
         int8_t pic = recv.read_byte();
-        uint8_t slots = (uint8_t)recv.read_int();
+        [[maybe_unused]] uint8_t slots = (uint8_t)recv.read_int();
 
+#ifdef JOURNEY_HEADLESS_BOT
+        bot::character_list(characters, pic);
+#else
         // Remove previous UIs.
         UI::get().remove(UIElement::WORLDSELECT);
         UI::get().remove(UIElement::CHARCREATION);
@@ -153,6 +175,7 @@ namespace jrc
         // Add the character selection screen.
         UI::get().emplace<UICharSelect>(characters, charcount, slots, channel_id, pic);
         UI::get().enable();
+#endif
     }
 
 

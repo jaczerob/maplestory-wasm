@@ -44,7 +44,7 @@ namespace jrc
             write_byte(response);
         }
 
-        NpcTalkMorePacket(const std::string& response) : NpcTalkMorePacket(2, 1)
+        NpcTalkMorePacket(const std::string& response, int8_t action = 1) : NpcTalkMorePacket(2, action)
         {
             write_string(response);
         }

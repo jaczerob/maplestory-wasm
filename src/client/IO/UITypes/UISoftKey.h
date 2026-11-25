@@ -19,8 +19,10 @@
 #include "../UIWindow.h"
 
 #include "../../Graphics/Text.h"
+#include "../../Graphics/Texture.h"
 #include "../../Util/Randomizer.h"
 
+#include <array>
 #include <functional>
 
 namespace jrc
@@ -45,6 +47,7 @@ namespace jrc
 
     private:
         void shufflekeys();
+        void layout_keys();
         Point<int16_t> keypos(uint8_t) const;
 
         enum Buttons
@@ -72,5 +75,9 @@ namespace jrc
         Callback callback;
         Text entry;
         Randomizer random;
+        std::array<Texture, 3> backgrounds;
+        std::array<Rectangle<int16_t>, BT_OK + 1> key_art;
+        std::array<uint8_t, NUM_KEYS> key_slots;
+        float scale = 1.0f;
     };
 }

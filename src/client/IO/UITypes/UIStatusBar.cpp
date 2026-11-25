@@ -58,8 +58,10 @@ namespace jrc
         }
     }
 
-    UIStatusbar::UIStatusbar(const CharStats& st, const CharLook* character_look)
-        : UIElement({}, DIMENSION), stats(st), look(character_look), keyboard(&UI::get().get_keyboard()), chatbar({})
+    UIStatusbar::UIStatusbar(const CharStats& st, const CharLook* character_look,
+        const Inventory* player_inventory, std::function<int32_t(int32_t)> cooldown)
+        : UIElement({}, DIMENSION), stats(st), look(character_look), keyboard(&UI::get().get_keyboard()),
+          inventory(player_inventory), skill_cooldown(std::move(cooldown)), chatbar({})
     {
         nl::node mainbar = nl::nx::ui["StatusBar2.img"]["mainBar"];
         nl::node frame_source = nl::nx::ui["UIToolTip.img"]["Item"]["Frame2"];
@@ -124,6 +126,9 @@ namespace jrc
         buttons[BT_QSOPEN] = std::make_unique<MapleButton>(quickslot_src["BtOpen"]);
         buttons[BT_QSCLOSE] = std::make_unique<MapleButton>(quickslot_src["BtClose"]);
         buttons[BT_QSCLOSE]->set_active(false);
+        const auto paging = nl::nx::ui["UIWindow2.img"]["UtilDlgEx"];
+        buttons[BT_QSPREV] = std::make_unique<MapleButton>(paging["BtPrev"]);
+        buttons[BT_QSNEXT] = std::make_unique<MapleButton>(paging["BtNext"]);
 
         for (int key = 1; key < 256; ++key)
         {
@@ -146,7 +151,7 @@ namespace jrc
 
     void UIStatusbar::draw(float alpha) const
     {
-        if (is_modern())
+        if (using_touch_layout || is_modern() || is_compact())
         {
             draw_modern(alpha);
             return;
@@ -240,21 +245,46 @@ namespace jrc
 
     void UIStatusbar::update_layout_position()
     {
+        if (Constants::touch_first())
+        {
+            layout_touch();
+            return;
+        }
+        if (using_touch_layout)
+        {
+            using_touch_layout = false;
+            chatbar.clear_touch_layout();
+            clear_touch_quickslot();
+            right_offset = 0;
+            for (auto& [_, button] : buttons) button->set_position({});
+            for (const auto id : {BT_MENU, BT_QSNEXT})
+            {
+                auto& button = static_cast<MapleButton&>(*buttons.at(id));
+                button.set_size({});
+                button.set_touch_padding({});
+            }
+        }
+        if (is_compact())
+        {
+            layout_compact();
+            return;
+        }
+        compact_editing = false;
         if (is_modern())
         {
             layout_modern();
             return;
         }
         for (auto& [id, button] : buttons)
-            if (id != BT_QSOPEN && id != BT_QSCLOSE) button->set_active(true);
+            button->set_active(id != BT_QSPREV && id != BT_QSNEXT);
         buttons.at(BT_QSOPEN)->set_active(!quickslot_open);
         buttons.at(BT_QSCLOSE)->set_active(quickslot_open);
         position = {512,
             static_cast<int16_t>(Constants::viewheight() - Constants::VIEWYOFFSET)};
         dimension = {Constants::viewwidth(), DIMENSION.y()};
         int16_t dock_right = std::numeric_limits<int16_t>::min();
-        for (const auto& button : buttons)
-            dock_right = std::max(dock_right, button.second->bounds(position).r());
+        for (const auto& [id, button] : buttons)
+            if (id != BT_QSPREV && id != BT_QSNEXT) dock_right = std::max(dock_right, button->bounds(position).r());
         right_offset = static_cast<int16_t>(right_offset + Constants::viewwidth() - dock_right);
         for (auto& button : buttons)
             button.second->set_position({right_offset, 0});
@@ -313,6 +343,154 @@ namespace jrc
         return hud_style() == HudStyle::MODERN;
     }
 
+    bool UIStatusbar::is_compact() const
+    {
+        return Constants::usable_ui().width() < 760;
+    }
+
+    void UIStatusbar::layout_touch()
+    {
+        using_touch_layout = true;
+        compact_editing = false;
+        touch_layout = TouchHudLayout::current();
+        position = {};
+        dimension = {Constants::viewwidth(), Constants::viewheight()};
+        chatbar.set_touch_layout(touch_layout);
+        update_touch_slot_order();
+
+        for (auto& [_, button] : buttons) button->set_active(false);
+        auto place_button = [&](Buttons id, const Rectangle<int16_t>& area)
+        {
+            if (area.empty()) return;
+            auto& button = static_cast<MapleButton&>(*buttons.at(id));
+            button.set_size({});
+            const auto native = button.bounds({});
+            if (native.width() <= 0 || native.height() <= 0) return;
+            const float scale = std::min(static_cast<float>(area.width()) / native.width(),
+                static_cast<float>(area.height()) / native.height());
+            const Point<int16_t> padding{
+                static_cast<int16_t>((area.width() - static_cast<int>(native.width() * scale) + 1) / 2),
+                static_cast<int16_t>((area.height() - static_cast<int>(native.height() * scale) + 1) / 2)};
+            button.set_size({static_cast<int16_t>(area.width() - 2 * padding.x()),
+                static_cast<int16_t>(area.height() - 2 * padding.y())});
+            button.set_touch_padding(padding);
+            button.set_position(area.getlt() + padding - native.getlt());
+            button.set_active(true);
+        };
+        // Reset the local origin before placing buttons so repeated layout is stable.
+        for (const auto id : {BT_MENU, BT_QSNEXT}) buttons.at(id)->set_position({});
+        place_button(BT_MENU, touch_layout.menu);
+        if (static_cast<int>(touch_slot_order.size()) > touch_layout.slot_count)
+            place_button(BT_QSNEXT, touch_layout.page);
+
+        const auto panel = touch_layout.player;
+        modern_layout.player_panel = panel;
+        if (panel.empty()) return;
+        touch_player_frame_size = player_frame_size + Point<int16_t>(
+            panel.width() - UIHudLayout::PLAYER_WIDTH, panel.height() - UIHudLayout::PLAYER_HEIGHT);
+        auto relative = player_frame.bounds({}, touch_player_frame_size.x(), touch_player_frame_size.y());
+        touch_player_frame_size -= Point<int16_t>(
+            std::max(0, relative.width() - panel.width()), std::max(0, relative.height() - panel.height()));
+        relative = player_frame.bounds({}, touch_player_frame_size.x(), touch_player_frame_size.y());
+        player_frame_anchor = panel.getlt() - relative.getlt();
+        const auto name_width = std::max<int16_t>(0, panel.width() - leveltext.width() - 24);
+        if (namelabel.width() > name_width)
+            namelabel.change_text(fit_label(stats.get_name(), Text::A13M, name_width));
+        hpbar.set_width(panel.width() - 16);
+        mpbar.set_width(panel.width() - 16);
+        expbar.set_width(touch_layout.exp.width());
+    }
+
+    void UIStatusbar::layout_compact()
+    {
+        const auto usable = Constants::usable_ui();
+        const auto region = Constants::hud_area();
+        constexpr int16_t padding = 8;
+        const int16_t left = static_cast<int16_t>(region.l() + padding);
+        const int16_t width = std::max<int16_t>(1, region.width() - 2 * padding);
+        position = {};
+        dimension = {Constants::viewwidth(), Constants::viewheight()};
+        compact_editing = chatbar.is_editing() && usable.height() < 275;
+        for (auto& [_, button] : buttons) button->set_active(false);
+        int16_t chat_bottom = static_cast<int16_t>(region.b() - padding);
+        if (!compact_editing)
+        {
+            modern_layout.left = left;
+            modern_layout.exp_top = static_cast<int16_t>(chat_bottom - UIHudLayout::EXP_HEIGHT);
+            modern_layout.exp_width = width;
+            const auto relative = player_frame.bounds({}, player_frame_size.x(), player_frame_size.y());
+            player_frame_anchor = {
+                static_cast<int16_t>(usable.l() + padding - relative.l()),
+                static_cast<int16_t>(usable.t() + padding - relative.t())};
+            modern_layout.player_panel = player_frame.bounds(player_frame_anchor, player_frame_size.x(), player_frame_size.y());
+
+            const int16_t dock_bottom = static_cast<int16_t>(modern_layout.exp_top - 4);
+            const std::array<uint16_t, 4> dock{BT_CASHSHOP, BT_TRADE, BT_MENU, BT_OPTIONS};
+            int dock_width = 0;
+            for (const auto id : dock) dock_width += buttons.at(id)->width() + 4;
+            int16_t x = static_cast<int16_t>(std::max<int>(left, left + (width - dock_width) / 2));
+            int16_t dock_top = dock_bottom;
+            auto place = [&](uint16_t id, int16_t button_x, int16_t button_y) {
+                auto& button = buttons.at(id);
+                button->set_position({});
+                button->set_position(Point<int16_t>(button_x, button_y) - button->bounds({}).getlt());
+                button->set_active(true);
+            };
+            for (const auto id : dock)
+            {
+                const auto& button = buttons.at(id);
+                const auto y = static_cast<int16_t>(dock_bottom - button->height());
+                place(id, x, y);
+                dock_top = std::min(dock_top, y);
+                x = static_cast<int16_t>(x + button->width() + 4);
+            }
+
+            constexpr int16_t arrow_space = 40;
+            constexpr int16_t slot_pitch = 33;
+            const int keys = static_cast<int>(keyboard->get_quickslots().size());
+            compact_page_size = std::clamp<int>((width - 2 * arrow_space) / slot_pitch, 1, 12);
+            compact_first_slot = std::min(compact_first_slot / compact_page_size,
+                (std::max(1, keys) - 1) / compact_page_size) * compact_page_size;
+            compact_slot_count = std::clamp(keys - compact_first_slot, 0, compact_page_size);
+            const auto top = static_cast<int16_t>(dock_top - 5 - slot_pitch);
+            const auto slots_left = static_cast<int16_t>(left + (width - compact_page_size * slot_pitch) / 2);
+            for (int slot = 0; slot < compact_slot_count; ++slot)
+            {
+                const auto cell_x = static_cast<int16_t>(slots_left + slot * slot_pitch);
+                modern_layout.quickslot_cells[slot] = {cell_x, static_cast<int16_t>(cell_x + slot_pitch - 1),
+                    top, static_cast<int16_t>(top + slot_pitch - 1)};
+            }
+            if (compact_first_slot > 0)
+            {
+                const auto& prev = buttons.at(BT_QSPREV);
+                place(BT_QSPREV, static_cast<int16_t>(slots_left - prev->width() - 2),
+                    static_cast<int16_t>(top + (slot_pitch - prev->height()) / 2));
+            }
+            if (compact_first_slot + compact_slot_count < keys)
+            {
+                const auto& next = buttons.at(BT_QSNEXT);
+                place(BT_QSNEXT, static_cast<int16_t>(slots_left + compact_page_size * slot_pitch + 2),
+                    static_cast<int16_t>(top + (slot_pitch - next->height()) / 2));
+            }
+            chat_bottom = static_cast<int16_t>(top - 5);
+            if (namelabel.width() > 120)
+                namelabel.change_text(fit_label(stats.get_name(), Text::A13M, 120));
+            const auto exp_label_width = std::max<int16_t>(1, width - 8);
+            if (exptext.width() > exp_label_width)
+                exptext.change_text(fit_label(exptext.get_text(), Text::A11M, exp_label_width));
+            expbar.set_width(width);
+            hpbar.set_width(203);
+            mpbar.set_width(203);
+        }
+        else
+            compact_slot_count = 0;
+
+        const auto chat_width = std::min<int16_t>(502, width);
+        chatbar.set_width(chat_width, true);
+        chatbar.set_position({static_cast<int16_t>(left + chat_width + 10),
+            static_cast<int16_t>(chat_bottom + 35)});
+    }
+
     void UIStatusbar::layout_modern()
     {
         const int16_t width = Constants::viewwidth();
@@ -365,17 +543,58 @@ namespace jrc
 
     void UIStatusbar::draw_modern(float alpha) const
     {
+        if (compact_editing)
+        {
+            chatbar.draw(alpha);
+            return;
+        }
+        draw_player_panel(alpha);
+        const auto gauge_origin = gaugebackground.get_origin();
+        if (using_touch_layout)
+        {
+            const auto& exp = touch_layout.exp;
+            if (!exp.empty())
+            {
+                gaugebackground.draw_region({exp.getlt() + gauge_origin - Point<int16_t>(199, 16),
+                    {exp.width(), exp.height()}}, {199, 339, 16, 31});
+                expbar.draw(DrawArgument(exp.getlt()).with_clip(exp));
+            }
+            for (int cell = 0; cell < touch_layout.slot_count; ++cell)
+                draw_touch_quickslot(touch_layout.quickslots[cell], touch_slot_at(cell));
+            if (touch_potion_slot >= 0)
+                draw_touch_quickslot(touch_layout.potion, touch_potion_slot);
+        }
+        else
+        {
+            gaugebackground.draw_region({
+                {static_cast<int16_t>(modern_layout.left + gauge_origin.x() - 199),
+                    static_cast<int16_t>(modern_layout.exp_top + gauge_origin.y() - 16)},
+                {modern_layout.exp_width, 0}},
+                {199, 339, 16, 31});
+            expbar.draw({static_cast<int16_t>(modern_layout.left + 1), static_cast<int16_t>(modern_layout.exp_top + 3)});
+            exptext.draw({static_cast<int16_t>(modern_layout.left + modern_layout.exp_width / 2 + exptext.width() / 2),
+                static_cast<int16_t>(modern_layout.exp_top + (UIHudLayout::EXP_HEIGHT - exptext.height()) / 2)});
+            draw_quickslot_icons();
+        }
+        draw_buttons(alpha);
+        chatbar.draw(alpha);
+    }
+
+    void UIStatusbar::draw_player_panel(float alpha) const
+    {
         const auto panel = player_panel_bounds();
+        if (panel.empty()) return;
         // Use the minimap header's translucent interior without its top and bottom rails.
         player_background.draw_region({{static_cast<int16_t>(panel.l() + 6),
             static_cast<int16_t>(panel.t() + 6 - 14)},
             {static_cast<int16_t>(panel.width() - 12), static_cast<int16_t>(panel.height() - 12)}},
             {0, 1, 14, 15});
-        player_frame.draw_border(player_frame_anchor, player_frame_size.x(), player_frame_size.y());
+        const auto frame_size = using_touch_layout ? touch_player_frame_size : player_frame_size;
+        player_frame.draw_border(player_frame_anchor, frame_size.x(), frame_size.y());
         const Rectangle<int16_t> portrait_box{static_cast<int16_t>(panel.l() + 10),
             static_cast<int16_t>(panel.l() + 58), static_cast<int16_t>(panel.t() + 8),
             static_cast<int16_t>(panel.t() + 56)};
-        if (look)
+        if (look && is_modern() && !using_touch_layout)
         {
             DrawArgument portrait({static_cast<int16_t>(panel.l() + 31),
                 static_cast<int16_t>(portrait_box.b() + 22)}, true);
@@ -383,17 +602,21 @@ namespace jrc
             look->draw_head(portrait, alpha);
         }
 
-        constexpr int16_t gauge_x_offset = 67;
-        constexpr int16_t gauge_width = 203;
+        const int16_t gauge_x_offset = using_touch_layout ? 8 : 67;
+        const int16_t gauge_width = using_touch_layout ? panel.width() - 16 : 203;
         const int16_t gauge_x = static_cast<int16_t>(panel.l() + gauge_x_offset);
         const int16_t gauge_center = static_cast<int16_t>(gauge_x + gauge_width / 2);
-        namelabel.draw({static_cast<int16_t>(gauge_center - namelabel.width() / 2),
+        const int16_t name_left = using_touch_layout ? panel.l() + 8 : gauge_center - namelabel.width() / 2;
+        namelabel.draw({name_left,
             static_cast<int16_t>(panel.t() + 3)});
+        if (!using_touch_layout && is_compact() && !is_modern())
+            joblabel.draw({static_cast<int16_t>(panel.l() + 8), static_cast<int16_t>(panel.t() + 3)});
         leveltext.draw({static_cast<int16_t>(panel.r() - 10 - leveltext.width()), static_cast<int16_t>(panel.t() + 3)});
 
-        constexpr int16_t track_height = 16;
-        const int16_t mp_top = static_cast<int16_t>(panel.b() - 23);
-        const int16_t hp_top = static_cast<int16_t>(mp_top - 19);
+        const int16_t track_height = using_touch_layout ?
+            std::clamp<int16_t>((panel.height() - 25) / 2, 1, 16) : 16;
+        const int16_t mp_top = static_cast<int16_t>(panel.b() - (using_touch_layout ? track_height + 6 : 23));
+        const int16_t hp_top = static_cast<int16_t>(mp_top - track_height - 3);
         const auto gauge_origin = gaugebackground.get_origin();
         auto draw_gauge_track = [&](int16_t y)
         {
@@ -412,17 +635,6 @@ namespace jrc
         mptext.draw({static_cast<int16_t>(gauge_x + gauge_width / 2 + mptext.width() / 2),
             static_cast<int16_t>(mp_top + (track_height - mptext.height()) / 2 - 2)});
 
-        gaugebackground.draw_region({
-            {static_cast<int16_t>(modern_layout.left + gauge_origin.x() - 199),
-                static_cast<int16_t>(modern_layout.exp_top + gauge_origin.y() - 16)},
-            {modern_layout.exp_width, 0}},
-            {199, 339, 16, 31});
-        expbar.draw({static_cast<int16_t>(modern_layout.left + 1), static_cast<int16_t>(modern_layout.exp_top + 3)});
-        exptext.draw({static_cast<int16_t>(modern_layout.left + modern_layout.exp_width / 2 + exptext.width() / 2),
-            static_cast<int16_t>(modern_layout.exp_top + (UIHudLayout::EXP_HEIGHT - exptext.height()) / 2)});
-        draw_quickslot_icons();
-        draw_buttons(alpha);
-        chatbar.draw(alpha);
     }
 
     void UIStatusbar::update_stat_labels()
@@ -436,7 +648,7 @@ namespace jrc
             std::to_string(stats.get_total(Equipstat::HP)) + "]");
         mptext.change_text("[" + std::to_string(stats.get_stat(Maplestat::MP)) + "/" +
             std::to_string(stats.get_total(Equipstat::MP)) + "]");
-        leveltext.change_text((is_modern() ? "Lv. " : "") +
+        leveltext.change_text((is_modern() || Constants::touch_first() ? "Lv. " : "") +
             std::to_string(stats.get_stat(Maplestat::LEVEL)));
     }
 
@@ -458,6 +670,25 @@ namespace jrc
             return Button::NORMAL;
         case BT_QSCLOSE:
             toggle_quickslot();
+            return Button::NORMAL;
+        case BT_QSPREV:
+            compact_first_slot -= compact_page_size;
+            update_layout_position();
+            return Button::NORMAL;
+        case BT_QSNEXT:
+            if (using_touch_layout)
+            {
+                if (!touch_slot_order.empty() && touch_layout.slot_count > 0)
+                {
+                    const int next = touch_first_slot + touch_layout.slot_count;
+                    touch_first_slot = next < static_cast<int>(touch_slot_order.size()) ? next : 0;
+                    touch_first_key = keyboard->get_quickslots()[touch_slot_order[touch_first_slot]];
+                    clear_touch_quickslot();
+                }
+                return Button::NORMAL;
+            }
+            compact_first_slot += compact_page_size;
+            update_layout_position();
             return Button::NORMAL;
         case BT_CASHSHOP:
             UI::get().send_menu(KeyAction::CASHSHOP);
@@ -485,7 +716,7 @@ namespace jrc
 
     void UIStatusbar::toggle_quickslot()
     {
-        if (is_modern()) return;
+        if (using_touch_layout || is_modern()) return;
         quickslot_open = !quickslot_open;
         buttons[BT_QSOPEN]->set_active(!quickslot_open);
         buttons[BT_QSCLOSE]->set_active(quickslot_open);
@@ -517,12 +748,22 @@ namespace jrc
         if (chatbar.is_in_range(cursorpos))
             return true;
 
-        if (is_modern())
+        if (using_touch_layout)
+        {
+            if (touch_layout.player.contains(cursorpos) || quickslot_by_position(cursorpos) >= 0)
+                return true;
+            if (std::any_of(touch_layout.quickslots.begin(), touch_layout.quickslots.end(),
+                [cursorpos](const auto& cell) { return cell.contains(cursorpos); }))
+                return true;
+            return touch_layout.menu.contains(cursorpos) ||
+                (buttons.at(BT_QSNEXT)->is_active() && touch_layout.page.contains(cursorpos));
+        }
+        if (is_modern() || is_compact())
         {
             if (quickslot_by_position(cursorpos) >= 0)
                 return true;
-            for (uint16_t id : {BT_CASHSHOP, BT_TRADE, BT_MENU, BT_OPTIONS})
-                if (buttons.at(id)->is_active() && buttons.at(id)->bounds(position).contains(cursorpos)) return true;
+            for (const auto& [_, button] : buttons)
+                if (button->is_active() && button->bounds(position).contains(cursorpos)) return true;
             return false;
         }
 
@@ -573,17 +814,46 @@ namespace jrc
             return result;
         }
 
-        if ((is_modern() && quickslot_by_position(cursorpos) >= 0) ||
-            (!is_modern() && quickslot_open && quickslot_bounds().contains(cursorpos)))
+        const auto slot = quickslot_by_position(cursorpos);
+        if (using_touch_layout)
+        {
+            if (pressed && slot >= 0 && touch_slot_press)
+            {
+                const auto tap = *touch_slot_press;
+                clear_touch_quickslot();
+                const auto& keys = keyboard->get_quickslots();
+                if (tap.viewport_revision == Constants::viewport_revision() && tap.slot == slot &&
+                    static_cast<size_t>(slot) < keys.size() && tap.key == keys[slot] &&
+                    tap.mapping == keyboard->get_maple_mapping(tap.key) && touch_slot_usable(tap.mapping))
+                {
+                    if (UI::get().send_action(tap.mapping.type, tap.mapping.action, true) &&
+                        tap.mapping.type == KeyType::ACTION)
+                        UI::get().send_action(tap.mapping.type, tap.mapping.action, false);
+                }
+            }
+            if (slot >= 0)
+                return {Cursor::CANCLICK, true};
+            return {Cursor::IDLE, is_in_range(cursorpos)};
+        }
+        if (slot >= 0 && (is_modern() || is_compact() || quickslot_open))
+        {
+            return {Cursor::IDLE, true};
+        }
+        if (!is_modern() && !is_compact() && quickslot_open && quickslot_bounds().contains(cursorpos))
         {
             return {Cursor::IDLE, true};
         }
         return {};
     }
 
+    void UIStatusbar::send_scroll(double yoffset)
+    {
+        chatbar.send_scroll(yoffset);
+    }
+
     void UIStatusbar::send_icon(const Icon& dropped, Point<int16_t> cursorpos)
     {
-        if (!is_modern() && !quickslot_open)
+        if (!using_touch_layout && !is_modern() && !is_compact() && !quickslot_open)
         {
             return;
         }
@@ -659,21 +929,25 @@ namespace jrc
 
     void UIStatusbar::draw_quickslot_icons() const
     {
-        if (is_modern())
+        const bool compact = is_compact();
+        if (is_modern() || compact)
         {
-            for (size_t slot = 0; slot < 12; ++slot)
+            const int count = compact ? compact_slot_count : 12;
+            for (int slot = 0; slot < count; ++slot)
             {
                 const auto cell = modern_layout.quickslot_cells[slot];
-                const int16_t x = cell.l();
-                const int16_t y = cell.t();
+                const int bound_slot = compact ? compact_first_slot + slot : slot;
+                const int16_t x = static_cast<int16_t>(cell.l() + (cell.width() - 30) / 2);
+                const int16_t y = static_cast<int16_t>(cell.t() + (cell.height() - 30) / 2);
                 const int16_t source_x = static_cast<int16_t>(7 + slot % 4 * 33);
                 const int16_t source_y = static_cast<int16_t>(16 + slot / 6 * 33);
                 const auto origin = quickslot.get_origin();
                 quickslot.draw_region({{static_cast<int16_t>(x + origin.x() - source_x),
                     static_cast<int16_t>(y + origin.y() - source_y)}}, {source_x,
                     static_cast<int16_t>(source_x + 30), source_y, static_cast<int16_t>(source_y + 30)});
-                if (quickslot_icons[slot]) quickslot_icons[slot]->draw({x, y});
-                if (auto label = quickslot_key_labels.find(displayed_quickslots[slot]); label != quickslot_key_labels.end())
+                if (quickslot_icons[bound_slot]) quickslot_icons[bound_slot]->draw({x, y});
+                if (auto label = quickslot_key_labels.find(displayed_quickslots[bound_slot]);
+                    !Constants::touch_first() && label != quickslot_key_labels.end())
                 {
                     ColorBox(30, 16, Geometry::BLACK, 0.6f).draw({x, y});
                     label->second.draw({static_cast<int16_t>(x + 15), static_cast<int16_t>(y + 12 - label->second.height())});
@@ -703,8 +977,127 @@ namespace jrc
         }
     }
 
+    void UIStatusbar::update_touch_slot_order()
+    {
+        if (touch_layout.slot_count == 0)
+        {
+            touch_potion_slot = -1;
+            return;
+        }
+        const auto& keys = keyboard->get_quickslots();
+        int hp_potion = -1;
+        int mp_potion = -1;
+        for (size_t slot = 0; slot < keys.size(); ++slot)
+        {
+            const auto mapping = keyboard->get_maple_mapping(keys[slot]);
+            if (mapping.type != KeyType::ITEM || mapping.action <= 0) continue;
+            const auto& item = ItemData::get(mapping.action);
+            if (item.restores_hp())
+            {
+                hp_potion = static_cast<int>(slot);
+                break;
+            }
+            if (mp_potion < 0 && item.restores_mp())
+                mp_potion = static_cast<int>(slot);
+        }
+        touch_potion_slot = hp_potion >= 0 ? hp_potion : mp_potion;
+        if (touch_layout.potion.empty()) touch_potion_slot = -1;
+        touch_slot_order.clear();
+        const int slot_count = touch_layout.slot_count;
+        int first = touch_first_slot;
+        for (int slot = 0; slot < static_cast<int>(keys.size()); ++slot)
+        {
+            if (slot == touch_potion_slot) continue;
+            if (touch_first_key && keys[slot] == *touch_first_key)
+                first = static_cast<int>(touch_slot_order.size());
+            touch_slot_order.push_back(slot);
+        }
+        const auto last = std::max(0, static_cast<int>(touch_slot_order.size()) - 1);
+        touch_first_slot = std::clamp(first, 0, last) / slot_count * slot_count;
+        if (!touch_slot_order.empty())
+            touch_first_key = keys[touch_slot_order[touch_first_slot]];
+    }
+
+    int UIStatusbar::touch_slot_at(int cell) const
+    {
+        const int index = touch_first_slot + cell;
+        return index < static_cast<int>(touch_slot_order.size()) ? touch_slot_order[index] : -1;
+    }
+
+    int32_t UIStatusbar::touch_slot_label(Keyboard::Mapping mapping) const
+    {
+        if (mapping.type == KeyType::ITEM)
+            return inventory ? inventory->count_items(mapping.action) : 0;
+        if (mapping.type == KeyType::SKILL && skill_cooldown)
+        {
+            const auto seconds = skill_cooldown(mapping.action);
+            return seconds > 0 ? seconds : -1;
+        }
+        return -1;
+    }
+
+    bool UIStatusbar::touch_slot_usable(Keyboard::Mapping mapping) const
+    {
+        switch (mapping.type)
+        {
+        case KeyType::ITEM:
+            return mapping.action > 0 && InventoryType::by_item_id(mapping.action) == InventoryType::USE &&
+                touch_slot_label(mapping) > 0;
+        case KeyType::SKILL:
+            return mapping.action > 0 && touch_slot_label(mapping) < 0;
+        case KeyType::ACTION:
+        case KeyType::FACE:
+        case KeyType::MENU:
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    void UIStatusbar::draw_touch_quickslot(Rectangle<int16_t> cell, int slot) const
+    {
+        if (cell.empty()) return;
+        constexpr Rectangle<int16_t> source{7, 37, 16, 46};
+        const auto icon_size = std::min<int16_t>(cell.width(), cell.height());
+        const auto anchor = cell.getlt() + quickslot.get_origin() - source.getlt();
+        const bool assigned = slot >= 0 && quickslot_mappings[slot].type != KeyType::NONE;
+        quickslot.draw_region({anchor, anchor, {cell.width(), cell.height()}, 1.0f, 1.0f,
+            assigned ? 1.0f : 0.2f, 0.0f}, source);
+        if (slot < 0) return;
+
+        if (const auto& icon = quickslot_icons[slot])
+        {
+            const auto padding = static_cast<int16_t>(std::max(0, (icon_size - 32) / 2));
+            icon->draw_scaled(cell.getlt() + Point<int16_t>(padding, padding),
+                std::min(1.0f, icon_size / 32.0f));
+        }
+
+        const auto mapping = quickslot_mappings[slot];
+        const auto value = touch_slot_label(mapping);
+        if (value < 0) return;
+        if ((mapping.type == KeyType::ITEM && value == 0) || mapping.type == KeyType::SKILL)
+            ColorBox(cell.width(), cell.height(), Geometry::BLACK, 0.5f).draw(cell.getlt());
+        const auto label = std::to_string(value);
+        Text count(Text::A11M, Text::RIGHT, Text::WHITE,
+            fit_label(label, Text::A11M, cell.width() - 4));
+        count.draw({static_cast<int16_t>(cell.r() - 2), static_cast<int16_t>(cell.b() - count.height())});
+    }
+
     int UIStatusbar::quickslot_by_position(Point<int16_t> cursorpos) const
     {
+        if (using_touch_layout)
+        {
+            if (touch_layout.potion.contains(cursorpos)) return touch_potion_slot;
+            for (int cell = 0; cell < touch_layout.slot_count; ++cell)
+                if (touch_layout.quickslots[cell].contains(cursorpos)) return touch_slot_at(cell);
+            return -1;
+        }
+        if (is_compact())
+        {
+            for (int slot = 0; slot < compact_slot_count; ++slot)
+                if (modern_layout.quickslot_cells[slot].contains(cursorpos)) return compact_first_slot + slot;
+            return -1;
+        }
         if (is_modern())
         {
             for (int slot = 0; slot < 12; ++slot)
@@ -744,6 +1137,40 @@ namespace jrc
     void UIStatusbar::focus_chatfield()
     {
         chatbar.focus_chatfield();
+    }
+
+    bool UIStatusbar::is_touch_chat_open() const
+    {
+        return using_touch_layout && chatbar.is_touch_tray_open();
+    }
+
+    void UIStatusbar::dismiss_touch_chat()
+    {
+        chatbar.dismiss_touch_tray();
+    }
+
+    void UIStatusbar::begin_touch_quickslot(Point<int16_t> cursorpos)
+    {
+        clear_touch_quickslot();
+        if (!using_touch_layout || is_touch_chat_open()) return;
+        const auto slot = quickslot_by_position(cursorpos);
+        const auto& keys = keyboard->get_quickslots();
+        if (slot < 0 || static_cast<size_t>(slot) >= keys.size()) return;
+        const auto key = keys[slot];
+        const auto mapping = keyboard->get_maple_mapping(key);
+        if (touch_slot_usable(mapping))
+            touch_slot_press = TouchSlotPress{slot, key, mapping, Constants::viewport_revision()};
+    }
+
+    void UIStatusbar::validate_touch_quickslot(Point<int16_t> cursorpos)
+    {
+        if (touch_slot_press && quickslot_by_position(cursorpos) != touch_slot_press->slot)
+            clear_touch_quickslot();
+    }
+
+    void UIStatusbar::clear_touch_quickslot()
+    {
+        touch_slot_press.reset();
     }
 
     void UIStatusbar::set_chat_target(UIChatbar::ChatTarget target)

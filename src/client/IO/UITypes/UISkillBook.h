@@ -72,10 +72,12 @@ namespace jrc
         UISkillbook(const CharStats& stats, const Skillbook& skillbook);
 
         void draw(float alpha) const override;
+        void update_screen(int16_t width, int16_t height) override;
 
         void doubleclick(Point<int16_t> cursorpos) override;
         bool remove_window_cursor(bool clicked, Point<int16_t> cursorpos) override;
         CursorResult send_window_cursor(bool clicked, Point<int16_t> cursorpos) override;
+        void send_scroll(double yoffset) override;
         void send_key(int32_t keycode, bool pressed, bool escape) override;
 
         void update_stat(Maplestat::Id stat, int16_t value);
@@ -114,7 +116,8 @@ namespace jrc
             BT_SPUP0,
             BT_SPUP1,
             BT_SPUP2,
-            BT_SPUP3
+            BT_SPUP3,
+            BT_CLOSE
         };
 
         static constexpr int16_t ROWS = 4;

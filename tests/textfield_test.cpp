@@ -104,3 +104,20 @@ TEST_CASE("Textfield keeps content and focus and accepts edits after bounds shri
     field.send_key(KeyType::LETTER, 'z', true);
     CHECK(field.get_text() == "typxy");
 }
+
+TEST_CASE("Browser edits keep the caret and enforce the current field limits")
+{
+    using namespace jrc;
+    Textfield field(Text::A11M, Text::LEFT, Text::LIGHTGREY, {{0, 0}, {300, 20}}, 4);
+    field.set_browser_input(Textfield::BrowserInput::Text);
+    field.apply_browser_edit("ab\ncde", 2);
+    CHECK(field.get_text() == "abcd");
+    field.send_key(KeyType::ACTION, KeyAction::BACK, true);
+    CHECK(field.get_text() == "acd");
+
+    field.set_browser_input(Textfield::BrowserInput::Number);
+    field.apply_browser_edit("a1+23b", 6);
+    CHECK(field.get_text() == "123");
+    field.apply_browser_edit("", 0);
+    CHECK(field.empty());
+}

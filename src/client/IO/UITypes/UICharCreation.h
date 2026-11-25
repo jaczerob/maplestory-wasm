@@ -26,6 +26,8 @@
 #include "../../Template/BoolPair.h"
 #include "../../Util/Randomizer.h"
 
+#include <array>
+
 namespace jrc
 {
     // Character creation screen.
@@ -51,6 +53,8 @@ namespace jrc
 
     private:
         void randomize_look();
+        void draw_appearance_board() const;
+        Point<int16_t> appearance_row_position(size_t row) const;
         const std::string& get_equipname(Equipslot::Id slot) const;
 
         enum Buttons
@@ -77,7 +81,14 @@ namespace jrc
             BT_CHARC_GEMDERR,
         };
 
-        std::vector<Sprite> sprites_lookboard;
+        static constexpr size_t APPEARANCE_ROWS = 9;
+        std::array<Texture, APPEARANCE_ROWS> appearance_rows;
+        Texture appearance_board;
+        Point<int16_t> background_position;
+        Point<int16_t> board_position;
+        Point<int16_t> preview_position;
+        int16_t appearance_row_height = 19;
+        bool compact = false;
         Texture sky;
         Texture cloud;
         float cloudfx;

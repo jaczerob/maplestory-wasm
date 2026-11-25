@@ -24,6 +24,8 @@
 
 #include "../Template/EnumMap.h"
 
+#include "TouchPhase.h"
+
 #include <list>
 #include <memory>
 #include <string>
@@ -63,6 +65,14 @@ namespace jrc
         virtual UIElement* get(UIElement::Type type) = 0;
         virtual UIElement* get_front(const std::list<UIElement::Type>& types) = 0;
         virtual UIElement* get_front(Point<int16_t> pos) = 0;
+        virtual UIElement* active_modal() { return nullptr; }
+        virtual bool touch_controls_pointer(int, TouchPhase, Point<int16_t>) { return false; }
+        virtual void cancel_touch_controls() {}
+        virtual void begin_primary_touch(Point<int16_t>) {}
+        virtual void validate_primary_touch(Point<int16_t>) {}
+        virtual void clear_primary_touch() {}
+        virtual bool release_game_action(int32_t) { return false; }
+        virtual void send_action(KeyType::Id type, int32_t action, bool pressed) { send_key(type, action, pressed, false); }
     };
 
     class UIStateNull : public UIState
