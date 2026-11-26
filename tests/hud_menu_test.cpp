@@ -325,7 +325,7 @@ TEST_CASE("Menu panel shows every action as a 44 px target inside the shell at e
         Constants::set_viewport_metrics(size.width, size.height, 1);
         Constants::set_usable_ui(0, 0, size.width, size.height, size.touch, false);
         ProbeMainMenu menu;
-        CHECK(menu.panel_bounds() == Constants::usable_ui());
+        CHECK(menu.panel_bounds() == Constants::screen_ui());
 
         const int16_t target = Constants::ui_pixels(44);
         for (uint16_t id = 0; id < UIMainMenu::ENTRY_COUNT; ++id)
@@ -786,7 +786,7 @@ TEST_CASE("Game options fill the panel shell without a HUD selector")
     settings_packets.clear();
 
     ProbeGameOptions options;
-    CHECK(options.panel_bounds() == Constants::usable_ui());
+    CHECK(options.panel_bounds() == Constants::screen_ui());
     for (uint16_t id : {ProbeGameOptions::OK, ProbeGameOptions::CANCEL, ProbeGameOptions::MUTE_BGM})
     {
         const auto bounds = options.button_bounds(id);

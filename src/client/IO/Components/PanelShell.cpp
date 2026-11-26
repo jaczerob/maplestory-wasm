@@ -354,7 +354,7 @@ namespace jrc
     void UIPanel::draw(float alpha) const
     {
         // Bleed the body and header to the canvas edges outside the usable rect.
-        const auto screen = Constants::screen_ui();
+        const auto screen = get_bounds();
         UIStyle::draw_rounded(screen, 0, UIStyle::BODY);
         UIStyle::draw_rounded(make_rect(screen.l(), screen.r(), screen.t(), frame.header.b()), 0, UIStyle::HEADER);
         draw_text_in(title, frame.title, Text::LEFT);
@@ -385,8 +385,10 @@ namespace jrc
             [](const auto& button) { return button->is_visible(); });
         frame = PanelFrame::compute(usable, Constants::viewwidth() / Constants::csswidth(),
             tabs && style == NAVIGATION, tabs && style == UNDERLINE, Constants::touch_first());
-        position = usable.getlt();
-        dimension = usable.getrb() - usable.getlt();
+        // Bounds cover the whole canvas; the frame keeps content inside the usable rect.
+        const auto screen = Constants::screen_ui();
+        position = screen.getlt();
+        dimension = screen.getrb() - screen.getlt();
         chrome[CLOSE]->set_area(relative(frame.close));
         title.change_text(full_title);
         fit_text(title, frame.title.width());

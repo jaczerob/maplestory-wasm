@@ -121,7 +121,7 @@ TEST_CASE("Panel shell fills the usable rect with the window frame at every size
         viewport(size.x(), size.y(), size.x() == 568);
         const auto usable = Constants::usable_ui();
         ProbePanel panel({"One", "Two", "Three"});
-        CHECK(panel.get_bounds() == usable);
+        CHECK(panel.get_bounds() == Constants::screen_ui());
 
         const auto& frame = panel.frame_rects();
         const int16_t header = std::clamp<int16_t>(static_cast<int16_t>(usable.height() * 11 / 100),
@@ -311,7 +311,7 @@ TEST_CASE("Panel shell without tabs starts its content below the title bar and c
     viewport(568, 320, true);
     panel.update_screen(Constants::viewwidth(), Constants::viewheight());
     CHECK(panel.layouts == 2);
-    CHECK(panel.get_bounds() == Constants::usable_ui());
+    CHECK(panel.get_bounds() == Constants::screen_ui());
     viewport(800, 600);
 }
 
