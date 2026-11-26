@@ -16,53 +16,23 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #pragma once
-#include "../UIElement.h"
-#include "../UIDragElement.h"
-
-#include "../Components/Slider.h"
+#include "../Components/Icon.h"
+#include "../Components/PanelShell.h"
 
 #include "../../Character/CharStats.h"
+#include "../../Character/Job.h"
 #include "../../Character/SkillBook.h"
 #include "../../Graphics/Text.h"
 
+#include <memory>
+#include <string>
 #include <vector>
 
 namespace jrc
 {
-    class SkillIcon
-    {
-    public:
-        SkillIcon(int32_t id, int32_t level);
-
-        void draw(const DrawArgument& args) const;
-
-        Cursor::State send_cursor(Point<int16_t> cursorpos, bool clicked);
-
-        int32_t get_id() const;
-        Icon* get_drag_icon() const;
-
-    private:
-        enum State
-        {
-            NORMAL,
-            DISABLED,
-            MOUSEOVER
-        };
-
-        Texture normal;
-        Texture disabled;
-        Texture mouseover;
-        Text name;
-        Text level;
-        int32_t id;
-        std::unique_ptr<Icon> drag_icon;
-
-        State state;
-        bool enabled;
-    };
-
-
-    class UISkillbook : public UIDragElement<PosSKILL>
+    // Skill book: one tab per job tier and a scrollable list of skills.
+    // Drag an icon to a binding, or select a skill and press Assign. "+" spends SP.
+    class UISkillbook : public UIPanel
     {
     public:
         static constexpr Type TYPE = SKILLBOOK;
@@ -71,81 +41,100 @@ namespace jrc
 
         UISkillbook(const CharStats& stats, const Skillbook& skillbook);
 
-        void draw(float alpha) const override;
-        void update_screen(int16_t width, int16_t height) override;
-
+        void update() override;
         void doubleclick(Point<int16_t> cursorpos) override;
-        bool remove_window_cursor(bool clicked, Point<int16_t> cursorpos) override;
-        CursorResult send_window_cursor(bool clicked, Point<int16_t> cursorpos) override;
         void send_scroll(double yoffset) override;
-        void send_key(int32_t keycode, bool pressed, bool escape) override;
 
+        // Packet entry points: they only mark data stale; assets load in update().
         void update_stat(Maplestat::Id stat, int16_t value);
         void update_skills(int32_t skill_id);
 
     protected:
+        // Spend-SP buttons for the visible rows, then Assign.
+        static constexpr uint16_t MAX_ROWS = 16;
+        static constexpr uint16_t SPUP0 = 0;
+        static constexpr uint16_t ASSIGN = MAX_ROWS;
+
+        void close() override;
+        void layout_content() override;
+        void draw_content(float alpha) const override;
+        void tab_changed(size_t tab) override;
         Button::State button_pressed(uint16_t id) override;
+        CursorResult send_window_cursor(bool down, Point<int16_t> cursorpos) override;
+        bool remove_window_cursor(bool down, Point<int16_t> cursorpos) override;
+
+        size_t skill_count() const { return rows.size(); }
+        int32_t skill_id(size_t index) const { return rows.at(index).id; }
+        size_t first_visible() const { return offset; }
+        size_t visible_count() const;
+        size_t max_offset() const;
+        // Screen rectangles of the list row and its icon in a visible slot.
+        Rectangle<int16_t> row_rect(size_t slot) const;
+        Rectangle<int16_t> icon_rect(size_t slot) const;
+        // Scrollbar track; empty while the list fits.
+        Rectangle<int16_t> track_rect() const { return track; }
 
     private:
+        struct Row
+        {
+            explicit Row(int32_t skill_id);
+
+            int32_t id;
+            bool passive;
+            int32_t data_masterlevel;
+            std::string full_name;
+            std::string full_desc;
+            Text name;
+            Text level;
+            Text desc;
+            Texture normal;
+            Texture disabled;
+            std::unique_ptr<Icon> drag_icon;
+        };
+
+        void refresh();
+        void layout_list();
+        void sync_buttons();
         void change_job(uint16_t id);
         void change_sp(int16_t value);
         void update_sp_label();
         int16_t get_beginner_sp() const;
         int16_t get_available_sp() const;
-        void change_tab(uint16_t new_tab, bool preserve_offset = false);
-        void change_offset(uint16_t new_offset);
 
+        bool usable(const Row& row) const;
+        bool can_raise(const Row& row) const;
+        void send_spup(size_t index);
+        void assign_selected();
+        void select(const Row& row);
         void show_skill(int32_t skill_id);
         void clear_tooltip();
 
-        bool can_raise(int32_t skill_id) const;
-        void send_spup(uint16_t row);
-
-        Job::Level joblevel_by_tab(uint16_t tab) const;
-        SkillIcon* icon_by_position(Point<int16_t> cursorpos);
-
-        enum Buttons
-        {
-            BT_GUILD,
-            BT_HYPER,
-            BT_TAB0,
-            BT_TAB1,
-            BT_TAB2,
-            BT_TAB3,
-            BT_TAB4,
-            BT_SPUP0,
-            BT_SPUP1,
-            BT_SPUP2,
-            BT_SPUP3,
-            BT_CLOSE
-        };
-
-        static constexpr int16_t ROWS = 4;
-        static constexpr int16_t ROW_HEIGHT = 40;
-        static constexpr Point<int16_t> SKILL_OFFSET = { 11, 93 };
-        static constexpr Point<int16_t> ICON_OFFSET  = {  2, 33 };
-        static constexpr Point<int16_t> LINE_OFFSET  = {  2, 37 };
+        bool scrollable() const;
+        void scroll_to(size_t new_offset);
+        void scroll_to_cursor(int16_t y);
+        int row_at(Point<int16_t> cursor) const;
+        Rectangle<int16_t> thumb_rect() const;
+        const Row* selected_row() const;
 
         const CharStats& stats;
         const Skillbook& skillbook;
 
-        Slider slider;
-        Texture skille;
-        Texture skilld;
-        Texture line;
-        Texture bookicon;
-        Text booktext;
-        Text splabel;
-
         Job job;
-        int16_t sp;
-        int16_t beginner_sp;
+        int16_t sp = 0;
+        int16_t beginner_sp = 0;
 
-        uint16_t tab;
-        uint16_t skillcount;
-        uint16_t offset;
-
-        std::vector<SkillIcon> icons;
-        bool grabbing;
+        std::vector<Row> rows;
+        Text sp_label;
+        Text message;
+        Rectangle<int16_t> list;
+        Rectangle<int16_t> track;
+        int16_t text_left = 0;
+        int16_t text_width = 0;
+        size_t offset = 0;
+        size_t shown_tab = 0;
+        int32_t selected_id = 0;
+        uint64_t drag_press = 0;
+        bool stale = true;
+        bool scrolling = false;
     };
 }

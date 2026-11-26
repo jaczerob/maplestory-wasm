@@ -5,7 +5,7 @@
 
 #include "../Keyboard.h"
 #include "../KeyConfig.h"
-#include "../UIDragElement.h"
+#include "../Components/PanelShell.h"
 
 #include "../../Character/Inventory/Inventory.h"
 #include "../../Character/SkillBook.h"
@@ -17,7 +17,8 @@
 
 namespace jrc
 {
-    class UIKeyConfig : public UIDragElement<PosKEYCONFIG>
+    // Key binding editor: keyboard, action palette, and skill/item drops, staged until saved.
+    class UIKeyConfig : public UIPanel
     {
     public:
         static constexpr Type TYPE = UIElement::KEYCONFIG;
@@ -26,18 +27,42 @@ namespace jrc
 
         UIKeyConfig(const Inventory& inventory, const Skillbook& skillbook);
 
-        void draw(float alpha) const override;
-        void update_screen(int16_t width, int16_t height) override;
-        CursorResult send_window_cursor(bool clicked, Point<int16_t> cursorpos) override;
         void send_icon(const Icon& icon, Point<int16_t> cursorpos) override;
-        void send_key(int32_t keycode, bool pressed, bool escape) override;
 
         void stage_mapping(Point<int16_t> cursorposition, Keyboard::Mapping mapping);
         void unstage_mapping(Keyboard::Mapping mapping);
         static void assign_quickslot_mapping(uint8_t key, Keyboard::Mapping mapping);
 
     protected:
+        enum Buttons : uint16_t
+        {
+            CANCEL,
+            DEFAULT,
+            DELETE,
+            KEYSETTING,
+            OK,
+            BUTTON_COUNT
+        };
+
+        // Asks to save unsaved changes before closing.
+        void close() override;
+        void load_art() override;
+        void layout_content() override;
+        void draw_content(float alpha) const override;
         Button::State button_pressed(uint16_t buttonid) override;
+        CursorResult send_window_cursor(bool clicked, Point<int16_t> cursorpos) override;
+
+        void reset_to_defaults();
+        void clear_bindings();
+        // Runs the answer to the save prompt shown by close().
+        void finish_close(bool save);
+        bool has_unsaved_changes() const { return dirty; }
+        Keyboard::Mapping staged_mapping(int32_t key) const;
+        // Screen rectangles of the scaled keyboard art and of one key cap.
+        Rectangle<int16_t> art_rect() const;
+        Rectangle<int16_t> key_rect(KeyConfig::Key key) const;
+        // Screen rectangle of an unbound palette action; empty when bound or absent.
+        Rectangle<int16_t> palette_rect(int32_t action) const;
 
     private:
         class KeyIcon : public Icon::Type
@@ -63,16 +88,12 @@ namespace jrc
         void rebuild_bound_actions();
         void apply_staged_mappings();
         void reset_from_keyboard();
-        void reset_to_defaults();
-        void safe_close();
-        void close_discard();
         void sync_quickslot_mapping(const std::set<uint8_t>& keys, Keyboard::Mapping mapping);
 
         Icon* icon_for_mapping(const Keyboard::Mapping& mapping) const;
         Point<int16_t> key_icon_position(KeyConfig::Key key) const;
         Point<int16_t> scaled(Point<int16_t> point) const;
         Point<int16_t> authored_position(Point<int16_t> cursorpos) const;
-        Keyboard::Mapping staged_mapping(int32_t key) const;
         KeyConfig::Key key_by_position(Point<int16_t> cursorpos) const;
         int32_t unbound_action_by_position(Point<int16_t> cursorpos) const;
 
@@ -96,20 +117,9 @@ namespace jrc
 
         bool dirty;
 
-        enum Buttons : uint16_t
-        {
-            CLOSE,
-            CANCEL,
-            DEFAULT,
-            DELETE,
-            KEYSETTING,
-            OK,
-            BUTTON_COUNT
-        };
-
         std::array<Texture, 3> keyboard_art;
-        std::array<Rectangle<int16_t>, BUTTON_COUNT> button_art;
         Point<int16_t> native_size;
+        Point<int16_t> origin;
         float scale = 1.0f;
     };
 }

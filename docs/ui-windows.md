@@ -80,7 +80,7 @@ while docked HUD elements do not.
 tab, and one-panel rules without assets. The Menu, Game Options, and Quick
 Slot cases are in the asset suites `hud_menu` and `quickslot_ui`; the Character
 and Inventory panels are in `character_stats`, `equip_inventory`, and
-`item_inventory`.
+`item_inventory`; Skills and Key Config are in `skill_key_panels`.
 
 Character is two classes sharing one tab strip: `UIEquipInventory` (Equipment
 tab, opened by `EQUIPS`) and `UIStatsinfo` (Stats tab, opened by `CHARSTATS`).
