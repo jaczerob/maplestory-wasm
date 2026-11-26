@@ -17,5 +17,7 @@ namespace jrc
         // QuestInfo uses live counters as well as the dialogue's name macros.
         std::string format(const std::string& source, const std::string& player,
             const Inventory& inventory, const Questlog& quests);
+        // Drops the color controls and turns the escaped "\n" into real newlines.
+        std::string plain(const std::string& formatted);
     }
 }

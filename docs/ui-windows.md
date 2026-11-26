@@ -92,6 +92,17 @@ expands macros, and lays it out. Enter confirms, Up and Down move through `#L`
 options, and Escape ends the chat. Notices are small centered modals with a
 message, an optional field row, and pill buttons; they read no NX data.
 
+Quests (`UIQuestLog`), World map (`UIWorldMap`), and Party (`UIParty`) use the
+shell. Quest and party packets call `refresh()` and the `set_*` methods, which
+only cache data; assets load in `update()`. Quests and Party place their list and
+details (or controls) side by side from 460 CSS px of content width and stacked
+below that. `ActionButton` (`IO/Components/ActionButton.h`) is the round,
+labelled glyph button for panel actions; actions that do not apply (Create in a
+party, Kick for a non-leader, Back at the world map root) are hidden and inert.
+The world map's region art keeps its aspect inside the content rect, and the
+non-functional search box and Auto-fly/Navi buttons were dropped. Covered by
+`quest_map_party_panels_test`.
+
 ## Tests
 
 Run the floating-window regression from the repository root:

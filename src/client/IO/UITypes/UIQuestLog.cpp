@@ -3,14 +3,13 @@
 #include "UIQuestTracker.h"
 #include "UINotice.h"
 #include "../UI.h"
-#include "../Components/AreaButton.h"
-#include "../Components/MapleButton.h"
+#include "../Components/ActionButton.h"
 #include "../Components/QuestText.h"
+#include "../Components/TextFit.h"
 #include "../../Character/CharStats.h"
 #include "../../Character/Inventory/Inventory.h"
 #include "../../Constants.h"
 #include "../../Data/QuestData.h"
-#include "../../Graphics/GraphicsGL.h"
 #include "../../Net/Packets/QuestPackets.h"
 #include "nlnx/nx.hpp"
 #include "nlnx/node.hpp"
@@ -22,271 +21,116 @@ namespace jrc
 {
     namespace
     {
-        Text row_label(std::string name, Text::Color color, int16_t width)
+        // CSS pixel metrics; Constants::ui_pixels scales them with the UI.
+        constexpr double ROW = 44;
+        constexpr double GAP = 8;
+        constexpr double PAD = 6;
+        constexpr double ICON = 24;
+        constexpr double BUTTON_WIDTH = 48;
+        constexpr double BAR = 10;
+        constexpr double TOUCH_BAR = 20;
+        constexpr double MIN_TEXT = 40;
+        constexpr double SIDE_BY_SIDE = 420;
+        constexpr double LIST_MIN = 160;
+        constexpr double LIST_MAX = 240;
+        constexpr double SCROLL_STEP = 16;
+
+        int16_t px(double css) { return Constants::ui_pixels(css); }
+
+        Rectangle<int16_t> rect(int16_t left, int16_t right, int16_t top, int16_t bottom)
         {
-            Text label(Text::A11M, Text::LEFT, color, name, 0, false);
-            // List rows stay one line; the details pane contains the full title.
-            while (label.width() > width && !name.empty())
-            {
-                name.pop_back();
-                label.change_text(name + "...");
-            }
-            return label;
+            return {left, std::max(left, right), top, std::max(top, bottom)};
         }
 
-        void fill(Point<int16_t> pos, int16_t width, int16_t height, float r, float g, float b)
+        const char* empty_message(size_t tab)
         {
-            GraphicsGL::get().drawrectangle(pos.x(), pos.y(), width, height, r, g, b, 1.0f);
+            switch (tab)
+            {
+            case 0: return "No quests are available.";
+            case 1: return "No quests in progress.";
+            default: return "No completed quests.";
+            }
         }
     }
 
     UIQuestLog::UIQuestLog(const CharStats& in_stats, const Inventory& in_inventory, const Questlog& in_questlog)
-        : UIDragElement({WIDTH, 20}), stats(in_stats), inventory(in_inventory), questlog(in_questlog)
+        : UIPanel("Quests", {"Available", "In Progress", "Completed"}),
+          stats(in_stats), inventory(in_inventory), questlog(in_questlog)
     {
-        nl::node quest = nl::nx::ui["UIWindow.img"]["Quest"];
-        nl::node basic = nl::nx::ui["Basic.img"];
-        list_background = quest["backgrnd"];
-        detail_background = quest["backgrnd2"];
-        for (uint16_t i = 0; i < NUM_TABS; ++i)
-        {
-            notices[i] = quest["notice" + std::to_string(i)];
-            tab_labels[i] = quest["Tab"]["enabled"][std::to_string(i)];
-            buttons[BT_TAB0 + i] = std::make_unique<AreaButton>(Point<int16_t>(5 + 65 * i, 22), Point<int16_t>());
-        }
-        for (size_t i = 0; i < 2; ++i)
-        {
-            std::string state = std::to_string(i);
-            tab_left[i] = basic["Tab3"]["left" + state];
-            tab_fill[i] = basic["Tab3"]["fill" + state];
-            tab_right[i] = basic["Tab3"]["right" + state];
-        }
-        buttons[BT_CLOSE] = std::make_unique<MapleButton>(basic["BtClose"], WIDTH - 18, 6);
-        buttons[BT_DETAIL_CLOSE] = std::make_unique<MapleButton>(basic["BtMin"], WIDTH + DETAIL_WIDTH - 18, 6);
-        buttons[BT_FORFEIT] = std::make_unique<MapleButton>(quest["BtGiveup"], WIDTH + 243, 373);
-        buttons[BT_HELPER] = std::make_unique<MapleButton>(quest["BtAlert"], WIDTH + 151, 373);
-        for (int16_t i = 0; i < ROWS; ++i)
-            buttons[BT_ROW0 + i] = std::make_unique<AreaButton>(Point<int16_t>(), Point<int16_t>());
-        list_slider = {0, {48, 349}, 227, ROWS, 0, [this](bool up) {
-            offset += up ? -1 : 1;
-            update_rows();
-        }};
-        detail_slider = {0, {125, 349}, WIDTH + 287, 1, 0, [this](bool up) {
-            detail_offset += up ? -1 : 1;
-        }};
-        count_label = {Text::A11M, Text::LEFT, Text::DARKGREY};
+        buttons[BT_TRACK] = std::make_unique<ActionButton>(UIIcons::Glyph::PLUS, "Track");
+        buttons[BT_FORFEIT] = std::make_unique<ActionButton>(UIIcons::Glyph::CLOSE, "Forfeit");
+        select_tab(TAB_IN_PROGRESS);
         update_screen(Constants::viewwidth(), Constants::viewheight());
-        change_tab(TAB_IN_PROGRESS);
     }
 
-    void UIQuestLog::draw(float inter) const
+    void UIQuestLog::load_art()
     {
-        const auto draw_frame = [&](const Texture& frame, Point<int16_t> anchor) {
-            if (panel_height == HEIGHT)
-            {
-                frame.draw(anchor);
-                return;
-            }
-            const int16_t footer = anchor.y() + panel_height - 35;
-            frame.draw_clipped(anchor, {anchor.y(), footer});
-            frame.draw_clipped(anchor + Point<int16_t>(0, panel_height - HEIGHT),
-                {footer, static_cast<int16_t>(anchor.y() + panel_height)});
-        };
-        if (shows_list())
-        {
-            draw_frame(list_background, position);
-            for (uint16_t i = 0; i < NUM_TABS; ++i)
-            {
-                const size_t state = i == tab ? 1 : 0;
-                Point<int16_t> pos = position + Point<int16_t>(5 + 65 * i, 22);
-                tab_left[state].draw(pos);
-                tab_fill[state].draw({pos + Point<int16_t>(tab_left[state].width(), 0),
-                    Point<int16_t>(64 - tab_left[state].width() - tab_right[state].width(), tab_fill[state].height())});
-                tab_right[state].draw(pos + Point<int16_t>(64 - tab_right[state].width(), 0));
-                tab_labels[i].draw(pos + Point<int16_t>((64 - tab_labels[i].width()) / 2, 4));
-            }
-            if (entries.empty())
-                notices[tab].draw(position + Point<int16_t>((WIDTH - notices[tab].width()) / 2, panel_height / 2 - 18));
-
-            for (int16_t i = 0; i < visible_rows && offset + i < static_cast<int16_t>(rows.size()); ++i)
-            {
-                const auto& row = rows[offset + i];
-                Point<int16_t> pos = position + Point<int16_t>(8, list_top + i * row_height);
-                const int16_t inset = (row_height - ROW_HEIGHT) / 2;
-                if (row.qid < 0)
-                {
-                    fill(pos, 210, row_height - 2, 0.60f, 0.73f, 0.79f);
-                    fill(pos + Point<int16_t>(3, 4 + inset), 11, 11, 0.22f, 0.52f, 0.67f);
-                    fill(pos + Point<int16_t>(5, 9 + inset), 7, 1, 1, 1, 1);
-                    if (collapsed.count(row.category))
-                        fill(pos + Point<int16_t>(8, 6 + inset), 1, 7, 1, 1, 1);
-                }
-                else
-                {
-                    if (row.qid == selected)
-                        fill(pos + Point<int16_t>(16, 0), 194, row_height - 2, 0.20f, 0.40f, 0.60f);
-                    row.icon.draw(pos + Point<int16_t>(2, 3 + inset));
-                }
-                row.label.draw(pos + Point<int16_t>(18, 1 + inset));
-            }
-            list_slider.draw(position);
-            count_label.draw(position + Point<int16_t>(10, panel_height - 23));
-        }
-
-        if (selected >= 0)
-        {
-            Point<int16_t> detail = position + Point<int16_t>(detail_x(), 0);
-            draw_frame(detail_background, detail);
-            detail_name.draw_clipped(detail + Point<int16_t>(28, 34), {static_cast<int16_t>(detail.y() + 31), static_cast<int16_t>(detail.y() + 83)});
-            detail_level.draw(detail + Point<int16_t>(28, 87));
-            npc_label.draw(detail + Point<int16_t>(238, 103));
-            if (npc.is_valid())
-            {
-                float scale = std::min({1.0f, 82.0f / npc.width(), 70.0f / npc.height()});
-                npc.draw({detail + Point<int16_t>(static_cast<int16_t>(238 - npc.width() * scale / 2),
-                    static_cast<int16_t>(100 - npc.height() * scale)), scale, scale});
-            }
-            detail_body.draw_clipped(detail + Point<int16_t>(18, DETAIL_TOP - detail_offset * SCROLL_STEP),
-                {static_cast<int16_t>(position.y() + DETAIL_TOP), static_cast<int16_t>(position.y() + panel_height - (HEIGHT - DETAIL_BOTTOM))});
-            detail_slider.draw(detail - Point<int16_t>(WIDTH, 0));
-        }
-        draw_buttons(inter);
+        const auto art = nl::nx::ui["UIWindow.img"]["Quest"];
+        icons[ICON_AVAILABLE] = Texture(art["icon0"]);
+        icons[ICON_PROGRESS] = Texture(art["icon2"]["0"]);
+        icons[ICON_READY] = Texture(art["icon3"]["0"]);
+        icons[ICON_DONE] = Texture(art["icon4"]);
     }
 
-    void UIQuestLog::send_key(int32_t, bool pressed, bool escape)
+    void UIQuestLog::update()
     {
-        if (pressed && escape)
-            deactivate();
+        UIPanel::update();
+        if (stale) rebuild();
     }
-
-    void UIQuestLog::send_scroll(double yoffset)
-    {
-        if (over_detail && selected >= 0)
-            detail_slider.send_scroll(yoffset);
-        else
-            list_slider.send_scroll(yoffset);
-    }
-
-    UIElement::CursorResult UIQuestLog::send_window_cursor(bool clicked, Point<int16_t> cursorpos)
-    {
-        Point<int16_t> relative = cursorpos - position;
-        over_detail = selected >= 0 && relative.x() >= detail_x();
-        Slider& slider = over_detail && selected >= 0 ? detail_slider : list_slider;
-        if (over_detail) relative.shift_x(WIDTH - detail_x());
-        if (Cursor::State state = slider.send_cursor(relative, clicked))
-            return {Constants::touch_first() && state == Cursor::CANCLICK ? Cursor::CANGRAB : state, true};
-        return UIWindow::send_window_cursor(clicked, cursorpos);
-    }
-
-    bool UIQuestLog::remove_window_cursor(bool clicked, Point<int16_t> cursorpos)
-    {
-        bool moved = UIWindow::remove_window_cursor(clicked, cursorpos);
-        bool list = list_slider.remove_cursor(clicked);
-        bool detail = detail_slider.remove_cursor(clicked);
-        return moved || list || detail;
-    }
-
-    void UIQuestLog::update_screen(int16_t, int16_t)
-    {
-        const auto& usable = Constants::usable_ui();
-        const bool touch = Constants::touch_first();
-        panel_height = std::clamp<int>(usable.height(), 176, HEIGHT);
-        single_pane = usable.width() < WIDTH + DETAIL_WIDTH;
-        list_top = touch ? 56 : LIST_TOP;
-        row_height = touch ? std::max<int16_t>(ROW_HEIGHT, Constants::ui_pixels(38)) : ROW_HEIGHT;
-        visible_rows = std::clamp<int>((panel_height - 35 - list_top) / row_height, 1, ROWS);
-        for (int16_t i = 0; i < ROWS; ++i)
-        {
-            auto* button = static_cast<AreaButton*>(buttons[BT_ROW0 + i].get());
-            button->set_position(Point<int16_t>(8, list_top + i * row_height));
-            button->set_size(Point<int16_t>(210, touch ? row_height - 1 : ROW_HEIGHT));
-        }
-        for (uint16_t i = 0; i < NUM_TABS; ++i)
-            static_cast<AreaButton*>(buttons[BT_TAB0 + i].get())->set_size({64, static_cast<int16_t>(touch ? 32 : 21)});
-        list_slider.setvertical({list_top, static_cast<int16_t>(panel_height - 47)});
-        detail_slider.setvertical({DETAIL_TOP, static_cast<int16_t>(panel_height - 47)});
-        update_rows();
-        update_detail_scroll();
-    }
-
-    UIElement::Type UIQuestLog::get_type() const { return TYPE; }
 
     void UIQuestLog::refresh()
     {
-        rebuild_entries();
-        if (std::find(entries.begin(), entries.end(), selected) == entries.end())
-            selected = -1;
-        build_rows();
-        build_detail();
-        update_rows();
+        stale = true;
     }
 
     void UIQuestLog::show_quest(int16_t qid)
     {
-        change_tab(questlog.is_active(qid) ? TAB_IN_PROGRESS : questlog.is_completed(qid) ? TAB_COMPLETED : TAB_AVAILABLE);
-        if (std::find(entries.begin(), entries.end(), qid) == entries.end())
-            return;
-        selected = qid;
-        collapsed.erase(QuestText::category(qid));
-        build_rows();
-        for (size_t i = 0; i < rows.size(); ++i)
-            if (rows[i].qid == qid)
-                offset = static_cast<int16_t>(i);
-        build_detail();
-        update_rows();
-        makeactive();
+        select_tab(questlog.is_active(qid) ? TAB_IN_PROGRESS : questlog.is_completed(qid) ? TAB_COMPLETED : TAB_AVAILABLE);
+        pending = qid;
+        stale = true;
+        if (!active) toggle_active();
     }
 
-    Button::State UIQuestLog::button_pressed(uint16_t id)
+    void UIQuestLog::tab_changed(size_t)
     {
-        switch (id)
-        {
-        case BT_CLOSE: deactivate(); break;
-        case BT_DETAIL_CLOSE:
-            selected = -1;
-            build_rows();
-            update_rows();
-            break;
-        case BT_TAB0: case BT_TAB1: case BT_TAB2: change_tab(id - BT_TAB0); break;
-        case BT_FORFEIT:
-            if (selected >= 0 && questlog.is_active(selected))
-            {
-                const int16_t qid = selected;
-                UI::get().emplace<UIYesNo>("Forfeit this quest? Your progress will be lost.", [qid](bool yes) {
-                    if (yes)
-                        ForfeitQuestPacket(qid).dispatch();
-                });
-            }
-            break;
-        case BT_HELPER:
-            if (auto tracker = UI::get().get_element<UIQuestTracker>())
-                tracker->toggle_quest(selected);
-            break;
-        default:
-            if (id >= BT_ROW0)
-                select_row(id - BT_ROW0);
-            break;
-        }
-        return Button::NORMAL;
-    }
-
-    void UIQuestLog::change_tab(uint16_t new_tab)
-    {
-        tab = new_tab;
-        offset = 0;
         selected = -1;
-        detail_offset = 0;
-        refresh();
+        list_scroll.reset();
+        detail_scroll.reset();
+        stale = true;
+    }
+
+    void UIQuestLog::rebuild()
+    {
+        stale = false;
+        rebuild_entries();
+        const bool reveal = std::find(entries.begin(), entries.end(), pending) != entries.end();
+        if (reveal)
+        {
+            selected = pending;
+            collapsed.erase(QuestText::category(pending));
+            detail_scroll.reset();
+        }
+        pending = -1;
+        if (std::find(entries.begin(), entries.end(), selected) == entries.end())
+            selected = -1;
+        build_rows();
+        build_detail();
+        update_extents();
+        if (reveal)
+            for (size_t i = 0; i < rows.size(); ++i)
+                if (rows[i].qid == selected)
+                    list_scroll.scroll(static_cast<int>(i) - static_cast<int>(list_scroll.first()));
     }
 
     void UIQuestLog::rebuild_entries()
     {
         std::set<int16_t> ids;
-        if (tab == TAB_IN_PROGRESS)
+        if (selected_tab() == TAB_IN_PROGRESS)
         {
             for (const auto& entry : questlog.get_started()) ids.insert(entry.first);
             for (const auto& entry : questlog.get_in_progress()) ids.insert(entry.first);
         }
-        else if (tab == TAB_COMPLETED)
+        else if (selected_tab() == TAB_COMPLETED)
         {
             for (const auto& entry : questlog.get_completed()) ids.insert(entry.first);
         }
@@ -301,7 +145,6 @@ namespace jrc
             }
         }
         entries.assign(ids.begin(), ids.end());
-        count_label.change_text(std::to_string(entries.size()) + (entries.size() == 1 ? " quest" : " quests"));
     }
 
     void UIQuestLog::build_rows()
@@ -309,132 +152,277 @@ namespace jrc
         rows.clear();
         std::map<std::string, std::vector<int16_t>> groups;
         for (int16_t qid : entries) groups[QuestText::category(qid)].push_back(qid);
-        const auto art = nl::nx::ui["UIWindow.img"]["Quest"];
-        for (auto& group : groups)
+        const int16_t text_width = row_rect(0).width() - px(2 * PAD) - px(ICON);
+        for (auto& [category, quests] : groups)
         {
-            auto& quests = group.second;
             std::sort(quests.begin(), quests.end(), [](int16_t a, int16_t b) {
                 return QuestData::get(a).get_name() < QuestData::get(b).get_name();
             });
-            rows.push_back({-1, group.first, row_label(group.first + " (" + std::to_string(quests.size()) + ")", Text::WHITE, 189), {}});
-            if (collapsed.count(group.first)) continue;
+            const bool closed = collapsed.count(category) > 0;
+            Text heading(Text::A12B, Text::LEFT, Text::WHITE,
+                (closed ? "+ " : "- ") + category + " (" + std::to_string(quests.size()) + ")", 0, false);
+            fit_text(heading, text_width);
+            rows.push_back({-1, category, heading, ICON_AVAILABLE});
+            if (closed) continue;
             for (int16_t qid : quests)
             {
-                const auto& data = QuestData::get(qid);
-                nl::node icon = art[tab == TAB_AVAILABLE ? "icon0" : tab == TAB_COMPLETED ? "icon4" : "icon2"];
-                if (tab == TAB_IN_PROGRESS)
-                {
-                    bool ready = questlog.get_eligibility(qid, false, stats.get_stat(Maplestat::LEVEL),
-                        stats.get_job().get_id(), inventory, stats.get_mapid()) == Questlog::Eligibility::AVAILABLE;
-                    icon = art[ready ? "icon3" : "icon2"]["0"];
-                }
-                rows.push_back({qid, group.first, row_label(data.get_name(), qid == selected ? Text::WHITE : Text::DARKGREY, 189), Texture(icon)});
+                Icon icon = selected_tab() == TAB_AVAILABLE ? ICON_AVAILABLE :
+                    selected_tab() == TAB_COMPLETED ? ICON_DONE : ICON_PROGRESS;
+                if (selected_tab() == TAB_IN_PROGRESS &&
+                    questlog.get_eligibility(qid, false, stats.get_stat(Maplestat::LEVEL), stats.get_job().get_id(),
+                        inventory, stats.get_mapid()) == Questlog::Eligibility::AVAILABLE)
+                    icon = ICON_READY;
+                Text label(Text::A12M, Text::LEFT, qid == selected ? Text::WHITE : Text::LIGHTGREY,
+                    QuestData::get(qid).get_name(), 0, false);
+                fit_text(label, text_width);
+                rows.push_back({qid, category, label, icon});
             }
         }
-    }
-
-    void UIQuestLog::select_row(uint16_t row)
-    {
-        size_t index = static_cast<size_t>(offset) + row;
-        if (index >= rows.size()) return;
-        const auto chosen = rows[index];
-        if (chosen.qid < 0)
-        {
-            if (!collapsed.erase(chosen.category)) collapsed.insert(chosen.category);
-        }
-        else
-        {
-            selected = chosen.qid;
-            detail_offset = 0;
-            build_detail();
-        }
-        build_rows();
-        update_rows();
     }
 
     void UIQuestLog::build_detail()
     {
-        if (selected < 0) return;
+        if (selected < 0) return layout_detail();
         const auto& data = QuestData::get(selected);
-        detail_name = {Text::A12B, Text::LEFT, Text::WHITE, data.get_name(), 155, false};
-        detail_level = {Text::A11M, Text::LEFT, Text::WHITE,
-            data.get_min_level() ? "Level " + std::to_string(data.get_min_level()) + "+" : "All levels", 155, false};
-        int32_t npcid = tab == TAB_AVAILABLE ? data.get_start_npc() : data.get_end_npc();
-        if (npcid <= 0) npcid = data.get_start_npc();
-        std::string npcfile = std::to_string(npcid);
-        if (npcfile.size() < 7) npcfile.insert(0, 7 - npcfile.size(), '0');
-        auto npcsrc = nl::nx::npc[npcfile + ".img"];
-        std::string link = npcsrc["info"]["link"].get_string();
-        if (!link.empty())
-        {
-            if (link.size() < 7) link.insert(0, 7 - link.size(), '0');
-            npcsrc = nl::nx::npc[link + ".img"];
-        }
-        npc = Texture(npcsrc["stand"]["0"]);
-        // Normalize portrait origins so large NPCs can be fitted to the card.
-        npc.shift(npc.get_origin());
-        std::string npcname = QuestText::npc_name(npcid);
-        npc_label = {Text::A11M, Text::CENTER, Text::WHITE, "", 0, false};
-        auto fitted = row_label(npcname, Text::WHITE, 95);
-        npc_label.change_text(fitted.get_text());
-        auto phase = tab == TAB_AVAILABLE ? QuestData::NOT_STARTED : tab == TAB_COMPLETED ? QuestData::COMPLETED : QuestData::IN_PROGRESS;
+        const bool available = selected_tab() == TAB_AVAILABLE;
+        const bool in_progress = selected_tab() == TAB_IN_PROGRESS;
+        int32_t npc_id = available ? data.get_start_npc() : data.get_end_npc();
+        if (npc_id <= 0) npc_id = data.get_start_npc();
+        const std::string npc = QuestText::npc_name(npc_id);
+
+        title_string = data.get_name();
+        subtitle_string = (data.get_min_level() ? "Level " + std::to_string(data.get_min_level()) + "+" : "All levels") +
+            (npc.empty() ? "" : "  -  " + npc);
+
+        const auto phase = available ? QuestData::NOT_STARTED : in_progress ? QuestData::IN_PROGRESS : QuestData::COMPLETED;
         std::string desc = data.get_desc(phase);
         if (desc.empty()) desc = data.get_desc(QuestData::NOT_STARTED);
-        std::string body = QuestText::format(desc, stats.get_name(), inventory, questlog);
-        if (tab == TAB_IN_PROGRESS)
+        body_string = QuestText::plain(QuestText::format(desc, stats.get_name(), inventory, questlog));
+        if (in_progress)
         {
-            body += "\\n\\n#bQuest objectives#k\\n";
+            body_string += "\n\nObjectives\n";
             const auto& mobs = data.get_mob_requirements();
             for (size_t i = 0; i < mobs.size(); ++i)
-            {
-                int32_t count = questlog.get_mob_progress(selected, i);
-                body += QuestText::mob_name(mobs[i].id) + ": " + (count >= mobs[i].count ? "#b" : "#r") +
-                    std::to_string(count) + "/" + std::to_string(mobs[i].count) + "#k\\n";
-            }
+                body_string += QuestText::mob_name(mobs[i].id) + ": " +
+                    std::to_string(questlog.get_mob_progress(selected, i)) + "/" + std::to_string(mobs[i].count) + "\n";
             for (const auto& item : data.get_item_requirements())
             {
-                int32_t count = inventory.count_items(item.id);
-                bool done = item.count <= 0 ? count == 0 : count >= item.count;
-                body += QuestText::item_name(item.id) + ": " + (done ? "#b" : "#r") +
-                    (item.count <= 0 ? "must have none (" + std::to_string(count) + " held)" :
-                    std::to_string(count) + "/" + std::to_string(item.count)) + "#k\\n";
+                const int32_t count = inventory.count_items(item.id);
+                body_string += QuestText::item_name(item.id) + ": " + (item.count <= 0 ?
+                    "must have none (" + std::to_string(count) + " held)" :
+                    std::to_string(count) + "/" + std::to_string(item.count)) + "\n";
             }
-            if (!npcname.empty()) body += "\\nReturn to #b" + npcname + "#k.";
+            if (!npc.empty()) body_string += "\nReturn to " + npc + ".";
         }
-        else if (tab == TAB_AVAILABLE && !npcname.empty())
-            body += "\\n\\nTalk to #b" + npcname + "#k to begin this quest.";
-        detail_body = {Text::A12M, Text::LEFT, Text::DARKGREY, body, 263};
-        update_detail_scroll();
+        else if (available && !npc.empty())
+            body_string += "\n\nTalk to " + npc + " to begin this quest.";
+
+        if (selected_tab() != TAB_COMPLETED)
+        {
+            // Gender is not known here, so a reward is listed when either gender can receive it.
+            const auto job = stats.get_job().get_id();
+            std::string rewards;
+            for (const auto& reward : data.get_item_rewards())
+                if (reward.count > 0 && (QuestData::is_reward_eligible(reward, false, job) ||
+                    QuestData::is_reward_eligible(reward, true, job)))
+                    rewards += QuestText::item_name(reward.id) + " x" + std::to_string(reward.count) +
+                        (reward.prop < 0 ? " (choose one)" : "") + "\n";
+            if (!rewards.empty()) body_string += "\n\nRewards\n" + rewards;
+        }
+        layout_detail();
     }
 
-    void UIQuestLog::update_detail_scroll()
+    void UIQuestLog::layout_detail()
     {
-        const int visible = panel_height - (HEIGHT - DETAIL_BOTTOM) - DETAIL_TOP;
-        int16_t steps = std::max(0, (detail_body.height() - visible + SCROLL_STEP - 1) / SCROLL_STEP);
-        detail_offset = std::min(detail_offset, steps);
-        detail_slider.setrows(detail_offset, 1, steps + 1);
-        detail_slider.setenabled(steps > 0);
+        hint = Text(Text::A12M, Text::CENTER, Text::LIGHTGREY, "Select a quest to see its details.",
+            std::max<int16_t>(px(MIN_TEXT), detail.width() - px(2 * PAD)), false);
+        notice = Text(Text::A12M, Text::CENTER, Text::LIGHTGREY, empty_message(selected_tab()),
+            std::max<int16_t>(px(MIN_TEXT), list.width() - px(2 * PAD)), false);
+        if (selected < 0) return;
+        const int16_t buttons_width = selected_tab() == TAB_IN_PROGRESS ? 2 * px(BUTTON_WIDTH) + px(GAP) : 0;
+        const int16_t text_width = std::max<int16_t>(px(MIN_TEXT), head.width() - buttons_width);
+        title = Text(Text::A12B, Text::LEFT, Text::WHITE, title_string, text_width, false);
+        subtitle = Text(Text::A11M, Text::LEFT, Text::LIGHTGREY, subtitle_string, 0, false);
+        fit_text(subtitle, text_width);
+        body_text = Text(Text::A12M, Text::LEFT, Text::WHITE, body_string, std::max<int16_t>(px(MIN_TEXT), body.width()), false);
     }
 
-    void UIQuestLog::update_rows()
+    void UIQuestLog::update_extents()
     {
-        int16_t count = static_cast<int16_t>(rows.size());
-        offset = std::clamp<int16_t>(offset, 0, std::max<int16_t>(0, count - visible_rows));
-        list_slider.setrows(offset, visible_rows, count);
-        list_slider.setenabled(shows_list() && count > visible_rows);
-        for (int16_t i = 0; i < ROWS; ++i)
-            buttons[BT_ROW0 + i]->set_active(shows_list() && i < visible_rows && offset + i < count);
-        for (uint16_t i = 0; i < NUM_TABS; ++i) buttons[BT_TAB0 + i]->set_active(shows_list());
-        buttons[BT_CLOSE]->set_active(shows_list());
-        bool in_progress = selected >= 0 && tab == TAB_IN_PROGRESS;
-        buttons[BT_FORFEIT]->set_active(in_progress);
-        buttons[BT_HELPER]->set_active(in_progress);
-        buttons[BT_DETAIL_CLOSE]->set_active(selected >= 0);
-        buttons[BT_FORFEIT]->set_position(Point<int16_t>(detail_x() + 243, panel_height - 23));
-        buttons[BT_HELPER]->set_position(Point<int16_t>(detail_x() + 151, panel_height - 23));
-        buttons[BT_DETAIL_CLOSE]->set_position(Point<int16_t>(detail_x() + DETAIL_WIDTH - 18, 6));
-        dimension = {static_cast<int16_t>((shows_list() ? WIDTH : 0) + (selected >= 0 ? DETAIL_WIDTH : 0)), panel_height};
-        dragarea = {dimension.x(), 20};
-        keep_on_screen();
+        list_scroll.set_extent(rows.size(), visible);
+        step = static_cast<size_t>(std::max<int16_t>(1, px(SCROLL_STEP)));
+        const size_t lines = (static_cast<size_t>(std::max<int16_t>(0, body_text.height())) + step - 1) / step;
+        detail_scroll.set_extent(selected < 0 ? 0 : lines, static_cast<size_t>(std::max<int16_t>(1, body.height())) / step);
+        sync_buttons();
+    }
+
+    void UIQuestLog::sync_buttons()
+    {
+        const bool shown = selected >= 0 && selected_tab() == TAB_IN_PROGRESS;
+        buttons.at(BT_TRACK)->set_active(shown);
+        buttons.at(BT_FORFEIT)->set_active(shown);
+    }
+
+    void UIQuestLog::layout_content()
+    {
+        const auto area = content();
+        const int16_t gap = px(GAP), pad = px(PAD);
+        const int16_t old_width = list.width();
+        if (area.width() >= px(SIDE_BY_SIDE))
+        {
+            const auto list_width = std::clamp<int16_t>(area.width() * 2 / 5, px(LIST_MIN), px(LIST_MAX));
+            list = rect(area.l(), area.l() + list_width, area.t(), area.b());
+            detail = rect(list.r() + gap, area.r(), area.t(), area.b());
+        }
+        else
+        {
+            const auto list_height = std::max<int16_t>(px(2 * ROW), area.height() * 2 / 5);
+            list = rect(area.l(), area.r(), area.t(), area.t() + list_height);
+            detail = rect(area.l(), area.r(), list.b() + gap, area.b());
+        }
+
+        const int16_t bar = Constants::touch_first() ? px(TOUCH_BAR) : px(BAR);
+        row_height = px(ROW);
+        visible = std::max<size_t>(1, static_cast<size_t>(std::max(0, list.height() - 2 * pad) / row_height));
+        list_scroll.set_area(rect(list.r() - pad / 2 - bar, list.r() - pad / 2, list.t() + pad, list.b() - pad));
+        detail_scroll.set_area(rect(detail.r() - pad / 2 - bar, detail.r() - pad / 2, detail.t() + pad, detail.b() - pad));
+
+        const int16_t button_width = px(BUTTON_WIDTH), button_height = px(44) + PanelButton::LABEL_HEIGHT;
+        head = rect(detail.l() + pad, detail.r() - pad, detail.t() + pad, detail.t() + pad + button_height);
+        body = rect(head.l(), detail.r() - pad - bar - pad / 2, head.b() + pad / 2, detail.b() - pad);
+        const auto place = [this](uint16_t id, const Rectangle<int16_t>& screen) {
+            static_cast<PanelButton&>(*buttons.at(id)).set_area({screen.getlt() - position, screen.getrb() - position});
+        };
+        place(BT_FORFEIT, rect(head.r() - button_width, head.r(), head.t(), head.b()));
+        place(BT_TRACK, rect(head.r() - 2 * button_width - gap, head.r() - button_width - gap, head.t(), head.b()));
+
+        if (list.width() != old_width) stale = true;
+        layout_detail();
+        update_extents();
+    }
+
+    Rectangle<int16_t> UIQuestLog::row_rect(size_t slot) const
+    {
+        const int16_t pad = px(PAD);
+        const int16_t top = list.t() + pad + static_cast<int16_t>(slot) * row_height;
+        const int16_t right = list.r() - pad - (Constants::touch_first() ? px(TOUCH_BAR) : px(BAR)) - pad / 2;
+        return rect(list.l() + pad, right, top, top + row_height);
+    }
+
+    void UIQuestLog::draw_row(const Row& row, const Rectangle<int16_t>& box) const
+    {
+        const bool heading = row.qid < 0;
+        const bool chosen = row.qid == selected;
+        if (heading || chosen)
+            UIStyle::draw_panel(box, UIStyle::CELL_RADIUS, heading ? UIStyle::PANEL : UIStyle::BUTTON_HOVER,
+                chosen ? UIStyle::ACCENT : UIStyle::PANEL_BORDER);
+        int16_t x = box.l() + px(PAD);
+        if (!heading && icons[row.icon].is_valid())
+        {
+            const auto& icon = icons[row.icon];
+            icon.draw(Point<int16_t>(x, box.get_vertical().center() - icon.get_dimensions().y() / 2) + icon.get_origin());
+            x += px(ICON);
+        }
+        row.label.draw({x, static_cast<int16_t>(box.get_vertical().center() - row.label.height() / 2)});
+    }
+
+    void UIQuestLog::draw_content(float) const
+    {
+        UIStyle::draw_panel(list, UIStyle::CELL_RADIUS, UIStyle::CELL, UIStyle::BAR_BORDER);
+        UIStyle::draw_panel(detail, UIStyle::CELL_RADIUS, UIStyle::CELL, UIStyle::BAR_BORDER);
+
+        for (size_t slot = 0; slot < visible && first_row() + slot < rows.size(); ++slot)
+            draw_row(rows[first_row() + slot], row_rect(slot));
+        list_scroll.draw();
+        if (!stale && rows.empty())
+            notice.draw({static_cast<int16_t>(list.get_horizontal().center()),
+                static_cast<int16_t>(list.get_vertical().center() - notice.height() / 2)});
+
+        if (selected < 0)
+        {
+            hint.draw({static_cast<int16_t>(detail.get_horizontal().center()),
+                static_cast<int16_t>(detail.get_vertical().center() - hint.height() / 2)});
+            return;
+        }
+        const int16_t subtitle_top = head.b() - subtitle.height();
+        title.draw_clipped(head.getlt(), {head.t(), subtitle_top});
+        subtitle.draw({head.l(), subtitle_top});
+        body_text.draw_clipped({body.l(), static_cast<int16_t>(body.t() - static_cast<int16_t>(detail_scroll.first() * step))},
+            {body.t(), body.b()});
+        detail_scroll.draw();
+    }
+
+    int UIQuestLog::row_at(Point<int16_t> cursorpos) const
+    {
+        for (size_t slot = 0; slot < visible && first_row() + slot < rows.size(); ++slot)
+            if (row_rect(slot).contains(cursorpos))
+                return static_cast<int>(first_row() + slot);
+        return -1;
+    }
+
+    void UIQuestLog::select_row(size_t index)
+    {
+        const auto chosen = rows.at(index);
+        if (chosen.qid < 0)
+        {
+            if (!collapsed.erase(chosen.category)) collapsed.insert(chosen.category);
+        }
+        else if (chosen.qid != selected)
+        {
+            selected = chosen.qid;
+            detail_scroll.reset();
+        }
+        build_rows();
+        build_detail();
+        update_extents();
+    }
+
+    void UIQuestLog::send_scroll(double yoffset)
+    {
+        (over_detail && selected >= 0 ? detail_scroll : list_scroll).scroll_wheel(yoffset);
+    }
+
+    UIElement::CursorResult UIQuestLog::send_window_cursor(bool down, Point<int16_t> cursorpos)
+    {
+        over_detail = detail.contains(cursorpos);
+        if (list_scroll.cursor(cursorpos, down) || (selected >= 0 && detail_scroll.cursor(cursorpos, down)))
+            return {down ? Cursor::CLICKING : Cursor::CANCLICK, true};
+        if (const int row = row_at(cursorpos); row >= 0)
+        {
+            const uint64_t press = UI::get().get_cursor_press_id();
+            if (down && row_press != press)
+            {
+                row_press = press;
+                select_row(static_cast<size_t>(row));
+            }
+            return {down ? Cursor::CLICKING : Cursor::CANCLICK, true};
+        }
+        return UIPanel::send_window_cursor(down, cursorpos);
+    }
+
+    bool UIQuestLog::remove_window_cursor(bool down, Point<int16_t> cursorpos)
+    {
+        if (list_scroll.cursor(cursorpos, down) || detail_scroll.cursor(cursorpos, down))
+            return down;
+        return UIPanel::remove_window_cursor(down, cursorpos);
+    }
+
+    Button::State UIQuestLog::button_pressed(uint16_t id)
+    {
+        if (!active || selected < 0) return Button::NORMAL;
+        if (id == BT_TRACK)
+        {
+            if (auto tracker = UI::get().get_element<UIQuestTracker>())
+                tracker->toggle_quest(selected);
+        }
+        else if (id == BT_FORFEIT && questlog.is_active(selected))
+        {
+            const int16_t qid = selected;
+            UI::get().emplace<UIYesNo>("Forfeit this quest? Your progress will be lost.", [qid](bool yes) {
+                if (yes)
+                    ForfeitQuestPacket(qid).dispatch();
+            });
+        }
+        return Button::NORMAL;
     }
 }

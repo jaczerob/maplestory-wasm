@@ -373,3 +373,15 @@ if(TEST_ASSETS)
     target_link_libraries(npc_chat_test PRIVATE test_rgba_stub)
     target_sources(npc_chat_test PRIVATE ${SLICE7_STYLE_SOURCES})
 endif()
+
+# Quest log, World map, and Party panels on the shell.
+if(TEST_ASSETS)
+    client_test(quest_map_party_panels_test assets test_texture_capture test_asset_client test_asset_support)
+    target_sources(quest_map_party_panels_test PRIVATE
+        "${CLIENT}/IO/UITypes/UIQuestLog.cpp" "${CLIENT}/IO/UITypes/UIWorldMap.cpp"
+        "${CLIENT}/IO/UITypes/UIParty.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp"
+        "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/UIStyle.cpp"
+        "${CLIENT}/IO/Components/UIIcons.cpp" "${CLIENT}/IO/Components/ActionButton.cpp"
+        "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Textfield.cpp"
+        "${CLIENT}/IO/Keyboard.cpp")
+endif()
