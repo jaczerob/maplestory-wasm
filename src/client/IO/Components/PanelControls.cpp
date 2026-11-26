@@ -217,10 +217,14 @@ namespace jrc
 
     Rect key_chip_bounds(const Rect& cell, const Text& label, bool left)
     {
-        const int size = px(KEY_MIN);
+        // At least 14 CSS px and always tall enough for the label's glyphs; kept on the canvas.
+        const auto glyphs = label.metrics();
+        const int size = std::max<int>(px(KEY_MIN), glyphs.ascent + glyphs.descent + 2);
         const int width = std::min<int>(std::max(size, label.width() + 2 * px(KEY_PADDING)), cell.width());
-        const int top = cell.t() - KEY_OVERLAP;
-        const int l = left ? cell.l() - KEY_OVERLAP : cell.r() + KEY_OVERLAP - width;
+        const auto canvas = Constants::screen_ui();
+        const int top = std::max<int>(cell.t() - KEY_OVERLAP, canvas.t());
+        const int l = left ? std::max<int>(cell.l() - KEY_OVERLAP, canvas.l()) :
+            std::min<int>(cell.r() + KEY_OVERLAP, canvas.r()) - width;
         return make_rect(l, l + width, top, top + size);
     }
 

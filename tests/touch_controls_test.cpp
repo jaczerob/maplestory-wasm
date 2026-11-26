@@ -452,7 +452,6 @@ TEST_CASE("Quickslots draw cooldown sweeps with seconds and potion counts with a
     CHECK_FALSE(drawn(potion, UIStyle::TRACK));
     CHECK(sweep_id() == 0);
 
-    // Seconds that are not also key names ("1".."0") on the cells' key chips.
     fixture.cooldown = 20;
     fixture.controls->update(fixture.layout);
     const auto full = sweep_id();
@@ -517,7 +516,7 @@ TEST_CASE("Action buttons and the page button draw their glyphs; hidden Talk and
     CHECK(test_support::drew_glyph(Glyph::SWORD, single.layout.attack));
 }
 
-TEST_CASE("Skill arc cells draw action glyphs and key chips; empty cells are a faint fill with a small plus")
+TEST_CASE("Skill arc cells draw action glyphs without key chips; empty cells are a faint fill with a small plus")
 {
     using UIIcons::Glyph;
     const Color faint{0x1B202A5Cu};
@@ -547,13 +546,10 @@ TEST_CASE("Skill arc cells draw action glyphs and key chips; empty cells are a f
         CHECK(drawn(layout.skills[cell], faint));
         CHECK_FALSE(drawn(layout.skills[cell], UIStyle::HUD_FILL));
     }
-    // Every arc cell and the potion carry their key chip, on the cell's top-right corner.
-    CHECK(text_drawn(Keyboard::display_name(2)));
-    CHECK(text_drawn(Keyboard::display_name(3)));
-    CHECK(text_drawn(Keyboard::display_name(4)));
-    CHECK(drawn_inside({static_cast<int16_t>(layout.skills[0].get_horizontal().center()),
-        static_cast<int16_t>(layout.skills[0].r() + 3), static_cast<int16_t>(layout.skills[0].t() - 3),
-        static_cast<int16_t>(layout.skills[0].get_vertical().center())}, Color(0x1B202AE6u)));
+    // Key names mean nothing on a phone: no key chips on any cell.
+    for (uint8_t key = 2; key < 14; ++key) CHECK_FALSE(text_drawn(Keyboard::display_name(key)));
+    CHECK(std::none_of(test_support::rgba_draws.begin(), test_support::rgba_draws.end(),
+        [](const auto& draw) { return same(draw.color, Color(0x1B202AE6u)); }));
     // The joystick base is a HUD_FILL disc with a white thumb at rest.
     CHECK(drawn_inside(layout.joystick, UIStyle::HUD_FILL));
     CHECK(drawn_inside(layout.joystick, KNOB));
