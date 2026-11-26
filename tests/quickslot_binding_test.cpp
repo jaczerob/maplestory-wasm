@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "client/Audio/Audio.h"
+#include "client/Configuration.h"
 #include "client/Graphics/Geometry.h"
 #include "client/Graphics/GraphicsGL.h"
 #include "client/IO/UI.h"

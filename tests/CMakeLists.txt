@@ -324,3 +324,14 @@ if(TEST_ASSETS)
     target_sources(quickslot_ui_test PRIVATE "${CLIENT}/IO/Components/PanelShell.cpp"
         "${CLIENT}/IO/Components/UIStyle.cpp")
 endif()
+
+# Skills and Key Config panels.
+if(TEST_ASSETS)
+    client_test(skill_key_panels_test assets test_texture_capture test_asset_client test_asset_support)
+    target_sources(skill_key_panels_test PRIVATE
+        "${CLIENT}/IO/UITypes/UISkillBook.cpp" "${CLIENT}/IO/UITypes/UIKeyConfig.cpp"
+        "${CLIENT}/IO/UITypes/UIQuickSlot.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp"
+        "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/UIStyle.cpp"
+        "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/Keyboard.cpp"
+        "${CLIENT}/Data/SkillData.cpp" "${CLIENT}/Data/JobData.cpp" "${CLIENT}/Character/SkillBook.cpp")
+endif()

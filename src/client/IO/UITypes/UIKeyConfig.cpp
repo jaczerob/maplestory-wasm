@@ -7,8 +7,9 @@
 #include "UIQuickSlot.h"
 
 #include "../UI.h"
-#include "../Components/MapleButton.h"
+#include "../Components/UIStyle.h"
 
+#include "../../Constants.h"
 #include "../../Data/ItemData.h"
 #include "../../Data/SkillData.h"
 #include "../../Net/Packets/PlayerPackets.h"
@@ -96,43 +97,71 @@ namespace jrc
     }
 
     UIKeyConfig::UIKeyConfig(const Inventory& in_inventory, const Skillbook& in_skillbook)
-        : UIDragElement<PosKEYCONFIG>(Point<int16_t>(0, 0)),
+        : UIPanel("Key Config"),
           inventory(in_inventory),
           skillbook(in_skillbook),
           keyboard(&UI::get().get_keyboard()),
           dirty(false)
     {
+        buttons[CANCEL] = std::make_unique<PanelButton>(PanelButton::TAB, "Cancel");
+        buttons[DEFAULT] = std::make_unique<PanelButton>(PanelButton::TAB, "Default");
+        buttons[DELETE] = std::make_unique<PanelButton>(PanelButton::TAB, "Clear");
+        buttons[KEYSETTING] = std::make_unique<PanelButton>(PanelButton::TAB, "Quick Slot");
+        buttons[OK] = std::make_unique<PanelButton>(PanelButton::TAB, "OK");
+
+        load_key_bounds();
+        staged_mappings = keyboard->get_maplekeys();
+        update_screen(Constants::viewwidth(), Constants::viewheight());
+    }
+
+    void UIKeyConfig::load_art()
+    {
         nl::node src = nl::nx::ui["UIWindow.img"]["KeyConfig"];
-        nl::node button_src = nl::nx::ui["UIWindow2.img"]["KeyConfig"];
         icon = src["icon"];
 
         keyboard_art = {Texture(src["backgrnd"]), Texture(src["backgrnd2"]), Texture(src["backgrnd3"])};
         for (auto& layer : keyboard_art) layer.shift(layer.get_origin());
         native_size = keyboard_art[0].get_dimensions();
 
-        nl::node close = nl::nx::ui["Basic.img"]["BtClose"];
-
-        buttons[CLOSE] = std::make_unique<MapleButton>(close);
-        buttons[CANCEL] = std::make_unique<MapleButton>(button_src["BtCancel"]);
-        buttons[DEFAULT] = std::make_unique<MapleButton>(button_src["BtDefault"]);
-        buttons[DELETE] = std::make_unique<MapleButton>(button_src["BtDelete"]);
-        buttons[KEYSETTING] = std::make_unique<MapleButton>(button_src["BtQuickSlot"]);
-        buttons[OK] = std::make_unique<MapleButton>(button_src["BtOK"]);
-
-        for (const auto& [id, button] : buttons)
-            button_art[id] = button->bounds({});
-
-        load_key_bounds();
         load_action_icons();
         load_unbound_action_positions();
         reset_from_keyboard();
-        update_screen(Constants::viewwidth(), Constants::viewheight());
+        layout_content();
     }
 
-    void UIKeyConfig::draw(float alpha) const
+    void UIKeyConfig::layout_content()
     {
-        for (const auto& layer : keyboard_art) layer.draw({position, scale, scale});
-        draw_buttons(alpha);
+        const auto area = content();
+        const int16_t gap = Constants::ui_pixels(8);
+        const int16_t target = Constants::ui_pixels(44);
+        const int16_t width = std::min<int16_t>(Constants::ui_pixels(96), (area.width() - 4 * gap) / 5);
+        const auto left = static_cast<int16_t>(area.l() - position.x());
+        const auto right = static_cast<int16_t>(area.r() - position.x());
+        const auto bottom = static_cast<int16_t>(area.b() - position.y());
+        const auto top = static_cast<int16_t>(bottom - target);
+        const auto place = [&](uint16_t id, int16_t x) {
+            static_cast<PanelButton&>(*buttons.at(id)).set_area({x, static_cast<int16_t>(x + width), top, bottom});
+        };
+        // Default, Clear, and Quick Slot on the left; Cancel and OK on the right.
+        place(DEFAULT, left);
+        place(DELETE, static_cast<int16_t>(left + width + gap));
+        place(KEYSETTING, static_cast<int16_t>(left + 2 * (width + gap)));
+        place(CANCEL, static_cast<int16_t>(right - 2 * width - gap));
+        place(OK, static_cast<int16_t>(right - width));
+
+        // The keyboard art scales down to fit above the buttons and never up.
+        const int16_t view_width = area.width();
+        const int16_t view_height = std::max<int16_t>(1, area.height() - target - gap);
+        scale = native_size.x() > 0 && native_size.y() > 0 ?
+            std::min({1.0f, view_width / static_cast<float>(native_size.x()), view_height / static_cast<float>(native_size.y())}) :
+            1.0f;
+        scale = std::max(scale, 0.01f);
+        origin = {static_cast<int16_t>(area.l() + (view_width - scaled(native_size).x()) / 2), area.t()};
+    }
+
+    void UIKeyConfig::draw_content(float) const
+    {
+        for (const auto& layer : keyboard_art) layer.draw({origin, scale, scale});
 
         for (const auto& kv : staged_mappings)
         {
@@ -145,7 +174,7 @@ namespace jrc
             Icon* mapped = icon_for_mapping(kv.second);
             if (mapped)
             {
-                mapped->draw_scaled(position + scaled(key_icon_position(key_slot)), scale);
+                mapped->draw_scaled(origin + scaled(key_icon_position(key_slot)), scale);
             }
         }
 
@@ -159,36 +188,9 @@ namespace jrc
             auto pit = unbound_action_pos.find(kv.first);
             if (pit != unbound_action_pos.end())
             {
-                kv.second->draw_scaled(position + scaled(pit->second), scale);
+                kv.second->draw_scaled(origin + scaled(pit->second), scale);
             }
         }
-    }
-
-    void UIKeyConfig::update_screen(int16_t, int16_t)
-    {
-        const auto& usable = Constants::usable_ui();
-        scale = std::min({1.0f, usable.width() / static_cast<float>(std::max<int16_t>(1, native_size.x())),
-            usable.height() / static_cast<float>(std::max<int16_t>(1, native_size.y()))});
-        dimension = scaled(native_size);
-        dragarea = {dimension.x(), std::min<int16_t>(20, scaled({0, 24}).y())};
-        for (const auto& [id, button] : buttons)
-        {
-            const auto& art = button_art[id];
-            auto anchor = art.getlt();
-            if (id == CLOSE) anchor += Point<int16_t>(native_size.x() - 12, 9);
-            auto size = scaled({art.width(), art.height()});
-            if (Constants::touch_first() && id != CLOSE)
-            {
-                if (id == OK) anchor.shift_x(-24);
-                if (id == CANCEL) anchor.shift_x(-6);
-                if (id == OK || id == CANCEL) size.set_x(scaled({56, 0}).x());
-                size.set_y(scaled({0, 24}).y());
-            }
-            auto* maple = static_cast<MapleButton*>(button.get());
-            maple->set_position(scaled(anchor) - art.getlt());
-            maple->set_size(size);
-        }
-        keep_on_screen();
     }
 
     UIElement::CursorResult UIKeyConfig::send_window_cursor(bool clicked, Point<int16_t> cursorpos)
@@ -202,7 +204,7 @@ namespace jrc
             {
                 if (clicked)
                 {
-                    it->second->start_drag(cursorpos - position - scaled(pit->second));
+                    it->second->start_drag(cursorpos - origin - scaled(pit->second));
                     UI::get().drag_icon(it->second.get());
                     return { Cursor::GRABBING, true };
                 }
@@ -220,7 +222,7 @@ namespace jrc
             {
                 if (clicked)
                 {
-                    mapped->start_drag(cursorpos - position - scaled(key_icon_position(key_slot)));
+                    mapped->start_drag(cursorpos - origin - scaled(key_icon_position(key_slot)));
                     UI::get().drag_icon(mapped);
                     return { Cursor::GRABBING, true };
                 }
@@ -229,7 +231,7 @@ namespace jrc
             }
         }
 
-        return UIWindow::send_window_cursor(clicked, cursorpos);
+        return UIPanel::send_window_cursor(clicked, cursorpos);
     }
 
     void UIKeyConfig::send_icon(const Icon& dropped, Point<int16_t> cursorpos)
@@ -247,52 +249,34 @@ namespace jrc
         }
     }
 
-    void UIKeyConfig::send_key(int32_t, bool pressed, bool escape)
-    {
-        if (pressed && escape)
-        {
-            safe_close();
-        }
-    }
-
     Button::State UIKeyConfig::button_pressed(uint16_t buttonid)
     {
         switch (buttonid)
         {
-        case CLOSE:
         case CANCEL:
-            safe_close();
+            close();
             break;
         case DEFAULT:
-        {
-            auto on_decide = [&](bool yes)
+            UI::get().emplace<UIYesNo>("Revert to default key bindings?", [this](bool yes)
             {
                 if (yes)
                 {
                     reset_to_defaults();
                 }
-            };
-            UI::get().emplace<UIYesNo>("Revert to default key bindings?", on_decide);
+            });
             break;
-        }
         case DELETE:
-        {
-            auto on_decide = [&](bool yes)
+            UI::get().emplace<UIYesNo>("Clear all key bindings?", [this](bool yes)
             {
                 if (yes)
                 {
-                    staged_mappings.clear();
-                    dirty = true;
-                    rebuild_dynamic_icons();
-                    rebuild_bound_actions();
+                    clear_bindings();
                 }
-            };
-            UI::get().emplace<UIYesNo>("Clear all key bindings?", on_decide);
+            });
             break;
-        }
         case OK:
             apply_staged_mappings();
-            toggle_active();
+            deactivate();
             break;
         case KEYSETTING:
             UI::get().emplace<UIQuickSlot>(*keyboard);
@@ -700,34 +684,37 @@ namespace jrc
         rebuild_bound_actions();
     }
 
-    void UIKeyConfig::safe_close()
+    void UIKeyConfig::close()
     {
         if (!dirty)
         {
-            toggle_active();
+            UIPanel::close();
             return;
         }
 
-        auto on_decide = [&](bool yes)
-        {
-            if (yes)
-            {
-                apply_staged_mappings();
-                toggle_active();
-            }
-            else
-            {
-                close_discard();
-            }
-        };
-
-        UI::get().emplace<UIYesNo>("Save key binding changes?", on_decide);
+        UI::get().emplace<UIYesNo>("Save key binding changes?", [this](bool yes) { finish_close(yes); });
     }
 
-    void UIKeyConfig::close_discard()
+    void UIKeyConfig::finish_close(bool save)
     {
-        reset_from_keyboard();
-        toggle_active();
+        if (save)
+        {
+            apply_staged_mappings();
+        }
+        else
+        {
+            reset_from_keyboard();
+        }
+
+        UIPanel::close();
+    }
+
+    void UIKeyConfig::clear_bindings()
+    {
+        staged_mappings.clear();
+        dirty = true;
+        rebuild_dynamic_icons();
+        rebuild_bound_actions();
     }
 
     Icon* UIKeyConfig::icon_for_mapping(const Keyboard::Mapping& mapping) const
@@ -780,9 +767,36 @@ namespace jrc
         return Point<int16_t>(std::lround(point.x() * scale), std::lround(point.y() * scale));
     }
 
+    Rectangle<int16_t> UIKeyConfig::art_rect() const
+    {
+        return {origin, origin + scaled(native_size)};
+    }
+
+    Rectangle<int16_t> UIKeyConfig::key_rect(KeyConfig::Key key) const
+    {
+        const auto found = key_bounds.find(key);
+        if (found == key_bounds.end())
+        {
+            return {};
+        }
+
+        return {origin + scaled(found->second.getlt()), origin + scaled(found->second.getrb())};
+    }
+
+    Rectangle<int16_t> UIKeyConfig::palette_rect(int32_t action) const
+    {
+        const auto found = unbound_action_pos.find(action);
+        if (found == unbound_action_pos.end() || bound_actions.count(action) > 0)
+        {
+            return {};
+        }
+
+        return {origin + scaled(found->second), origin + scaled(found->second + Point<int16_t>(32, 32))};
+    }
+
     Point<int16_t> UIKeyConfig::authored_position(Point<int16_t> cursorpos) const
     {
-        const auto local = cursorpos - position;
+        const auto local = cursorpos - origin;
         const auto restore = [this](int16_t coordinate) {
             return static_cast<int16_t>(std::clamp(std::lround(coordinate / scale), -32768l, 32767l));
         };

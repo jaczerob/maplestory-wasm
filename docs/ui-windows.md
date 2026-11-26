@@ -78,7 +78,8 @@ while docked HUD elements do not.
 
 `./scripts/run_tests.sh -- -R panel_shell` covers the shell's sizing, close,
 tab, and one-panel rules without assets. The Menu, Game Options, and Quick
-Slot cases are in the asset suites `hud_menu` and `quickslot_ui`.
+Slot cases are in the asset suites `hud_menu` and `quickslot_ui`; Skills and
+Key Config are in `skill_key_panels`.
 
 The case also runs in the default suite and native-test CI. When the local
 toolchain is unavailable, use:

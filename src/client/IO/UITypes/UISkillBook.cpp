@@ -17,25 +17,57 @@
 //////////////////////////////////////////////////////////////////////////////
 #include "UISkillBook.h"
 
-#include "../Components/MapleButton.h"
-#include "../Components/TwoSpriteButton.h"
 #include "UIKeyConfig.h"
 
+#include "../UI.h"
+#include "../Components/UIStyle.h"
+
 #include "../../Character/SkillId.h"
+#include "../../Constants.h"
 #include "../../Data/JobData.h"
 #include "../../Data/SkillData.h"
-#include "../../Gameplay/Stage.h"
 #include "../../Net/Packets/PlayerPackets.h"
-#include "../../IO/UI.h"
-#include "../../Util/Misc.h"
 
-#include "nlnx/nx.hpp"
-
+#include <algorithm>
+#include <cmath>
+#include <optional>
 
 namespace jrc
 {
     namespace
     {
+        // CSS pixel metrics; Constants::ui_pixels scales them with the UI.
+        constexpr double ROW_PITCH = 52;
+        constexpr double ROW_BOX = 48;
+        constexpr double TARGET = 44;
+        constexpr double GAP = 8;
+        constexpr double INSET = 6;
+        constexpr double ICON = 32;
+        constexpr double ASSIGN_WIDTH = 88;
+        constexpr double SCROLL_WIDTH = 44;
+        constexpr double THUMB_WIDTH = 8;
+        constexpr double THUMB_MIN = 24;
+
+        int16_t px(double css) { return Constants::ui_pixels(css); }
+
+        // Shows full, or as much of it as fits limit followed by "...".
+        void fit(Text& text, const std::string& full, int16_t limit)
+        {
+            std::string shown = full;
+            text.change_text(shown);
+            while (text.width() > limit && shown.size() > 1)
+            {
+                shown.pop_back();
+                text.change_text(shown + "...");
+            }
+        }
+
+        Point<int16_t> icon_topleft(const Rectangle<int16_t>& cell)
+        {
+            return {static_cast<int16_t>(cell.l() + (cell.width() - px(ICON)) / 2),
+                static_cast<int16_t>(cell.t() + (cell.height() - px(ICON)) / 2)};
+        }
+
         class SkillDragType : public Icon::Type
         {
         public:
@@ -67,377 +99,292 @@ namespace jrc
         };
     }
 
-    constexpr Point<int16_t> UISkillbook::SKILL_OFFSET;
-    constexpr Point<int16_t> UISkillbook::ICON_OFFSET;
-    constexpr Point<int16_t> UISkillbook::LINE_OFFSET;
-    constexpr Point<int16_t> SKILL_ICON_HIT_ADJUST = { 0, -32 };
-
-    SkillIcon::SkillIcon(int32_t i, int32_t lv) : id(i)
+    UISkillbook::Row::Row(int32_t skill_id) : id(skill_id),
+        name(Text::A12M, Text::LEFT, Text::WHITE), level(Text::A11M, Text::RIGHT, Text::YELLOW),
+        desc(Text::A11M, Text::LEFT, Text::LIGHTGREY)
     {
         const SkillData& data = SkillData::get(id);
-
-        normal    = data.get_icon(SkillData::NORMAL);
-        mouseover = data.get_icon(SkillData::MOUSEOVER);
-        disabled  = data.get_icon(SkillData::DISABLED);
-        drag_icon = std::make_unique<Icon>(
-            std::make_unique<SkillDragType>(id),
-            normal,
-            -1
-        );
-
-        std::string namestr  = data.get_name();
-        std::string levelstr = std::to_string(lv);
-
-        name  = { Text::A11L, Text::LEFT, Text::DARKGREY, namestr  };
-        level = { Text::A11L, Text::LEFT, Text::DARKGREY, levelstr };
-        state = NORMAL;
-
-        constexpr uint16_t MAX_NAME_WIDTH = 96;
-        size_t overhang = 3;
-        while (name.width() > MAX_NAME_WIDTH)
-        {
-            namestr.replace(namestr.end() - overhang, namestr.end(), "...");
-            overhang++;
-
-            name.change_text(namestr);
-        }
+        passive = data.is_passive();
+        data_masterlevel = data.get_masterlevel();
+        full_name = data.get_name();
+        full_desc = data.get_desc().substr(0, data.get_desc().find_first_of("\r\n"));
+        normal = data.get_icon(SkillData::NORMAL);
+        disabled = data.get_icon(SkillData::DISABLED);
+        drag_icon = std::make_unique<Icon>(std::make_unique<SkillDragType>(id), normal, -1);
     }
 
-    void SkillIcon::draw(const DrawArgument& args) const
-    {
-        switch (state)
-        {
-            case NORMAL:
-                normal.draw(args);
-                break;
-            case DISABLED:
-                disabled.draw(args);
-                break;
-            case MOUSEOVER:
-                mouseover.draw(args);
-                break;
-        }
-
-        name.draw(args  + Point<int16_t>(38, -34));
-        level.draw(args + Point<int16_t>(38, -16));
-    }
-
-    Cursor::State SkillIcon::send_cursor(Point<int16_t> cursorpos, bool clicked)
-    {
-        constexpr Rectangle<int16_t> bounds(0, 32, 0, 32);
-        bool inrange = bounds.contains(cursorpos);
-        switch (state)
-        {
-        case NORMAL:
-        case DISABLED:
-            if (inrange)
-            {
-                if (clicked)
-                {
-                    state = MOUSEOVER;
-                    return Cursor::GRABBING;
-                }
-                else
-                {
-                    state = MOUSEOVER;
-                    return Cursor::CANGRAB;
-                }
-            }
-            else
-            {
-                return Cursor::IDLE;
-            }
-        case MOUSEOVER:
-            if (inrange)
-            {
-                if (clicked)
-                {
-                    state = MOUSEOVER;
-                    return Cursor::GRABBING;
-                }
-                else
-                {
-                    state = MOUSEOVER;
-                    return Cursor::CANGRAB;
-                }
-            }
-            else
-            {
-                state = NORMAL;
-                return Cursor::IDLE;
-            }
-        default:
-            return Cursor::IDLE;
-        }
-    }
-
-    int32_t SkillIcon::get_id() const
-    {
-        return id;
-    }
-
-    Icon* SkillIcon::get_drag_icon() const
-    {
-        return drag_icon.get();
-    }
-
-    UISkillbook::UISkillbook(const CharStats& in_stats,
-                             const Skillbook& in_skillbook)
-        : UIDragElement({ 174, 20 }),
+    UISkillbook::UISkillbook(const CharStats& in_stats, const Skillbook& in_skillbook)
+        : UIPanel("Skills", {"Beginner", "1st", "2nd", "3rd", "4th"}),
           stats(in_stats),
           skillbook(in_skillbook),
-          sp(0),
-          beginner_sp(0),
-          tab(0),
-          skillcount(0),
-          offset(0),
-          grabbing(false)
+          sp_label(Text::A12M, Text::RIGHT, Text::YELLOW),
+          message(Text::A11M, Text::RIGHT, Text::LIGHTGREY)
     {
-        nl::node main = nl::nx::ui["UIWindow2.img"]["Skill"]["main"];
-
-        sprites.emplace_back(main["backgrnd"]);
-        sprites.emplace_back(main["backgrnd2"]);
-        sprites.emplace_back(main["backgrnd3"]);
-
-        skilld = main["skill0"];
-        skille = main["skill1"];
-        line   = main["line"];
-
-        nl::node tabe = main["Tab"]["enabled"];
-        nl::node tabd = main["Tab"]["disabled"];
-
-        for (uint16_t i = BT_TAB0; i <= BT_TAB4; ++i)
+        for (uint16_t slot = 0; slot < MAX_ROWS; ++slot)
         {
-            uint16_t tabid = i - BT_TAB0;
-            buttons[i] = std::make_unique<TwoSpriteButton>(tabd[tabid], tabe[tabid]);
+            buttons[SPUP0 + slot] = std::make_unique<PanelButton>(PanelButton::TAB, "+");
+            buttons[SPUP0 + slot]->set_active(false);
         }
-        for (uint16_t i = BT_SPUP0; i <= BT_SPUP3; ++i)
-        {
-            uint16_t spupid = i - BT_SPUP0;
-            Point<int16_t> spup_position = SKILL_OFFSET + Point<int16_t>(124, 20 + spupid * ROW_HEIGHT);
-            buttons[i] = std::make_unique<MapleButton>(main["BtSpUp"], spup_position);
-        }
-
-        buttons[BT_CLOSE] = std::make_unique<MapleButton>(nl::nx::ui["Basic.img"]["BtClose"],
-            Point<int16_t>(153, 5), Point<int16_t>(16, 16));
-        buttons[BT_CLOSE]->set_active(Constants::touch_first());
-
-        booktext = { Text::A12M, Text::CENTER, Text::WHITE,     "", 100 };
-        splabel  = { Text::A11M, Text::RIGHT,  Text::LIGHTGREY          };
-
-        slider = {
-            11, { 92, 236 }, 154, ROWS, 1,
-            [&](bool upwards) {
-                int16_t shift = upwards ? -1 : 1;
-                bool above = offset + shift >= 0;
-                bool below = offset + 4 + shift <= skillcount;
-                if (above && below)
-                {
-                    change_offset(offset + shift);
-                }
-            }
-        };
+        buttons[ASSIGN] = std::make_unique<PanelButton>(PanelButton::TAB, "Assign");
+        buttons[ASSIGN]->set_active(false);
 
         change_job(stats.get_stat(Maplestat::JOB));
         change_sp(stats.get_stat(Maplestat::SP));
-
-        dimension = { 174, 299 };
+        update_screen(Constants::viewwidth(), Constants::viewheight());
     }
 
-    void UISkillbook::update_screen(int16_t width, int16_t height)
+    void UISkillbook::update()
     {
-        buttons[BT_CLOSE]->set_active(Constants::touch_first());
-        UIWindow::update_screen(width, height);
+        UIPanel::update();
+        if (stale)
+            refresh();
     }
 
-    void UISkillbook::draw(float alpha) const
+    void UISkillbook::close()
     {
-        draw_sprites(alpha);
+        clear_tooltip();
+        scrolling = false;
+        UIPanel::close();
+    }
 
-        bookicon.draw(position + Point<int16_t>(12, 85));
-        booktext.draw(position + Point<int16_t>(100, 49));
-        splabel.draw(position + Point<int16_t>(162, 254));
-
-        auto begin = icons.begin();
-        if (icons.size() > offset)
+    void UISkillbook::refresh()
+    {
+        stale = false;
+        rows.clear();
+        const auto joblevel = static_cast<Job::Level>(selected_tab());
+        for (int32_t skill_id : JobData::get(job.get_subjob(joblevel)).get_skills())
         {
-            begin = begin + offset;
+            const int32_t masterlevel = skillbook.get_masterlevel(skill_id);
+            if (masterlevel == 0 && SkillData::get(skill_id).is_invisible())
+                continue;
+
+            auto& row = rows.emplace_back(skill_id);
+            const int32_t max = masterlevel > 0 ? masterlevel : row.data_masterlevel;
+            const std::string level = std::to_string(skillbook.get_level(skill_id));
+            row.level.change_text(max > 0 ? level + "/" + std::to_string(max) : level);
         }
+        offset = std::min(offset, max_offset());
+        update_sp_label();
+        layout_list();
+        sync_buttons();
+    }
 
-        auto end = icons.end();
-        if (icons.size() > ROWS + offset)
+    void UISkillbook::layout_content()
+    {
+        layout_list();
+        sync_buttons();
+    }
+
+    void UISkillbook::layout_list()
+    {
+        const auto area = content();
+        const int16_t pitch = px(ROW_PITCH);
+        const size_t fitting = area.height() >= px(ROW_BOX) ? (area.height() - px(ROW_BOX)) / pitch + 1 : 0;
+        const auto visible = static_cast<int16_t>(std::min<size_t>(MAX_ROWS, fitting));
+        const bool needs_track = rows.size() > static_cast<size_t>(visible);
+        const auto right = static_cast<int16_t>(area.r() - (needs_track ? px(SCROLL_WIDTH) + px(GAP) : 0));
+        const auto bottom = static_cast<int16_t>(area.t() + visible * pitch);
+        list = {area.l(), right, area.t(), bottom};
+        track = needs_track ? Rectangle<int16_t>(static_cast<int16_t>(right + px(GAP)), area.r(), area.t(), bottom)
+                            : Rectangle<int16_t>();
+
+        // Name and description share the column between the icon and the buttons.
+        text_left = static_cast<int16_t>(list.l() + px(INSET) + px(ICON) + px(GAP));
+        const int16_t reserved = px(INSET) + px(TARGET) + px(GAP) + px(ASSIGN_WIDTH) + px(GAP);
+        text_width = static_cast<int16_t>(std::max(0, list.r() - reserved - text_left));
+        for (auto& row : rows)
         {
-            end = begin + ROWS;
+            fit(row.name, row.full_name, static_cast<int16_t>(text_width - row.level.width() - px(GAP)));
+            fit(row.desc, row.full_desc, text_width);
         }
+    }
 
-        Point<int16_t> skill_position = position + SKILL_OFFSET;
-        for (auto iter = begin; iter != end; ++iter)
+    void UISkillbook::sync_buttons()
+    {
+        const auto relative = [this](Rectangle<int16_t> screen) {
+            return Rectangle<int16_t>(screen.getlt() - position, screen.getrb() - position);
+        };
+        const int16_t target = px(TARGET);
+        const int16_t margin = px(INSET) / 2;
+        Rectangle<int16_t> assign_area;
+        bool assign_visible = false;
+        for (size_t slot = 0; slot < MAX_ROWS; ++slot)
         {
-            skille.draw(skill_position);
-            iter->draw(skill_position + ICON_OFFSET);
-            if (iter != end - 1)
+            auto& button = static_cast<PanelButton&>(*buttons.at(SPUP0 + slot));
+            const size_t index = offset + slot;
+            const bool shown = slot < visible_count() && index < rows.size();
+            button.set_active(shown);
+            if (!shown)
+                continue;
+
+            const auto box = row_rect(slot);
+            const auto left = static_cast<int16_t>(box.r() - margin - target);
+            const auto top = static_cast<int16_t>(box.t() + (box.height() - target) / 2);
+            button.set_area(relative({left, static_cast<int16_t>(left + target), top, static_cast<int16_t>(top + target)}));
+            button.set_state(can_raise(rows[index]) ? Button::NORMAL : Button::DISABLED);
+
+            if (rows[index].id == selected_id && usable(rows[index]))
             {
-                line.draw(skill_position + LINE_OFFSET);
+                const auto assign_left = static_cast<int16_t>(left - px(GAP) - px(ASSIGN_WIDTH));
+                assign_area = relative({assign_left, static_cast<int16_t>(assign_left + px(ASSIGN_WIDTH)), top,
+                    static_cast<int16_t>(top + target)});
+                assign_visible = true;
             }
-
-            skill_position.shift_y(ROW_HEIGHT);
         }
-
-        draw_buttons(alpha);
-
-        slider.draw(position);
+        auto& assign = static_cast<PanelButton&>(*buttons.at(ASSIGN));
+        assign.set_active(assign_visible);
+        assign.set_area(assign_area);
     }
 
-    Button::State UISkillbook::button_pressed(uint16_t id)
+    void UISkillbook::tab_changed(size_t tab)
     {
-        switch (id)
+        if (tab > job.get_level())
         {
-        case BT_CLOSE:
+            select_tab(shown_tab);
+            return;
+        }
+        shown_tab = tab;
+        offset = 0;
+        scrolling = false;
+        stale = true;
+        message.change_text("");
+        clear_tooltip();
+        update_sp_label();
+    }
+
+    void UISkillbook::draw_content(float) const
+    {
+        for (size_t slot = 0; slot < visible_count() && offset + slot < rows.size(); ++slot)
+        {
+            const Row& row = rows[offset + slot];
+            const auto box = row_rect(slot);
+            UIStyle::draw_panel(box, UIStyle::CELL_RADIUS, UIStyle::CELL,
+                row.id == selected_id ? UIStyle::ACCENT : UIStyle::PANEL_BORDER);
+
+            const Texture& art = row.normal;
+            const float scale = static_cast<float>(px(ICON)) / std::max<int16_t>(1, art.get_dimensions().x());
+            const auto origin = art.get_origin();
+            const Point<int16_t> anchor = icon_topleft(icon_rect(slot)) +
+                Point<int16_t>(static_cast<int16_t>(std::lround(origin.x() * scale)),
+                    static_cast<int16_t>(std::lround(origin.y() * scale)));
+            if (skillbook.get_level(row.id) > 0)
+                row.drag_icon->draw_scaled(anchor, scale);
+            else
+                row.disabled.draw({anchor, scale, scale});
+
+            const auto top = static_cast<int16_t>(box.t() + px(INSET));
+            row.name.draw({text_left, top});
+            row.level.draw({static_cast<int16_t>(text_left + text_width), top});
+            row.desc.draw({text_left, static_cast<int16_t>(top + row.name.height() + px(2))});
+        }
+
+        if (scrollable())
+        {
+            const auto groove_left = static_cast<int16_t>(track.get_horizontal().center() - px(THUMB_WIDTH) / 2);
+            const Rectangle<int16_t> groove(groove_left, static_cast<int16_t>(groove_left + px(THUMB_WIDTH)),
+                track.t(), track.b());
+            UIStyle::draw_panel(groove, px(THUMB_WIDTH) / 2, UIStyle::CELL, UIStyle::PANEL_BORDER);
+            UIStyle::draw_panel(thumb_rect(), px(THUMB_WIDTH) / 2, UIStyle::ACCENT, UIStyle::ACCENT);
+        }
+
+        // Remaining SP and the last Assign result sit in the header, left of the close button.
+        const auto right = static_cast<int16_t>(position.x() + dimension.x() - px(INSET) / 2 - px(TARGET) - px(GAP));
+        const auto header = static_cast<int16_t>(px(TARGET) + px(GAP));
+        sp_label.draw({right, static_cast<int16_t>(position.y() + (header - sp_label.height()) / 2)});
+        message.draw({static_cast<int16_t>(right - sp_label.width() - px(GAP)),
+            static_cast<int16_t>(position.y() + (header - message.height()) / 2)});
+    }
+
+    UIElement::CursorResult UISkillbook::send_window_cursor(bool down, Point<int16_t> cursorpos)
+    {
+        if (scrolling)
+        {
+            scroll_to_cursor(cursorpos.y());
+            scrolling = down;
+            return { down ? Cursor::CLICKING : Cursor::IDLE, true };
+        }
+
+        if (CursorResult result = UIPanel::send_window_cursor(down, cursorpos))
+        {
             clear_tooltip();
-            deactivate();
-            return Button::NORMAL;
-        case BT_TAB0:
-        case BT_TAB1:
-        case BT_TAB2:
-        case BT_TAB3:
-        case BT_TAB4:
-            change_tab(id - BT_TAB0);
-            return Button::PRESSED;
-        case BT_SPUP0:
-        case BT_SPUP1:
-        case BT_SPUP2:
-        case BT_SPUP3:
-            send_spup(id - BT_SPUP0 + offset);
-            return Button::PRESSED;
-        default:
-            return Button::PRESSED;
-        }
-    }
-
-    void UISkillbook::doubleclick(Point<int16_t> cursorpos)
-    {
-        const SkillIcon* icon = icon_by_position(cursorpos - position);
-        if (icon)
-        {
-            int32_t skill_id    = icon->get_id();
-            int32_t skill_level = skillbook.get_level(skill_id);
-            if (skill_level > 0)
-            {
-                Stage::get().send_key(KeyType::SKILL, skill_id, true);
-            }
-        }
-    }
-
-    bool UISkillbook::remove_window_cursor(bool clicked, Point<int16_t> cursorpos)
-    {
-        if (UIWindow::remove_window_cursor(clicked, cursorpos))
-        {
-            return true;
+            return result;
         }
 
-        return slider.remove_cursor(clicked);
-    }
-
-    UIElement::CursorResult UISkillbook::send_window_cursor(bool clicked, Point<int16_t> cursorpos)
-    {
-        Point<int16_t> cursor_relative = cursorpos - position;
-        if (slider.isenabled())
+        if (scrollable() && track.contains(cursorpos))
         {
-            if (Cursor::State new_state = slider.send_cursor(cursor_relative, clicked))
-            {
-                clear_tooltip();
-                return { new_state, true };
-            }
-        }
-
-        auto begin = icons.begin();
-        if (icons.size() > offset)
-        {
-            begin = begin + offset;
-        }
-
-        auto end = icons.end();
-        if (icons.size() > ROWS + offset)
-        {
-            end = begin + ROWS;
-        }
-
-        Point<int16_t> skill_position = position + SKILL_OFFSET;
-        if (!grabbing)
-        {
-            for (auto iter = begin; iter != end; ++iter)
-            {
-                Point<int16_t> icon_position = skill_position + ICON_OFFSET;
-                Point<int16_t> icon_hit_position = icon_position + SKILL_ICON_HIT_ADJUST;
-                if (Cursor::State state = iter->send_cursor(cursorpos - icon_hit_position, clicked))
-                {
-                    switch (state)
-                    {
-                    case Cursor::GRABBING:
-                    {
-                        int32_t skill_id = iter->get_id();
-                        int32_t skill_level = skillbook.get_level(skill_id);
-                        const bool usable = skill_level > 0 && !SkillData::get(skill_id).is_passive();
-                        if (Constants::touch_first() && !usable)
-                        {
-                            show_skill(skill_id);
-                            return { Cursor::IDLE, true };
-                        }
-                        clear_tooltip();
-                        grabbing = true;
-                        if (usable)
-                        {
-                            if (Icon* icon = iter->get_drag_icon())
-                            {
-                                icon->start_drag(cursorpos - icon_hit_position);
-                                UI::get().drag_icon(icon);
-                            }
-
-                            return { Cursor::GRABBING, true };
-                        }
-
-                        return { Cursor::IDLE, true };
-                    }
-                    case Cursor::CANGRAB:
-                    {
-                        const auto skill_id = iter->get_id();
-                        show_skill(skill_id);
-                        if (Constants::touch_first() && skillbook.get_level(skill_id) > 0 &&
-                            !SkillData::get(skill_id).is_passive())
-                            return { Cursor::CANGRAB, true };
-                        return { Cursor::IDLE, true };
-                    }
-                    default:
-                        break;
-                    }
-                }
-
-                skill_position.shift_y(ROW_HEIGHT);
-            }
-
             clear_tooltip();
-        }
-        else
-        {
-            grabbing = false;
+            if (down)
+            {
+                scrolling = true;
+                scroll_to_cursor(cursorpos.y());
+            }
+            return { down ? Cursor::CLICKING : Cursor::CANGRAB, true };
         }
 
-        return UIWindow::send_window_cursor(clicked, cursorpos);
+        const int slot = row_at(cursorpos);
+        if (slot < 0)
+        {
+            clear_tooltip();
+            return {};
+        }
+
+        const Row& row = rows[offset + slot];
+        show_skill(row.id);
+        const bool grabbable = usable(row) && icon_rect(slot).contains(cursorpos);
+        if (!down)
+            return { grabbable ? Cursor::CANGRAB : Cursor::IDLE, true };
+
+        select(row);
+        if (!grabbable)
+            return { Cursor::CLICKING, true };
+
+        // A held press must start the drag once.
+        const uint64_t press = UI::get().get_cursor_press_id();
+        if (press != drag_press)
+        {
+            drag_press = press;
+            const float scale = static_cast<float>(px(ICON)) / std::max<int16_t>(1, row.normal.get_dimensions().x());
+            const auto grab = cursorpos - icon_topleft(icon_rect(slot));
+            row.drag_icon->start_drag({static_cast<int16_t>(std::lround(grab.x() / scale)),
+                static_cast<int16_t>(std::lround(grab.y() / scale))});
+            UI::get().drag_icon(row.drag_icon.get());
+        }
+        return { Cursor::GRABBING, true };
+    }
+
+    bool UISkillbook::remove_window_cursor(bool down, Point<int16_t> cursorpos)
+    {
+        if (scrolling)
+        {
+            send_window_cursor(down, cursorpos);
+            return down;
+        }
+        clear_tooltip();
+        return UIPanel::remove_window_cursor(down, cursorpos);
     }
 
     void UISkillbook::send_scroll(double yoffset)
     {
-        slider.send_scroll(yoffset);
-        clear_tooltip();
+        if (yoffset > 0 && offset > 0)
+            scroll_to(offset - 1);
+        else if (yoffset < 0)
+            scroll_to(offset + 1);
     }
 
-    void UISkillbook::send_key(int32_t, bool pressed, bool escape)
+    void UISkillbook::doubleclick(Point<int16_t> cursorpos)
     {
-        if (pressed && escape)
-        {
-            clear_tooltip();
-            deactivate();
-        }
+        const int slot = row_at(cursorpos);
+        if (slot >= 0 && skillbook.get_level(rows[offset + slot].id) > 0)
+            UI::get().send_action(KeyType::SKILL, rows[offset + slot].id, true);
+    }
+
+    Button::State UISkillbook::button_pressed(uint16_t id)
+    {
+        if (id == ASSIGN)
+            assign_selected();
+        else if (id >= SPUP0 && id < SPUP0 + MAX_ROWS)
+            send_spup(offset + id - SPUP0);
+        return Button::NORMAL;
     }
 
     void UISkillbook::update_stat(Maplestat::Id stat, int16_t value)
@@ -452,148 +399,120 @@ namespace jrc
             break;
         case Maplestat::LEVEL:
             update_sp_label();
-            change_offset(offset);
+            sync_buttons();
             break;
         default:
             return;
         }
     }
 
-    void UISkillbook::update_skills(int32_t skill_id)
+    void UISkillbook::update_skills(int32_t)
     {
-        if (skill_id / 10000 == job.get_id())
-        {
-            change_tab(tab, true);
-        }
+        stale = true;
     }
 
     void UISkillbook::change_job(uint16_t id)
     {
         job.change_job(id);
-
-        Job::Level level = job.get_level();
-        for (uint16_t i = 0; i <= Job::FOURTH; ++i)
-        {
-            buttons[BT_TAB0 + i]->set_active(i <= level);
-        }
-
-        change_tab(level - Job::BEGINNER);
+        stale = true;
+        select_tab(job.get_level());
     }
 
-    void UISkillbook::change_sp(int16_t s)
+    void UISkillbook::change_sp(int16_t value)
     {
-        sp = s;
+        sp = value;
         update_sp_label();
-
-        change_offset(offset);
+        sync_buttons();
     }
 
     int16_t UISkillbook::get_beginner_sp() const
     {
-        int16_t level = stats.get_stat(Maplestat::LEVEL);
-        int16_t remaining = level - 1;
-        if (remaining < 0)
-        {
-            remaining = 0;
-        }
-        if (remaining > 6)
-        {
-            remaining = 6;
-        }
-
-        remaining -= skillbook.get_level(SkillId::THREE_SNAILS);
-        remaining -= skillbook.get_level(SkillId::HEAL);
-        remaining -= skillbook.get_level(SkillId::FEATHER);
-
-        return remaining > 0 ? remaining : 0;
+        const int16_t level = stats.get_stat(Maplestat::LEVEL);
+        const int16_t earned = std::clamp<int16_t>(level - 1, 0, 6);
+        const int16_t spent = skillbook.get_level(SkillId::THREE_SNAILS) + skillbook.get_level(SkillId::HEAL) +
+            skillbook.get_level(SkillId::FEATHER);
+        return std::max<int16_t>(0, earned - spent);
     }
 
     int16_t UISkillbook::get_available_sp() const
     {
-        Job::Level joblevel = joblevel_by_tab(tab);
-        return joblevel == Job::BEGINNER ? beginner_sp : sp;
+        return selected_tab() == Job::BEGINNER ? beginner_sp : sp;
     }
 
     void UISkillbook::update_sp_label()
     {
         beginner_sp = get_beginner_sp();
-        splabel.change_text(std::to_string(get_available_sp()));
+        sp_label.change_text("SP: " + std::to_string(get_available_sp()));
     }
 
-    void UISkillbook::change_tab(uint16_t new_tab, bool preserve_offset)
+    bool UISkillbook::usable(const Row& row) const
     {
-        uint16_t preserved_offset = preserve_offset ? offset : 0;
+        return skillbook.get_level(row.id) > 0 && !row.passive;
+    }
 
-        buttons[BT_TAB0 + tab    ]->set_state(Button::NORMAL);
-        buttons[BT_TAB0 + new_tab]->set_state(Button::PRESSED);
-        tab = new_tab;
+    bool UISkillbook::can_raise(const Row& row) const
+    {
+        if (get_available_sp() <= 0 || row.id == SkillId::ANGEL_BLESSING)
+            return false;
 
-        icons.clear();
-        skillcount = 0;
+        const int32_t masterlevel = skillbook.get_masterlevel(row.id);
+        return skillbook.get_level(row.id) < (masterlevel > 0 ? masterlevel : row.data_masterlevel);
+    }
 
-        Job::Level joblevel = joblevel_by_tab(tab);
-        uint16_t subid = job.get_subjob(joblevel);
+    void UISkillbook::send_spup(size_t index)
+    {
+        if (index >= rows.size() || !can_raise(rows[index]))
+            return;
 
-        const JobData& data = JobData::get(subid);
+        SpendSpPacket(rows[index].id).dispatch();
+        UI::get().disable();
+    }
 
-        bookicon = data.get_icon();
-        booktext.change_text(data.get_name());
+    void UISkillbook::assign_selected()
+    {
+        const Row* row = selected_row();
+        if (!row || !usable(*row))
+            return;
 
-        for (int32_t skill_id : data.get_skills())
+        Keyboard& keyboard = UI::get().get_keyboard();
+        const Keyboard::Mapping mapping{ KeyType::SKILL, row->id };
+        std::optional<uint8_t> free_key;
+        for (uint8_t key : keyboard.get_quickslots())
         {
-            int32_t level = skillbook.get_level(skill_id);
-            int32_t masterlevel = skillbook.get_masterlevel(skill_id);
-
-            bool invisible = SkillData::get(skill_id).is_invisible();
-            if (invisible && masterlevel == 0)
+            const Keyboard::Mapping current = keyboard.get_maple_mapping(key);
+            if (current == mapping)
             {
-                continue;
+                message.change_text("Already on " + Keyboard::display_name(key));
+                return;
             }
-
-            icons.emplace_back(skill_id, level);
-            skillcount++;
+            if (!free_key && current.type == KeyType::NONE)
+                free_key = key;
         }
 
-        uint16_t max_offset = skillcount > ROWS ? skillcount - ROWS : 0;
-        uint16_t restored_offset = preserved_offset < max_offset ? preserved_offset : max_offset;
-
-        slider.setrows(restored_offset, ROWS, skillcount);
-        update_sp_label();
-        change_offset(restored_offset);
-    }
-
-    void UISkillbook::change_offset(uint16_t new_offset)
-    {
-        offset = new_offset;
-
-        for (int16_t i = 0; i < ROWS; ++i)
+        if (!free_key)
         {
-            uint16_t index = BT_SPUP0 + i;
-            uint16_t row = offset + i;
-            buttons[index]->set_active(row < skillcount);
-            if (row < icons.size())
-            {
-                int32_t skill_id = icons[row].get_id();
-                bool canraise = can_raise(skill_id);
-                buttons[index]->set_state(canraise ? Button::NORMAL : Button::DISABLED);
-            }
+            message.change_text("No free quickslot");
+            return;
         }
+
+        UIKeyConfig::assign_quickslot_mapping(*free_key, mapping);
+        message.change_text(keyboard.get_maple_mapping(*free_key) == mapping ?
+            "Assigned to " + Keyboard::display_name(*free_key) : "Cannot assign");
     }
 
-    void UISkillbook::show_skill(int32_t id)
+    void UISkillbook::select(const Row& row)
     {
-        int32_t skill_id = id;
-        int32_t level = skillbook.get_level(id);
-        int32_t masterlevel = skillbook.get_masterlevel(id);
-        int64_t expiration = skillbook.get_expiration(id);
+        if (selected_id == row.id)
+            return;
+        selected_id = row.id;
+        message.change_text("");
+        sync_buttons();
+    }
 
-        UI::get().show_skill(
-            Tooltip::SKILLBOOK,
-            skill_id,
-            level,
-            masterlevel,
-            expiration
-        );
+    void UISkillbook::show_skill(int32_t skill_id)
+    {
+        UI::get().show_skill(Tooltip::SKILLBOOK, skill_id, skillbook.get_level(skill_id),
+            skillbook.get_masterlevel(skill_id), skillbook.get_expiration(skill_id));
     }
 
     void UISkillbook::clear_tooltip()
@@ -601,91 +520,75 @@ namespace jrc
         UI::get().clear_tooltip(Tooltip::SKILLBOOK);
     }
 
-    bool UISkillbook::can_raise(int32_t skill_id) const
+    size_t UISkillbook::visible_count() const
     {
-        if (get_available_sp() <= 0)
-        {
-            return false;
-        }
-
-        int32_t level = skillbook.get_level(skill_id);
-        int32_t masterlevel = skillbook.get_masterlevel(skill_id);
-        if (masterlevel == 0)
-        {
-            masterlevel = SkillData::get(skill_id).get_masterlevel();
-        }
-
-        if (level >= masterlevel)
-        {
-            return false;
-        }
-
-        switch (skill_id)
-        {
-        case SkillId::ANGEL_BLESSING:
-            return false;
-        default:
-            return true;
-        }
+        return list.height() / px(ROW_PITCH);
     }
 
-    void UISkillbook::send_spup(uint16_t row)
+    size_t UISkillbook::max_offset() const
     {
-        if (row >= icons.size())
-        {
+        return rows.size() > visible_count() ? rows.size() - visible_count() : 0;
+    }
+
+    bool UISkillbook::scrollable() const
+    {
+        return rows.size() > visible_count();
+    }
+
+    void UISkillbook::scroll_to(size_t new_offset)
+    {
+        new_offset = std::min(new_offset, max_offset());
+        if (new_offset == offset)
             return;
-        }
-
-        int32_t skill_id = icons[row].get_id();
-
-        SpendSpPacket(skill_id).dispatch();
-        UI::get().disable();
+        offset = new_offset;
+        clear_tooltip();
+        sync_buttons();
     }
 
-    Job::Level UISkillbook::joblevel_by_tab(uint16_t t) const
+    void UISkillbook::scroll_to_cursor(int16_t y)
     {
-        switch (t)
-        {
-        case 1:
-            return Job::FIRST;
-        case 2:
-            return Job::SECOND;
-        case 3:
-            return Job::THIRD;
-        case 4:
-            return Job::FOURTH;
-        default:
-            return Job::BEGINNER;
-        }
+        const auto thumb = thumb_rect();
+        const int travel = track.height() - thumb.height();
+        if (travel <= 0)
+            return;
+        const double fraction = std::clamp(static_cast<double>(y - track.t() - thumb.height() / 2) / travel, 0.0, 1.0);
+        scroll_to(static_cast<size_t>(std::lround(fraction * max_offset())));
     }
 
-    SkillIcon* UISkillbook::icon_by_position(Point<int16_t> cursorpos)
+    int UISkillbook::row_at(Point<int16_t> cursor) const
     {
-        int16_t x = cursorpos.x();
-        if (x < SKILL_OFFSET.x() || x > 148)
-        {
-            return nullptr;
-        }
+        for (size_t slot = 0; slot < visible_count() && offset + slot < rows.size(); ++slot)
+            if (row_rect(slot).contains(cursor))
+                return static_cast<int>(slot);
+        return -1;
+    }
 
-        int16_t y = cursorpos.y();
-        if (y < SKILL_OFFSET.y())
-        {
-            return nullptr;
-        }
+    Rectangle<int16_t> UISkillbook::row_rect(size_t slot) const
+    {
+        const auto top = static_cast<int16_t>(list.t() + slot * px(ROW_PITCH));
+        return {list.l(), list.r(), top, static_cast<int16_t>(top + px(ROW_BOX))};
+    }
 
-        uint16_t row = (y - SKILL_OFFSET.y()) / ROW_HEIGHT;
-        if (row < 0 || row >= ROWS)
-        {
-            return nullptr;
-        }
+    Rectangle<int16_t> UISkillbook::icon_rect(size_t slot) const
+    {
+        const auto box = row_rect(slot);
+        return {box.l(), static_cast<int16_t>(box.l() + px(TARGET)), box.t(), box.b()};
+    }
 
-        uint16_t absrow = offset + row;
-        if (icons.size() <= absrow)
-        {
-            return nullptr;
-        }
+    Rectangle<int16_t> UISkillbook::thumb_rect() const
+    {
+        const int height = std::clamp<int>(track.height() * visible_count() / std::max<size_t>(1, rows.size()),
+            std::min<int>(px(THUMB_MIN), track.height()), track.height());
+        const size_t last = max_offset();
+        const int top = track.t() + (last > 0 ? (track.height() - height) * offset / last : 0);
+        const auto left = static_cast<int16_t>(track.get_horizontal().center() - px(THUMB_WIDTH) / 2);
+        return {left, static_cast<int16_t>(left + px(THUMB_WIDTH)), static_cast<int16_t>(top),
+            static_cast<int16_t>(top + height)};
+    }
 
-        auto iter = icons.begin() + absrow;
-        return icons.data() + (iter - icons.begin());
+    const UISkillbook::Row* UISkillbook::selected_row() const
+    {
+        const auto found = std::find_if(rows.begin(), rows.end(), [this](const Row& row) { return row.id == selected_id; });
+        return found == rows.end() ? nullptr : &*found;
     }
 }
