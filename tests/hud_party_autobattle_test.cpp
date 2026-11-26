@@ -1,0 +1,327 @@
+#include <doctest/doctest.h>
+
+#include "support/hud_doubles.h"
+
+#include "client/Constants.h"
+#include "client/IO/UI.h"
+#include "client/IO/Components/UIStyle.h"
+#include "client/IO/Components/UnifiedHudLayout.h"
+#include "client/IO/UITypes/UIAutoBattleButton.h"
+#include "client/IO/UITypes/UIPartyButton.h"
+#include "client/IO/UITypes/UIStatusBar.h"
+#include "client/Net/OutPacket.h"
+
+#include <algorithm>
+#include <string>
+#include <vector>
+
+using namespace jrc;
+
+namespace
+{
+    using Rect = Rectangle<int16_t>;
+
+    std::vector<std::vector<int8_t>> packets;
+    std::vector<KeyAction::Id> menus;
+
+    struct Fixture
+    {
+        Fixture()
+        {
+            test_support::HudFixture::reset();
+            packets.clear();
+            menus.clear();
+        }
+        ~Fixture() { Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT); }
+    };
+
+    void screen(int16_t width, int16_t height, bool touch)
+    {
+        Constants::set_viewport_metrics(width, height, 1);
+        Constants::set_usable_ui(0, 0, width, height, touch, false);
+    }
+
+    Point<int16_t> center(const Rect& rect)
+    {
+        return {rect.get_horizontal().center(), rect.get_vertical().center()};
+    }
+
+    bool inside(const Rect& outer, const Rect& rect)
+    {
+        return !rect.empty() && rect.l() >= outer.l() && rect.r() <= outer.r() && rect.t() >= outer.t() &&
+            rect.b() <= outer.b();
+    }
+
+    // One click with a fresh press id; returns whether the element claimed it.
+    bool click(UIElement& element, Point<int16_t> at)
+    {
+        ++test_support::cursor_press_id;
+        const bool handled = element.send_cursor(true, at).handled;
+        element.send_cursor(false, at);
+        return handled;
+    }
+
+    bool drawn(const std::string& text)
+    {
+        return std::count(test_support::drawn_text.begin(), test_support::drawn_text.end(), text) > 0;
+    }
+
+    void redraw(const UIElement& element)
+    {
+        test_support::drawn_text.clear();
+        test_support::rgba_draws.clear();
+        element.draw(1.0f);
+    }
+
+    bool drawn_over(const Rect& bounds, const Color& color)
+    {
+        return std::any_of(test_support::rgba_draws.begin(), test_support::rgba_draws.end(), [&](const auto& draw) {
+            return draw.bounds == bounds && draw.color.r() == color.r() && draw.color.g() == color.g() &&
+                draw.color.b() == color.b();
+        });
+    }
+
+    // A fake auto-battle that turns on only when allowed, as Stage::toggle_autobattle does.
+    struct AutoBattle
+    {
+        bool on = false;
+        bool allowed = true;
+        std::vector<std::string> toasts;
+
+        UIAutoBattleButton button()
+        {
+            return UIAutoBattleButton([this]() { return on; }, [this]() { return on = !on && allowed; },
+                [this](const std::string& message) { toasts.push_back(message); });
+        }
+    };
+}
+
+namespace jrc
+{
+    void OutPacket::dispatch() { packets.push_back(bytes); }
+    void UI::send_menu(KeyAction::Id action) { menus.push_back(action); }
+    void UIStatusbar::send_chatline(const std::string&, UIChatbar::LineType) {}
+}
+
+TEST_CASE("The party menu offers Create when solo and Party, Invite, Leave in a party")
+{
+    CHECK((UIPartyButton::items(false) == std::vector<UIPartyButton::Item>{UIPartyButton::CREATE}));
+    CHECK((UIPartyButton::items(true) == std::vector<UIPartyButton::Item>{UIPartyButton::PARTY, UIPartyButton::INVITE,
+        UIPartyButton::LEAVE}));
+    CHECK(UIPartyButton::items(true).size() == UnifiedHudLayout::PARTY_MENU_ROWS);
+}
+
+TEST_CASE("The party button opens its menu; solo it draws only Create, which sends one create request")
+{
+    Fixture fixture;
+    screen(1280, 720, false);
+    UIPartyButton party([]() { return false; });
+    const auto layout = UnifiedHudLayout::current();
+    CHECK(party.is_in_range(center(layout.party_button)));
+    CHECK_FALSE(party.is_in_range(center(party.item_bounds(0))));
+    redraw(party);
+    CHECK(drawn_over(UIIcons::centered_square(layout.party_button, Constants::ui_pixels(40)), UIStyle::PARTY));
+    CHECK_FALSE(drawn("Create"));
+
+    CHECK(click(party, center(layout.party_button)));
+    REQUIRE(party.is_menu_open());
+    redraw(party);
+    CHECK(drawn("Create"));
+    for (const auto* label : {"Party", "Invite", "Leave"}) CHECK_FALSE(drawn(label));
+    CHECK(party.is_in_range(center(party.item_bounds(0))));
+    // Rows past the shown items fall through.
+    CHECK_FALSE(party.is_in_range(center(party.item_bounds(1))));
+    CHECK_FALSE(click(party, center(party.item_bounds(1))));
+
+    CHECK(click(party, center(party.item_bounds(0))));
+    CHECK_FALSE(party.is_menu_open());
+    REQUIRE(packets.size() == 1);
+    CHECK(packets[0].at(2) == 1);
+    CHECK(menus.empty());
+}
+
+TEST_CASE("In a party the menu draws Party, Invite, Leave: the first two open the Party window, Leave leaves")
+{
+    Fixture fixture;
+    screen(1280, 720, false);
+    bool in_party = true;
+    UIPartyButton party([&]() { return in_party; });
+    const auto layout = UnifiedHudLayout::current();
+    CHECK(click(party, center(layout.party_button)));
+    redraw(party);
+    for (const auto* label : {"Party", "Invite", "Leave"}) CHECK(drawn(label));
+    CHECK_FALSE(drawn("Create"));
+    for (size_t i = 0; i < 3; ++i)
+    {
+        CAPTURE(i);
+        CHECK(inside(layout.party_menu, party.item_bounds(i)));
+        if (i > 0) CHECK(party.item_bounds(i).t() > party.item_bounds(i - 1).b());
+    }
+
+    CHECK(click(party, center(party.item_bounds(0))));
+    CHECK(click(party, center(layout.party_button)));
+    CHECK(click(party, center(party.item_bounds(1))));
+    CHECK((menus == std::vector<KeyAction::Id>{KeyAction::PARTY, KeyAction::PARTY}));
+    CHECK(packets.empty());
+
+    CHECK(click(party, center(layout.party_button)));
+    CHECK(click(party, center(party.item_bounds(2))));
+    REQUIRE(packets.size() == 1);
+    CHECK(packets[0].at(2) == 2);
+
+    // Leaving the party while the menu is open shows Create in place of the three.
+    CHECK(click(party, center(layout.party_button)));
+    in_party = false;
+    redraw(party);
+    CHECK(drawn("Create"));
+    CHECK_FALSE(drawn("Leave"));
+}
+
+TEST_CASE("The party button toggles its menu and a press elsewhere closes it")
+{
+    Fixture fixture;
+    screen(1280, 720, false);
+    UIPartyButton party([]() { return true; });
+    const auto button = UnifiedHudLayout::current().party_button;
+    CHECK(click(party, center(button)));
+    CHECK(party.is_menu_open());
+    CHECK(click(party, center(button)));
+    CHECK_FALSE(party.is_menu_open());
+
+    CHECK(click(party, center(button)));
+    // Hovering elsewhere keeps it; a press elsewhere closes it and sends nothing.
+    party.remove_cursor(false, {1, 1});
+    CHECK(party.is_menu_open());
+    party.remove_cursor(true, {1, 1});
+    CHECK_FALSE(party.is_menu_open());
+    CHECK_FALSE(click(party, {1, 1}));
+    CHECK(packets.empty());
+    CHECK(menus.empty());
+}
+
+TEST_CASE("Auto-battle turns on with an ORANGE ring and On pill, and a second press turns it off quietly")
+{
+    Fixture fixture;
+    screen(1280, 720, false);
+    AutoBattle autobattle;
+    auto button = autobattle.button();
+    const auto layout = UnifiedHudLayout::current();
+    redraw(button);
+    CHECK(drawn("Off"));
+    CHECK(drawn_over(layout.autobattle, UIStyle::HUD_FILL));
+    CHECK_FALSE(drawn_over(layout.autobattle, UIStyle::ORANGE));
+
+    CHECK(click(button, center(layout.autobattle)));
+    CHECK(autobattle.on);
+    redraw(button);
+    CHECK(drawn("On"));
+    CHECK_FALSE(drawn("Off"));
+    CHECK(drawn_over(layout.autobattle, UIStyle::ORANGE));
+    CHECK(autobattle.toasts.empty());
+
+    // The pill is part of the target.
+    CHECK(click(button, center(layout.autobattle_pill)));
+    CHECK_FALSE(autobattle.on);
+    CHECK(autobattle.toasts.empty());
+    redraw(button);
+    CHECK(drawn("Off"));
+}
+
+TEST_CASE("A rejected auto-battle toggle stays Off and shows the failure as a toast")
+{
+    Fixture fixture;
+    screen(568, 320, true);
+    AutoBattle autobattle;
+    autobattle.allowed = false;
+    auto button = autobattle.button();
+    const auto layout = UnifiedHudLayout::current();
+    CHECK(click(button, center(layout.autobattle)));
+    CHECK_FALSE(autobattle.on);
+    CHECK((autobattle.toasts == std::vector<std::string>{UIAutoBattleButton::REJECTED}));
+    CHECK(std::string(UIAutoBattleButton::REJECTED) ==
+        "Auto-battle disabled (requires a living character on a ground map).");
+    redraw(button);
+    CHECK(drawn("Off"));
+    CHECK_FALSE(drawn_over(layout.autobattle, UIStyle::ORANGE));
+    // Presses outside the button do nothing.
+    CHECK_FALSE(click(button, {1, 1}));
+    CHECK(autobattle.toasts.size() == 1);
+}
+
+TEST_CASE("Manual input stopping auto-battle turns the button Off without a toast")
+{
+    Fixture fixture;
+    screen(1920, 1080, false);
+    AutoBattle autobattle;
+    auto button = autobattle.button();
+    const auto layout = UnifiedHudLayout::current();
+    CHECK(click(button, center(layout.autobattle)));
+    REQUIRE(autobattle.on);
+    autobattle.on = false;
+    button.update();
+    redraw(button);
+    CHECK(drawn("Off"));
+    CHECK_FALSE(drawn_over(layout.autobattle, UIStyle::ORANGE));
+    CHECK(autobattle.toasts.empty());
+
+    // The next press turns it on again.
+    CHECK(click(button, center(layout.autobattle)));
+    CHECK(autobattle.on);
+}
+
+TEST_CASE("Party and auto-battle targets match their layout rects and stay clear of the other HUD controls")
+{
+    Fixture fixture;
+    struct Size { int16_t width, height; bool touch; };
+    for (const auto size : {Size{568, 320, true}, Size{1280, 720, false}, Size{1920, 1080, false},
+         Size{1280, 720, true}, Size{1920, 1080, true}})
+    {
+        CAPTURE(size.width);
+        CAPTURE(size.touch);
+        screen(size.width, size.height, size.touch);
+        const auto layout = UnifiedHudLayout::current();
+        UIPartyButton party([]() { return true; });
+        AutoBattle autobattle;
+        auto button = autobattle.button();
+        CHECK(party.is_in_range(center(layout.party_button)));
+        CHECK(button.is_in_range(center(layout.autobattle)));
+        CHECK(button.is_in_range(center(layout.autobattle_pill)));
+        const auto target = Constants::ui_pixels(44);
+        if (size.touch)
+        {
+            CHECK(layout.party_button.width() >= target);
+            CHECK(layout.autobattle.width() >= target);
+        }
+
+        std::vector<Rect> others{layout.status, layout.quest, layout.map_row, layout.chat, layout.exp_label,
+            layout.joystick, layout.attack, layout.jump, layout.pickup, layout.talk, layout.potion, layout.page,
+            layout.action_prev, layout.action_next};
+        others.insert(others.end(), layout.icon_buttons.begin(), layout.icon_buttons.end());
+        others.insert(others.end(), layout.skills.begin(), layout.skills.begin() + layout.skill_count);
+        if (!size.touch) others.insert(others.end(), layout.action_cells.begin(), layout.action_cells.end());
+        const std::vector<Rect> ours{layout.party_button, layout.autobattle, layout.autobattle_pill};
+        for (size_t i = 0; i < ours.size(); ++i)
+        {
+            CAPTURE(i);
+            CHECK(inside(Constants::usable_ui(), ours[i]));
+            for (const auto& other : others) CHECK_FALSE(ours[i].overlaps(other));
+            for (size_t j = i + 1; j < ours.size(); ++j) CHECK_FALSE(ours[i].overlaps(ours[j]));
+        }
+
+        // The open menu is a popover over the playfield: stacked rows on screen, clear of the top-right controls.
+        click(party, center(layout.party_button));
+        REQUIRE(party.is_menu_open());
+        for (size_t i = 0; i < UnifiedHudLayout::PARTY_MENU_ROWS; ++i)
+        {
+            CAPTURE(i);
+            const auto row = party.item_bounds(i);
+            CHECK(inside(Constants::usable_ui(), row));
+            CHECK(row.height() >= (size.touch ? target : Constants::ui_pixels(32)));
+            CHECK(row.width() == Constants::ui_pixels(120));
+            CHECK(row.r() < layout.party_button.l());
+            CHECK_FALSE(row.overlaps(layout.map_row));
+            for (const auto& icon : layout.icon_buttons) CHECK_FALSE(row.overlaps(icon));
+            if (i > 0) CHECK_FALSE(row.overlaps(party.item_bounds(i - 1)));
+        }
+    }
+}

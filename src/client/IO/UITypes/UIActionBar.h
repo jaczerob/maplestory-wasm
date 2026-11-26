@@ -27,7 +27,7 @@
 
 namespace jrc
 {
-    // Desktop row of twelve quickslot cells with key labels, cooldowns, tooltips, and paging.
+    // Desktop row of twelve quickslot cells with key chips, cooldowns, tooltips, and paged with dots.
     // Hidden and inert when touch-first.
     class UIActionBar : public UIElement
     {
@@ -66,6 +66,8 @@ namespace jrc
         // Moves the hover to slot and shows that binding's tooltip, or clears it.
         void set_hover(int slot);
         void draw_cell(const Rectangle<int16_t>& area, int slot) const;
+        // One dot per page under the cells; the current page is ORANGE.
+        void draw_page_dots() const;
 
         QuickslotModel quickslots;
         const Skillbook* skills;

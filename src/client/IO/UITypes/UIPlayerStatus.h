@@ -55,6 +55,7 @@ namespace jrc
         Rectangle<int16_t> hp_area;
         Rectangle<int16_t> mp_area;
         Rectangle<int16_t> exp_area;
+        Rectangle<int16_t> exp_strip;
         Rectangle<int16_t> exp_label_area;
         Text exptext;
         Text hptext;

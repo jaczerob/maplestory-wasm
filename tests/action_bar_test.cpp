@@ -5,6 +5,7 @@
 
 #include "client/Character/Inventory/Inventory.h"
 #include "client/Constants.h"
+#include "client/IO/Components/PanelControls.h"
 #include "client/IO/Components/UIStyle.h"
 #include "client/IO/Components/UnifiedHudLayout.h"
 #include "client/IO/UITypes/UIActionBar.h"
@@ -222,19 +223,26 @@ TEST_CASE("Action bar draws a style panel per cell, key badges, and nothing when
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }
 
-TEST_CASE("Action bar shows the page indicator only when there is more than one page")
+TEST_CASE("Action bar shows one page dot per page under the cells, the current one ORANGE, only when paged")
 {
     test_support::HudFixture hud;
     desktop();
     Keyboard keyboard;
+    const auto dots = [](const UnifiedHudLayout& layout) {
+        std::vector<test_support::RgbaDraw> found;
+        for (const auto& draw : test_support::rgba_draws)
+            if (draw.bounds.t() >= layout.action_cells[0].b() && draw.bounds.b() <= layout.exp.t() &&
+                draw.bounds.l() >= layout.action_cells[0].l() && draw.bounds.r() <= layout.action_cells.back().r())
+                found.push_back(draw);
+        return found;
+    };
     for (const size_t count : {size_t{8}, size_t{12}})
     {
         REQUIRE(keyboard.set_quickslots(slots(count)));
         UIActionBar bar(keyboard, nullptr, {});
-        test_support::drawn_text.clear();
+        test_support::rgba_draws.clear();
         bar.draw(1.0f);
-        CHECK_FALSE(text_drawn("1/1"));
-        CHECK_FALSE(text_drawn("1/2"));
+        CHECK(dots(UnifiedHudLayout::current()).empty());
         CHECK_FALSE(bar.is_in_range(center(UnifiedHudLayout::current().action_prev)));
     }
 
@@ -242,21 +250,94 @@ TEST_CASE("Action bar shows the page indicator only when there is more than one 
     UIActionBar bar(keyboard, nullptr, {});
     const auto layout = UnifiedHudLayout::current();
     CHECK(bar.is_in_range(center(layout.action_prev)));
+    test_support::rgba_draws.clear();
     bar.draw(1.0f);
-    CHECK(text_drawn("1/2"));
+    auto found = dots(layout);
+    REQUIRE(found.size() == 2);
+    CHECK(found[0].bounds.l() < found[1].bounds.l());
+    CHECK_FALSE(found[0].bounds.overlaps(found[1].bounds));
+    CHECK(same(found[0].color, UIStyle::ORANGE));
+    CHECK_FALSE(same(found[1].color, UIStyle::ORANGE));
 
     test_support::cursor_press_id = 2;
     bar.send_cursor(true, center(layout.action_next));
-    test_support::drawn_text.clear();
+    test_support::rgba_draws.clear();
     bar.draw(1.0f);
-    CHECK(text_drawn("2/2"));
-    CHECK_FALSE(text_drawn("1/2"));
+    found = dots(layout);
+    REQUIRE(found.size() == 2);
+    CHECK_FALSE(same(found[0].color, UIStyle::ORANGE));
+    CHECK(same(found[1].color, UIStyle::ORANGE));
+    // No page text floats above the bar any more.
+    CHECK_FALSE(text_drawn("2/2"));
 
     desktop(true);
     bar.update();
-    test_support::drawn_text.clear();
+    test_support::rgba_draws.clear();
     bar.draw(1.0f);
-    CHECK_FALSE(text_drawn("2/2"));
+    CHECK(test_support::rgba_draws.empty());
+    Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
+}
+
+TEST_CASE("Action bindings draw our glyphs on HUD_FILL, empty cells a plus, and skills their icon alone")
+{
+    using UIIcons::Glyph;
+    test_support::HudFixture hud;
+    desktop();
+    Keyboard keyboard;
+    REQUIRE(keyboard.set_quickslots(slots(12)));
+    bind(keyboard, 0, KeyType::ACTION, KeyAction::ATTACK);
+    bind(keyboard, 1, KeyType::ACTION, KeyAction::JUMP);
+    bind(keyboard, 2, KeyType::ACTION, KeyAction::PICKUP);
+    bind(keyboard, 3, KeyType::ACTION, KeyAction::NPCCHAT);
+    bind(keyboard, 4, KeyType::MENU, KeyAction::INVENTORY);
+    bind(keyboard, 5, KeyType::FACE, 100);
+    bind(keyboard, 6, KeyType::SKILL, SKILL);
+    UIActionBar bar(keyboard, nullptr, {});
+    const auto& cells = UnifiedHudLayout::current().action_cells;
+    bar.draw(1.0f);
+
+    const std::pair<size_t, Glyph> expected[] = {{0, Glyph::SWORD}, {1, Glyph::JUMP}, {2, Glyph::PICKUP},
+        {3, Glyph::TALK}, {4, Glyph::INVENTORY}, {5, Glyph::FACE}, {7, Glyph::PLUS}, {11, Glyph::PLUS}};
+    for (const auto& entry : expected)
+    {
+        const auto cell = entry.first;
+        const auto glyph = entry.second;
+        CAPTURE(cell);
+        CHECK(drawn(cells[cell], UIStyle::HUD_FILL));
+        CHECK(test_support::drew_glyph(glyph, cells[cell]));
+        if (glyph != Glyph::PLUS) CHECK_FALSE(test_support::drew_glyph(Glyph::PLUS, cells[cell]));
+    }
+    // A skill shows only its icon: no fill and no glyph behind it.
+    CHECK_FALSE(drawn(cells[6], UIStyle::HUD_FILL));
+    CHECK_FALSE(test_support::drew_glyph(Glyph::PLUS, cells[6]));
+    // Every slot keeps its key chip.
+    for (size_t cell = 0; cell < 12; ++cell) CHECK(text_drawn(Keyboard::display_name(static_cast<uint8_t>(cell + 2))));
+    Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
+}
+
+TEST_CASE("Key chips sit on the cell's top-right corner, overlapping it, clear of the centre")
+{
+    test_support::HudFixture hud;
+    for (const auto& [width, height] : {std::pair{1280, 720}, std::pair{1920, 1080}, std::pair{568, 320}})
+    {
+        Constants::set_viewport_metrics(width, height, 1);
+        Constants::set_usable_ui(0, 0, width, height, false, false);
+        const auto layout = UnifiedHudLayout::current();
+        for (const char* name : {"Q", "Ctrl", "PgDn"})
+        {
+            CAPTURE(name);
+            const Text label(Text::A11B, Text::LEFT, Text::WHITE, name);
+            const auto& cell = layout.action_cells[3];
+            const auto chip = key_chip_bounds(cell, label);
+            CHECK(chip.r() == cell.r() + 3);
+            CHECK(chip.t() == cell.t() - 3);
+            CHECK(chip.overlaps(cell));
+            CHECK_FALSE(chip.contains(center(cell)));
+            CHECK(chip.l() > cell.l());
+            // It stays clear of the neighbouring cell's own chip.
+            CHECK_FALSE(chip.overlaps(key_chip_bounds(layout.action_cells[4], label)));
+        }
+    }
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }
 

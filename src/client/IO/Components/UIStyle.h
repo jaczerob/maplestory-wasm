@@ -86,11 +86,14 @@ namespace jrc
         void draw_cooldown(const Rectangle<int16_t>& bounds, float fraction, const Color& color);
         // TRACK bar with fill covering fraction (0..1) of its width.
         void draw_bar(const Rectangle<int16_t>& bounds, int16_t radius, float fraction, const Color& fill);
+        // color across bounds, fading to transparent over the left and right percent (0..100) of the width.
+        void draw_fade(const Rectangle<int16_t>& bounds, const Color& color, int left, int right);
 
         // Anti-aliased coverage masks (one byte per pixel) behind the drawn shapes.
         std::vector<uint8_t> rounded_mask(int16_t width, int16_t height, int16_t radius, int16_t border);
         std::vector<uint8_t> ring_mask(int16_t diameter, int16_t thickness);
         std::vector<uint8_t> sweep_mask(int16_t diameter, float fraction);
+        std::vector<uint8_t> fade_mask(int16_t width, int16_t height, int left, int right);
         // Supersampled coverage of the pixel-space points where inside(x, y) holds.
         std::vector<uint8_t> coverage_mask(int16_t width, int16_t height,
             const std::function<bool(double, double)>& inside);

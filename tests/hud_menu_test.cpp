@@ -176,16 +176,7 @@ namespace
         bool has_buttons() const { return !buttons.empty(); }
     };
 
-    class ProbeQuestTracker : public UIQuestTracker
-    {
-    public:
-        using UIQuestTracker::UIQuestTracker;
-        Point<int16_t> location() const { return position; }
-        Point<int16_t> size() const { return dimension; }
-        bool button_active(uint16_t id) const { return buttons.at(id)->is_active(); }
-        Rectangle<int16_t> button_bounds(uint16_t id) const { return buttons.at(id)->bounds(position); }
-        void press(uint16_t id) { button_pressed(id); }
-    };
+    using ProbeQuestTracker = UIQuestTracker;
 
     const test_support::Draw* find_draw(uint32_t id)
     {
@@ -1105,153 +1096,179 @@ TEST_CASE("Map row taps outside its buttons are claimed without opening anything
     Constants::set_viewsize(800, 600);
 }
 
-TEST_CASE("Quest tracker fills the layout quest rect, keeps quest links, and collapses on short screens")
+namespace
 {
     using namespace jrc;
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    test_support::NxFile map_data("Map.nx", nl::nx::map);
-    test_support::NxFile quests("Quest.nx", nl::nx::quest);
-    test_support::NxFile strings("String.nx", nl::nx::string);
-    test_support::NxFile npcs("Npc.nx", nl::nx::npc);
-    desktop();
-    const auto area = UnifiedHudLayout::current().quest;
 
-    StatsEntry entry{};
-    entry.name = "quest helper";
-    CharStats stats(entry);
-    Inventory inventory;
-    Questlog questlog;
-    questlog.add_started(1021, "");
-    ProbeQuestTracker tracker(inventory, questlog);
-    UIQuestLog journal(stats, inventory, questlog);
-    shown_journal = &journal;
-    journal.deactivate();
-    opened_quest = -1;
+    bool same_rgb(const Color& a, const Color& b)
+    {
+        return a.r() == b.r() && a.g() == b.g() && a.b() == b.b();
+    }
 
-    CHECK_FALSE(tracker.collapsed);
-    CHECK(tracker.location() == area.getlt());
-    CHECK(tracker.size().x() == area.width());
-    CHECK(tracker.size().y() <= area.height());
-    REQUIRE_FALSE(tracker.tracked.empty());
-    CHECK(tracker.button_active(UIQuestTracker::BT_QUEST0));
-    CHECK_FALSE(tracker.button_active(UIQuestTracker::BT_QUEST0 + 1));
-    tracker.press(UIQuestTracker::BT_QUEST0);
-    CHECK(journal.is_active());
-    CHECK(opened_quest == 1021);
+    // Draws in color whose bounds equal area.
+    size_t draws_over(const Rectangle<int16_t>& area, const Color& color)
+    {
+        return std::count_if(test_support::rgba_draws.begin(), test_support::rgba_draws.end(),
+            [&](const auto& draw) { return draw.bounds == area && same_rgb(draw.color, color); });
+    }
 
-    touch_landscape();
-    tracker.update();
-    CHECK(tracker.collapsed);
-    CHECK(tracker.location() == UnifiedHudLayout::current().quest.getlt());
-    CHECK_FALSE(tracker.button_active(UIQuestTracker::BT_QUEST0));
-    shown_journal = nullptr;
-    Constants::set_viewsize(800, 600);
+    // The 2 px ORANGE stripe at a row's left edge.
+    bool striped(const Rectangle<int16_t>& row)
+    {
+        return draws_over({row.l(), static_cast<int16_t>(row.l() + Constants::ui_pixels(2)), row.t(), row.b()},
+            UIStyle::ORANGE) == 1;
+    }
+
+    struct TrackerAssets
+    {
+        test_support::NxFile ui{"UI.nx", nl::nx::ui};
+        test_support::NxFile quests{"Quest.nx", nl::nx::quest};
+        test_support::NxFile strings{"String.nx", nl::nx::string};
+        test_support::NxFile npcs{"Npc.nx", nl::nx::npc};
+    };
 }
 
-TEST_CASE("Tapping a tracked quest opens the log and the panel claims every tap inside its bounds")
+TEST_CASE("Quest tracker draws a Quests tab chip, a collapse button, and fading rows that open their quest")
 {
     using namespace jrc;
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    test_support::NxFile quests("Quest.nx", nl::nx::quest);
-    test_support::NxFile strings("String.nx", nl::nx::string);
-    test_support::NxFile npcs("Npc.nx", nl::nx::npc);
+    TrackerAssets assets;
     desktop();
-    StatsEntry entry{};
-    CharStats stats(entry);
-    Inventory inventory;
-    Questlog questlog;
-    questlog.add_started(1021, "");
-    ProbeQuestTracker tracker(inventory, questlog);
-    UIQuestLog journal(stats, inventory, questlog);
-    shown_journal = &journal;
-    journal.deactivate();
-    opened_quest = -1;
-
-    const auto bounds = tracker.get_bounds();
-    REQUIRE_FALSE(bounds.empty());
-    CHECK(tracker.is_in_range(midpoint(bounds)));
-    CHECK(tracker.is_in_range(bounds.getlt() + Point<int16_t>(1, 1)));
-    CHECK_FALSE(tracker.is_in_range({static_cast<int16_t>(bounds.r() + 5), static_cast<int16_t>(bounds.b() + 5)}));
-    CHECK_FALSE(tap(tracker, {static_cast<int16_t>(bounds.r() + 5), static_cast<int16_t>(bounds.b() + 5)}));
-
-    // Empty panel space and the header are claimed but open nothing.
-    const Point<int16_t> header{static_cast<int16_t>(bounds.l() + 4), static_cast<int16_t>(bounds.t() + 4)};
-    CHECK(tap(tracker, header));
-    CHECK(opened_quest == -1);
-    CHECK_FALSE(journal.is_active());
-
-    // The whole entry is a target, not just the title.
-    const auto entry_area = tracker.button_bounds(UIQuestTracker::BT_QUEST0);
-    CHECK(entry_area.height() == tracker.tracked.front().height - 4);
-    CHECK(tap(tracker, {static_cast<int16_t>(entry_area.l() + 2), static_cast<int16_t>(entry_area.b() - 2)}));
-    CHECK(journal.is_active());
-    CHECK(opened_quest == 1021);
-    shown_journal = nullptr;
-    Constants::set_viewsize(800, 600);
-}
-
-TEST_CASE("The quest toggle collapses the tracker to a launcher and the launcher restores it")
-{
-    using namespace jrc;
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    test_support::NxFile quests("Quest.nx", nl::nx::quest);
-    test_support::NxFile strings("String.nx", nl::nx::string);
-    test_support::NxFile npcs("Npc.nx", nl::nx::npc);
-    desktop();
-    Inventory inventory;
-    Questlog questlog;
-    questlog.add_started(1021, "");
-    ProbeQuestTracker tracker(inventory, questlog);
     const auto layout = UnifiedHudLayout::current();
+    StatsEntry entry{};
+    CharStats stats(entry);
+    Inventory inventory;
+    Questlog questlog;
+    questlog.add_started(1021, "");
+    ProbeQuestTracker tracker(inventory, questlog);
+    tracker.update();
+    UIQuestLog journal(stats, inventory, questlog);
+    shown_journal = &journal;
+    journal.deactivate();
+    opened_quest = -1;
 
-    const auto toggle = tracker.button_bounds(UIQuestTracker::BT_TOGGLE);
-    CHECK(tap(tracker, midpoint(toggle)));
-    CHECK(tracker.collapsed);
-    CHECK_FALSE(tracker.forced);
-    CHECK(tracker.area.height() < layout.quest.height());
-    CHECK_FALSE(tracker.button_active(UIQuestTracker::BT_QUEST0));
-    CHECK_FALSE(tracker.button_active(UIQuestTracker::BT_TOGGLE));
-    CHECK(tracker.is_in_range(midpoint(tracker.area)));
-    CHECK_FALSE(tracker.is_in_range(midpoint(layout.quest)));
-    CHECK_FALSE(tap(tracker, midpoint(layout.quest)));
+    REQUIRE_FALSE(tracker.forced);
+    CHECK(tracker.open);
+    REQUIRE(tracker.tracked.size() == 1);
+    CHECK_FALSE(tracker.tracked.front().objective.get_text().empty());
+    // Tab row: chip at the quest rect's top left, the collapse button right after it, one row tall.
+    const auto chip = tracker.chip(), toggle = tracker.toggle();
+    CHECK(chip.getlt() == layout.quest.getlt());
+    CHECK(toggle.l() > chip.r());
+    CHECK(toggle.width() == toggle.height());
+    CHECK(chip.height() == Constants::ui_pixels(28));
+    CHECK(toggle.r() <= layout.quest.r());
+    // Rows below it inside the quest rect.
+    REQUIRE(tracker.shown_rows() == 1);
+    const auto row = tracker.row(0);
+    CHECK(row.t() > chip.b());
+    CHECK(inside(layout.quest, row));
+    CHECK(row.width() == layout.quest.width());
 
-    CHECK(tap(tracker, midpoint(tracker.area)));
-    CHECK_FALSE(tracker.collapsed);
-    CHECK(tracker.area == layout.quest);
-    CHECK(tracker.button_active(UIQuestTracker::BT_QUEST0));
-    CHECK(tracker.button_active(UIQuestTracker::BT_TOGGLE));
+    test_support::rgba_draws.clear();
+    tracker.draw(1.0f);
+    CHECK(std::any_of(test_support::rgba_draws.begin(), test_support::rgba_draws.end(),
+        [](const auto& draw) { return same_rgb(draw.color, UIStyle::HUD_TAB); }));
+    // The row is one fading HUD_FILL texture with the ORANGE stripe on the first row.
+    CHECK(draws_over(row, UIStyle::HUD_FILL) == 1);
+    CHECK(striped(row));
+
+    CHECK(tap(tracker, midpoint(row)));
+    CHECK(journal.is_active());
+    CHECK(opened_quest == 1021);
+    shown_journal = nullptr;
     Constants::set_viewsize(800, 600);
 }
 
-TEST_CASE("A tracker with no quests shows an empty panel that opens nothing")
+TEST_CASE("The collapse button hides the rows and the tab row brings them back; nothing else is claimed")
 {
     using namespace jrc;
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    test_support::NxFile quests("Quest.nx", nl::nx::quest);
-    test_support::NxFile strings("String.nx", nl::nx::string);
+    TrackerAssets assets;
+    desktop();
+    Inventory inventory;
+    Questlog questlog;
+    questlog.add_started(1021, "");
+    ProbeQuestTracker tracker(inventory, questlog);
+    tracker.update();
+    const auto row = tracker.row(0);
+    const auto toggle = tracker.toggle();
+    REQUIRE(tracker.is_in_range(midpoint(row)));
+
+    CHECK(tap(tracker, midpoint(toggle)));
+    CHECK_FALSE(tracker.open);
+    CHECK(tracker.shown_rows() == 0);
+    CHECK_FALSE(tracker.is_in_range(midpoint(row)));
+    CHECK_FALSE(tap(tracker, midpoint(row)));
+    CHECK(tracker.get_bounds() == Rectangle<int16_t>(tracker.chip().l(), toggle.r(), toggle.t(), toggle.b()));
+    test_support::rgba_draws.clear();
+    tracker.draw(1.0f);
+    CHECK(draws_over(row, UIStyle::HUD_FILL) == 0);
+    // Space on the tab row right of the button falls through to the world.
+    CHECK_FALSE(tracker.is_in_range({static_cast<int16_t>(toggle.r() + 4), toggle.get_vertical().center()}));
+
+    CHECK(tap(tracker, midpoint(tracker.chip())));
+    CHECK(tracker.open);
+    CHECK(tracker.shown_rows() == 1);
+    // Later updates keep the player's choice.
+    tracker.update();
+    CHECK(tracker.open);
+    Constants::set_viewsize(800, 600);
+}
+
+TEST_CASE("Hovering a row moves the ORANGE stripe to it; leaving returns it to the first row")
+{
+    using namespace jrc;
+    TrackerAssets assets;
+    desktop();
+    Inventory inventory;
+    Questlog questlog;
+    questlog.add_started(1021, "");
+    questlog.add_started(1031, "");
+    ProbeQuestTracker tracker(inventory, questlog);
+    tracker.update();
+    REQUIRE(tracker.shown_rows() == 2);
+    const auto first = tracker.row(0), second = tracker.row(1);
+    CHECK(second.t() > first.b());
+
+    tracker.send_cursor(false, midpoint(second));
+    test_support::rgba_draws.clear();
+    tracker.draw(1.0f);
+    CHECK(striped(second));
+    CHECK_FALSE(striped(first));
+
+    tracker.remove_cursor(false, {0, 0});
+    test_support::rgba_draws.clear();
+    tracker.draw(1.0f);
+    CHECK(striped(first));
+    CHECK_FALSE(striped(second));
+    Constants::set_viewsize(800, 600);
+}
+
+TEST_CASE("A tracker with no quests shows one muted row that opens nothing")
+{
+    using namespace jrc;
+    TrackerAssets assets;
     desktop();
     StatsEntry entry{};
     CharStats stats(entry);
     Inventory inventory;
     Questlog questlog;
     ProbeQuestTracker tracker(inventory, questlog);
+    tracker.update();
     UIQuestLog journal(stats, inventory, questlog);
     shown_journal = &journal;
     journal.deactivate();
     opened_quest = -1;
 
     CHECK(tracker.tracked.empty());
-    CHECK(tracker.header.get_text() == "Quests (0)");
-    CHECK_FALSE(tracker.button_active(UIQuestTracker::BT_QUEST0));
-    const auto bounds = tracker.get_bounds();
-    CHECK(bounds.height() < UnifiedHudLayout::current().quest.height());
-    CHECK(tap(tracker, midpoint(bounds)));
+    REQUIRE(tracker.shown_rows() == 1);
+    const auto row = tracker.row(0);
+    CHECK(tap(tracker, midpoint(row)));
     CHECK_FALSE(journal.is_active());
     CHECK(opened_quest == -1);
-
     test_support::rgba_draws.clear();
     tracker.draw(1.0f);
-    CHECK_FALSE(test_support::rgba_draws.empty());
+    CHECK(draws_over(row, UIStyle::HUD_FILL) == 1);
+    CHECK_FALSE(striped(row));
     shown_journal = nullptr;
     Constants::set_viewsize(800, 600);
 }
@@ -1259,11 +1276,8 @@ TEST_CASE("A tracker with no quests shows an empty panel that opens nothing")
 TEST_CASE("Touch minimap card and quest popover have independent tap bounds and destinations")
 {
     using namespace jrc;
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
     test_support::NxFile map_data("Map.nx", nl::nx::map);
-    test_support::NxFile quests("Quest.nx", nl::nx::quest);
-    test_support::NxFile strings("String.nx", nl::nx::string);
-    test_support::NxFile npcs("Npc.nx", nl::nx::npc);
+    TrackerAssets assets;
     Constants::set_viewsize(800, 600);
     StatsEntry entry{};
     CharStats stats(entry);
@@ -1280,37 +1294,47 @@ TEST_CASE("Touch minimap card and quest popover have independent tap bounds and 
 
     touch_landscape();
     minimap.update_screen(Constants::viewwidth(), Constants::viewheight());
-    tracker.update_screen(Constants::viewwidth(), Constants::viewheight());
+    tracker.update();
     const auto layout = UnifiedHudLayout::current();
     REQUIRE(layout.quest_collapsed);
+    // Short screens start collapsed: only the 44 px tab row shows, and its rows open in the popover.
+    CHECK(tracker.forced);
+    CHECK_FALSE(tracker.open);
+    CHECK(tracker.chip().height() == Constants::ui_pixels(44));
+    CHECK(tracker.toggle().width() >= Constants::ui_pixels(44));
     minimap.load_assets();
     const auto map_body = midpoint(layout.minimap_card);
-    const auto quest_body = midpoint(layout.quest_panel);
+    const auto quest_body = midpoint(tracker.row(0));
+    CHECK(inside(layout.quest_panel, tracker.row(0)));
     CHECK_FALSE(minimap.is_in_range(map_body));
     CHECK_FALSE(tracker.is_in_range(quest_body));
     CHECK(tap(minimap, midpoint(layout.minimap_button)));
     CHECK(minimap.card().contains(midpoint(minimap.card())));
     CHECK(minimap.is_in_range(midpoint(minimap.card())));
     CHECK_FALSE(tracker.is_in_range(quest_body));
-    CHECK(tap(tracker, midpoint(layout.quest)));
+    CHECK(tap(tracker, midpoint(tracker.toggle())));
     CHECK(tracker.is_in_range(quest_body));
-    CHECK(tap(tracker, quest_body));
     CHECK(opened_panels.empty());
     CHECK_FALSE(journal.is_active());
     CHECK(tap(minimap, midpoint(layout.worldmap_button)));
     CHECK((opened_panels == std::vector<UIElement::Type>{UIElement::WORLDMAP}));
-    CHECK(tap(tracker, midpoint(tracker.journal_button())));
+    CHECK(tap(tracker, quest_body));
     CHECK(journal.is_active());
     CHECK(opened_quest == 1021);
 
     questlog.complete(1021, 0);
     tracker.refresh();
+    tracker.update();
+    CHECK(tracker.tracked.empty());
     CHECK(tracker.is_in_range(quest_body));
-    CHECK(tap(tracker, midpoint(layout.quest)));
+    CHECK(tap(tracker, midpoint(tracker.chip())));
     CHECK_FALSE(tracker.is_in_range(quest_body));
 
     Constants::set_viewsize(800, 600);
     minimap.update_screen(800, 600);
+    tracker.update();
     CHECK(minimap.location() == UnifiedHudLayout::current().map_row.getlt());
+    CHECK_FALSE(tracker.forced);
+    CHECK(tracker.open);
     shown_journal = nullptr;
 }

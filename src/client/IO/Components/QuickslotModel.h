@@ -17,6 +17,7 @@
 //////////////////////////////////////////////////////////////////////////////
 #pragma once
 #include "Icon.h"
+#include "UIIcons.h"
 
 #include "../Keyboard.h"
 
@@ -29,6 +30,9 @@
 namespace jrc
 {
     class Inventory;
+
+    // Our glyph for an action, menu, or emote binding; none for skills, items, and empty keys.
+    std::optional<UIIcons::Glyph> binding_glyph(Keyboard::Mapping mapping);
 
     // Saved quickslot bindings with icons, counts, cooldowns, usability, and potion choice.
     class QuickslotModel
@@ -45,7 +49,7 @@ namespace jrc
         size_t size() const;
         uint8_t key(size_t slot) const;
         Keyboard::Mapping mapping(size_t slot) const;
-        // Loaded on first use; null when unbound or without artwork.
+        // Skill or item artwork, loaded on first use; null otherwise (action bindings draw binding_glyph).
         const Icon* icon(size_t slot) const;
         // Held items for item bindings, otherwise -1.
         int32_t count(size_t slot) const;

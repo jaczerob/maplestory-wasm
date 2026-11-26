@@ -41,6 +41,8 @@
 #include "UITypes/UIPlayerStatus.h"
 #include "UITypes/UIHudButtons.h"
 #include "UITypes/UIActionBar.h"
+#include "UITypes/UIAutoBattleButton.h"
+#include "UITypes/UIPartyButton.h"
 #include "Components/UnifiedHudLayout.h"
 
 #include "../Constants.h"
@@ -112,6 +114,16 @@ namespace jrc
         emplace<UIActionBar>(UI::get().get_keyboard(), &inventory, skill_cooldown,
             &Stage::get().get_player().get_skills());
         emplace<UIMiniMap>(stats);
+        emplace<UIPartyButton>([]() {
+            auto statusbar = UI::get().get_element<UIStatusbar>();
+            return statusbar && statusbar->get_party_id() > 0;
+        });
+        emplace<UIAutoBattleButton>([]() { return Stage::get().autobattle_active(); },
+            []() { return Stage::get().toggle_autobattle(); },
+            [](const std::string& message) {
+                if (auto messenger = UI::get().get_element<UIStatusMessenger>())
+                    messenger->show_status(Text::WHITE, message);
+            });
         emplace<UIBuffList>();
         emplace<UIQuestTracker>(
             inventory,

@@ -2,162 +2,180 @@
 
 #include "UIQuestLog.h"
 #include "../UI.h"
-#include "../Components/AreaButton.h"
 #include "../Components/QuestText.h"
+#include "../Components/TextFit.h"
+#include "../Components/UIIcons.h"
 #include "../Components/UIStyle.h"
 #include "../Components/UnifiedHudLayout.h"
 #include "../../Constants.h"
 #include "../../Character/Inventory/Inventory.h"
 #include "../../Data/QuestData.h"
 #include "../../Gameplay/Stage.h"
-#include "../../Graphics/Geometry.h"
-#include "nlnx/nx.hpp"
-#include "nlnx/node.hpp"
 
 #include <algorithm>
 
 namespace jrc
 {
-    UIQuestTracker::UIQuestTracker(const Inventory& in_inventory, const Questlog& in_questlog)
-        : UIDragElement({}), inventory(in_inventory), questlog(in_questlog)
+    namespace
     {
-        header = {Text::A11B, Text::LEFT, Text::WHITE};
-        empty = {Text::A11M, Text::LEFT, Text::WHITE, "No quests being tracked.", 200, false};
-        more = {Text::A11M, Text::LEFT, Text::YELLOW, "Click title for all objectives.", 200, false};
-        glyph_collapse = {Text::A13B, Text::LEFT, Text::WHITE, "-"};
-        glyph_expand = {Text::A13B, Text::LEFT, Text::WHITE, "+"};
-        for (size_t i = 0; i < MAX_TRACKED; ++i)
-            buttons[BT_QUEST0 + i] = std::make_unique<AreaButton>(Point<int16_t>(), Point<int16_t>(1, 18));
-        buttons[BT_TOGGLE] = std::make_unique<AreaButton>(Point<int16_t>(), Point<int16_t>(1, HEADER));
+        using Rect = Rectangle<int16_t>;
+
+        // CSS px: visible chip and button height, chip padding, row height and gap, text inset, chevron size.
+        constexpr double CHIP = 24;
+        constexpr double CHIP_PAD = 12;
+        constexpr double ROW = 40;
+        constexpr double ROW_GAP = 2;
+        constexpr double INSET = 10;
+        constexpr double CHEVRON = 14;
+
+        int16_t px(double css) { return Constants::ui_pixels(css); }
+
+        Rect make_rect(int l, int r, int t, int b)
+        {
+            if (r <= l || b <= t) return {};
+            return {static_cast<int16_t>(l), static_cast<int16_t>(r), static_cast<int16_t>(t), static_cast<int16_t>(b)};
+        }
+
+        // Tab row height: a 44 px target on touch.
+        int16_t tab_height(const Rect& area)
+        {
+            return std::min(area.height(), px(Constants::touch_first() ? 44 : 28));
+        }
+
+        Rect bounding(const Rect& a, const Rect& b)
+        {
+            if (a.empty()) return b;
+            if (b.empty()) return a;
+            return {std::min(a.l(), b.l()), std::max(a.r(), b.r()), std::min(a.t(), b.t()), std::max(a.b(), b.b())};
+        }
+    }
+
+    UIQuestTracker::UIQuestTracker(const Inventory& in_inventory, const Questlog& in_questlog)
+        : UIDragElement({}), inventory(in_inventory), questlog(in_questlog),
+          tab_label(Text::A12B, Text::LEFT, Text::WHITE, "Quests"),
+          empty(Text::A12M, Text::LEFT, Text::WHITE, "No quests being tracked.")
+    {
         active = true;
         reanchor();
-        refresh();
     }
 
-    void UIQuestTracker::draw(float inter) const
+    void UIQuestTracker::draw(float) const
     {
         if (area.empty()) return;
-        if (collapsed)
+        const auto tab = UIIcons::centered_square(chip(), px(CHIP));
+        const auto label = make_rect(chip().l(), chip().r(), tab.t(), tab.b());
+        UIStyle::draw_rounded(label, UIStyle::SLOT_RADIUS, UIStyle::HUD_TAB);
+        draw_text_in(tab_label, label, Text::CENTER);
+        const auto button = UIIcons::centered_square(toggle(), px(CHIP));
+        UIStyle::draw_rounded(button, UIStyle::SLOT_RADIUS, UIStyle::HUD_FILL);
+        UIIcons::draw_glyph(open ? UIIcons::Glyph::CHEVRON_UP : UIIcons::Glyph::CHEVRON_DOWN, button, Color::WHITE, true);
+
+        for (size_t i = 0; i < shown_rows(); ++i)
         {
-            draw_collapsed();
-            return;
+            const auto area_row = row(i);
+            UIStyle::draw_fade(area_row, UIStyle::HUD_FILL, 0, 60);
+            const auto text = make_rect(area_row.l() + px(INSET), area_row.r() - px(INSET) - px(CHEVRON),
+                area_row.t(), area_row.b());
+            if (tracked.empty())
+            {
+                draw_text_in(empty, text, Text::LEFT, UIStyle::NAV_TEXT, true);
+                continue;
+            }
+            if (static_cast<int>(i) == std::max(hover, 0))
+                UIStyle::draw_rounded(make_rect(area_row.l(), area_row.l() + px(2), area_row.t(), area_row.b()), 0,
+                    UIStyle::ORANGE);
+            const int middle = area_row.get_vertical().center();
+            draw_text_in(tracked[i].region, make_rect(text.l(), text.r(), area_row.t() + px(3), middle), Text::LEFT,
+                UIStyle::NAV_TEXT, true);
+            draw_text_in(tracked[i].objective, make_rect(text.l(), text.r(), middle, area_row.b() - px(3)), Text::LEFT,
+                Color::WHITE, true);
+            UIIcons::draw_glyph_in(UIIcons::Glyph::CHEVRON_RIGHT, UIIcons::centered_square(
+                make_rect(text.r(), area_row.r() - px(4), area_row.t(), area_row.b()), px(CHEVRON)), Color::WHITE, true);
         }
-        UIStyle::draw_rounded(get_bounds(), UIStyle::SLOT_RADIUS, UIStyle::HUD_FILL);
-        header.draw(position + Point<int16_t>(PAD, (HEADER - header.height()) / 2));
-        const auto toggle = buttons.at(BT_TOGGLE)->bounds(position);
-        UIStyle::draw_rounded({toggle.l(), toggle.r(), static_cast<int16_t>(toggle.t() + CELL_INSET),
-            static_cast<int16_t>(toggle.b() - CELL_INSET)}, UIStyle::SLOT_RADIUS, UIStyle::HUD_FILL);
-        glyph_collapse.draw({static_cast<int16_t>(toggle.get_horizontal().center() - glyph_collapse.width() / 2),
-            static_cast<int16_t>(toggle.t() + (HEADER - glyph_collapse.height()) / 2)});
-        if (tracked.empty()) empty.draw(position + Point<int16_t>(10, 28));
-        int16_t y = 27;
-        for (const auto& quest : tracked)
-        {
-            quest.title.draw(position + Point<int16_t>(10, y));
-            quest.objectives.draw_clipped(position + Point<int16_t>(16, y + quest.title.height() + 2),
-                {static_cast<int16_t>(position.y() + y + quest.title.height()),
-                 static_cast<int16_t>(position.y() + y + quest.title.height() + 82)});
-            if (quest.objectives.height() > 80)
-                more.draw(position + Point<int16_t>(16, y + quest.title.height() + 82));
-            y += quest.height;
-        }
-        draw_buttons(inter);
-    }
-
-    Rectangle<int16_t> UIQuestTracker::journal_button() const
-    {
-        const int16_t target = Constants::ui_pixels(44);
-        if (popover.width() < target || popover.height() < target) return {};
-        return {popover.l(), popover.r(), popover.t(), static_cast<int16_t>(popover.t() + target)};
-    }
-
-    void UIQuestTracker::draw_collapsed() const
-    {
-        UIStyle::draw_rounded(area, UIStyle::SLOT_RADIUS, UIStyle::HUD_FILL);
-        const int16_t label_height = summary_progress.empty() ? area.height() : area.height() / 2;
-        const auto split = static_cast<int16_t>(area.t() + label_height);
-        const auto x = static_cast<int16_t>(area.l() + PAD);
-        summary_title.draw_clipped({x, static_cast<int16_t>(area.t() +
-            std::max<int16_t>(0, label_height - summary_title.height()) / 2)}, {area.t(), split});
-        if (!summary_progress.empty())
-            summary_progress.draw_clipped({x, split}, {split, area.b()});
-        glyph_expand.draw({static_cast<int16_t>(area.r() - PAD - glyph_expand.width()),
-            static_cast<int16_t>(area.get_vertical().center() - glyph_expand.height() / 2)});
-
-        const auto journal = journal_button();
-        if (!expanded || journal.empty()) return;
-        UIStyle::draw_rounded(popover, UIStyle::CARD_RADIUS, UIStyle::HUD_STRONG);
-        UIStyle::draw_rounded(journal, UIStyle::SLOT_RADIUS, UIStyle::HUD_TAB);
-        detail_title.draw_clipped({static_cast<int16_t>(popover.l() + PAD),
-            static_cast<int16_t>(journal.get_vertical().center() - detail_title.height() / 2)},
-            {journal.t(), journal.b()});
-        if (journal.b() >= popover.b()) return;
-        details.draw_clipped({static_cast<int16_t>(popover.l() + PAD), journal.b()}, {journal.b(), popover.b()});
     }
 
     void UIQuestTracker::update()
     {
-        const auto previous = area;
-        const bool was_collapsed = collapsed;
         reanchor();
-        if (previous != area || was_collapsed != collapsed) refresh();
+        if (stale) rebuild();
         UIElement::update();
     }
 
     void UIQuestTracker::update_screen(int16_t, int16_t)
     {
         reanchor();
-        refresh();
+    }
+
+    Rect UIQuestTracker::chip() const
+    {
+        if (area.empty()) return {};
+        return make_rect(area.l(), area.l() + tab_label.width() + 2 * px(CHIP_PAD), area.t(), area.t() + tab_height(area));
+    }
+
+    Rect UIQuestTracker::toggle() const
+    {
+        const auto tab = chip();
+        if (tab.empty()) return {};
+        const int left = tab.r() + px(4);
+        return make_rect(left, left + tab.height(), tab.t(), tab.b());
+    }
+
+    Rect UIQuestTracker::row(size_t index) const
+    {
+        const int top = rows_area.t() + static_cast<int>(index) * (px(ROW) + px(ROW_GAP));
+        return make_rect(rows_area.l(), rows_area.r(), top, top + px(ROW));
+    }
+
+    size_t UIQuestTracker::shown_rows() const
+    {
+        if (!open || rows_area.empty()) return 0;
+        size_t count = 0;
+        while (count < std::max<size_t>(1, tracked.size()) && !row(count).empty() && row(count).b() <= rows_area.b())
+            ++count;
+        return count;
+    }
+
+    int UIQuestTracker::row_at(Point<int16_t> cursorpos) const
+    {
+        for (size_t i = 0; i < std::min(shown_rows(), tracked.size()); ++i)
+            if (row(i).contains(cursorpos)) return static_cast<int>(i);
+        return -1;
+    }
+
+    Rect UIQuestTracker::get_bounds() const
+    {
+        const auto rows = shown_rows();
+        const auto span = rows > 0 ? make_rect(rows_area.l(), rows_area.r(), rows_area.t(), row(rows - 1).b()) : Rect();
+        return bounding(bounding(chip(), toggle()), span);
     }
 
     bool UIQuestTracker::is_in_range(Point<int16_t> cursorpos) const
     {
-        if (area.empty()) return false;
-        if (collapsed)
-            return area.contains(cursorpos) || (expanded && !journal_button().empty() && popover.contains(cursorpos));
-        // The whole panel claims input so taps never reach the world behind it.
-        return get_bounds().contains(cursorpos);
-    }
-
-    Rectangle<int16_t> UIQuestTracker::get_bounds() const
-    {
-        if (!collapsed) return UIWindow::get_bounds();
-        if (!expanded || journal_button().empty()) return area;
-        return {area.l(), std::max(area.r(), popover.r()), area.t(), std::max(area.b(), popover.b())};
-    }
-
-    void UIQuestTracker::press_launcher()
-    {
-        if (forced)
-        {
-            expanded = !expanded;
-            return;
-        }
-        user_collapsed = false;
-        reanchor();
-        refresh();
+        const auto rows = shown_rows();
+        return chip().contains(cursorpos) || toggle().contains(cursorpos) ||
+            (rows > 0 && make_rect(rows_area.l(), rows_area.r(), rows_area.t(), row(rows - 1).b()).contains(cursorpos));
     }
 
     UIElement::CursorResult UIQuestTracker::send_window_cursor(bool down, Point<int16_t> cursorpos)
     {
-        if (!collapsed)
-        {
-            const auto result = UIWindow::send_window_cursor(down, cursorpos);
-            if (result.handled || !is_in_range(cursorpos)) return result;
-            return {Cursor::IDLE, true};
-        }
-        const bool claimed = is_in_range(cursorpos);
-        const bool summary = area.contains(cursorpos);
-        const auto journal = journal_button();
-        const bool open_details = expanded && journal.contains(cursorpos);
+        if (!is_in_range(cursorpos)) return {};
+        hover = row_at(cursorpos);
+        const bool tab = chip().contains(cursorpos) || toggle().contains(cursorpos);
         const auto press = UI::get().get_cursor_press_id();
-        if (down && (summary || open_details) && press != last_press)
+        if (down && press != last_press)
         {
             last_press = press;
-            if (open_details || (journal.empty() && forced)) open_journal(tracked.empty() ? -1 : tracked.front().qid);
-            else press_launcher();
+            if (tab) open = !open;
+            else if (hover >= 0) open_journal(tracked[hover].qid);
         }
-        return {summary || open_details ? Cursor::CANCLICK : Cursor::IDLE, claimed};
+        if (!tab && hover < 0) return {Cursor::IDLE, true};
+        return {down ? Cursor::CLICKING : Cursor::CANCLICK, true};
+    }
+
+    bool UIQuestTracker::remove_window_cursor(bool down, Point<int16_t> cursorpos)
+    {
+        hover = -1;
+        return UIDragElement::remove_window_cursor(down, cursorpos);
     }
 
     UIElement::Type UIQuestTracker::get_type() const { return TYPE; }
@@ -165,16 +183,24 @@ namespace jrc
     void UIQuestTracker::reanchor()
     {
         const auto layout = UnifiedHudLayout::current();
-        forced = layout.quest_collapsed;
-        collapsed = forced || user_collapsed;
+        if (layout.quest_collapsed != forced)
+        {
+            forced = layout.quest_collapsed;
+            open = !forced;
+        }
+        const int below = layout.quest.t() + tab_height(layout.quest) + px(4);
+        const auto rows = forced ? layout.quest_panel : make_rect(layout.quest.l(), layout.quest.r(), below, layout.quest.b());
+        if (area == layout.quest && rows_area == rows) return;
         area = layout.quest;
-        popover = forced ? layout.quest_panel : Rectangle<int16_t>();
-        if (collapsed && !forced && !area.empty())
-            area = {area.l(), area.r(), area.t(),
-                static_cast<int16_t>(area.t() + std::min<int16_t>(area.height(), Constants::ui_pixels(44)))};
-        if (!forced) expanded = false;
+        rows_area = rows;
         dragarea = {};
         position = area.getlt();
+        stale = true;
+    }
+
+    void UIQuestTracker::refresh()
+    {
+        stale = true;
     }
 
     void UIQuestTracker::toggle_quest(int16_t qid)
@@ -191,7 +217,7 @@ namespace jrc
         refresh();
     }
 
-    void UIQuestTracker::open_journal(int16_t qid)
+    void UIQuestTracker::open_journal(int16_t qid) const
     {
         if (!UI::get().get_element<UIQuestLog>())
         {
@@ -201,25 +227,13 @@ namespace jrc
         if (auto journal = UI::get().get_element<UIQuestLog>())
         {
             if (!journal->is_active()) journal->toggle_active();
-            if (qid >= 0) journal->show_quest(qid);
+            journal->show_quest(qid);
         }
     }
 
-    Button::State UIQuestTracker::button_pressed(uint16_t id)
+    void UIQuestTracker::rebuild()
     {
-        if (id == BT_TOGGLE)
-        {
-            user_collapsed = true;
-            reanchor();
-            refresh();
-        }
-        else if (id < BT_QUEST0 + tracked.size())
-            open_journal(tracked[id - BT_QUEST0].qid);
-        return Button::NORMAL;
-    }
-
-    void UIQuestTracker::refresh()
-    {
+        stale = false;
         tracked.clear();
         // Completed/forfeited quests must not remain hidden when accepted again.
         for (auto it = excluded.begin(); it != excluded.end();)
@@ -233,74 +247,38 @@ namespace jrc
         };
         for (const auto& entry : questlog.get_started()) add(entry.first);
         for (const auto& entry : questlog.get_in_progress()) add(entry.first);
-        const auto width = std::max<int16_t>(MIN_TEXT_WIDTH + 30, area.width());
-        body_height = 3;
+
+        const auto width = static_cast<int16_t>(rows_area.width() - 2 * px(INSET) - px(CHEVRON));
+        fit_text(empty, width);
         for (int16_t qid : ids)
         {
             if (tracked.size() == MAX_TRACKED) break;
             const auto& data = QuestData::get(qid);
-            TrackedQuest quest;
-            quest.qid = qid;
-            quest.title = {Text::A11B, Text::LEFT, Text::YELLOW, data.get_name(), static_cast<int16_t>(width - 20), false};
-            std::string body;
+            const auto category = QuestText::category(qid);
+            Row quest{qid, {Text::A11M, Text::LEFT, Text::WHITE, category == "Other" ? data.get_name() :
+                category + " - " + data.get_name(), 0, false}, {}};
+
+            // The first unfinished requirement, then the NPC that completes the quest.
+            std::string objective;
             const auto& mobs = data.get_mob_requirements();
-            for (size_t i = 0; i < mobs.size(); ++i)
-                body += QuestText::mob_name(mobs[i].id) + ": " + std::to_string(questlog.get_mob_progress(qid, i)) +
-                    "/" + std::to_string(mobs[i].count) + "\\n";
+            for (size_t i = 0; i < mobs.size() && objective.empty(); ++i)
+                if (const auto done = questlog.get_mob_progress(qid, i); done < mobs[i].count)
+                    objective = QuestText::mob_name(mobs[i].id) + " " + std::to_string(done) + "/" +
+                        std::to_string(mobs[i].count);
             for (const auto& item : data.get_item_requirements())
+                if (const auto held = inventory.count_items(item.id); objective.empty() && held < item.count)
+                    objective = QuestText::item_name(item.id) + " " + std::to_string(held) + "/" +
+                        std::to_string(item.count);
+            if (objective.empty())
             {
-                int32_t count = inventory.count_items(item.id);
-                body += QuestText::item_name(item.id) + ": " +
-                    (item.count <= 0 ? "must have none (" + std::to_string(count) + " held)" :
-                        std::to_string(count) + "/" + std::to_string(item.count)) + "\\n";
+                const auto npc = QuestText::npc_name(data.get_end_npc());
+                objective = npc.empty() ? "See quest details." : "Talk to " + npc;
             }
-            if (body.empty())
-            {
-                std::string name = QuestText::npc_name(data.get_end_npc());
-                body = name.empty() ? "See quest details." : "Talk to " + name;
-            }
-            quest.objectives = {Text::A11M, Text::LEFT, Text::WHITE, body, static_cast<int16_t>(width - 30)};
-            quest.height = quest.title.height() + std::min<int16_t>(80, quest.objectives.height()) + 10;
-            if (quest.objectives.height() > 80) quest.height += more.height();
-            // Keep the tracker inside its HUD rect even with several long quest names.
-            if (!collapsed && position.y() + 30 + body_height + quest.height > area.b()) break;
-            buttons[BT_QUEST0 + tracked.size()] = std::make_unique<AreaButton>(
-                Point<int16_t>(8, 24 + body_height), Point<int16_t>(width - 16, quest.height - 4));
-            body_height += quest.height;
+            quest.objective = {Text::A12M, Text::LEFT, Text::WHITE, objective, 0, false};
+            fit_text(quest.region, width);
+            fit_text(quest.objective, width);
             tracked.push_back(std::move(quest));
         }
-        if (collapsed)
-        {
-            for (auto& button : buttons) button.second->set_active(false);
-            refresh_collapsed_text();
-            dimension = area.getrb() - area.getlt();
-            return;
-        }
-        if (tracked.empty()) body_height = 25;
-        header.change_text("Quests (" + std::to_string(tracked.size()) + ")");
-        for (size_t i = 0; i < MAX_TRACKED; ++i) buttons[BT_QUEST0 + i]->set_active(i < tracked.size());
-        const auto cell = static_cast<int16_t>(std::min<int>(Constants::ui_pixels(44), area.width() / 4));
-        // Resized in place: this runs inside the toggle's own press handler.
-        auto& toggle = static_cast<AreaButton&>(*buttons.at(BT_TOGGLE));
-        toggle.set_position(Point<int16_t>(area.width() - cell, 0));
-        toggle.set_size(Point<int16_t>(cell, HEADER));
-        toggle.set_active(true);
-        dimension = {area.width(), std::min<int16_t>(area.height(), body_height + 30)};
-    }
-
-    void UIQuestTracker::refresh_collapsed_text()
-    {
-        // Text layout never finishes wrapping to a width narrower than a glyph; skip unusable rects.
-        if (area.width() <= MIN_TEXT_WIDTH || popover.width() <= MIN_TEXT_WIDTH) return;
-        const auto compact = area.width() <= Constants::ui_pixels(44);
-        const auto width = std::max<int16_t>(1, area.width() - 3 * PAD - glyph_expand.width());
-        const auto detail_width = std::max<int16_t>(1, popover.width() - 2 * PAD);
-        const auto title = tracked.empty() ? "Quests" : tracked.front().title.get_text();
-        const auto text = tracked.empty() ? "No quests being tracked." : tracked.front().objectives.get_text();
-        const auto progress = tracked.empty() ? "No tracked quests" : text.substr(0, text.find("\\n"));
-        summary_title = {Text::A11B, Text::LEFT, Text::YELLOW, compact ? "Quest" : title, width, false};
-        summary_progress = {Text::A11M, Text::LEFT, Text::WHITE, compact ? "" : progress, width, false};
-        detail_title = {Text::A11B, Text::LEFT, Text::YELLOW, title, detail_width, false};
-        details = {Text::A11M, Text::LEFT, Text::WHITE, text, detail_width};
+        hover = -1;
     }
 }

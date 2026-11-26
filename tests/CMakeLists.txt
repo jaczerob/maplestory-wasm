@@ -282,9 +282,9 @@ if(TEST_ASSETS)
         "${CLIENT}/IO/UITypes/UILogin.cpp" "${CLIENT}/IO/UITypes/UILoginWait.cpp"
         "${CLIENT}/IO/UITypes/UILoginNotice.cpp" "${CLIENT}/IO/UITypes/UISoftKey.cpp"
         "${CLIENT}/IO/UITypes/UIWorldSelect.cpp")
-    client_test(edge_hud_test assets test_texture_capture test_asset_client test_asset_support)
+    client_test(edge_hud_test assets test_texture_capture test_asset_client test_asset_support test_rgba_stub)
     target_sources(edge_hud_test PRIVATE
-        "${CLIENT}/IO/UITypes/UIBuffList.cpp" "${CLIENT}/IO/Components/IconCover.cpp"
+        "${CLIENT}/IO/UITypes/UIBuffList.cpp" "${CLIENT}/IO/Components/UIStyle.cpp"
         "${CLIENT}/Data/SkillData.cpp")
     client_test(tooltip_layout_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(tooltip_layout_test PRIVATE
@@ -328,7 +328,7 @@ endif()
 set(UI_ICONS_SOURCE "${CLIENT}/IO/Components/UIIcons.cpp")
 client_test(ui_icons_test unit test_hud_doubles test_inventory_stub)
 target_sources(ui_icons_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/IO/Components/Button.cpp")
-foreach(name touch_controls_test action_bar_test hud_buttons_test)
+foreach(name touch_controls_test action_bar_test hud_buttons_test chat_test)
     target_sources(${name} PRIVATE ${UI_ICONS_SOURCE})
 endforeach()
 target_sources(action_bar_test PRIVATE "${CLIENT}/IO/Components/PanelControls.cpp")
@@ -395,3 +395,9 @@ target_sources(text_fit_test PRIVATE ${HUD_MODEL_SOURCES})
 client_test(panel_controls_test unit test_hud_doubles test_inventory_stub)
 target_sources(panel_controls_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE}
     "${CLIENT}/IO/Components/PanelControls.cpp")
+
+# Unified HUD: party button and menu, auto-battle button.
+client_test(hud_party_autobattle_test unit test_hud_doubles test_inventory_stub)
+target_sources(hud_party_autobattle_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE}
+    "${CLIENT}/IO/UITypes/UIPartyButton.cpp" "${CLIENT}/IO/UITypes/UIAutoBattleButton.cpp"
+    "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")

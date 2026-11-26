@@ -30,7 +30,7 @@ namespace jrc
 {
     struct UnifiedHudLayout;
 
-    // Chat preview pill plus a tray with target tabs, scrollable history, and composer.
+    // Chat bar (open glyph and the latest line) plus a tray with target tabs, scrollable history, and composer.
     class UIChatbar : public UIElement
     {
     public:
@@ -127,7 +127,8 @@ namespace jrc
         void set_chat_open(bool open);
         void place_button(uint16_t id, const Rectangle<int16_t>& area);
         void refresh_text();
-        int16_t preview_inset() const;
+        // Text area right of the bar's glyph square.
+        Rectangle<int16_t> preview_area() const;
         int32_t resolve_party_member_id(const std::string& token) const;
         bool handle_party_command(const std::string& message);
         void send_chat_message(const std::string& message);
@@ -147,13 +148,13 @@ namespace jrc
         // Wrapped history rows, rebuilt lazily so packet handlers never lay out text.
         std::vector<Text> rows;
         uint16_t rows_width = 0;
-        std::vector<Text> preview;
+        // The newest line on one row, shortened to the bar.
+        Text latest{Text::A12M, Text::LEFT, Text::WHITE};
         size_t preview_lines = 0;
-        uint16_t preview_width = 0;
+        int16_t preview_width = 0;
         Text tab_labels[NUM_TABS];
-        Text close_label{Text::A12B, Text::CENTER, Text::WHITE, "X"};
-        Text send_label{Text::A11M, Text::CENTER, Text::BLACK, "Send"};
-        Text empty_label{Text::A12M, Text::CENTER, Text::LIGHTGREY, "Chat"};
+        Text send_label{Text::A12B, Text::CENTER, Text::WHITE, "Send"};
+        Text empty_label{Text::A12M, Text::LEFT, Text::WHITE, "Chat"};
 
         bool chatopen = false;
         bool unread = false;

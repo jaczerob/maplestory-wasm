@@ -16,6 +16,8 @@
 #undef private
 
 #include <algorithm>
+#include <cstdlib>
+#include <string>
 #include <vector>
 
 using namespace jrc;
@@ -67,19 +69,22 @@ namespace
         return messenger.button(id);
     }
 
-    // Panels drawn this frame, in draw order.
+    // Panels drawn this frame, in draw order: each toast band is one fading HUD_FILL draw; the invitation's
+    // rounded HUD_STRONG fill is seven draws (three strips, four corners), merged into one panel.
     std::vector<test_support::RgbaDraw> panels(const Probe& messenger)
     {
         test_support::rgba_draws.clear();
         messenger.draw(1.0f);
-        // Each rounded fill is seven draws (three strips, four corners); merge them into one panel.
         std::vector<test_support::RgbaDraw> found;
         size_t parts = 0;
         for (const auto& draw : test_support::rgba_draws)
         {
-            const bool panel = (draw.color.r() == UIStyle::HUD_FILL.r() && draw.color.b() == UIStyle::HUD_FILL.b()) ||
-                (draw.color.r() == UIStyle::HUD_STRONG.r() && draw.color.b() == UIStyle::HUD_STRONG.b());
-            if (!panel) continue;
+            if (draw.color.r() == UIStyle::HUD_FILL.r() && draw.color.b() == UIStyle::HUD_FILL.b())
+            {
+                found.push_back(draw);
+                continue;
+            }
+            if (draw.color.r() != UIStyle::HUD_STRONG.r() || draw.color.b() != UIStyle::HUD_STRONG.b()) continue;
             if (parts++ % 7 == 0)
             {
                 found.push_back(draw);
@@ -256,4 +261,24 @@ TEST_CASE("Toasts fade out and expire, and a rect with no room draws nothing")
     Constants::set_usable_ui(17, 5, 559, 134, true, false, true);
     messenger.update_screen(568, 320);
     for (const auto& panel : panels(messenger)) CHECK(inside(messenger.toast_area, panel.bounds));
+}
+
+TEST_CASE("A toast is white text centred on a band that fades out at both ends")
+{
+    Fixture fixture;
+    screen(1280, 720, false);
+    Probe messenger;
+    messenger.show_status(Text::YELLOW, "Auto-battle disabled");
+    test_support::drawn_text.clear();
+    const auto drawn = panels(messenger);
+    REQUIRE(drawn.size() == 1);
+    const auto band = drawn.front();
+    // One generated fade texture, not a rounded fill; wider than the text by its padding on both sides.
+    CHECK(band.id != 0);
+    CHECK(band.width == band.bounds.width());
+    CHECK(band.bounds.width() == messenger.statusinfos.front().width());
+    CHECK(band.bounds.width() > static_cast<int16_t>(6 * std::string("Auto-battle disabled").size()));
+    CHECK(std::abs(band.bounds.get_horizontal().center() -
+        UnifiedHudLayout::current().notifications.get_horizontal().center()) <= 1);
+    CHECK(std::count(test_support::drawn_text.begin(), test_support::drawn_text.end(), "Auto-battle disabled") == 1);
 }

@@ -1,4 +1,5 @@
 #include "support/assets.h"
+#include "support/hud_doubles.h"
 #include "support/render_capture.h"
 #include <doctest/doctest.h>
 
@@ -107,7 +108,7 @@ namespace jrc
     void UIStatusMessenger::clear_party_invite() {}
 }
 
-TEST_CASE("Buff icons start beneath the status panel and keep their cooldown cover aligned")
+TEST_CASE("Buff icons are 24 px squares in a row beneath the status panel, shaded as time runs out")
 {
     using namespace jrc;
     test_support::NxFile skill("Skill.nx", nl::nx::skill);
@@ -118,32 +119,42 @@ TEST_CASE("Buff icons start beneath the status panel and keep their cooldown cov
     buffs.add_buff(2001002, 60'000);
     buffs.add_buff(3001004, 60'000);
 
+    // Icons load on the first update, never when the buff packet arrives.
     test_support::draws.clear();
-    rectangles.clear();
+    buffs.draw(1.0f);
+    CHECK(test_support::draws.empty());
+    buffs.update();
+    test_support::draws.clear();
     buffs.draw(1.0f);
     REQUIRE(test_support::draws.size() == 3);
     for (const auto& draw : test_support::draws)
     {
         CHECK(draw.bounds.t() == layout.buffs.t());
+        CHECK(draw.bounds.height() == Constants::ui_pixels(24));
+        CHECK(draw.bounds.width() == Constants::ui_pixels(24));
         CHECK(draw.bounds.l() >= layout.buffs.l());
         CHECK(draw.bounds.r() <= 800);
         CHECK_FALSE(draw.bounds.overlaps(layout.status));
         CHECK_FALSE(buffs.is_in_range(draw.bounds.getlt()));
     }
 
-    BuffIcon cooldown(1001004, 8);
-    cooldown.update();
+    // A fresh buff is unshaded; one in its final seconds is fully shaded from the bottom.
+    const Rectangle<int16_t> square(20, 44, 30, 54);
+    BuffIcon fresh(1001004, 60'000);
+    fresh.update();
+    test_support::rgba_draws.clear();
+    fresh.draw(square, 1.0f);
+    CHECK(test_support::rgba_draws.empty());
+
+    BuffIcon ending(1001004, 8);
+    ending.update();
     test_support::draws.clear();
-    rectangles.clear();
-    cooldown.draw({20, 30}, 1.0f);
+    test_support::rgba_draws.clear();
+    ending.draw(square, 1.0f);
     REQUIRE(test_support::draws.size() == 1);
-    REQUIRE(rectangles.size() == 1);
-    CHECK(test_support::draws[0].bounds.l() == 20);
-    CHECK(test_support::draws[0].bounds.t() == 30);
-    CHECK(rectangles[0].l() == 21);
-    CHECK(rectangles[0].t() == 31);
-    CHECK(rectangles[0].r() == 51);
-    CHECK(rectangles[0].b() == 61);
+    CHECK(test_support::draws[0].bounds == square);
+    REQUIRE_FALSE(test_support::rgba_draws.empty());
+    CHECK(test_support::rgba_draws.front().bounds == square);
 }
 
 TEST_CASE("Touch buffs leave the HUD targets and notification slot available")
@@ -158,6 +169,7 @@ TEST_CASE("Touch buffs leave the HUD targets and notification slot available")
     buffs.add_buff(2001002, 60'000);
     buffs.add_buff(3001004, 60'000);
 
+    buffs.update();
     test_support::draws.clear();
     buffs.draw(1.0f);
     REQUIRE(test_support::draws.size() == 3);

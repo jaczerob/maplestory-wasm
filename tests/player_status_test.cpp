@@ -244,3 +244,29 @@ TEST_CASE("The level badge is a gold-edged shield with Lv over the level at ever
     }
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }
+
+TEST_CASE("The EXP label sits on a black strip that fades out to the right, over the EXP line")
+{
+    test_support::HudFixture hud;
+    for (const auto& size : {std::pair{1280, 720}, std::pair{568, 320}, std::pair{1920, 1080}})
+    {
+        const auto [width, height] = size;
+        CAPTURE(size.first);
+        desktop(static_cast<int16_t>(width), static_cast<int16_t>(height));
+        CharStats stats = make_stats("Strip");
+        UIPlayerStatus status(stats);
+        redraw(status);
+        const auto layout = UnifiedHudLayout::current();
+        const auto strip = std::find_if(test_support::rgba_draws.begin(), test_support::rgba_draws.end(),
+            [&](const auto& draw) { return draw.bounds == layout.exp_label; });
+        REQUIRE(strip != test_support::rgba_draws.end());
+        // One generated fade texture in black at 55 %, drawn before the label.
+        CHECK(strip->id != 0);
+        CHECK(same_rgb(strip->color, Color(0x000000FFu)));
+        CHECK(std::abs(strip->color.a() - 0.55f) < 0.01f);
+        const auto label = drawn_at("EXP 0.00%");
+        CHECK(layout.exp_label.contains(label));
+        CHECK(layout.exp_label.b() == layout.exp.t());
+    }
+    Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
+}
