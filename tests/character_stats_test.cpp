@@ -57,7 +57,7 @@ namespace
 
         Button& button(uint16_t id) { return *buttons.at(id); }
         Rectangle<int16_t> area(uint16_t id) const { return buttons.at(id)->bounds(position); }
-        Rectangle<int16_t> tab_area(size_t tab) const { return chrome.at(tab + 1)->bounds(position); }
+        Rectangle<int16_t> tab_area(size_t tab) const { return chrome.at(tab + FIRST_TAB)->bounds(position); }
         Rectangle<int16_t> close_area() const { return chrome.front()->bounds(position); }
 
         bool tap(Point<int16_t> at)
@@ -321,7 +321,7 @@ TEST_CASE("Equipment tab opens the equipment panel without leaving the stats tab
     // Tabs are full size touch targets below the title.
     for (size_t tab = 0; tab < 2; ++tab)
     {
-        CHECK(panel.tab_area(tab).height() >= target);
+        CHECK(panel.tab_area(tab).height() >= Constants::ui_pixels(Constants::touch_first() ? 44 : 40));
         CHECK(panel.tab_area(tab).width() >= target);
     }
     const auto equipment = panel.tab_area(0);

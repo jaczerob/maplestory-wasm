@@ -93,7 +93,7 @@ namespace
             return {box.get_horizontal().center(), box.get_vertical().center()};
         }
 
-        Rectangle<int16_t> tab_area(size_t tab) const { return chrome.at(tab + 1)->bounds(position); }
+        Rectangle<int16_t> tab_area(size_t tab) const { return chrome.at(tab + FIRST_TAB)->bounds(position); }
         Rectangle<int16_t> close_area() const { return chrome.front()->bounds(position); }
         Rectangle<int16_t> action_area(uint16_t id) const { return buttons.at(id)->bounds(position); }
         bool action_active(uint16_t id) const { return buttons.at(id)->is_active(); }
@@ -217,7 +217,7 @@ TEST_CASE("Inventory shows one tab per item type and each tab lists its own item
     CHECK(panel.selected_tab() == CASH_TAB);
     for (size_t tab = 0; tab < 5; ++tab)
     {
-        CHECK(panel.tab_area(tab).height() >= Constants::ui_pixels(44));
+        CHECK(panel.tab_area(tab).height() >= Constants::ui_pixels(Constants::touch_first() ? 44 : 40));
         CHECK(panel.tab_area(tab).width() >= Constants::ui_pixels(44));
     }
     viewport(800, 600);

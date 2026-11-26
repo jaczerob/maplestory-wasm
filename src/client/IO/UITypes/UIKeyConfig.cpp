@@ -103,11 +103,11 @@ namespace jrc
           keyboard(&UI::get().get_keyboard()),
           dirty(false)
     {
-        buttons[CANCEL] = std::make_unique<PanelButton>(PanelButton::TAB, "Cancel");
-        buttons[DEFAULT] = std::make_unique<PanelButton>(PanelButton::TAB, "Default");
-        buttons[DELETE] = std::make_unique<PanelButton>(PanelButton::TAB, "Clear");
-        buttons[KEYSETTING] = std::make_unique<PanelButton>(PanelButton::TAB, "Quick Slot");
-        buttons[OK] = std::make_unique<PanelButton>(PanelButton::TAB, "OK");
+        buttons[CANCEL] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Cancel", PanelButton::SECONDARY);
+        buttons[DEFAULT] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Default", PanelButton::SECONDARY);
+        buttons[DELETE] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Clear", PanelButton::SECONDARY);
+        buttons[KEYSETTING] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Quick Slot", PanelButton::SECONDARY);
+        buttons[OK] = std::make_unique<PanelButton>(PanelButton::BUTTON, "OK");
 
         load_key_bounds();
         staged_mappings = keyboard->get_maplekeys();

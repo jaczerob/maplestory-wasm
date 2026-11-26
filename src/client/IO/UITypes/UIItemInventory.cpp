@@ -21,6 +21,7 @@
 #include "UINotice.h"
 
 #include "../UI.h"
+#include "../Components/TextFit.h"
 #include "../Components/UIStyle.h"
 
 #include "../../Constants.h"
@@ -57,10 +58,10 @@ namespace jrc
 
     UIItemInventory::UIItemInventory(const Inventory& invent)
         : UIPanel("Inventory", {"Equip", "Use", "Setup", "Etc", "Cash"}), inventory(invent),
-          mesolabel(Text::A11M, Text::LEFT, Text::WHITE)
+          mesolabel(Text::A11M, Text::LEFT, Text::SLATE)
     {
-        buttons[BT_GATHER] = std::make_unique<PanelButton>(PanelButton::TAB, "Gather");
-        buttons[BT_SORT] = std::make_unique<PanelButton>(PanelButton::TAB, "Sort");
+        buttons[BT_GATHER] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Gather", PanelButton::SECONDARY);
+        buttons[BT_SORT] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Sort", PanelButton::SECONDARY);
         buttons[BT_SORT]->set_active(false);
         update_screen(Constants::viewwidth(), Constants::viewheight());
     }
@@ -144,8 +145,8 @@ namespace jrc
 
                 const auto box = slot_bounds(slot);
                 const bool fresh = newtab == tab && newslot == slot;
-                UIStyle::draw_panel(box, UIStyle::CELL_RADIUS, UIStyle::CELL,
-                    fresh ? UIStyle::ACCENT : UIStyle::PANEL_BORDER);
+                UIStyle::draw_rounded(box, UIStyle::SLOT_RADIUS, UIStyle::SLOT);
+                if (fresh) UIStyle::draw_outline(box, UIStyle::SLOT_RADIUS, 2, UIStyle::ORANGE);
                 if (auto icon = icons.find(slot); icon != icons.end())
                     icon->second->draw(icon_position(slot));
                 if (tab == InventoryType::USE && slot == bulletslot)
@@ -153,7 +154,7 @@ namespace jrc
             }
 
         scroll.draw();
-        mesolabel.draw({footer.l(), static_cast<int16_t>(footer.get_vertical().center() - mesolabel.height() / 2)});
+        draw_text_in(mesolabel, footer, Text::LEFT);
     }
 
     void UIItemInventory::update()

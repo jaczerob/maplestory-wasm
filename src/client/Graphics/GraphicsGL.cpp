@@ -330,7 +330,8 @@ namespace jrc
         fontborder.set_y(static_cast<GLshort>(y));
         fontymax = static_cast<GLshort>(row_height);
 
-        fonts[id] = Font(static_cast<GLshort>(width), static_cast<GLshort>(raster.line_height));
+        fonts[id] = Font(static_cast<GLshort>(width), static_cast<GLshort>(raster.line_height),
+            static_cast<int16_t>(raster.ascent), static_cast<int16_t>(raster.descent));
 
         GLshort ox = static_cast<GLshort>(x);
         GLshort oy = static_cast<GLshort>(y);
@@ -930,7 +931,11 @@ namespace jrc
             { 0.25f, 0.25f, 0.25f }, // Darkgrey
             { 1.0f,  0.5f,  0.0f  }, // Orange
             { 0.0f,  0.75f, 1.0f  }, // Mediumblue
-            { 0.5f,  0.0f,  0.5f  }  // Violet
+            { 0.5f,  0.0f,  0.5f  }, // Violet
+            { 0x3A / 255.0f, 0x42 / 255.0f, 0x52 / 255.0f }, // Slate #3A4252
+            { 0x7A / 255.0f, 0x81 / 255.0f, 0x8B / 255.0f }, // Muted #7A818B
+            { 0xEE / 255.0f, 0x75 / 255.0f, 0x46 / 255.0f }, // Accent #EE7546
+            { 0xC6 / 255.0f, 0xF0 / 255.0f, 0x7A / 255.0f }  // ExpGreen #C6F07A
         };
 
         for (const Text::Layout::Line& line : layout)
@@ -1110,5 +1115,11 @@ namespace jrc
         const Rectangle<int16_t>& rect, const Color& color)
     {
         GraphicsGL::get().draw_rgba(id, width, height, pixels, rect, color);
+    }
+
+    void draw_solid(const Rectangle<int16_t>& rect, const Color& color)
+    {
+        GraphicsGL::get().drawrectangle(rect.l(), rect.t(), rect.width(), rect.height(),
+            color.r(), color.g(), color.b(), color.a());
     }
 }

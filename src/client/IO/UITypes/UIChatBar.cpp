@@ -3,6 +3,7 @@
 #include "../UI.h"
 
 #include "../Components/AreaButton.h"
+#include "../Components/TextFit.h"
 #include "../Components/UIStyle.h"
 #include "../Components/UnifiedHudLayout.h"
 
@@ -183,13 +184,12 @@ namespace jrc
     void UIChatbar::draw_preview() const
     {
         if (launcher.empty()) return;
-        UIStyle::draw_panel(launcher, launcher.height() / 2, UIStyle::CELL, UIStyle::PANEL_BORDER);
+        UIStyle::draw_rounded(launcher, UIStyle::SLOT_RADIUS, UIStyle::HUD_FILL);
 
         const auto inset = preview_inset();
         if (preview.empty() || launcher.width() < 2 * inset + MIN_TEXT_WIDTH)
         {
-            empty_label.draw({launcher.get_horizontal().center(),
-                static_cast<int16_t>(launcher.get_vertical().center() - empty_label.height() / 2)});
+            draw_text_in(empty_label, launcher, Text::CENTER);
         }
         else
         {
@@ -205,26 +205,23 @@ namespace jrc
         {
             const auto dot = std::max<int16_t>(6, Constants::ui_pixels(8));
             const Point<int16_t> corner(static_cast<int16_t>(launcher.r() - dot - 2), static_cast<int16_t>(launcher.t() + 2));
-            UIStyle::draw_circle({corner, corner + Point<int16_t>(dot, dot)}, UIStyle::HP_FILL);
+            UIStyle::draw_circle({corner, corner + Point<int16_t>(dot, dot)}, UIStyle::HP);
         }
     }
 
     void UIChatbar::draw_tray() const
     {
         if (tray.empty()) return;
-        UIStyle::draw_panel(tray, UIStyle::PANEL_RADIUS, UIStyle::PANEL, UIStyle::PANEL_BORDER);
+        UIStyle::draw_rounded(tray, UIStyle::CARD_RADIUS, UIStyle::HUD_STRONG);
 
         for (size_t tab = 0; tab < NUM_TABS; ++tab)
         {
             const bool selected = TAB_ORDER[tab] == chattarget;
-            UIStyle::draw_panel(tabs[tab], UIStyle::CELL_RADIUS, selected ? UIStyle::BUTTON_HOVER : UIStyle::CELL,
-                selected ? UIStyle::ACCENT : UIStyle::CELL);
-            tab_labels[tab].draw({tabs[tab].get_horizontal().center(),
-                static_cast<int16_t>(tabs[tab].get_vertical().center() - tab_labels[tab].height() / 2)});
+            UIStyle::draw_rounded(tabs[tab], UIStyle::SLOT_RADIUS, selected ? UIStyle::HUD_TAB : UIStyle::HUD_FILL);
+            draw_text_in(tab_labels[tab], tabs[tab], Text::CENTER);
         }
-        UIStyle::draw_circle(close_area, UIStyle::CELL);
-        close_label.draw({close_area.get_horizontal().center(),
-            static_cast<int16_t>(close_area.get_vertical().center() - close_label.height() / 2)});
+        UIStyle::draw_circle(close_area, UIStyle::HUD_FILL);
+        draw_text_in(close_label, close_area, Text::CENTER);
 
         // Newest line sits at the bottom; older rows stack upward and are clipped at the top.
         auto y = history.b();
@@ -236,17 +233,16 @@ namespace jrc
         }
         if (const auto bar = thumb(); !bar.empty())
         {
-            UIStyle::draw_panel(scrollbar, scrollbar.width() / 2, UIStyle::BAR_TRACK, UIStyle::BAR_TRACK);
-            UIStyle::draw_panel(bar, scrollbar.width() / 2, UIStyle::ACCENT, UIStyle::ACCENT);
+            UIStyle::draw_rounded(scrollbar, scrollbar.width() / 2, UIStyle::TRACK);
+            UIStyle::draw_rounded(bar, scrollbar.width() / 2, UIStyle::NAV_TEXT);
         }
 
-        UIStyle::draw_panel(field, UIStyle::CELL_RADIUS, UIStyle::CELL,
-            chatfield.get_state() == Textfield::FOCUSED ? UIStyle::ACCENT : UIStyle::BAR_BORDER);
+        UIStyle::draw_rounded(field, UIStyle::SLOT_RADIUS, chatfield.get_state() == Textfield::FOCUSED ?
+            UIStyle::shade(UIStyle::HUD_FILL, 0.1f) : UIStyle::HUD_FILL);
         // The field's bounds span the whole composer so taps anywhere focus it; center the text.
         chatfield.draw(position + Point<int16_t>(0, static_cast<int16_t>(std::max(0, field.height() - CHATROWHEIGHT) / 2)));
-        UIStyle::draw_circle(send_area, UIStyle::ACCENT);
-        send_label.draw({send_area.get_horizontal().center(),
-            static_cast<int16_t>(send_area.get_vertical().center() - send_label.height() / 2)});
+        UIStyle::draw_circle(send_area, UIStyle::ORANGE);
+        draw_text_in(send_label, send_area, Text::CENTER);
     }
 
     void UIChatbar::update()

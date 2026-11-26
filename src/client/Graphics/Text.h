@@ -61,6 +61,10 @@ namespace jrc
             ORANGE,
             MEDIUMBLUE,
             VIOLET,
+            SLATE,
+            MUTED,
+            ACCENT,
+            EXP_GREEN,
             NUM_COLORS
         };
 
@@ -68,6 +72,14 @@ namespace jrc
         {
             NONE,
             NAMETAG
+        };
+
+        // Font glyph box: ascent above and descent below the first baseline, which sits baseline below the draw y.
+        struct Metrics
+        {
+            int16_t ascent;
+            int16_t descent;
+            int16_t baseline;
         };
 
         class Layout
@@ -130,6 +142,8 @@ namespace jrc
         Point<int16_t> dimensions() const;
         Point<int16_t> endoffset() const;
         const std::string& get_text() const;
+        Alignment get_alignment() const;
+        Metrics metrics() const;
 
     private:
         void reset_layout();

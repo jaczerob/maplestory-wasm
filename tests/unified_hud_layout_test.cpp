@@ -2,6 +2,7 @@
 #include "client/Constants.h"
 #include "client/IO/Components/UnifiedHudLayout.h"
 
+#include <cmath>
 #include <vector>
 
 using namespace jrc;
@@ -12,9 +13,12 @@ namespace
 
     bool present(const Rect& rect) { return rect.width() > 0 && rect.height() > 0; }
 
-    std::vector<Rect> interactive(const UnifiedHudLayout& layout)
+    // Every control that must stay visible, separate, and inside the usable rect.
+    std::vector<Rect> controls(const UnifiedHudLayout& layout)
     {
-        std::vector<Rect> rects{layout.status, layout.buffs, layout.quest, layout.minimap, layout.chat, layout.exp};
+        std::vector<Rect> rects{layout.badge, layout.name, layout.hp_bar, layout.mp_bar, layout.buffs, layout.quest,
+            layout.map_name, layout.minimap_button, layout.worldmap_button, layout.party_button, layout.autobattle,
+            layout.autobattle_pill, layout.chat, layout.exp};
         rects.insert(rects.end(), layout.icon_buttons.begin(), layout.icon_buttons.end());
         if (layout.touch)
         {
@@ -39,35 +43,43 @@ namespace
         return UnifiedHudLayout::current();
     }
 
+    bool inside_usable(const Rect& rect)
+    {
+        const auto& usable = Constants::usable_ui();
+        return present(rect) && usable.contains(rect.getlt()) && usable.contains(rect.getrb());
+    }
+
     void check_fits(const UnifiedHudLayout& layout)
     {
-        const auto usable = Constants::usable_ui();
-        const auto rects = interactive(layout);
+        const auto rects = controls(layout);
         for (size_t i = 0; i < rects.size(); ++i)
         {
             CAPTURE(i);
-            REQUIRE(present(rects[i]));
-            CHECK(usable.contains(rects[i].getlt()));
-            CHECK(usable.contains(rects[i].getrb()));
+            CHECK(inside_usable(rects[i]));
             for (size_t j = i + 1; j < rects.size(); ++j)
             {
                 CAPTURE(j);
                 CHECK_FALSE(rects[i].overlaps(rects[j]));
             }
         }
-        for (const auto& area : {layout.chat_tray, layout.panel, layout.notifications})
-        {
-            REQUIRE(present(area));
-            CHECK(usable.contains(area.getlt()));
-            CHECK(usable.contains(area.getrb()));
-        }
+        // Popovers and decorations may cover the playfield but stay on screen.
+        for (const auto& area : {layout.status, layout.map_row, layout.minimap_card, layout.party_menu,
+             layout.chat_tray, layout.exp_label, layout.panel, layout.notifications})
+            CHECK(inside_usable(area));
+        // The label strip sits directly on the EXP line, which spans the usable width at its bottom edge.
+        CHECK(layout.exp_label.b() == layout.exp.t());
+        CHECK(layout.exp.l() == Constants::usable_ui().l());
+        CHECK(layout.exp.r() == Constants::usable_ui().r());
+        CHECK(layout.exp.b() == Constants::usable_ui().b());
+        CHECK(layout.exp.height() == Constants::ui_pixels(3));
+        CHECK(layout.exp_label.height() == Constants::ui_pixels(16));
     }
 
     void check_touch_targets(const UnifiedHudLayout& layout)
     {
         const auto target = Constants::ui_pixels(44);
-        std::vector<Rect> targets{layout.minimap, layout.chat, layout.potion, layout.page,
-            layout.pickup, layout.talk, layout.jump, layout.attack};
+        std::vector<Rect> targets{layout.minimap_button, layout.worldmap_button, layout.party_button, layout.autobattle,
+            layout.potion, layout.page, layout.pickup, layout.talk, layout.jump, layout.attack};
         targets.insert(targets.end(), layout.icon_buttons.begin(), layout.icon_buttons.end());
         targets.insert(targets.end(), layout.skills.begin(), layout.skills.begin() + layout.skill_count);
         for (const auto& rect : targets)
@@ -75,9 +87,73 @@ namespace
             CHECK(rect.width() >= target);
             CHECK(rect.height() >= target);
         }
+        CHECK(layout.chat.height() >= target);
         CHECK(layout.attack.width() >= Constants::ui_pixels(72));
         CHECK(layout.jump.width() >= Constants::ui_pixels(56));
         CHECK(layout.joystick.width() >= 3 * target);
+    }
+
+    // The new HUD pieces keep their spec sizes and places.
+    void check_pieces(const UnifiedHudLayout& layout)
+    {
+        const auto px = [](double css) { return Constants::ui_pixels(css); };
+        CHECK(layout.badge.width() == px(44));
+        CHECK(layout.badge.height() == px(52));
+        CHECK(layout.hp_bar.height() == px(8));
+        CHECK(layout.mp_bar.height() == px(6));
+        CHECK(layout.hp_bar.width() == layout.mp_bar.width());
+        CHECK(layout.hp_bar.width() <= px(180));
+        CHECK(layout.name.b() <= layout.hp_bar.t());
+        CHECK(layout.hp_bar.b() < layout.mp_bar.t());
+        CHECK(layout.name.l() > layout.badge.r());
+        CHECK(layout.buffs.t() > layout.badge.b());
+        CHECK(layout.buffs.height() == std::max<int>(px(24), 32));
+        CHECK(layout.quest.width() <= px(260));
+
+        // Map row (name, minimap toggle, world map) under the icon row and right-aligned, or, compact,
+        // on the icon row's left.
+        if (layout.map_row.t() == layout.icon_buttons[0].t())
+            CHECK(layout.worldmap_button.r() < layout.icon_buttons[0].l());
+        else
+        {
+            CHECK(layout.map_row.t() > layout.icon_buttons[0].b());
+            CHECK(layout.worldmap_button.r() == layout.icon_buttons.back().r());
+        }
+        CHECK(layout.minimap_button.r() < layout.worldmap_button.l());
+        CHECK(layout.map_name.r() < layout.minimap_button.l());
+        CHECK(layout.map_name.l() > layout.status.r());
+        // Party button under the map row, its menu column to its left.
+        CHECK(layout.party_button.t() > layout.map_row.b());
+        CHECK(layout.party_button.r() == layout.worldmap_button.r());
+        CHECK(layout.party_menu.r() < layout.party_button.l());
+        CHECK(layout.party_menu.t() == layout.party_button.t());
+        CHECK(layout.party_menu.width() == px(120));
+        // Minimap card under them, right-aligned, at most 300 x 160.
+        CHECK(layout.minimap_card.t() > layout.party_button.b());
+        CHECK(layout.minimap_card.r() == layout.worldmap_button.r());
+        CHECK(layout.minimap_card.width() <= px(300));
+        CHECK(layout.minimap_card.height() <= px(160));
+        // Auto-battle: 52 circle with its pill below, beside the bottom-right controls.
+        CHECK(layout.autobattle.width() == px(52));
+        CHECK(layout.autobattle.height() == px(52));
+        CHECK(layout.autobattle_pill.t() > layout.autobattle.b());
+        CHECK(layout.chat_tray.b() == layout.chat.b());
+        CHECK(layout.chat_tray.l() == Constants::usable_ui().l() + px(8));
+        CHECK(layout.chat_tray.width() == std::min<int>(px(360), Constants::usable_ui().width() - 2 * px(8)));
+        CHECK(layout.chat.width() <= px(360));
+        if (layout.touch)
+        {
+            CHECK(layout.autobattle.r() < layout.potion.l());
+            CHECK(layout.chat.height() == px(44));
+        }
+        else
+        {
+            CHECK(layout.minimap_button.width() == px(32));
+            CHECK(layout.party_button.width() == px(40));
+            CHECK(layout.chat.height() == px(28));
+            CHECK(layout.autobattle.r() < layout.action_prev.l());
+            CHECK(layout.action_cells.back().r() < layout.action_next.l());
+        }
     }
 }
 
@@ -87,37 +163,41 @@ TEST_CASE("Touch layout fits a 568x320 landscape phone with asymmetric safe inse
     CHECK(layout.touch);
     check_fits(layout);
     check_touch_targets(layout);
+    check_pieces(layout);
+    // The compact column keeps the skill arc: the map buttons share the icon row.
     CHECK(layout.skill_count >= 4);
-    CHECK(layout.minimap_collapsed);
-    CHECK(layout.quest_collapsed);
-    CHECK(present(layout.minimap_panel));
-    CHECK(present(layout.quest_panel));
+    CHECK(layout.map_row.t() == layout.icon_buttons[0].t());
     CHECK(layout.action_cells[0].width() == 0);
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }
 
-TEST_CASE("Desktop layout at 568x320 keeps a twelve cell bar and every panel")
+TEST_CASE("Desktop layout at 568x320 keeps a twelve cell bar, auto-battle, and chat")
 {
     const auto layout = surface(568, 320, false, 24, 12);
     CHECK_FALSE(layout.touch);
     check_fits(layout);
+    check_pieces(layout);
     CHECK(layout.joystick.width() == 0);
     CHECK(layout.skill_count == 0);
     for (const auto& cell : layout.action_cells) CHECK(cell.width() >= 32);
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }
 
-TEST_CASE("Desktop and touch layouts fit 1280x720 and 2560x1440 without collapsing")
+TEST_CASE("Desktop and touch layouts fit 1280x720, 1920x1080, and 2560x1440 at full size")
 {
-    for (const auto size : {std::pair{1280.0, 720.0}, std::pair{2560.0, 1440.0}})
+    for (const auto size : {std::pair{1280.0, 720.0}, std::pair{1920.0, 1080.0}, std::pair{2560.0, 1440.0}})
         for (const bool touch : {false, true})
         {
             CAPTURE(size.first);
             CAPTURE(touch);
             const auto layout = surface(size.first, size.second, touch);
             check_fits(layout);
-            CHECK_FALSE(layout.minimap_collapsed);
-            CHECK(layout.minimap_panel.width() == 0);
+            check_pieces(layout);
+            CHECK(layout.hp_bar.width() == Constants::ui_pixels(180));
+            CHECK(layout.minimap_card.width() == Constants::ui_pixels(300));
+            CHECK(layout.minimap_card.height() == Constants::ui_pixels(160));
+            CHECK_FALSE(layout.quest_collapsed);
+            CHECK(layout.map_row.t() > layout.icon_buttons[0].b());
             if (touch)
             {
                 check_touch_targets(layout);
@@ -125,25 +205,26 @@ TEST_CASE("Desktop and touch layouts fit 1280x720 and 2560x1440 without collapsi
             }
             else
             {
-                CHECK_FALSE(layout.quest_collapsed);
-                const auto center = (layout.action_cells.front().l() + layout.action_cells.back().r()) / 2;
-                CHECK(std::abs(center - (Constants::usable_ui().l() + Constants::usable_ui().r()) / 2) <= 2);
+                // The bar sits at the right; chat takes its full width on the left.
+                CHECK(layout.action_next.r() == Constants::usable_ui().r() - Constants::ui_pixels(8));
+                CHECK(layout.chat.width() == Constants::ui_pixels(360));
+                CHECK(layout.chat.b() == layout.action_cells[0].b());
             }
         }
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }
 
-TEST_CASE("Height pressure collapses the minimap and quest tracker before shrinking controls")
+TEST_CASE("Height pressure collapses the quest tracker before shrinking controls")
 {
     const auto tall = surface(568, 420, true);
     const auto short_surface = surface(568, 320, true);
     CHECK(tall.attack.width() == short_surface.attack.width());
     CHECK(tall.joystick.width() == short_surface.joystick.width());
+    CHECK(tall.autobattle.width() == short_surface.autobattle.width());
     CHECK_FALSE(tall.quest_collapsed);
     CHECK(short_surface.quest_collapsed);
-    CHECK(short_surface.minimap_collapsed);
-    CHECK(short_surface.minimap.height() == Constants::ui_pixels(44));
     CHECK(short_surface.quest.height() == Constants::ui_pixels(44));
+    CHECK(present(short_surface.quest_panel));
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }
 
@@ -161,13 +242,16 @@ TEST_CASE("The pure overload matches current and rejects degenerate surfaces")
     const auto layout = surface(1280, 720, false);
     const auto pure = UnifiedHudLayout::compute(Constants::usable_ui(),
         Constants::viewwidth() / Constants::csswidth(), false);
-    CHECK(pure.status.getlt() == layout.status.getlt());
+    CHECK(pure.badge == layout.badge);
+    CHECK(pure.minimap_card == layout.minimap_card);
     CHECK(pure.action_cells[11].getrb() == layout.action_cells[11].getrb());
 
     const auto tiny = UnifiedHudLayout::compute({0, 40, 0, 40}, 1.0, true);
     CHECK_FALSE(present(tiny.panel));
     CHECK_FALSE(present(tiny.attack));
     CHECK_FALSE(present(tiny.chat));
+    CHECK_FALSE(present(tiny.badge));
+    CHECK_FALSE(present(tiny.autobattle));
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }
 
@@ -177,11 +261,15 @@ TEST_CASE("A software keyboard leaves only chat on short touch surfaces")
     Constants::set_usable_ui(17, 5, 559, 134, true, false, true);
     const auto editing = UnifiedHudLayout::current();
     CHECK_FALSE(present(editing.attack));
-    CHECK_FALSE(present(editing.status));
+    CHECK_FALSE(present(editing.badge));
+    CHECK_FALSE(present(editing.map_row));
+    CHECK_FALSE(present(editing.party_button));
+    CHECK_FALSE(present(editing.autobattle));
+    CHECK_FALSE(present(editing.minimap_card));
     CHECK(editing.skill_count == 0);
     REQUIRE(present(editing.chat_tray));
-    CHECK(Constants::usable_ui().contains(editing.chat_tray.getlt()));
-    CHECK(Constants::usable_ui().contains(editing.chat_tray.getrb()));
-    CHECK(present(editing.chat));
+    CHECK(inside_usable(editing.chat_tray));
+    CHECK(inside_usable(editing.chat));
+    CHECK(editing.chat.height() == Constants::ui_pixels(44));
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }

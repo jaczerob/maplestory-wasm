@@ -27,16 +27,19 @@ coordinate indicates that the window should use its initial layout anchor.
 
 ## Panel shell
 
-In-game panels use `UIPanel` (`IO/Components/PanelShell.h`), a `UIWindow` with
-the unified style: a rounded navy body, title, optional tab strip, round close
-button, and a content rectangle. Menu, Game Options, the Quick Slot editor,
-Character, Inventory, Skills, Key Config, NPC Shop, and Storage use it; other
-windows adopt it in later slices.
+In-game panels use `UIPanel` (`IO/Components/PanelShell.h`), a `UIWindow` drawn
+as the window frame from [the unified UI spec](mobile-ui/unified-ui.md#components):
+a `HEADER` band with the title and a bare Close glyph, optional left navigation
+or underline tabs, and a light `BODY`. Menu, Game Options, the Quick Slot editor,
+Character, Inventory, Skills, Key Config, NPC Shop, Storage, Quests, World map,
+and Party use it.
 
-- **Sizing:** full height of `UnifiedHudLayout::panel`, at most 640 CSS px wide,
-  centered. Metrics are CSS pixels converted with `Constants::ui_pixels`, so the
-  panel scales with the UI. The close button and tabs are 44 CSS px targets.
-  Panels do not drag and ignore saved positions.
+- **Sizing:** every panel fills `Constants::usable_ui()`. `PanelFrame::compute`
+  owns the rects: header `clamp(11% of H, 40, 64)`, Close a header-height
+  square, navigation `clamp(12% of W, 96, 156)` wide with rows
+  `clamp(12.5% of H, 40, 90)`, and a 40 px tab strip (44 on touch). Metrics are
+  CSS pixels converted with `Constants::ui_pixels`. Panels do not drag and
+  ignore saved positions.
 - **One panel:** constructing a panel or toggling one on closes the open panel
   through its `close()`. Activate panels with `emplace`, `toggle_active`, or the
   protected `open()` (used by packet-opened panels), not `makeactive`. Toggling a
@@ -49,18 +52,24 @@ windows adopt it in later slices.
 
 To adopt the shell:
 
-1. Derive from `UIPanel` and pass the title and tab labels to its constructor.
-   End the constructor with `update_screen(Constants::viewwidth(),
-   Constants::viewheight())`.
-2. Place controls in `layout_content()` inside `content()`, which is in screen
-   coordinates. `buttons` keep window-relative positions; `place_button(id,
-   screen_rect)` converts for you. Use `PanelButton` for 44 px targets: `ROUND`
-   icon cells with the label below, `CIRCLE` with the label inside, `TAB` text
-   buttons, and `PILL` action buttons. `PanelButton::place_row` lines buttons up
-   right to left at their `natural_width()` (or split evenly with `fill`);
-   `set_enabled` shows an unavailable action without hiding it; `set_glyph`
-   draws a `UIIcons` glyph instead of texture art. `paired_content(min_width)`
-   splits the content into two views side by side, stacked when narrower.
+1. Derive from `UIPanel` and pass the title, tab labels, and `UNDERLINE` or
+   `NAVIGATION` to its constructor. End the constructor with
+   `update_screen(Constants::viewwidth(), Constants::viewheight())`.
+2. Place controls in `layout_content()` inside `content()` (the body inset by
+   12 px) or `body()` (edge to edge), both in screen coordinates; `panes({55, 45})`
+   splits the body into columns and `header_actions()` is the header strip before
+   Close. `buttons` keep window-relative positions; `place_button(id,
+   screen_rect)` converts for you. `PanelButton` shapes: `BUTTON` (primary,
+   secondary, or tertiary), `ROUND` glyph or icon circles with an optional label
+   below, `TAB`, `NAV`, `TOGGLE` (on while selected), and bare `GLYPH`.
+   `PanelButton::place_row` lines buttons up right to left at their
+   `natural_width()` (or split evenly with `fill`); `set_enabled` shows an
+   unavailable action without hiding it. `paired_content(min_width)` splits the
+   content into two views side by side, stacked when narrower. Small controls
+   (stepper, segmented control, section band, item slot, chips, key chips) are in
+   `PanelControls.h`; list cards are `PanelList` rows; `DialogFrame` lays out
+   modal cards. Labels go through `draw_text_in` (`TextFit.h`), which centres the
+   font's glyph box in a rect.
 3. Draw in `draw_content()`. `UIPanel::draw` is final and draws the chrome,
    the content, and then `buttons`.
 4. Read NX art in `load_art()`, which runs once from the first `update()`.

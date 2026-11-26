@@ -133,7 +133,7 @@ client_test(player_status_test unit test_hud_doubles test_inventory_stub)
 target_sources(player_status_test PRIVATE "${CLIENT}/IO/Keyboard.cpp" "${CLIENT}/IO/UITypes/UIPlayerStatus.cpp"
     "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp"
     "${CLIENT}/IO/Components/UIStyle.cpp" "${CLIENT}/Character/ExpTable.cpp"
-    "${CLIENT}/Character/CharStats.cpp" "${CLIENT}/Character/MapleStat.cpp")
+    "${CLIENT}/Character/CharStats.cpp" "${CLIENT}/Character/MapleStat.cpp" "${CLIENT}/Util/Misc.cpp")
 client_test(hud_buttons_test unit test_hud_doubles test_inventory_stub)
 target_sources(hud_buttons_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/IO/UITypes/UIHudButtons.cpp"
     "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/MapleButton.cpp" "${CLIENT}/IO/Components/Button.cpp")
@@ -173,7 +173,8 @@ if(TEST_ASSETS)
     target_link_libraries(test_graphics_headers INTERFACE Freetype::Freetype)
     client_test(font_glyph_test assets test_graphics_headers)
     target_sources(font_glyph_test PRIVATE "${CLIENT}/IO/Keyboard.cpp")
-    target_compile_definitions(font_glyph_test PRIVATE TEST_FONT_PATH="${CLIENT}/fonts/Arial/Arial.ttf")
+    target_compile_definitions(font_glyph_test PRIVATE TEST_FONT_PATH="${CLIENT}/fonts/Arial/Arial.ttf"
+        TEST_BOLD_FONT_PATH="${CLIENT}/fonts/Arial/Arial-Bold.ttf")
     # The WASM GLEW shim needs native GL declarations when capturing draw calls.
     if(APPLE)
         target_compile_options(test_graphics_headers INTERFACE -include OpenGL/gl3.h)
@@ -318,7 +319,7 @@ target_sources(panel_shell_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/IO/Compo
     "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
 if(TEST_ASSETS)
     target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/Components/PanelShell.cpp"
-        "${CLIENT}/IO/UITypes/UIQuickSlot.cpp")
+        "${CLIENT}/IO/Components/ActionButton.cpp" "${CLIENT}/IO/UITypes/UIQuickSlot.cpp")
     target_sources(quickslot_ui_test PRIVATE "${CLIENT}/IO/Components/PanelShell.cpp"
         "${CLIENT}/IO/Components/UIStyle.cpp")
 endif()
@@ -330,6 +331,7 @@ target_sources(ui_icons_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${
 foreach(name touch_controls_test action_bar_test hud_buttons_test)
     target_sources(${name} PRIVATE ${UI_ICONS_SOURCE})
 endforeach()
+target_sources(action_bar_test PRIVATE "${CLIENT}/IO/Components/PanelControls.cpp")
 if(TEST_ASSETS)
     target_sources(hud_menu_test PRIVATE ${UI_ICONS_SOURCE})
 endif()
@@ -339,7 +341,7 @@ if(TEST_ASSETS)
     add_library(test_panel_doubles OBJECT support/panel_doubles.cpp)
     target_link_libraries(test_panel_doubles PUBLIC test_asset_support test_graphics_headers)
     set(PANEL_SHELL_SOURCES "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/UIStyle.cpp"
-        "${CLIENT}/Graphics/Geometry.cpp")
+        "${CLIENT}/IO/Components/ActionButton.cpp" "${CLIENT}/Graphics/Geometry.cpp")
     foreach(name character_stats equip_inventory item_inventory)
         client_test(${name}_test assets test_core test_panel_doubles test_texture_capture test_asset_client test_asset_support)
         target_sources(${name}_test PRIVATE ${PANEL_SHELL_SOURCES})
@@ -356,6 +358,7 @@ if(TEST_ASSETS)
         "${CLIENT}/IO/UITypes/UISkillBook.cpp" "${CLIENT}/IO/UITypes/UIKeyConfig.cpp"
         "${CLIENT}/IO/UITypes/UIQuickSlot.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp"
         "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/UIStyle.cpp"
+        "${CLIENT}/IO/Components/ActionButton.cpp"
         "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/Keyboard.cpp"
         "${CLIENT}/Data/SkillData.cpp" "${CLIENT}/Data/JobData.cpp" "${CLIENT}/Character/SkillBook.cpp")
 endif()
@@ -385,3 +388,10 @@ if(TEST_ASSETS)
         "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Textfield.cpp"
         "${CLIENT}/IO/Keyboard.cpp")
 endif()
+
+# Unified UI foundation: text centring, window frame, and the small window controls.
+client_test(text_fit_test unit test_hud_doubles test_inventory_stub)
+target_sources(text_fit_test PRIVATE ${HUD_MODEL_SOURCES})
+client_test(panel_controls_test unit test_hud_doubles test_inventory_stub)
+target_sources(panel_controls_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE}
+    "${CLIENT}/IO/Components/PanelControls.cpp")

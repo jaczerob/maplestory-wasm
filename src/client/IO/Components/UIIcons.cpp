@@ -28,8 +28,6 @@ namespace jrc
         using UIIcons::Glyph;
 
         constexpr double PI = 3.14159265358979323846;
-        constexpr double SHADOW_ALPHA = 0.55;
-        constexpr double SHADOW_RGB[] = {10, 18, 34};
 
         // Shapes use unit coordinates: x right, y down, the glyph square spans 0..1.
         struct P { double x, y; };
@@ -185,6 +183,13 @@ namespace jrc
                 return capsule(p, {0.2, 0.5}, {0.8, 0.5}, 0.075);
             case Glyph::CLOSE:
                 return capsule(p, {0.24, 0.24}, {0.76, 0.76}, 0.075) || capsule(p, {0.76, 0.24}, {0.24, 0.76}, 0.075);
+            case Glyph::LOCK:
+                return (box(p, 0.22, 0.46, 0.78, 0.88, 0.08) && !disc(p, {0.5, 0.64}, 0.07) &&
+                    !box(p, 0.47, 0.64, 0.53, 0.78)) || (p.y <= 0.48 && ring(p, {0.5, 0.40}, 0.20, 0.07));
+            case Glyph::CHEVRON_UP:
+                return inside(Glyph::CHEVRON_LEFT, {p.y, p.x});
+            case Glyph::CHEVRON_DOWN:
+                return inside(Glyph::CHEVRON_UP, {p.x, 1 - p.y});
             case Glyph::COUNT:
                 break;
             }
@@ -201,38 +206,37 @@ namespace jrc
     std::vector<uint8_t> UIIcons::glyph_rgba(Glyph glyph, int16_t size)
     {
         const auto mask = glyph_mask(glyph, size);
-        const int offset = std::max(1, size / 16);
-        std::vector<uint8_t> rgba(mask.size() * 4, 0);
-        for (int y = 0; y < size; ++y)
-            for (int x = 0; x < size; ++x)
-            {
-                const size_t i = static_cast<size_t>(y) * size + x;
-                const double front = mask[i] / 255.0;
-                const double shadow = x >= offset && y >= offset ?
-                    SHADOW_ALPHA * mask[i - static_cast<size_t>(offset) * size - offset] / 255.0 : 0.0;
-                const double behind = shadow * (1 - front);
-                const double alpha = front + behind;
-                if (alpha <= 0) continue;
-                for (int c = 0; c < 3; ++c)
-                    rgba[i * 4 + c] = static_cast<uint8_t>(std::lround((255 * front + SHADOW_RGB[c] * behind) / alpha));
-                rgba[i * 4 + 3] = static_cast<uint8_t>(std::lround(255 * alpha));
-            }
+        std::vector<uint8_t> rgba(mask.size() * 4, 255);
+        for (size_t i = 0; i < mask.size(); ++i) rgba[i * 4 + 3] = mask[i];
         return rgba;
     }
 
-    Rectangle<int16_t> UIIcons::glyph_bounds(const Rectangle<int16_t>& bounds)
+    Rectangle<int16_t> UIIcons::centered_square(const Rectangle<int16_t>& bounds, int16_t size)
     {
-        const auto size = static_cast<int16_t>(std::max(0, std::min(bounds.width(), bounds.height()) * PERCENT / 100));
+        size = static_cast<int16_t>(std::clamp<int>(size, 0, std::min(bounds.width(), bounds.height())));
         const auto left = static_cast<int16_t>(bounds.l() + (bounds.width() - size) / 2);
         const auto top = static_cast<int16_t>(bounds.t() + (bounds.height() - size) / 2);
         return {left, static_cast<int16_t>(left + size), top, static_cast<int16_t>(top + size)};
     }
 
-    void UIIcons::draw_glyph(Glyph glyph, const Rectangle<int16_t>& bounds, const Color& color)
+    Rectangle<int16_t> UIIcons::glyph_bounds(const Rectangle<int16_t>& bounds, int percent)
     {
-        const auto square = glyph_bounds(bounds);
-        UIStyle::draw_generated(static_cast<int>(glyph), square, color,
-            [glyph, size = square.width()]() { return glyph_rgba(glyph, size); });
+        return centered_square(bounds, static_cast<int16_t>(std::min(bounds.width(), bounds.height()) * percent / 100));
+    }
+
+    void UIIcons::draw_glyph_in(Glyph glyph, const Rectangle<int16_t>& square, const Color& color, bool shadow)
+    {
+        const auto make = [glyph, size = square.width()]() { return glyph_rgba(glyph, size); };
+        const Point<int16_t> offset(1, 1);
+        if (shadow)
+            UIStyle::draw_generated(static_cast<int>(glyph), {square.getlt() + offset, square.getrb() + offset},
+                UIStyle::SHADOW, make);
+        UIStyle::draw_generated(static_cast<int>(glyph), square, color, make);
+    }
+
+    void UIIcons::draw_glyph(Glyph glyph, const Rectangle<int16_t>& bounds, const Color& color, bool shadow)
+    {
+        draw_glyph_in(glyph, glyph_bounds(bounds), color, shadow);
     }
 
     GlyphButton::GlyphButton(UIIcons::Glyph icon) : glyph(icon)
@@ -244,12 +248,10 @@ namespace jrc
     void GlyphButton::draw(Point<int16_t> parentpos) const
     {
         if (!active) return;
-        const auto circle = bounds(parentpos);
-        const bool idle = state != MOUSEOVER && state != PRESSED;
-        UIStyle::draw_circle(circle, state == PRESSED ? UIStyle::BUTTON_PRESSED :
-            state == MOUSEOVER ? UIStyle::BUTTON_HOVER : UIStyle::PANEL);
-        UIStyle::draw_ring(circle, UIStyle::BORDER, idle ? UIStyle::PANEL_BORDER : UIStyle::ACCENT);
-        UIIcons::draw_glyph(glyph, circle);
+        const auto area = bounds(parentpos);
+        if (state == MOUSEOVER || state == PRESSED)
+            UIStyle::draw_circle(area, state == PRESSED ? UIStyle::HUD_STRONG : UIStyle::HUD_FILL);
+        UIIcons::draw_glyph(glyph, area, Color::WHITE, true);
     }
 
     Rectangle<int16_t> GlyphButton::bounds(Point<int16_t> parentpos) const

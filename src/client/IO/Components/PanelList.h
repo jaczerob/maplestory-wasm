@@ -44,7 +44,8 @@ namespace jrc
     // Occupied slots of a tab in slot order; equipment counts as one.
     std::vector<InventoryItem> inventory_items(const Inventory& inventory, InventoryType::Id tab);
 
-    // Selectable item rows (icon, name, detail, count) over a PanelScroll bar.
+    // Selectable list cards (icon well, title, ORANGE meta, second meta, one-line description) over a
+    // PanelScroll bar, with an optional actions column at each card's right.
     class PanelList
     {
     public:
@@ -52,9 +53,13 @@ namespace jrc
         {
             Texture icon;
             std::string name;
+            // ORANGE meta, such as a price or "Lv. 3".
             std::string detail;
             // Drawn on the icon when above one.
             int32_t count = 0;
+            // Second meta after the detail, such as "Max Lv. 20".
+            std::string note;
+            std::string description;
         };
 
         // Row with the item's icon and name. Reads ItemData: call from update or draw only.
@@ -75,6 +80,10 @@ namespace jrc
         int row_at(Point<int16_t> pos) const;
         // Screen rectangle of a row; empty when scrolled out.
         Rectangle<int16_t> row_bounds(size_t index) const;
+        // Reserves width (UI pixels) at each card's right for buttons the owner places.
+        void set_action_width(int16_t width);
+        // Actions column of a row, vertically centred; empty when scrolled out or without an action width.
+        Rectangle<int16_t> action_bounds(size_t index) const;
         size_t first() const { return scroll.first(); }
         size_t visible() const { return visible_rows; }
 
@@ -91,6 +100,8 @@ namespace jrc
         {
             Text name;
             Text detail;
+            Text note;
+            Text description;
             Text count;
         };
 
@@ -102,6 +113,7 @@ namespace jrc
         Rectangle<int16_t> list;
         int16_t row_height = 0;
         int16_t gap = 0;
+        int16_t action_width = 0;
         size_t visible_rows = 0;
         int selection = -1;
     };

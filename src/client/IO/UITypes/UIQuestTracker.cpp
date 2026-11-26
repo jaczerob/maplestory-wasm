@@ -42,11 +42,11 @@ namespace jrc
             draw_collapsed();
             return;
         }
-        UIStyle::draw_panel(get_bounds(), UIStyle::PANEL_RADIUS, UIStyle::PANEL, UIStyle::PANEL_BORDER);
+        UIStyle::draw_rounded(get_bounds(), UIStyle::SLOT_RADIUS, UIStyle::HUD_FILL);
         header.draw(position + Point<int16_t>(PAD, (HEADER - header.height()) / 2));
         const auto toggle = buttons.at(BT_TOGGLE)->bounds(position);
-        UIStyle::draw_panel({toggle.l(), toggle.r(), static_cast<int16_t>(toggle.t() + CELL_INSET),
-            static_cast<int16_t>(toggle.b() - CELL_INSET)}, UIStyle::CELL_RADIUS, UIStyle::CELL, UIStyle::ACCENT);
+        UIStyle::draw_rounded({toggle.l(), toggle.r(), static_cast<int16_t>(toggle.t() + CELL_INSET),
+            static_cast<int16_t>(toggle.b() - CELL_INSET)}, UIStyle::SLOT_RADIUS, UIStyle::HUD_FILL);
         glyph_collapse.draw({static_cast<int16_t>(toggle.get_horizontal().center() - glyph_collapse.width() / 2),
             static_cast<int16_t>(toggle.t() + (HEADER - glyph_collapse.height()) / 2)});
         if (tracked.empty()) empty.draw(position + Point<int16_t>(10, 28));
@@ -73,7 +73,7 @@ namespace jrc
 
     void UIQuestTracker::draw_collapsed() const
     {
-        UIStyle::draw_panel(area, UIStyle::PANEL_RADIUS, UIStyle::PANEL, UIStyle::PANEL_BORDER);
+        UIStyle::draw_rounded(area, UIStyle::SLOT_RADIUS, UIStyle::HUD_FILL);
         const int16_t label_height = summary_progress.empty() ? area.height() : area.height() / 2;
         const auto split = static_cast<int16_t>(area.t() + label_height);
         const auto x = static_cast<int16_t>(area.l() + PAD);
@@ -86,8 +86,8 @@ namespace jrc
 
         const auto journal = journal_button();
         if (!expanded || journal.empty()) return;
-        UIStyle::draw_panel(popover, UIStyle::PANEL_RADIUS, UIStyle::PANEL, UIStyle::PANEL_BORDER);
-        UIStyle::draw_panel(journal, UIStyle::CELL_RADIUS, UIStyle::CELL, UIStyle::ACCENT);
+        UIStyle::draw_rounded(popover, UIStyle::CARD_RADIUS, UIStyle::HUD_STRONG);
+        UIStyle::draw_rounded(journal, UIStyle::SLOT_RADIUS, UIStyle::HUD_TAB);
         detail_title.draw_clipped({static_cast<int16_t>(popover.l() + PAD),
             static_cast<int16_t>(journal.get_vertical().center() - detail_title.height() / 2)},
             {journal.t(), journal.b()});

@@ -18,6 +18,8 @@
 #include "UIActionBar.h"
 
 #include "../UI.h"
+#include "../Components/PanelControls.h"
+#include "../Components/TextFit.h"
 #include "../Components/UIIcons.h"
 
 #include "../../Constants.h"
@@ -31,13 +33,7 @@ namespace jrc
         using Rect = Rectangle<int16_t>;
 
         constexpr int FLASH_TICKS = 150 / Constants::TIMESTEP;
-        constexpr Color FLASH{0x4FD6F066u};
-        constexpr int16_t BADGE_HEIGHT = 12;
-
-        Point<int16_t> center(const Rect& area)
-        {
-            return {area.get_horizontal().center(), area.get_vertical().center()};
-        }
+        constexpr Color FLASH{0xEE754666u};
     }
 
     UIActionBar::UIActionBar(const Keyboard& keyboard, const Inventory* inventory,
@@ -51,7 +47,7 @@ namespace jrc
             if (!Keyboard::is_bindable_key(static_cast<uint8_t>(key))) continue;
             const std::string name = Keyboard::display_name(static_cast<uint8_t>(key));
             if (!name.empty())
-                key_labels.emplace(static_cast<uint8_t>(key), Text(Text::A11M, Text::CENTER, Text::WHITE, name));
+                key_labels.emplace(static_cast<uint8_t>(key), Text(Text::A11B, Text::LEFT, Text::WHITE, name));
         }
         update_layout();
     }
@@ -67,8 +63,8 @@ namespace jrc
             const auto layout = UnifiedHudLayout::current();
             Text indicator(Text::A11M, Text::CENTER, Text::WHITE,
                 std::to_string(pages.page() + 1) + "/" + std::to_string(pages.page_count()));
-            indicator.draw({layout.action_next.get_horizontal().center(),
-                static_cast<int16_t>(layout.action_next.t() - indicator.height())});
+            draw_text_in(indicator, {layout.action_next.l(), layout.action_next.r(),
+                static_cast<int16_t>(layout.action_next.t() - 16), layout.action_next.t()}, Text::CENTER, Color::WHITE, true);
         }
         draw_buttons(alpha);
     }
@@ -76,8 +72,8 @@ namespace jrc
     void UIActionBar::draw_cell(const Rect& area, int slot) const
     {
         const bool hovered = slot >= 0 && slot == hover;
-        UIStyle::draw_panel(area, UIStyle::CELL_RADIUS, hovered ? UIStyle::BUTTON_HOVER : UIStyle::CELL,
-            hovered ? UIStyle::ACCENT : UIStyle::PANEL_BORDER);
+        UIStyle::draw_rounded(area, UIStyle::CARD_RADIUS,
+            hovered ? UIStyle::shade(UIStyle::HUD_FILL, 0.06f) : UIStyle::HUD_FILL);
         if (slot < 0) return;
 
         const bool bound = quickslots.mapping(slot).type != KeyType::NONE;
@@ -87,28 +83,24 @@ namespace jrc
 
         if (const auto remaining = quickslots.cooldown(slot); remaining > 0)
         {
-            UIStyle::draw_cooldown(area, quickslots.cooldown_fraction(slot), UIStyle::COOLDOWN);
+            UIStyle::draw_cooldown(area, quickslots.cooldown_fraction(slot), UIStyle::TRACK);
             Text seconds(Text::A12B, Text::CENTER, Text::WHITE, std::to_string(remaining));
-            seconds.draw(center(area) - Point<int16_t>(0, seconds.height() / 2));
+            draw_text_in(seconds, area, Text::CENTER, Color::WHITE, true);
         }
         else if (bound && !quickslots.usable(slot))
-            UIStyle::draw_panel(area, UIStyle::CELL_RADIUS, UIStyle::COOLDOWN, Color());
+            UIStyle::draw_rounded(area, UIStyle::CARD_RADIUS, UIStyle::TRACK);
 
         if (flash_ticks > 0 && quickslots.key(slot) == flash_key)
-            UIStyle::draw_panel(area, UIStyle::CELL_RADIUS, FLASH, UIStyle::ACCENT);
+            UIStyle::draw_rounded(area, UIStyle::CARD_RADIUS, FLASH);
 
         if (const auto count = quickslots.count(slot); count >= 0)
         {
-            Text label(Text::A11M, Text::RIGHT, Text::WHITE, std::to_string(count));
-            label.draw({static_cast<int16_t>(area.r() - 3), static_cast<int16_t>(area.b() - label.height() - 1)});
+            Text label(Text::A11B, Text::RIGHT, Text::WHITE, std::to_string(count));
+            draw_text_in(label, {area.l(), static_cast<int16_t>(area.r() - 3), static_cast<int16_t>(area.b() - 16),
+                static_cast<int16_t>(area.b() - 2)}, Text::RIGHT, Color::WHITE, true);
         }
         if (const auto name = key_labels.find(quickslots.key(slot)); name != key_labels.end())
-        {
-            const auto width = static_cast<int16_t>(name->second.width() + 4);
-            const Rect badge(area.l() + 2, area.l() + 2 + width, area.t() + 2, area.t() + 2 + BADGE_HEIGHT);
-            UIStyle::draw_panel(badge, 3, UIStyle::PANEL, Color());
-            name->second.draw({badge.get_horizontal().center(), badge.t()});
-        }
+            draw_key_chip(area, name->second);
     }
 
     void UIActionBar::update()

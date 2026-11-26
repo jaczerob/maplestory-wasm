@@ -510,11 +510,11 @@ TEST_CASE("Storage takes and stores the selected item and moves mesos within lim
     CHECK(packets.empty());
     CHECK_FALSE(UI::get().get_element<UIEnterNumber>());
 
-    storage.select_row(storage.stored, 1);
+    storage.select_row(storage.stored, 0);
     storage.press(Storage::TAKE);
     storage.press(Storage::TAKE);
     REQUIRE(packets.size() == 1);
-    CHECK(packets.back() == StorageActionPacket(InventoryType::EQUIP, 1).data());
+    CHECK(packets.back() == StorageActionPacket(InventoryType::EQUIP, 0).data());
 
     storage.select_row(storage.carried, 0);
     CHECK(storage.stored.selected() == -1);
@@ -624,15 +624,16 @@ TEST_CASE("Storage scrolling keeps the selection and its layout fits both sizes"
             check_inside(bounds, storage.action(id));
         }
         CHECK(storage.stored.row_bounds(0).r() < storage.carried.row_bounds(0).l());
-        CHECK(storage.stored.visible() >= 2);
-        storage.select_row(storage.stored, 1);
+        // List cards are 68 CSS px tall, so a phone shows at least one per view.
+        CHECK(storage.stored.visible() >= 1);
+        storage.select_row(storage.stored, 0);
         storage.send_cursor(false, center(storage.stored.row_bounds(0)));
         storage.send_scroll(-1);
         CHECK(storage.stored.first() == 1);
-        CHECK(storage.stored.selected() == 1);
+        CHECK(storage.stored.selected() == 0);
         storage.press(Storage::TAKE);
         REQUIRE(packets.size() == 1);
-        CHECK(packets.back() == StorageActionPacket(InventoryType::EQUIP, 1).data());
+        CHECK(packets.back() == StorageActionPacket(InventoryType::EQUIP, 0).data());
         // Touch clears the selection after a request.
         CHECK(storage.stored.selected() == -1);
     }

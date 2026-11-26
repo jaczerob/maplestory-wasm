@@ -5,6 +5,7 @@
 #include "UIQuickSlot.h"
 #include "../UI.h"
 
+#include "../Components/ActionButton.h"
 #include "../Components/UIIcons.h"
 #include "../../Constants.h"
 
@@ -38,33 +39,12 @@ namespace jrc
             {"Trade", KeyAction::MTS, UIIcons::Glyph::TRADE},
             {"Quit", KeyAction::NOACTION, UIIcons::Glyph::QUIT}
         }};
-
-        // Round menu cell with a code-drawn glyph in its circle.
-        class MenuButton : public PanelButton
-        {
-        public:
-            MenuButton(const MenuEntry& entry) : PanelButton(ROUND, entry.label), glyph(entry.glyph) {}
-
-            void draw(Point<int16_t> parentpos) const override
-            {
-                PanelButton::draw(parentpos);
-                if (!active) return;
-                const auto box = bounds(parentpos);
-                const auto size = static_cast<int16_t>(std::min<int>(box.width(), box.height() - LABEL_HEIGHT));
-                const auto left = static_cast<int16_t>(box.l() + (box.width() - size) / 2);
-                UIIcons::draw_glyph(glyph, {left, static_cast<int16_t>(left + size), box.t(),
-                    static_cast<int16_t>(box.t() + size)});
-            }
-
-        private:
-            UIIcons::Glyph glyph;
-        };
     }
 
     UIMainMenu::UIMainMenu() : UIPanel("Menu")
     {
         for (uint16_t id = 0; id < ENTRY_COUNT; ++id)
-            buttons[id] = std::make_unique<MenuButton>(ENTRIES[id]);
+            buttons[id] = std::make_unique<ActionButton>(ENTRIES[id].glyph, ENTRIES[id].label);
         update_screen(Constants::viewwidth(), Constants::viewheight());
     }
 

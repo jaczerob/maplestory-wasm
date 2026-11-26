@@ -22,75 +22,92 @@
 #include "../Components/UnifiedHudLayout.h"
 
 #include "../../Character/ExpTable.h"
+#include "../../Util/Misc.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace jrc
 {
     namespace
     {
-        constexpr int16_t PAD = 5;
-        constexpr int16_t MIN_PAD = 2;
-        constexpr int16_t ROW = 16;
-        constexpr int16_t MIN_ROW = 12;
-        constexpr int16_t ROW_GAP = 1;
-        constexpr int16_t MAX_BAR = 14;
-        constexpr int16_t MIN_LABEL_BAR = 10;
-        constexpr int16_t PORTRAIT_RING = 2;
+        constexpr int BADGE_KEY = 0x42414447;
+        constexpr int BADGE_EDGE_KEY = 0x42414445;
+        constexpr int16_t BAR_RADIUS = 3;
 
         float clamped_ratio(int64_t value, int64_t maximum)
         {
             return maximum > 0 ? std::clamp(static_cast<float>(value) / maximum, 0.0f, 1.0f) : 0.0f;
         }
 
-        // Draw y that centers text's glyphs in extent; they sit about 25/32 of the layout height down.
-        int16_t text_top(int16_t start, int16_t extent, const Text& text)
+        Rectangle<int16_t> make_rect(int l, int r, int t, int b)
         {
-            return static_cast<int16_t>(start + extent / 2 - text.height() * 25 / 32);
+            if (r <= l || b <= t) return {};
+            return {static_cast<int16_t>(l), static_cast<int16_t>(r), static_cast<int16_t>(t), static_cast<int16_t>(b)};
+        }
+
+        // Shield of size w x h at the origin: rounded top corners, sides tapering to a rounded point.
+        bool in_shield(double x, double y, double w, double h)
+        {
+            if (w <= 0 || h <= 0 || x < 0 || x > w || y < 0 || y > h) return false;
+            const double corner = w * 0.2, shoulder = h * 0.62;
+            if (y < corner && std::hypot(std::max({corner - x, x - (w - corner), 0.0}), corner - y) > corner)
+                return false;
+            return y <= shoulder || std::abs(x - w / 2) <= (w / 2) * (h - y) / (h - shoulder);
+        }
+
+        // Shield coverage, minus the shield inset by edge when edge is positive.
+        std::vector<uint8_t> shield_rgba(int16_t w, int16_t h, double edge)
+        {
+            const auto mask = UIStyle::coverage_mask(w, h, [=](double x, double y) {
+                return in_shield(x, y, w, h) && (edge <= 0 || !in_shield(x - edge, y - edge, w - 2 * edge, h - 2.6 * edge));
+            });
+            std::vector<uint8_t> rgba(mask.size() * 4, 255);
+            for (size_t i = 0; i < mask.size(); ++i) rgba[i * 4 + 3] = mask[i];
+            return rgba;
+        }
+
+        std::string grouped(int32_t value)
+        {
+            std::string digits = std::to_string(std::max(0, value));
+            string_format::split_number(digits);
+            return digits;
         }
     }
 
-    UIPlayerStatus::UIPlayerStatus(const CharStats& in_stats, const CharLook* in_look)
-        : UIElement({}, {}), stats(in_stats), look(in_look)
+    UIPlayerStatus::UIPlayerStatus(const CharStats& in_stats)
+        : UIElement({}, {}), stats(in_stats),
+          exptext(Text::A11B, Text::LEFT, Text::WHITE), hptext(Text::A11B, Text::LEFT, Text::WHITE),
+          mptext(Text::A11B, Text::LEFT, Text::WHITE), lvtext(Text::A11M, Text::LEFT, Text::WHITE, "Lv"),
+          leveltext(Text::A18M, Text::LEFT, Text::WHITE), namelabel(Text::A12B, Text::LEFT, Text::WHITE)
     {
-        exptext = {Text::A11M, Text::CENTER, Text::WHITE};
-        hptext = {Text::A11M, Text::CENTER, Text::WHITE};
-        mptext = {Text::A11M, Text::CENTER, Text::WHITE};
-        leveltext = {Text::A11B, Text::LEFT, Text::YELLOW};
-        namelabel = {Text::A13M, Text::LEFT, Text::WHITE};
-
         update_labels();
         update_layout();
     }
 
-    void UIPlayerStatus::draw_gauge(const Rectangle<int16_t>& bar, float fraction, const Color& fill,
-        const Text& label) const
+    void UIPlayerStatus::draw(float) const
     {
-        if (bar.width() <= 0 || bar.height() <= 0) return;
-        UIStyle::draw_bar(bar, fraction, fill);
-        if (bar.height() < MIN_LABEL_BAR) return;
-        label.draw({bar.get_horizontal().center(), text_top(bar.t(), bar.height(), label)});
-    }
-
-    void UIPlayerStatus::draw(float alpha) const
-    {
-        draw_gauge(exp_area, exp_percent(), UIStyle::EXP_FILL, exptext);
+        UIStyle::draw_bar(exp_area, 0, exp_percent(), UIStyle::EXP);
+        draw_text_in(exptext, exp_label_area, Text::LEFT, UIStyle::EXP_TEXT, true);
         if (panel.empty()) return;
 
-        UIStyle::draw_panel(panel, UIStyle::PANEL_RADIUS, UIStyle::PANEL, UIStyle::PANEL_BORDER);
-        if (!portrait.empty())
-        {
-            const auto size = portrait.width();
-            UIStyle::draw_circle(portrait, UIStyle::CELL);
-            look->draw_head(DrawArgument({static_cast<int16_t>(portrait.l() + size * 21 / 48),
-                static_cast<int16_t>(portrait.b() + size * 22 / 48)}, true).with_clip(portrait), alpha);
-            UIStyle::draw_ring(portrait, PORTRAIT_RING, UIStyle::PANEL_BORDER);
-        }
-        namelabel.draw(name_pos);
-        UIStyle::draw_panel(badge, UIStyle::CELL_RADIUS, UIStyle::CELL, UIStyle::ACCENT);
-        leveltext.draw({static_cast<int16_t>(badge.l() + PAD), text_top(badge.t(), badge.height(), leveltext)});
-        draw_gauge(hp_area, hp_percent(), UIStyle::HP_FILL, hptext);
-        draw_gauge(mp_area, mp_percent(), UIStyle::MP_FILL, mptext);
+        const auto edge = static_cast<double>(Constants::ui_pixels(2));
+        UIStyle::draw_generated(BADGE_KEY, badge, UIStyle::BADGE,
+            [w = badge.width(), h = badge.height()]() { return shield_rgba(w, h, 0); });
+        UIStyle::draw_generated(BADGE_EDGE_KEY, badge, UIStyle::BADGE_EDGE,
+            [w = badge.width(), h = badge.height(), edge]() { return shield_rgba(w, h, edge); });
+        // "Lv" in the top band and the level below it, both above the shield's point.
+        const auto band = [this](int from, int to) {
+            return make_rect(badge.l(), badge.r(), badge.t() + badge.height() * from / 13, badge.t() + badge.height() * to / 13);
+        };
+        draw_text_in(lvtext, band(1, 4), Text::CENTER);
+        draw_text_in(leveltext, band(4, 9), Text::CENTER);
+
+        draw_text_in(namelabel, name_area, Text::LEFT, Color::WHITE, true);
+        UIStyle::draw_bar(hp_area, BAR_RADIUS, hp_percent(), UIStyle::HP);
+        UIStyle::draw_bar(mp_area, BAR_RADIUS, mp_percent(), UIStyle::MP);
+        draw_text_in(hptext, hp_area, Text::RIGHT, Color::WHITE, true);
+        draw_text_in(mptext, mp_area, Text::RIGHT, Color::WHITE, true);
     }
 
     void UIPlayerStatus::update()
@@ -126,51 +143,29 @@ namespace jrc
         position = {};
         dimension = {Constants::viewwidth(), Constants::viewheight()};
         exp_area = layout.exp;
-        fit_text(exptext, static_cast<int16_t>(std::max(1, exp_area.width() - 8)));
+        exp_label_area = make_rect(layout.exp_label.l() + Constants::ui_pixels(8), layout.exp_label.r(),
+            layout.exp_label.t(), layout.exp_label.b());
+        fit_text(exptext, exp_label_area.width());
 
         panel = layout.status;
-        portrait = badge = hp_area = mp_area = {};
-        if (panel.empty()) return;
-
-        // Short desktop panels tighten padding and the name row so the bars stay tall enough for labels.
-        const auto pad = std::clamp<int16_t>(panel.height() / 14, MIN_PAD, PAD);
-        const int inner = panel.height() - 2 * pad;
-        const auto bar = static_cast<int16_t>(std::clamp((inner - MIN_ROW - 2 * ROW_GAP) / 2, 4, int{MAX_BAR}));
-        const auto row = static_cast<int16_t>(std::clamp(inner - 2 * bar - 2 * ROW_GAP, int{MIN_ROW}, int{ROW}));
-        const auto diameter = static_cast<int16_t>(inner);
-        const bool with_portrait = look && panel.width() >= 3 * panel.height();
-        if (with_portrait)
-            portrait = {static_cast<int16_t>(panel.l() + pad), static_cast<int16_t>(panel.l() + pad + diameter),
-                static_cast<int16_t>(panel.t() + pad), static_cast<int16_t>(panel.t() + pad + diameter)};
-        const auto left = static_cast<int16_t>(with_portrait ? portrait.r() + pad : panel.l() + pad);
-        const auto right = static_cast<int16_t>(panel.r() - pad);
-        const auto row_top = static_cast<int16_t>(panel.t() + pad);
-
-        const auto badge_width = static_cast<int16_t>(std::min<int>(leveltext.width() + 2 * PAD, right - left));
-        badge = {static_cast<int16_t>(right - badge_width), right, row_top, static_cast<int16_t>(row_top + row)};
-        fit_text(leveltext, static_cast<int16_t>(std::max(1, badge_width - 2 * PAD)));
-        fit_text(namelabel, static_cast<int16_t>(std::max(0, badge.l() - pad - left)));
-        name_pos = {left, text_top(row_top, row, namelabel)};
-
-        const auto mp_top = static_cast<int16_t>(panel.b() - pad - bar);
-        const auto hp_top = static_cast<int16_t>(mp_top - ROW_GAP - bar);
-        mp_area = {left, right, mp_top, static_cast<int16_t>(mp_top + bar)};
-        hp_area = {left, right, hp_top, static_cast<int16_t>(hp_top + bar)};
-        const auto bar_width = static_cast<int16_t>(std::max(1, right - left - 8));
-        fit_text(hptext, bar_width);
-        fit_text(mptext, bar_width);
+        badge = layout.badge;
+        name_area = layout.name;
+        hp_area = layout.hp_bar;
+        mp_area = layout.mp_bar;
+        fit_text(namelabel, name_area.width());
+        fit_text(leveltext, badge.width());
+        fit_text(hptext, hp_area.width());
+        fit_text(mptext, mp_area.width());
     }
 
     void UIPlayerStatus::update_labels()
     {
         namelabel.change_text(stats.get_name());
         std::string percent = std::to_string(100 * exp_percent());
-        exptext.change_text(percent.substr(0, percent.find('.') + 3) + "%");
-        hptext.change_text(std::to_string(stats.get_stat(Maplestat::HP)) + " / " +
-            std::to_string(stats.get_total(Equipstat::HP)));
-        mptext.change_text(std::to_string(stats.get_stat(Maplestat::MP)) + " / " +
-            std::to_string(stats.get_total(Equipstat::MP)));
-        leveltext.change_text("Lv. " + std::to_string(stats.get_stat(Maplestat::LEVEL)));
+        exptext.change_text("EXP " + percent.substr(0, percent.find('.') + 3) + "%");
+        hptext.change_text(grouped(stats.get_stat(Maplestat::HP)));
+        mptext.change_text(grouped(stats.get_stat(Maplestat::MP)));
+        leveltext.change_text(std::to_string(stats.get_stat(Maplestat::LEVEL)));
     }
 
     float UIPlayerStatus::exp_percent() const

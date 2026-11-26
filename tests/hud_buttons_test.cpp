@@ -130,7 +130,7 @@ TEST_CASE("A held press dispatches once and presses outside every button dispatc
     const auto first = layout.icon_buttons[0];
     const auto second = layout.icon_buttons[1];
     const Point<int16_t> gap{static_cast<int16_t>((first.r() + second.l()) / 2), center(first).y()};
-    const Point<int16_t> away{center(layout.minimap).x(), center(layout.minimap).y()};
+    const Point<int16_t> away{center(layout.map_row).x(), center(layout.map_row).y()};
     menu_actions.clear();
     for (const auto point : {gap, away, Point<int16_t>{0, 0}})
     {
@@ -149,27 +149,27 @@ TEST_CASE("Buttons show hover and pressed states and return to normal")
     const auto at = center(layout.icon_buttons[UnifiedHudLayout::INVENTORY]);
     const auto away = Point<int16_t>{0, 0};
 
-    CHECK_FALSE(drawn_with(buttons, UIStyle::BUTTON_HOVER));
-    CHECK_FALSE(drawn_with(buttons, UIStyle::BUTTON_PRESSED));
+    CHECK_FALSE(drawn_with(buttons, UIStyle::HUD_FILL));
+    CHECK_FALSE(drawn_with(buttons, UIStyle::HUD_STRONG));
     buttons.send_cursor(false, at);
-    CHECK(drawn_with(buttons, UIStyle::BUTTON_HOVER));
-    CHECK_FALSE(drawn_with(buttons, UIStyle::BUTTON_PRESSED));
+    CHECK(drawn_with(buttons, UIStyle::HUD_FILL));
+    CHECK_FALSE(drawn_with(buttons, UIStyle::HUD_STRONG));
 
     ++test_support::cursor_press_id;
     buttons.send_cursor(true, at);
-    CHECK(drawn_with(buttons, UIStyle::BUTTON_PRESSED));
+    CHECK(drawn_with(buttons, UIStyle::HUD_STRONG));
     buttons.send_cursor(false, at);
-    CHECK(drawn_with(buttons, UIStyle::BUTTON_HOVER));
-    CHECK_FALSE(drawn_with(buttons, UIStyle::BUTTON_PRESSED));
+    CHECK(drawn_with(buttons, UIStyle::HUD_FILL));
+    CHECK_FALSE(drawn_with(buttons, UIStyle::HUD_STRONG));
 
     buttons.send_cursor(false, away);
-    CHECK_FALSE(drawn_with(buttons, UIStyle::BUTTON_HOVER));
+    CHECK_FALSE(drawn_with(buttons, UIStyle::HUD_FILL));
 
     ++test_support::cursor_press_id;
     buttons.send_cursor(true, at);
-    CHECK(drawn_with(buttons, UIStyle::BUTTON_PRESSED));
+    CHECK(drawn_with(buttons, UIStyle::HUD_STRONG));
     buttons.remove_cursor(false, away);
-    CHECK_FALSE(drawn_with(buttons, UIStyle::BUTTON_PRESSED));
+    CHECK_FALSE(drawn_with(buttons, UIStyle::HUD_STRONG));
 }
 
 TEST_CASE("Buttons follow the layout and vanish when it has no room")
@@ -179,7 +179,7 @@ TEST_CASE("Buttons follow the layout and vanish when it has no room")
     UIHudButtons buttons;
     const auto menu = UnifiedHudLayout::current().icon_buttons[UnifiedHudLayout::MENU];
     CHECK(buttons.is_in_range(center(menu)));
-    CHECK(drawn_with(buttons, UIStyle::PANEL));
+    CHECK(drawn_with(buttons, UIStyle::SHADOW));
 
     screen(568, 320, true);
     buttons.update_screen(568, 320);
@@ -192,7 +192,7 @@ TEST_CASE("Buttons follow the layout and vanish when it has no room")
     Constants::set_usable_ui(17, 5, 559, 134, true, false, true);
     buttons.update();
     CHECK_FALSE(buttons.is_in_range(center(moved)));
-    CHECK_FALSE(drawn_with(buttons, UIStyle::PANEL));
+    CHECK_FALSE(drawn_with(buttons, UIStyle::SHADOW));
     click(buttons, center(moved));
     CHECK(menu_actions.empty());
 }

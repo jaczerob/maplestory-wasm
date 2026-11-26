@@ -61,16 +61,17 @@ namespace jrc
     {
         if (text.empty()) return;
         const float interopc = opacity.get(alpha);
-        UIStyle::draw_panel({position, position + Point<int16_t>(width(), height())}, UIStyle::CELL_RADIUS,
-            faded(UIStyle::PANEL, interopc), faded(UIStyle::PANEL_BORDER, interopc));
-        text.draw({position + Point<int16_t>(TOAST_PAD_X, TOAST_PAD_Y), interopc});
+        const Rectangle<int16_t> band(position, position + Point<int16_t>(width(), height()));
+        UIStyle::draw_rounded(band, UIStyle::SLOT_RADIUS, faded(UIStyle::HUD_FILL, interopc));
+        draw_text_in(text, band, Text::CENTER, faded(Color::WHITE, interopc));
     }
 
     bool StatusInfo::update()
     {
         constexpr float FADE_STEP = Constants::TIMESTEP * 1.0f / FADE_DURATION;
 
-        opacity -= FADE_STEP;
+        age += Constants::TIMESTEP;
+        opacity -= age > HOLD_DURATION ? FADE_STEP : 0.0f;
         return opacity.last() < FADE_STEP;
     }
 
@@ -272,7 +273,7 @@ namespace jrc
 
     void UIStatusMessenger::draw_party_invite() const
     {
-        UIStyle::draw_panel(get_bounds(), UIStyle::PANEL_RADIUS, UIStyle::PANEL, UIStyle::PANEL_BORDER);
+        UIStyle::draw_rounded(get_bounds(), UIStyle::CARD_RADIUS, UIStyle::HUD_STRONG);
         invite_title.draw(position + Point<int16_t>(PAD, PAD));
         invite_message.draw(position + Point<int16_t>(PAD, PAD + TITLE_HEIGHT));
 
@@ -286,11 +287,9 @@ namespace jrc
         if (!button->is_active()) return;
         const auto face = button->bounds(position);
         const auto state = button->get_state();
-        UIStyle::draw_panel(face, UIStyle::CELL_RADIUS,
-            state == Button::PRESSED ? UIStyle::BUTTON_PRESSED : state == Button::MOUSEOVER ? UIStyle::BUTTON_HOVER :
-                UIStyle::CELL, id == BT_ACCEPT ? UIStyle::ACCENT : UIStyle::PANEL_BORDER);
-        const auto& label = button_labels.at(id);
-        label.draw({face.get_horizontal().center(),
-            static_cast<int16_t>(face.get_vertical().center() - label.height() / 2)});
+        const Color base = id == BT_ACCEPT ? UIStyle::ORANGE : UIStyle::STEEL;
+        UIStyle::draw_rounded(face, UIStyle::CARD_RADIUS, state == Button::PRESSED ? UIStyle::shade(base, -0.10f) :
+            state == Button::MOUSEOVER ? UIStyle::shade(base, 0.06f) : base);
+        draw_text_in(button_labels.at(id), face, Text::CENTER);
     }
 }

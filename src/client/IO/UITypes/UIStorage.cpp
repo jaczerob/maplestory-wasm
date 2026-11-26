@@ -48,13 +48,13 @@ namespace jrc
 
     UIStorage::UIStorage(const Inventory& in_inventory)
         : UIPanel("Storage", labels()), inventory(in_inventory),
-          storage_label(Text::A11M, Text::LEFT, Text::WHITE), inventory_label(Text::A11M, Text::LEFT, Text::WHITE)
+          storage_label(Text::A11M, Text::LEFT, Text::SLATE), inventory_label(Text::A11M, Text::LEFT, Text::SLATE)
     {
-        buttons[TAKE] = std::make_unique<PanelButton>(PanelButton::PILL, "Take");
-        buttons[SORT] = std::make_unique<PanelButton>(PanelButton::PILL, "Sort");
-        buttons[TAKE_MESOS] = std::make_unique<PanelButton>(PanelButton::PILL, "Take Mesos");
-        buttons[STORE] = std::make_unique<PanelButton>(PanelButton::PILL, "Store");
-        buttons[STORE_MESOS] = std::make_unique<PanelButton>(PanelButton::PILL, "Store Mesos");
+        buttons[TAKE] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Take");
+        buttons[SORT] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Sort");
+        buttons[TAKE_MESOS] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Take Mesos");
+        buttons[STORE] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Store");
+        buttons[STORE_MESOS] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Store Mesos");
         refresh_inventory_tab();
         active = false;
         update_screen(Constants::viewwidth(), Constants::viewheight());

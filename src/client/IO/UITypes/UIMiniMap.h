@@ -27,8 +27,7 @@
 
 namespace jrc
 {
-    // Rounded minimap panel in the HUD minimap rect. The user toggle or height pressure
-    // collapses it to a launcher showing the area name; the launcher opens a popover.
+    // HUD map row (area name, minimap toggle, world map button) and the minimap card the toggle opens.
     class UIMiniMap : public UIDragElement<PosMINIMAP>
     {
     public:
@@ -46,41 +45,29 @@ namespace jrc
 
         bool remove_window_cursor(bool clicked, Point<int16_t> cursorpos) override;
         CursorResult send_window_cursor(bool clicked, Point<int16_t> cursorpos) override;
+        // A key press opens or closes the card.
         void send_key(int32_t keycode, bool pressed, bool escape) override;
 
     protected:
         std::optional<Rectangle<int16_t>> draw_bounds() const override { return get_bounds(); }
 
     private:
-        // Full-width name header, round controls over the map's top-right corner, and the map area.
-        struct Parts
-        {
-            Rectangle<int16_t> name;
-            Rectangle<int16_t> world;
-            Rectangle<int16_t> toggle;
-            Rectangle<int16_t> canvas_box;
-        };
-
         void load_map();
+        // Reads the map's name from NX; call from update only.
         void update_text();
-        void fit_labels();
+        // Shortens the area name to the name area; reads no NX data.
+        void fit_title();
         void load_assets();
         void update_canvas();
         void update_scale();
         void update_static_markers();
         void update_hud_layout();
-        void draw_launcher() const;
-        void draw_panel_contents(const Rectangle<int16_t>& panel, UIIcons::Glyph toggle_glyph, float alpha) const;
         void draw_map_markers(Point<int16_t> origin, float ratio, float alpha,
             const Rectangle<int16_t>& clip = {}) const;
-        void press_launcher();
-        void press_toggle();
         void show_marker_tooltip(Point<int16_t> cursorpos) const;
-        Parts parts(const Rectangle<int16_t>& panel) const;
-        Rectangle<int16_t> open_panel() const;
-        // Launcher square holding the expand glyph.
-        Rectangle<int16_t> expand_area() const;
-        Rectangle<int16_t> canvas(const Rectangle<int16_t>& panel) const;
+        // The card fitted to the map's aspect inside the layout's card rect; empty while closed.
+        Rectangle<int16_t> card() const;
+        Rectangle<int16_t> canvas() const;
 
         int32_t mapid;
         bool has_map;
@@ -95,17 +82,16 @@ namespace jrc
         Point<int16_t> center_offset;
 
         const CharStats& stats;
-        Rectangle<int16_t> area;
-        Rectangle<int16_t> popover;
-        bool collapsed = false;
-        bool forced = false;
-        bool user_collapsed = false;
+        Rectangle<int16_t> row;
+        Rectangle<int16_t> name_area;
+        Rectangle<int16_t> toggle_area;
+        Rectangle<int16_t> world_area;
+        Rectangle<int16_t> card_area;
         bool expanded = false;
         bool assets_loaded = false;
         uint64_t last_press = 0;
         std::string area_name;
         Text title;
-        Text collapsed_title;
         Text missing_map;
     };
 }

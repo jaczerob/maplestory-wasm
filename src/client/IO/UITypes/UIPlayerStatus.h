@@ -18,12 +18,11 @@
 #include "../UIElement.h"
 
 #include "../../Character/CharStats.h"
-#include "../../Character/Look/CharLook.h"
 #include "../../Graphics/Text.h"
 
 namespace jrc
 {
-    // Portrait, name, level, HP and MP in the status rect, and the EXP bar.
+    // Level badge, name, HP and MP bars in the status rects, and the EXP line with its label.
     class UIPlayerStatus : public UIElement
     {
     public:
@@ -31,7 +30,7 @@ namespace jrc
         static constexpr bool FOCUSED = false;
         static constexpr bool TOGGLED = false;
 
-        explicit UIPlayerStatus(const CharStats& stats, const CharLook* look = nullptr);
+        explicit UIPlayerStatus(const CharStats& stats);
 
         void draw(float alpha) const override;
         void update() override;
@@ -39,29 +38,28 @@ namespace jrc
         bool is_in_range(Point<int16_t> cursorpos) const override;
         UIElement::Type get_type() const override;
 
-        // Status panel bounds; empty when the layout has no room for it.
+        // Status bounds (badge, name, and bars); empty when the layout has no room for it.
         Rectangle<int16_t> panel_bounds() const;
 
     private:
         void update_layout();
         void update_labels();
-        void draw_gauge(const Rectangle<int16_t>& bar, float fraction, const Color& fill, const Text& label) const;
         float exp_percent() const;
         float hp_percent() const;
         float mp_percent() const;
 
         const CharStats& stats;
-        const CharLook* look;
         Rectangle<int16_t> panel;
-        Rectangle<int16_t> portrait;
         Rectangle<int16_t> badge;
+        Rectangle<int16_t> name_area;
         Rectangle<int16_t> hp_area;
         Rectangle<int16_t> mp_area;
         Rectangle<int16_t> exp_area;
-        Point<int16_t> name_pos;
+        Rectangle<int16_t> exp_label_area;
         Text exptext;
         Text hptext;
         Text mptext;
+        Text lvtext;
         Text leveltext;
         Text namelabel;
     };

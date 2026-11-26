@@ -159,7 +159,7 @@ namespace jrc
                 return QuestData::get(a).get_name() < QuestData::get(b).get_name();
             });
             const bool closed = collapsed.count(category) > 0;
-            Text heading(Text::A12B, Text::LEFT, Text::WHITE,
+            Text heading(Text::A12B, Text::LEFT, Text::SLATE,
                 (closed ? "+ " : "- ") + category + " (" + std::to_string(quests.size()) + ")", 0, false);
             fit_text(heading, text_width);
             rows.push_back({-1, category, heading, ICON_AVAILABLE});
@@ -172,7 +172,7 @@ namespace jrc
                     questlog.get_eligibility(qid, false, stats.get_stat(Maplestat::LEVEL), stats.get_job().get_id(),
                         inventory, stats.get_mapid()) == Questlog::Eligibility::AVAILABLE)
                     icon = ICON_READY;
-                Text label(Text::A12M, Text::LEFT, qid == selected ? Text::WHITE : Text::LIGHTGREY,
+                Text label(Text::A12M, Text::LEFT, qid == selected ? Text::SLATE : Text::MUTED,
                     QuestData::get(qid).get_name(), 0, false);
                 fit_text(label, text_width);
                 rows.push_back({qid, category, label, icon});
@@ -234,17 +234,17 @@ namespace jrc
 
     void UIQuestLog::layout_detail()
     {
-        hint = Text(Text::A12M, Text::CENTER, Text::LIGHTGREY, "Select a quest to see its details.",
+        hint = Text(Text::A12M, Text::CENTER, Text::MUTED, "Select a quest to see its details.",
             std::max<int16_t>(px(MIN_TEXT), detail.width() - px(2 * PAD)), false);
-        notice = Text(Text::A12M, Text::CENTER, Text::LIGHTGREY, empty_message(selected_tab()),
+        notice = Text(Text::A12M, Text::CENTER, Text::MUTED, empty_message(selected_tab()),
             std::max<int16_t>(px(MIN_TEXT), list.width() - px(2 * PAD)), false);
         if (selected < 0) return;
         const int16_t buttons_width = selected_tab() == TAB_IN_PROGRESS ? 2 * px(BUTTON_WIDTH) + px(GAP) : 0;
         const int16_t text_width = std::max<int16_t>(px(MIN_TEXT), head.width() - buttons_width);
-        title = Text(Text::A12B, Text::LEFT, Text::WHITE, title_string, text_width, false);
-        subtitle = Text(Text::A11M, Text::LEFT, Text::LIGHTGREY, subtitle_string, 0, false);
+        title = Text(Text::A12B, Text::LEFT, Text::SLATE, title_string, text_width, false);
+        subtitle = Text(Text::A11M, Text::LEFT, Text::MUTED, subtitle_string, 0, false);
         fit_text(subtitle, text_width);
-        body_text = Text(Text::A12M, Text::LEFT, Text::WHITE, body_string, std::max<int16_t>(px(MIN_TEXT), body.width()), false);
+        body_text = Text(Text::A12M, Text::LEFT, Text::SLATE, body_string, std::max<int16_t>(px(MIN_TEXT), body.width()), false);
     }
 
     void UIQuestLog::update_extents()
@@ -314,8 +314,8 @@ namespace jrc
         const bool heading = row.qid < 0;
         const bool chosen = row.qid == selected;
         if (heading || chosen)
-            UIStyle::draw_panel(box, UIStyle::CELL_RADIUS, heading ? UIStyle::PANEL : UIStyle::BUTTON_HOVER,
-                chosen ? UIStyle::ACCENT : UIStyle::PANEL_BORDER);
+            UIStyle::draw_rounded(box, UIStyle::CARD_RADIUS, heading ? UIStyle::SECTION : UIStyle::CARD);
+        if (chosen) UIStyle::draw_outline(box, UIStyle::CARD_RADIUS, 2, UIStyle::ORANGE);
         int16_t x = box.l() + px(PAD);
         if (!heading && icons[row.icon].is_valid())
         {
@@ -323,20 +323,19 @@ namespace jrc
             icon.draw(Point<int16_t>(x, box.get_vertical().center() - icon.get_dimensions().y() / 2) + icon.get_origin());
             x += px(ICON);
         }
-        row.label.draw({x, static_cast<int16_t>(box.get_vertical().center() - row.label.height() / 2)});
+        draw_text_in(row.label, {x, box.r(), box.t(), box.b()}, Text::LEFT);
     }
 
     void UIQuestLog::draw_content(float) const
     {
-        UIStyle::draw_panel(list, UIStyle::CELL_RADIUS, UIStyle::CELL, UIStyle::BAR_BORDER);
-        UIStyle::draw_panel(detail, UIStyle::CELL_RADIUS, UIStyle::CELL, UIStyle::BAR_BORDER);
+        UIStyle::draw_rounded(list, UIStyle::CARD_RADIUS, UIStyle::WELL);
+        UIStyle::draw_rounded(detail, UIStyle::CARD_RADIUS, UIStyle::CARD);
 
         for (size_t slot = 0; slot < visible && first_row() + slot < rows.size(); ++slot)
             draw_row(rows[first_row() + slot], row_rect(slot));
         list_scroll.draw();
         if (!stale && rows.empty())
-            notice.draw({static_cast<int16_t>(list.get_horizontal().center()),
-                static_cast<int16_t>(list.get_vertical().center() - notice.height() / 2)});
+            draw_text_in(notice, list, Text::CENTER);
 
         if (selected < 0)
         {

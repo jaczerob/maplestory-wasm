@@ -42,12 +42,12 @@ namespace jrc
     }
 
     UIShop::UIShop(const CharLook&, const Inventory& in_inventory)
-        : UIPanel("Shop"), inventory(in_inventory), mesolabel(Text::A11M, Text::LEFT, Text::WHITE),
-          merchant_title(Text::A12M, Text::LEFT, Text::WHITE, "Merchant")
+        : UIPanel("Shop"), inventory(in_inventory), mesolabel(Text::A11M, Text::LEFT, Text::SLATE),
+          merchant_title(Text::A12M, Text::LEFT, Text::SLATE, "Merchant")
     {
-        buttons[BUY] = std::make_unique<PanelButton>(PanelButton::PILL, "Buy");
-        buttons[SELL] = std::make_unique<PanelButton>(PanelButton::PILL, "Sell");
-        buttons[RECHARGE] = std::make_unique<PanelButton>(PanelButton::PILL, "Recharge");
+        buttons[BUY] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Buy");
+        buttons[SELL] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Sell");
+        buttons[RECHARGE] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Recharge");
         for (size_t i = 0; i < ITEM_TABS.size(); ++i)
             buttons[TAB0 + i] = std::make_unique<PanelButton>(PanelButton::TAB, ITEM_TAB_LABELS[i]);
         change_tab(InventoryType::EQUIP);

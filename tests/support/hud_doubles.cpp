@@ -32,6 +32,11 @@ namespace jrc
     {
         test_support::rgba_draws.push_back({id, width, height, rect, color});
     }
+    // Solid fills record as id 0 with the rectangle's size.
+    void draw_solid(const Rectangle<int16_t>& rect, const Color& color)
+    {
+        test_support::rgba_draws.push_back({0, rect.width(), rect.height(), rect, color});
+    }
 
     // Every texture is a 16x16 placeholder so buttons and icons have bounds.
     Texture::Texture(nl::node) : dimensions(16, 16) {}
@@ -66,6 +71,9 @@ namespace jrc
     int16_t Text::width() const { return static_cast<int16_t>(text.size() * 6); }
     int16_t Text::height() const { return text.empty() ? 0 : 12; }
     const std::string& Text::get_text() const { return text; }
+    Text::Alignment Text::get_alignment() const { return alignment; }
+    // The double's 12 px glyph box starts at the draw position.
+    Text::Metrics Text::metrics() const { return {9, 3, 9}; }
 
     ColorBox::ColorBox(int16_t w, int16_t h, Geometry::Color c, float o) : width(w), height(h), color(c), opacity(o) {}
     ColorBox::ColorBox() : ColorBox(0, 0, Geometry::BLACK, 0.0f) {}

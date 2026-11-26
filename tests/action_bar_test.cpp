@@ -17,18 +17,27 @@ namespace
 {
     constexpr int32_t SKILL = 1001004;
     constexpr int32_t POTION = 2000000;
-    constexpr Color FLASH{0x4FD6F066u};
+    constexpr Color FLASH{0xEE754666u};
 
     bool same(const Color& a, const Color& b)
     {
         return a.r() == b.r() && a.g() == b.g() && a.b() == b.b() && a.a() == b.a();
     }
 
+    // True when the draws in color inside bounds cover exactly bounds (a rounded fill is several draws).
     bool drawn(const Rectangle<int16_t>& bounds, const Color& color)
     {
-        return std::any_of(test_support::rgba_draws.begin(), test_support::rgba_draws.end(), [&](const auto& draw) {
-            return draw.bounds == bounds && same(draw.color, color);
-        });
+        int l = 32767, t = 32767, r = -32768, b = -32768;
+        for (const auto& draw : test_support::rgba_draws)
+        {
+            if (!same(draw.color, color) || !bounds.contains(draw.bounds.getlt()) || !bounds.contains(draw.bounds.getrb()))
+                continue;
+            l = std::min<int>(l, draw.bounds.l());
+            t = std::min<int>(t, draw.bounds.t());
+            r = std::max<int>(r, draw.bounds.r());
+            b = std::max<int>(b, draw.bounds.b());
+        }
+        return l == bounds.l() && t == bounds.t() && r == bounds.r() && b == bounds.b();
     }
 
     // Id of the generated mask drawn over bounds in color, or 0.
@@ -199,9 +208,9 @@ TEST_CASE("Action bar draws a style panel per cell, key badges, and nothing when
     UIActionBar bar(keyboard, nullptr, {});
     const auto layout = UnifiedHudLayout::current();
     bar.draw(1.0f);
-    for (const auto& cell : layout.action_cells) CHECK(drawn(cell, UIStyle::CELL));
+    for (const auto& cell : layout.action_cells) CHECK(drawn(cell, UIStyle::HUD_FILL));
     CHECK(text_drawn(Keyboard::display_name(2)));
-    CHECK_FALSE(drawn(layout.action_cells[0], UIStyle::BUTTON_HOVER));
+    CHECK_FALSE(drawn(layout.action_cells[0], UIStyle::shade(UIStyle::HUD_FILL, 0.06f)));
 
     test_support::rgba_draws.clear();
     test_support::drawn_text.clear();
@@ -265,7 +274,7 @@ TEST_CASE("Paging arrows are round chevron glyph buttons shown only with more th
     CHECK(test_support::drew_glyph(Glyph::CHEVRON_RIGHT, layout.action_next));
     CHECK_FALSE(test_support::drew_glyph(Glyph::CHEVRON_RIGHT, layout.action_prev));
     CHECK(std::any_of(test_support::rgba_draws.begin(), test_support::rgba_draws.end(), [&](const auto& draw) {
-        return same(draw.color, UIStyle::PANEL) && layout.action_prev.contains(draw.bounds.getlt()) &&
+        return same(draw.color, UIStyle::SHADOW) && layout.action_prev.contains(draw.bounds.getlt()) &&
             layout.action_prev.contains(draw.bounds.getrb());
     }));
 
@@ -331,19 +340,19 @@ TEST_CASE("Action bar draws counts, cooldown sweeps with seconds, and a dim look
 
     draw();
     CHECK(text_drawn("0"));
-    CHECK(drawn(potion, UIStyle::COOLDOWN));
-    CHECK_FALSE(drawn(skill, UIStyle::COOLDOWN));
-    CHECK(mask_id(skill, UIStyle::COOLDOWN) == 0);
+    CHECK(drawn(potion, UIStyle::TRACK));
+    CHECK_FALSE(drawn(skill, UIStyle::TRACK));
+    CHECK(mask_id(skill, UIStyle::TRACK) == 0);
 
     cooldown = 20;
     bar.update();
     draw();
-    const auto full = mask_id(skill, UIStyle::COOLDOWN);
+    const auto full = mask_id(skill, UIStyle::TRACK);
     CHECK(text_drawn("20"));
     cooldown = 12;
     bar.update();
     draw();
-    const auto partial = mask_id(skill, UIStyle::COOLDOWN);
+    const auto partial = mask_id(skill, UIStyle::TRACK);
     CHECK(text_drawn("12"));
     CHECK(full != 0);
     CHECK(partial != 0);
@@ -352,13 +361,13 @@ TEST_CASE("Action bar draws counts, cooldown sweeps with seconds, and a dim look
     cooldown = 0;
     bar.update();
     draw();
-    CHECK(mask_id(skill, UIStyle::COOLDOWN) == 0);
+    CHECK(mask_id(skill, UIStyle::TRACK) == 0);
     CHECK_FALSE(text_drawn("12"));
 
     test_support::held_items[POTION] = 7;
     draw();
     CHECK(text_drawn("7"));
-    CHECK_FALSE(drawn(potion, UIStyle::COOLDOWN));
+    CHECK_FALSE(drawn(potion, UIStyle::TRACK));
 }
 
 TEST_CASE("Hovering a cell highlights it and shows the binding tooltip; empty cells and leaving clear it")
@@ -381,8 +390,8 @@ TEST_CASE("Hovering a cell highlights it and shows the binding tooltip; empty ce
     bar.send_cursor(false, center(layout.action_cells[0]));
     CHECK((test_support::tooltips == Tips{skill_tip}));
     bar.draw(1.0f);
-    CHECK(drawn(layout.action_cells[0], UIStyle::BUTTON_HOVER));
-    CHECK_FALSE(drawn(layout.action_cells[1], UIStyle::BUTTON_HOVER));
+    CHECK(drawn(layout.action_cells[0], UIStyle::shade(UIStyle::HUD_FILL, 0.06f)));
+    CHECK_FALSE(drawn(layout.action_cells[1], UIStyle::shade(UIStyle::HUD_FILL, 0.06f)));
 
     test_support::tooltips.clear();
     bar.send_cursor(false, center(layout.action_cells[1]));

@@ -230,6 +230,10 @@ namespace jrc
     {
         shapes.push_back(rect);
     }
+    void draw_solid(const Rectangle<int16_t>& rect, const Color&)
+    {
+        shapes.push_back(rect);
+    }
     Cursor::Cursor() : state(IDLE), hide_counter(0) {}
     ScrollingNotice::ScrollingNotice() : active(false) {}
     Sound::Sound(Name) : id(0) {}
@@ -291,7 +295,7 @@ TEST_CASE("skills panel builds rows only on update and shows level, max, and SP 
     CHECK(drawn("Skills"));
     CHECK(drawn("SP: 7"));
     CHECK(drawn("2/5"));
-    for (const auto& label : {"Beginner", "1st", "2nd", "3rd", "4th", "+"})
+    for (const auto& label : {"Beginner", "1st", "2nd", "3rd", "4th"})
         CHECK(drawn(label));
     CHECK(drawn(SkillData::get(panel.skill_id(0)).get_name()));
 

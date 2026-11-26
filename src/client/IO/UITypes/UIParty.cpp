@@ -64,8 +64,8 @@ namespace jrc
 
     UIParty::UIParty()
         : UIPanel("Party"),
-          invite_hint(Text::A11M, Text::LEFT, Text::LIGHTGREY, "Character name", 0, false),
-          badge(Text::A11B, Text::CENTER, Text::BLACK, "Leader", 0, false)
+          invite_hint(Text::A11M, Text::LEFT, Text::MUTED, "Character name", 0, false),
+          badge(Text::A11B, Text::CENTER, Text::WHITE, "Leader", 0, false)
     {
         buttons[BT_CREATE] = std::make_unique<ActionButton>(UIIcons::Glyph::PLUS, "Create");
         buttons[BT_LEAVE] = std::make_unique<ActionButton>(UIIcons::Glyph::QUIT, "Leave");
@@ -79,7 +79,7 @@ namespace jrc
         }
 
         // Typed invite names stay in the field; the name is sent on Enter or Invite.
-        invite_field = Textfield(Text::A11M, Text::LEFT, Text::WHITE, {}, 13);
+        invite_field = Textfield(Text::A11M, Text::LEFT, Text::SLATE, {}, 13);
         invite_field.set_browser_input(Textfield::BrowserInput::Text);
         invite_field.set_state(Textfield::NORMAL);
         invite_field.set_enter_callback([this](std::string) { send_invite(); });
@@ -206,10 +206,10 @@ namespace jrc
 
     void UIParty::build_views()
     {
-        party_info = Text(Text::A11M, Text::LEFT, Text::WHITE, party_id > 0 ?
+        party_info = Text(Text::A11M, Text::LEFT, Text::SLATE, party_id > 0 ?
             "Leader: " + resolve_leader_name(party_leader_id, party_members) + "  Members: " +
             std::to_string(party_members.size()) : "Not currently in a party", text_width(), false);
-        invite_info = Text(Text::A11M, Text::LEFT, Text::YELLOW, pending_party_invite_id > 0 ?
+        invite_info = Text(Text::A11M, Text::LEFT, Text::ACCENT, pending_party_invite_id > 0 ?
             "Pending invite: " + pending_party_inviter : "Pending invite: none", text_width(), false);
 
         // Names leave room for the leader badge, and for the Kick and Lead buttons when they show.
@@ -221,10 +221,10 @@ namespace jrc
         {
             const bool leader = member.id == party_leader_id;
             MemberView view{
-                Text(Text::A12B, Text::LEFT, member.channel >= 0 ? Text::WHITE : Text::LIGHTGREY, member.name, 0, false),
-                Text(Text::A11M, Text::LEFT, Text::LIGHTGREY,
+                Text(Text::A12B, Text::LEFT, member.channel >= 0 ? Text::SLATE : Text::MUTED, member.name, 0, false),
+                Text(Text::A11M, Text::LEFT, Text::MUTED,
                     Job(static_cast<uint16_t>(member.job_id)).get_name() + "  Lv." + std::to_string(member.level), 0, false),
-                Text(Text::A11M, Text::CENTER, Text::WHITE,
+                Text(Text::A11M, Text::CENTER, Text::SLATE,
                     member.max_hp > 0 ? std::to_string(member.hp) + "/" + std::to_string(member.max_hp) : "", 0, false),
                 member.max_hp > 0 ? std::clamp(static_cast<float>(member.hp) / member.max_hp, 0.0f, 1.0f) : 0.0f,
                 leader};
@@ -307,14 +307,14 @@ namespace jrc
 
     void UIParty::draw_content(float) const
     {
-        UIStyle::draw_panel(list, UIStyle::CELL_RADIUS, UIStyle::CELL, UIStyle::BAR_BORDER);
+        UIStyle::draw_rounded(list, UIStyle::CARD_RADIUS, UIStyle::WELL);
         const int16_t pad = px(PAD);
         for (size_t slot = 0; slot < visible && first_row() + slot < views.size(); ++slot)
         {
             const auto& view = views[first_row() + slot];
             const auto row = row_rect(slot);
             const Rectangle<int16_t> box(row.l(), row.r(), row.t() + 2, row.b() - 2);
-            UIStyle::draw_panel(box, UIStyle::CELL_RADIUS, UIStyle::PANEL, view.leader ? UIStyle::PANEL_BORDER : UIStyle::BAR_BORDER);
+            UIStyle::draw_rounded(box, UIStyle::CARD_RADIUS, UIStyle::CARD);
 
             const int16_t left = box.l() + pad, top = box.t() + px(4);
             view.name.draw({left, top});
@@ -323,31 +323,30 @@ namespace jrc
                 const int16_t badge_left = left + view.name.width() + pad;
                 const Rectangle<int16_t> pill(badge_left, badge_left + badge.width() + 2 * px(4), top,
                     top + badge.height() + 2);
-                UIStyle::draw_panel(pill, pill.height() / 2, UIStyle::PANEL_BORDER, UIStyle::PANEL_BORDER);
-                badge.draw({static_cast<int16_t>(pill.get_horizontal().center()), static_cast<int16_t>(pill.t() + 1)});
+                UIStyle::draw_rounded(pill, pill.height() / 2, UIStyle::ORANGE);
+                draw_text_in(badge, pill, Text::CENTER);
             }
             view.detail.draw({left, static_cast<int16_t>(top + view.name.height() + 1)});
 
             const int16_t bar_top = box.b() - px(4) - px(HP_HEIGHT);
             const int16_t bar_right = box.r() - pad - (is_leader() ? 2 * px(BUTTON_WIDTH) + px(GAP) + pad : 0);
             const Rectangle<int16_t> bar(left, std::max<int16_t>(left, bar_right), bar_top, bar_top + px(HP_HEIGHT));
-            UIStyle::draw_bar(bar, view.hp_fraction, UIStyle::HP_FILL);
-            view.hp.draw({static_cast<int16_t>(bar.get_horizontal().center()),
-                static_cast<int16_t>(bar.get_vertical().center() - view.hp.height() / 2)});
+            UIStyle::draw_bar(bar, 3, view.hp_fraction, UIStyle::HP);
+            draw_text_in(view.hp, bar, Text::CENTER);
         }
         scroll.draw();
         if (views.empty())
         {
-            Text empty(Text::A12M, Text::CENTER, Text::LIGHTGREY, "No party members.",
+            Text empty(Text::A12M, Text::CENTER, Text::MUTED, "No party members.",
                 std::max<int16_t>(px(MIN_TEXT), list.width() - 2 * pad), false);
-            empty.draw({static_cast<int16_t>(list.get_horizontal().center()),
-                static_cast<int16_t>(list.get_vertical().center() - empty.height() / 2)});
+            draw_text_in(empty, list, Text::CENTER);
         }
 
         party_info.draw(controls.getlt());
         invite_info.draw({controls.l(), static_cast<int16_t>(controls.t() + px(INFO_HEIGHT))});
-        UIStyle::draw_panel(invite_box, UIStyle::CELL_RADIUS, UIStyle::BAR_TRACK,
-            invite_field.get_state() == Textfield::FOCUSED ? UIStyle::ACCENT : UIStyle::BAR_BORDER);
+        UIStyle::draw_rounded(invite_box, UIStyle::SLOT_RADIUS, UIStyle::CARD);
+        if (invite_field.get_state() == Textfield::FOCUSED)
+            UIStyle::draw_outline(invite_box, UIStyle::SLOT_RADIUS, 2, UIStyle::STEEL);
         invite_field.draw(position);
         if (invite_field.get_text().empty() && invite_field.get_state() != Textfield::FOCUSED)
             invite_hint.draw({static_cast<int16_t>(invite_box.l() + pad),

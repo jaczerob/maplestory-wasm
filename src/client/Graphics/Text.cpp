@@ -119,6 +119,16 @@ namespace jrc
         return text;
     }
 
+    Text::Alignment Text::get_alignment() const
+    {
+        return alignment;
+    }
+
+    Text::Metrics Text::metrics() const
+    {
+        return GraphicsGL::get().font_metrics(font);
+    }
+
 
     Text::Layout::Layout(const std::vector<Line>& l, const std::vector<int16_t>& a,
         int16_t w, int16_t h, int16_t ex, int16_t ey)

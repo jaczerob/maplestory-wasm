@@ -165,7 +165,7 @@ namespace jrc
 
     void UIWorldMap::draw_content(float alpha) const
     {
-        UIStyle::draw_panel(content(), UIStyle::CELL_RADIUS, UIStyle::CELL, UIStyle::BAR_BORDER);
+        UIStyle::draw_rounded(content(), UIStyle::CARD_RADIUS, UIStyle::CARD);
         base_img.draw(map_draw(base_position));
 
         for (const auto& [id, button] : buttons)

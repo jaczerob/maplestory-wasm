@@ -72,11 +72,23 @@ namespace
     {
         test_support::rgba_draws.clear();
         messenger.draw(1.0f);
+        // Each rounded fill is seven draws (three strips, four corners); merge them into one panel.
         std::vector<test_support::RgbaDraw> found;
+        size_t parts = 0;
         for (const auto& draw : test_support::rgba_draws)
-            if (draw.color.r() == UIStyle::PANEL.r() && draw.color.g() == UIStyle::PANEL.g() &&
-                draw.color.b() == UIStyle::PANEL.b())
+        {
+            const bool panel = (draw.color.r() == UIStyle::HUD_FILL.r() && draw.color.b() == UIStyle::HUD_FILL.b()) ||
+                (draw.color.r() == UIStyle::HUD_STRONG.r() && draw.color.b() == UIStyle::HUD_STRONG.b());
+            if (!panel) continue;
+            if (parts++ % 7 == 0)
+            {
                 found.push_back(draw);
+                continue;
+            }
+            auto& merged = found.back().bounds;
+            merged = {std::min(merged.l(), draw.bounds.l()), std::max(merged.r(), draw.bounds.r()),
+                std::min(merged.t(), draw.bounds.t()), std::max(merged.b(), draw.bounds.b())};
+        }
         return found;
     }
 }

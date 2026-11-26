@@ -39,6 +39,10 @@ namespace jrc
     {
         test_support::shapes.push_back(rect);
     }
+    void draw_solid(const Rectangle<int16_t>& rect, const Color&)
+    {
+        test_support::shapes.push_back(rect);
+    }
 
     UI::UI() : state(std::make_unique<PanelState>()), cursor_press_id(0), enabled(true), quitted(false) {}
     uint64_t UI::get_cursor_press_id() const { return test_support::press_id; }

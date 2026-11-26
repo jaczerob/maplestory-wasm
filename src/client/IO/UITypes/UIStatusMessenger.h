@@ -28,10 +28,12 @@ namespace jrc
         std::string full;
         Text text;
         Linear<float> opacity;
+        int64_t age = 0;
         int16_t fitted = -1;
 
-        // 8 seconds.
-        static constexpr int64_t FADE_DURATION = 8'000;
+        // Fully shown for 3 seconds, then fades out over one.
+        static constexpr int64_t HOLD_DURATION = 3'000;
+        static constexpr int64_t FADE_DURATION = 1'000;
     };
 
 

@@ -17,23 +17,10 @@
 //////////////////////////////////////////////////////////////////////////////
 #include "ActionButton.h"
 
-#include <algorithm>
-
 namespace jrc
 {
-    ActionButton::ActionButton(UIIcons::Glyph button_glyph, const std::string& label)
-        : PanelButton(ROUND, label), glyph(button_glyph)
+    ActionButton::ActionButton(UIIcons::Glyph glyph, const std::string& label) : PanelButton(ROUND, label)
     {
-    }
-
-    void ActionButton::draw(Point<int16_t> parentpos) const
-    {
-        PanelButton::draw(parentpos);
-        if (!active) return;
-        const auto box = bounds(parentpos);
-        const auto size = std::min<int16_t>(box.width(), static_cast<int16_t>(box.height() - LABEL_HEIGHT));
-        const auto left = static_cast<int16_t>(box.l() + (box.width() - size) / 2);
-        const Rectangle<int16_t> face(left, static_cast<int16_t>(left + size), box.t(), static_cast<int16_t>(box.t() + size));
-        UIIcons::draw_glyph(glyph, face, state == DISABLED ? UIStyle::TEXT_MUTED : UIStyle::GLYPH);
+        set_glyph(glyph);
     }
 }

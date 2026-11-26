@@ -367,6 +367,10 @@ namespace jrc
     {
         shapes.push_back(rect);
     }
+    void draw_solid(const Rectangle<int16_t>& rect, const Color&)
+    {
+        shapes.push_back(rect);
+    }
     Cursor::Cursor() : state(IDLE), hide_counter(0) {}
     ScrollingNotice::ScrollingNotice() : active(false) {}
     Sound::Sound(Name) : id(0) {}
@@ -886,7 +890,8 @@ TEST_CASE("hovering a marker shows its tooltip and leaving clears it")
     panel.hover({panel.content().l(), panel.content().b()});
     CHECK(std::none_of(tooltips.begin(), tooltips.end(), [](const std::string& t) { return t.rfind("map:", 0) == 0; }));
 
-    panel.remove_cursor(false, {0, 0});
+    // The window fills the screen, so leave it past its corner.
+    panel.remove_cursor(false, {-5, -5});
     CHECK(std::count(tooltips.begin(), tooltips.end(), "clear") >= 1);
 }
 

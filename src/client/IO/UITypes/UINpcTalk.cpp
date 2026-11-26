@@ -263,12 +263,12 @@ namespace jrc
         input.set_state(Textfield::DISABLED);
         input.set_key_callback(KeyAction::RETURN, [this] { submit_input(); });
 
-        buttons[OK] = std::make_unique<PanelButton>(PanelButton::PILL, "OK");
-        buttons[NEXT] = std::make_unique<PanelButton>(PanelButton::PILL, "Next");
-        buttons[PREV] = std::make_unique<PanelButton>(PanelButton::PILL, "Prev");
-        buttons[END] = std::make_unique<PanelButton>(PanelButton::PILL, "End Chat");
-        buttons[YES] = std::make_unique<PanelButton>(PanelButton::PILL, "Yes");
-        buttons[NO] = std::make_unique<PanelButton>(PanelButton::PILL, "No");
+        buttons[OK] = std::make_unique<PanelButton>(PanelButton::BUTTON, "OK");
+        buttons[NEXT] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Next");
+        buttons[PREV] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Prev");
+        buttons[END] = std::make_unique<PanelButton>(PanelButton::BUTTON, "End Chat");
+        buttons[YES] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Yes");
+        buttons[NO] = std::make_unique<PanelButton>(PanelButton::BUTTON, "No");
 
         active = false;
     }
@@ -300,12 +300,11 @@ namespace jrc
 
     void UINpcTalk::draw(float inter) const
     {
-        UIStyle::draw_panel(layout.dialog, UIStyle::PANEL_RADIUS, UIStyle::PANEL, UIStyle::PANEL_BORDER);
+        UIStyle::draw_rounded(layout.dialog, UIStyle::CARD_RADIUS, UIStyle::HUD_STRONG);
 
         if (layout.portrait.width() > 0)
         {
-            UIStyle::draw_circle(layout.portrait, UIStyle::CELL);
-            UIStyle::draw_ring(layout.portrait, UIStyle::BORDER, UIStyle::PANEL_BORDER);
+            UIStyle::draw_circle(layout.portrait, UIStyle::HUD_TILE);
             if (speaker.is_valid() && speaker.width() > 0 && speaker.height() > 0)
             {
                 // Fit the sprite into the circle's inner square, never enlarged.
@@ -320,9 +319,8 @@ namespace jrc
                     static_cast<int16_t>(center.y() - size.y() / 2 + origin.y() * scale));
                 speaker.draw(DrawArgument(anchor, scale, scale));
             }
-            UIStyle::draw_panel(layout.name, layout.name.height() / 2, UIStyle::CELL, UIStyle::PANEL_BORDER);
-            name.draw({layout.name.get_horizontal().center(),
-                static_cast<int16_t>(layout.name.get_vertical().center() - name.height() / 2)});
+            UIStyle::draw_rounded(layout.name, UIStyle::SLOT_RADIUS, UIStyle::HUD_TILE);
+            draw_text_in(name, layout.name, Text::CENTER);
         }
 
         const Range<int16_t> clip(layout.text.t(), layout.text.b());
@@ -337,9 +335,10 @@ namespace jrc
                 static_cast<int16_t>(std::max<int32_t>(row_top, clip.first())),
                 static_cast<int16_t>(std::min<int32_t>(row_bottom, clip.second())));
             const bool chosen = static_cast<int32_t>(i) == selected;
-            UIStyle::draw_panel(row, UIStyle::CELL_RADIUS,
-                static_cast<int32_t>(i) == hovered_selection ? UIStyle::BUTTON_HOVER : UIStyle::CELL,
-                chosen ? UIStyle::ACCENT : UIStyle::PANEL_BORDER);
+            UIStyle::draw_rounded(row, UIStyle::SLOT_RADIUS, static_cast<int32_t>(i) == hovered_selection ?
+                UIStyle::shade(UIStyle::HUD_TILE, 0.06f) : UIStyle::HUD_TILE);
+            if (chosen || static_cast<int32_t>(i) == hovered_selection)
+                UIStyle::draw_rounded({row.l(), static_cast<int16_t>(row.l() + 2), row.t(), row.b()}, 0, UIStyle::ORANGE);
             const auto& label = selection_labels[i];
             label.draw_clipped({layout.text.l() + pad, row_top + (option_height(i) - label.height()) / 2}, clip);
         }
@@ -347,7 +346,7 @@ namespace jrc
 
         if (dialogue_mode == DialogueMode::INPUT)
         {
-            UIStyle::draw_panel(input_row(), UIStyle::CELL_RADIUS, UIStyle::CELL, UIStyle::ACCENT);
+            UIStyle::draw_rounded(input_row(), UIStyle::SLOT_RADIUS, UIStyle::HUD_FILL);
             input.draw(position);
         }
 

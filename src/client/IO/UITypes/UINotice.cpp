@@ -43,7 +43,7 @@ namespace jrc
 
     void UINotice::add_button(uint16_t id, const std::string& label)
     {
-        buttons[id] = std::make_unique<PanelButton>(PanelButton::PILL, label);
+        buttons[id] = std::make_unique<PanelButton>(PanelButton::BUTTON, label);
         order.push_back(id);
     }
 
@@ -75,11 +75,11 @@ namespace jrc
 
     void UINotice::draw(float alpha) const
     {
-        UIStyle::draw_panel(get_bounds(), UIStyle::PANEL_RADIUS, UIStyle::PANEL, UIStyle::PANEL_BORDER);
+        UIStyle::draw_rounded(get_bounds(), UIStyle::CARD_RADIUS, UIStyle::HUD_STRONG);
         message.draw({static_cast<int16_t>(position.x() + dimension.x() / 2), static_cast<int16_t>(position.y() + px(PADDING))});
         if (field)
-            UIStyle::draw_panel({field_row.getlt() + position, field_row.getrb() + position}, UIStyle::CELL_RADIUS,
-                UIStyle::CELL, UIStyle::ACCENT);
+            UIStyle::draw_rounded({field_row.getlt() + position, field_row.getrb() + position}, UIStyle::SLOT_RADIUS,
+                UIStyle::HUD_FILL);
         UIElement::draw(alpha);
     }
 

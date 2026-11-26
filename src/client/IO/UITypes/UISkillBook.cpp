@@ -20,6 +20,7 @@
 #include "UIKeyConfig.h"
 
 #include "../UI.h"
+#include "../Components/ActionButton.h"
 #include "../Components/UIStyle.h"
 
 #include "../../Character/SkillId.h"
@@ -100,8 +101,8 @@ namespace jrc
     }
 
     UISkillbook::Row::Row(int32_t skill_id) : id(skill_id),
-        name(Text::A12M, Text::LEFT, Text::WHITE), level(Text::A11M, Text::RIGHT, Text::YELLOW),
-        desc(Text::A11M, Text::LEFT, Text::LIGHTGREY)
+        name(Text::A12M, Text::LEFT, Text::SLATE), level(Text::A11M, Text::RIGHT, Text::ACCENT),
+        desc(Text::A11M, Text::LEFT, Text::MUTED)
     {
         const SkillData& data = SkillData::get(id);
         passive = data.is_passive();
@@ -117,15 +118,15 @@ namespace jrc
         : UIPanel("Skills", {"Beginner", "1st", "2nd", "3rd", "4th"}),
           stats(in_stats),
           skillbook(in_skillbook),
-          sp_label(Text::A12M, Text::RIGHT, Text::YELLOW),
-          message(Text::A11M, Text::RIGHT, Text::LIGHTGREY)
+          sp_label(Text::A12M, Text::RIGHT, Text::ACCENT),
+          message(Text::A11M, Text::RIGHT, Text::MUTED)
     {
         for (uint16_t slot = 0; slot < MAX_ROWS; ++slot)
         {
-            buttons[SPUP0 + slot] = std::make_unique<PanelButton>(PanelButton::TAB, "+");
+            buttons[SPUP0 + slot] = std::make_unique<ActionButton>(UIIcons::Glyph::PLUS, "");
             buttons[SPUP0 + slot]->set_active(false);
         }
-        buttons[ASSIGN] = std::make_unique<PanelButton>(PanelButton::TAB, "Assign");
+        buttons[ASSIGN] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Assign");
         buttons[ASSIGN]->set_active(false);
 
         change_job(stats.get_stat(Maplestat::JOB));
@@ -258,8 +259,8 @@ namespace jrc
         {
             const Row& row = rows[offset + slot];
             const auto box = row_rect(slot);
-            UIStyle::draw_panel(box, UIStyle::CELL_RADIUS, UIStyle::CELL,
-                row.id == selected_id ? UIStyle::ACCENT : UIStyle::PANEL_BORDER);
+            UIStyle::draw_rounded(box, UIStyle::CARD_RADIUS, UIStyle::CARD);
+            if (row.id == selected_id) UIStyle::draw_outline(box, UIStyle::CARD_RADIUS, 2, UIStyle::ORANGE);
 
             const Texture& art = row.normal;
             const float scale = static_cast<float>(px(ICON)) / std::max<int16_t>(1, art.get_dimensions().x());
@@ -283,8 +284,8 @@ namespace jrc
             const auto groove_left = static_cast<int16_t>(track.get_horizontal().center() - px(THUMB_WIDTH) / 2);
             const Rectangle<int16_t> groove(groove_left, static_cast<int16_t>(groove_left + px(THUMB_WIDTH)),
                 track.t(), track.b());
-            UIStyle::draw_panel(groove, px(THUMB_WIDTH) / 2, UIStyle::CELL, UIStyle::PANEL_BORDER);
-            UIStyle::draw_panel(thumb_rect(), px(THUMB_WIDTH) / 2, UIStyle::ACCENT, UIStyle::ACCENT);
+            UIStyle::draw_rounded(groove, px(THUMB_WIDTH) / 2, UIStyle::DIVIDER);
+            UIStyle::draw_rounded(thumb_rect(), px(THUMB_WIDTH) / 2, UIStyle::TEXT_MUTED);
         }
 
         // Remaining SP and the last Assign result sit in the header, left of the close button.

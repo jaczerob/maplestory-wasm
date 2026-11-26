@@ -1,6 +1,7 @@
 #include "UITouchControls.h"
 
 #include "../Components/UIIcons.h"
+#include "../Components/TextFit.h"
 #include "../Components/UIStyle.h"
 #include "../Components/UnifiedHudLayout.h"
 #include "../../Graphics/Text.h"
@@ -20,8 +21,8 @@ namespace jrc
 
         // The other axis must lead the held one by this percentage to switch direction.
         constexpr int HYSTERESIS = 125;
-        constexpr Color IDLE_PANEL{0x14233C80u};
-        constexpr Color EMPTY_CELL{0x0B162866u};
+        constexpr Color IDLE_PANEL{0x1B202A66u};
+        constexpr Color EMPTY_CELL{0x1B202A66u};
 
         bool present(const Rect& area)
         {
@@ -80,14 +81,12 @@ namespace jrc
             }
         }
 
-        // Round button with a gold border; pressed buttons shrink and turn the border cyan.
+        // Round HUD_FILL button; pressed buttons shrink and darken.
         Rect draw_button(const Rect& area, bool pressed, const Color& fill)
         {
             const auto inset = static_cast<int16_t>(pressed ? std::min(area.width(), area.height()) / 16 : 0);
             const Rect bounds(area.l() + inset, area.r() - inset, area.t() + inset, area.b() - inset);
-            UIStyle::draw_circle(bounds, fill);
-            UIStyle::draw_ring(bounds, pressed ? 2 * UIStyle::BORDER : UIStyle::BORDER,
-                pressed ? UIStyle::ACCENT : UIStyle::PANEL_BORDER);
+            UIStyle::draw_circle(bounds, pressed ? UIStyle::shade(fill, -0.10f) : fill);
             return bounds;
         }
     }
@@ -274,13 +273,16 @@ namespace jrc
         if (!Constants::touch_first() || Constants::portrait_blocked()) return;
         if (present(layout.joystick)) draw_joystick(layout.joystick);
         for (const auto& [area, action] : buttons(layout, can_talk))
-            if (present(area)) UIIcons::draw_glyph(action_glyph(action), draw_button(area, pressed(area), UIStyle::PANEL));
+            if (present(area))
+                UIIcons::draw_glyph(action_glyph(action), draw_button(area, pressed(area), UIStyle::HUD_FILL), Color::WHITE,
+                    true);
 
         for (size_t cell = 0; cell < layout.skill_count; ++cell)
             draw_quickslot(layout.skills[cell], pages.slot_at(cell));
         if (present(layout.potion)) draw_quickslot(layout.potion, potion);
         if (pages.paged() && present(layout.page))
-            UIIcons::draw_glyph(UIIcons::Glyph::CHEVRON_RIGHT, draw_button(layout.page, pressed(layout.page), UIStyle::PANEL));
+            UIIcons::draw_glyph(UIIcons::Glyph::CHEVRON_RIGHT, draw_button(layout.page, pressed(layout.page),
+                UIStyle::HUD_FILL), Color::WHITE, true);
     }
 
     void UITouchControls::draw_joystick(const Rect& zone) const
@@ -289,19 +291,16 @@ namespace jrc
         const auto knob = stick ? stick->knob : base;
         const bool moving = stick && pointers.at(stick->id).action != KeyAction::NOACTION;
         const auto ring = around(base, travel(zone));
-        UIStyle::draw_circle(ring, stick ? UIStyle::PANEL : IDLE_PANEL);
-        UIStyle::draw_ring(ring, UIStyle::BORDER, UIStyle::PANEL_BORDER);
+        UIStyle::draw_circle(ring, stick ? UIStyle::HUD_FILL : IDLE_PANEL);
         const auto thumb = around(knob, zone.width() / 6);
-        UIStyle::draw_circle(thumb, UIStyle::CELL);
-        UIStyle::draw_ring(thumb, moving ? 2 * UIStyle::BORDER : UIStyle::BORDER,
-            moving ? UIStyle::ACCENT : UIStyle::PANEL_BORDER);
+        UIStyle::draw_circle(thumb, moving ? UIStyle::shade(UIStyle::HUD_BUTTON, 0.2f) : UIStyle::HUD_BUTTON);
     }
 
     void UITouchControls::draw_quickslot(const Rect& cell, int slot) const
     {
         const auto mapping = quickslots.mapping(slot);
         const bool assigned = slot >= 0 && mapping.type != KeyType::NONE;
-        const auto bounds = draw_button(cell, pressed(cell), assigned ? UIStyle::CELL : EMPTY_CELL);
+        const auto bounds = draw_button(cell, pressed(cell), assigned ? UIStyle::HUD_FILL : EMPTY_CELL);
         if (!assigned) return;
 
         if (const auto* icon = quickslots.icon(slot))
@@ -312,17 +311,18 @@ namespace jrc
         }
         if (const auto cooldown = quickslots.cooldown(slot); cooldown > 0)
         {
-            UIStyle::draw_cooldown(bounds, quickslots.cooldown_fraction(slot), UIStyle::COOLDOWN);
+            UIStyle::draw_cooldown(bounds, quickslots.cooldown_fraction(slot), UIStyle::TRACK);
             Text seconds(Text::A12B, Text::CENTER, Text::WHITE, std::to_string(cooldown));
-            seconds.draw(center(bounds) - Point<int16_t>(0, seconds.height() / 2));
+            draw_text_in(seconds, bounds, Text::CENTER, Color::WHITE, true);
         }
         else if (!quickslots.usable(slot))
-            UIStyle::draw_circle(bounds, UIStyle::COOLDOWN);
+            UIStyle::draw_circle(bounds, UIStyle::TRACK);
 
         if (const auto count = quickslots.count(slot); count >= 0)
         {
-            Text label(Text::A11M, Text::RIGHT, Text::WHITE, std::to_string(count));
-            label.draw({static_cast<int16_t>(bounds.r() - 4), static_cast<int16_t>(bounds.b() - label.height() - 2)});
+            Text label(Text::A11B, Text::RIGHT, Text::WHITE, std::to_string(count));
+            draw_text_in(label, {bounds.l(), static_cast<int16_t>(bounds.r() - 4), static_cast<int16_t>(bounds.b() - 18),
+                static_cast<int16_t>(bounds.b() - 2)}, Text::RIGHT, Color::WHITE, true);
         }
     }
 }

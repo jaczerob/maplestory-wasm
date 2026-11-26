@@ -73,6 +73,10 @@ namespace jrc
     {
         shapes.push_back(rect);
     }
+    void draw_solid(const Rectangle<int16_t>& rect, const Color&)
+    {
+        shapes.push_back(rect);
+    }
     Cursor::Cursor() : state(IDLE), hide_counter(0) {}
     ScrollingNotice::ScrollingNotice() : active(false) {}
     Sound::Sound(Name) : id(0) {}

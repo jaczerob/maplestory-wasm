@@ -18,6 +18,7 @@
 #include "UIStatsInfo.h"
 
 #include "../UI.h"
+#include "../Components/ActionButton.h"
 #include "../Components/UIStyle.h"
 
 #include "../../Constants.h"
@@ -48,12 +49,12 @@ namespace jrc
             "W.DEF", "M.DEF", "Accuracy", "Avoid", "Speed", "Jump", "Honor"};
         for (size_t i = 0; i < NUMLABELS; ++i)
         {
-            names[i] = Text(Text::A11M, Text::LEFT, Text::LIGHTGREY, LABELS[i]);
-            statlabels[i] = Text(Text::A11M, Text::RIGHT, Text::WHITE);
+            names[i] = Text(Text::A11M, Text::LEFT, Text::MUTED, LABELS[i]);
+            statlabels[i] = Text(Text::A11M, Text::RIGHT, Text::SLATE);
         }
         for (uint16_t id : {BT_HP, BT_MP, BT_STR, BT_DEX, BT_INT, BT_LUK})
-            buttons[id] = std::make_unique<PanelButton>(PanelButton::TAB, "+");
-        buttons[BT_DETAIL] = std::make_unique<PanelButton>(PanelButton::TAB, "Details");
+            buttons[id] = std::make_unique<ActionButton>(UIIcons::Glyph::PLUS, "");
+        buttons[BT_DETAIL] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Details", PanelButton::SECONDARY);
 
         update_ap();
         update_all_stats();
@@ -121,7 +122,7 @@ namespace jrc
         {
             const Entry& entry = entries[item.entry];
             const auto& cell = item.bounds;
-            UIStyle::draw_panel(cell, UIStyle::CELL_RADIUS, UIStyle::CELL, UIStyle::PANEL_BORDER);
+            UIStyle::draw_rounded(cell, UIStyle::CARD_RADIUS, UIStyle::CARD);
             if (entry.stat == TOGGLE) continue;
 
             const auto middle = cell.get_vertical().center();
@@ -187,7 +188,7 @@ namespace jrc
         update_basevstotal(LUK, Maplestat::LUK, Equipstat::LUK);
 
         statlabels[DAMAGE].change_text(std::to_string(stats.get_mindamage()) + " ~ " + std::to_string(stats.get_maxdamage()));
-        statlabels[DAMAGE].change_color(stats.is_damage_buffed() ? Text::RED : Text::WHITE);
+        statlabels[DAMAGE].change_color(stats.is_damage_buffed() ? Text::RED : Text::SLATE);
 
         update_buffed(ATTACK, Equipstat::WATK);
         update_buffed(WDEF, Equipstat::WDEF);
@@ -309,7 +310,7 @@ namespace jrc
         int32_t total = stats.get_total(stat);
         int32_t delta = stats.get_buffdelta(stat);
 
-        statlabels[label].change_color(delta > 0 ? Text::RED : delta < 0 ? Text::BLUE : Text::WHITE);
+        statlabels[label].change_color(delta > 0 ? Text::RED : delta < 0 ? Text::BLUE : Text::SLATE);
         std::string stattext = std::to_string(total);
         if (delta)
         {

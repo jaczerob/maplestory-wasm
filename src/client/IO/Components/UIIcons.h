@@ -24,7 +24,7 @@
 
 namespace jrc
 {
-    // Code-drawn cream glyphs with a soft shadow for round UIStyle buttons.
+    // Code-drawn white glyphs; HUD callers add a 1 px shadow.
     namespace UIIcons
     {
         enum class Glyph : uint8_t
@@ -32,23 +32,30 @@ namespace jrc
             SWORD, JUMP, PICKUP, TALK, CHEVRON_LEFT, CHEVRON_RIGHT,
             CHARACTER, INVENTORY, EQUIPMENT, SKILLS, QUESTS, WORLD_MAP, PARTY, KEY_CONFIG,
             QUICK_SLOTS, OPTIONS, CASH_SHOP, TRADE, QUIT, MENU, PLUS, MINUS, CLOSE,
+            LOCK, CHEVRON_UP, CHEVRON_DOWN,
             COUNT
         };
 
-        // Share of a button's shorter side the glyph square takes.
+        // Default share of a button's shorter side the glyph square takes.
         inline constexpr int PERCENT = 60;
 
         // Anti-aliased coverage of glyph in a size x size square, one byte per pixel.
         std::vector<uint8_t> glyph_mask(Glyph glyph, int16_t size);
-        // RGBA pixels: the glyph in white over a dark offset shadow.
+        // RGBA pixels: white with the glyph's coverage as alpha.
         std::vector<uint8_t> glyph_rgba(Glyph glyph, int16_t size);
-        // Square of PERCENT of bounds' shorter side, centered in bounds.
-        Rectangle<int16_t> glyph_bounds(const Rectangle<int16_t>& bounds);
-        // Draws glyph in glyph_bounds(bounds), tinted by color; the texture is cached per size.
-        void draw_glyph(Glyph glyph, const Rectangle<int16_t>& bounds, const Color& color = UIStyle::GLYPH);
+        // Square of size (at most the shorter side) centered in bounds.
+        Rectangle<int16_t> centered_square(const Rectangle<int16_t>& bounds, int16_t size);
+        // Square of percent of bounds' shorter side, centered in bounds.
+        Rectangle<int16_t> glyph_bounds(const Rectangle<int16_t>& bounds, int percent = PERCENT);
+        // Draws glyph filling square, tinted by color, over a 1 px SHADOW copy when shadow is set.
+        void draw_glyph_in(Glyph glyph, const Rectangle<int16_t>& square, const Color& color = Color::WHITE,
+            bool shadow = false);
+        // Draws glyph in glyph_bounds(bounds); the texture is cached per glyph and size.
+        void draw_glyph(Glyph glyph, const Rectangle<int16_t>& bounds, const Color& color = Color::WHITE,
+            bool shadow = false);
     }
 
-    // Round button with a glyph; the whole circle is the target.
+    // Bare HUD glyph with a shadow; hover and press show a HUD_FILL circle. The whole area is the target.
     class GlyphButton : public Button
     {
     public:

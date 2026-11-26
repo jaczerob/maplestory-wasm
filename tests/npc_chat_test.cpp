@@ -111,6 +111,8 @@ namespace jrc
     bool Text::empty() const { return text.empty(); }
     uint16_t Text::advance(size_t index) const { return static_cast<uint16_t>(std::min(index, text.size()) * 6); }
     const std::string& Text::get_text() const { return text; }
+    Text::Alignment Text::get_alignment() const { return alignment; }
+    Text::Metrics Text::metrics() const { return {12, 4, 12}; }
     void Text::draw(const DrawArgument& args) const
     {
         text_draws.push_back({text, args.getpos(), -32768, 32767, color});

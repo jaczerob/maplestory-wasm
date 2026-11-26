@@ -1,4 +1,5 @@
 #include "client/Graphics/FontGlyph.h"
+#include "client/IO/Components/TextFit.h"
 #include "client/IO/Keyboard.h"
 
 #include <doctest/doctest.h>
@@ -89,5 +90,58 @@ TEST_CASE("Arial 11 quickslot key labels fit one 30 pixel line")
     }
 
     FT_Done_Face(face);
+    FT_Done_FreeType(library);
+}
+
+TEST_CASE("Every client font centres its real glyph box in odd and even rects")
+{
+    FT_Library library = nullptr;
+    REQUIRE(FT_Init_FreeType(&library) == 0);
+    struct Spec { const char* path; FT_UInt size; };
+    // A11L, A11M, A11B, A12M, A12B, A13M, A13B, A18M as GraphicsGL::init loads them.
+    const Spec specs[] = {{TEST_FONT_PATH, 11}, {TEST_FONT_PATH, 11}, {TEST_BOLD_FONT_PATH, 11},
+        {TEST_FONT_PATH, 12}, {TEST_BOLD_FONT_PATH, 12}, {TEST_FONT_PATH, 13}, {TEST_BOLD_FONT_PATH, 13},
+        {TEST_FONT_PATH, 18}};
+    for (const auto& spec : specs)
+    {
+        CAPTURE(spec.path);
+        CAPTURE(spec.size);
+        FT_Face face = nullptr;
+        REQUIRE(FT_New_Face(library, spec.path, 0, &face) == 0);
+        const auto font = jrc::FontGlyph::load(face, 0, spec.size);
+        REQUIRE(font.has_value());
+        const jrc::Text::Metrics metrics{static_cast<int16_t>(font->ascent), static_cast<int16_t>(font->descent),
+            jrc::FontGlyph::linespace(font->line_height)};
+        CHECK(metrics.ascent > 0);
+        CHECK(metrics.descent > 0);
+        CHECK(metrics.ascent + metrics.descent <= static_cast<int>(spec.size) + 3);
+        CHECK(metrics.baseline > metrics.ascent);
+
+        // Ink of letters with caps, ascenders, and descenders, relative to the baseline.
+        double ink_top = 0, ink_bottom = 0;
+        for (const char letter : std::string("HMbdgjpqy0189"))
+        {
+            const auto& glyph = font->glyphs[letter - 32];
+            ink_top = std::min<double>(ink_top, -glyph.top);
+            ink_bottom = std::max<double>(ink_bottom, -glyph.top + glyph.height / jrc::TextDensity::RASTER_SCALE);
+        }
+        CHECK(ink_top >= -metrics.ascent - 0.5);
+        CHECK(ink_bottom <= metrics.descent + 0.5);
+
+        const int box = metrics.ascent + metrics.descent;
+        for (int16_t height = static_cast<int16_t>(box - 4); height <= 64; ++height)
+        {
+            CAPTURE(height);
+            const int16_t top = 100;
+            const int baseline = jrc::centred_top(metrics, top, height) + metrics.baseline;
+            const int above = baseline - metrics.ascent - top, below = top + height - baseline - metrics.descent;
+            CHECK(below - above >= 0);
+            CHECK(below - above <= 1);
+            // The visible ink sits near the rect's middle: within a sixth of the font size.
+            const double ink_middle = baseline + (ink_top + ink_bottom) / 2;
+            CHECK(std::abs(ink_middle - (top + height / 2.0)) <= spec.size / 6.0 + 0.5);
+        }
+        FT_Done_Face(face);
+    }
     FT_Done_FreeType(library);
 }

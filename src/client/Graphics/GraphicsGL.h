@@ -17,6 +17,7 @@
 //////////////////////////////////////////////////////////////////////////////
 #pragma once
 #include "DrawArgument.h"
+#include "FontGlyph.h"
 #include "Text.h"
 #include "TextDensity.h"
 
@@ -79,6 +80,12 @@ namespace jrc
         // Create a layout for the text with the parameters specified.
         Text::Layout createlayout(const std::string& text, Text::Font font,
             Text::Alignment alignment, int16_t maxwidth, bool formatted);
+        // Glyph box and first baseline of a loaded font; zero before init.
+        Text::Metrics font_metrics(Text::Font font) const
+        {
+            const Font& loaded = fonts[font];
+            return {loaded.ascent, loaded.descent, loaded.linespace()};
+        }
         // Draw a text with the given parameters.
         void drawtext(const DrawArgument& args, const std::string& text, const Text::Layout& layout, Text::Font font,
             Text::Color color, Text::Background back, const Range<int16_t>* vertical = nullptr);
@@ -230,12 +237,16 @@ namespace jrc
 
             GLshort width;
             GLshort height;
+            int16_t ascent = 0;
+            int16_t descent = 0;
             std::array<Char, 128> chars{};
 
-            Font(GLshort w, GLshort h)
+            Font(GLshort w, GLshort h, int16_t a, int16_t d)
             {
                 width = w;
                 height = h;
+                ascent = a;
+                descent = d;
             }
 
             Font()
@@ -251,7 +262,7 @@ namespace jrc
 
             int16_t linespace() const
             {
-                return static_cast<int16_t>(height * 1.35 + 1);
+                return FontGlyph::linespace(height);
             }
         };
 

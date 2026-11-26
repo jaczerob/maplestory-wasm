@@ -20,6 +20,7 @@
 #include "UIStatsInfo.h"
 
 #include "../UI.h"
+#include "../Components/TextFit.h"
 #include "../Components/UIStyle.h"
 
 #include "../../Constants.h"
@@ -47,7 +48,7 @@ namespace jrc
     UIEquipInventory::UIEquipInventory(const Inventory& invent, const CharLook* char_look)
         : UIPanel("Character", UIStatsinfo::TABS), inventory(invent), look(char_look)
     {
-        buttons[BT_CASH] = std::make_unique<PanelButton>(PanelButton::TAB, "Cash");
+        buttons[BT_CASH] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Cash", PanelButton::SECONDARY);
         update_screen(Constants::viewwidth(), Constants::viewheight());
     }
 
@@ -64,14 +65,14 @@ namespace jrc
 
         labels.clear();
         for (const auto& slot : layout.get_slots())
-            labels.emplace_back(Text::A11M, Text::CENTER, Text::LIGHTGREY, slot.label);
+            labels.emplace_back(Text::A11M, Text::CENTER, Text::MUTED, slot.label);
     }
 
     void UIEquipInventory::draw_content(float alpha) const
     {
         if (const auto& preview = layout.get_preview(); !preview.empty())
         {
-            UIStyle::draw_panel(preview, UIStyle::PANEL_RADIUS, UIStyle::CELL, UIStyle::PANEL_BORDER);
+            UIStyle::draw_rounded(preview, UIStyle::CARD_RADIUS, UIStyle::CARD);
             if (look)
                 look->draw({preview.get_horizontal().center(),
                     static_cast<int16_t>(preview.b() - preview.height() / 6)}, false, Stance::STAND1, Expression::DEFAULT);
@@ -81,12 +82,11 @@ namespace jrc
         for (size_t i = 0; i < slots.size(); ++i)
         {
             const auto& slot = slots[i];
-            UIStyle::draw_panel(slot.bounds, UIStyle::CELL_RADIUS, UIStyle::CELL, UIStyle::PANEL_BORDER);
+            UIStyle::draw_rounded(slot.bounds, UIStyle::SLOT_RADIUS, UIStyle::SLOT);
             if (const auto& icon = icons[slot.equip_slot])
                 icon->draw(slot.icon_position());
             else
-                labels[i].draw({slot.bounds.get_horizontal().center(),
-                    static_cast<int16_t>(slot.bounds.get_vertical().center() - labels[i].height() / 2)});
+                draw_text_in(labels[i], slot.bounds, Text::CENTER);
         }
     }
 

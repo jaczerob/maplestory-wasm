@@ -325,10 +325,7 @@ TEST_CASE("Menu panel shows every action as a 44 px target inside the shell at e
         Constants::set_viewport_metrics(size.width, size.height, 1);
         Constants::set_usable_ui(0, 0, size.width, size.height, size.touch, false);
         ProbeMainMenu menu;
-        const auto area = UnifiedHudLayout::current().panel;
-        CHECK(menu.panel_bounds().t() == area.t());
-        CHECK(menu.panel_bounds().b() == area.b());
-        CHECK(menu.panel_bounds().width() == std::min<int16_t>(area.width(), Constants::ui_pixels(640)));
+        CHECK(menu.panel_bounds() == Constants::usable_ui());
 
         const int16_t target = Constants::ui_pixels(44);
         for (uint16_t id = 0; id < UIMainMenu::ENTRY_COUNT; ++id)
@@ -359,14 +356,22 @@ TEST_CASE("Menu panel shows every action as a 44 px target inside the shell at e
         for (uint16_t id = 0; id < UIMainMenu::ENTRY_COUNT; ++id)
         {
             CAPTURE(id);
+            // Round buttons: a 28 CSS px circle above the label with the glyph at 55 percent.
             const auto bounds = menu.button_bounds(id);
-            const auto size = static_cast<int16_t>(std::min<int>(bounds.width(), bounds.height() -
-                PanelButton::LABEL_HEIGHT));
-            const auto left = static_cast<int16_t>(bounds.l() + (bounds.width() - size) / 2);
-            const Rectangle<int16_t> circle{left, static_cast<int16_t>(left + size), bounds.t(),
-                static_cast<int16_t>(bounds.t() + size)};
-            CHECK(test_support::drew_glyph(glyphs[id], circle));
-            CHECK_FALSE(test_support::drew_glyph(glyphs[(id + 1) % UIMainMenu::ENTRY_COUNT], circle));
+            const Rectangle<int16_t> face(bounds.l(), bounds.r(), bounds.t(),
+                static_cast<int16_t>(bounds.b() - PanelButton::LABEL_HEIGHT));
+            const auto glyph = UIIcons::glyph_bounds(UIIcons::centered_square(face, Constants::ui_pixels(28)), 55);
+            const auto drew = [&](UIIcons::Glyph which) {
+                const auto before = test_support::rgba_draws;
+                UIIcons::draw_glyph_in(which, glyph);
+                const auto expected = test_support::rgba_draws.back();
+                test_support::rgba_draws = before;
+                return std::any_of(before.begin(), before.end(), [&](const auto& draw) {
+                    return draw.id == expected.id && draw.bounds == expected.bounds;
+                });
+            };
+            CHECK(drew(glyphs[id]));
+            CHECK_FALSE(drew(glyphs[(id + 1) % UIMainMenu::ENTRY_COUNT]));
         }
         if (size.capture)
             test_support::snapshot(test_support::artifact(size.capture), Constants::viewwidth(), Constants::viewheight());
@@ -781,9 +786,7 @@ TEST_CASE("Game options fill the panel shell without a HUD selector")
     settings_packets.clear();
 
     ProbeGameOptions options;
-    const auto area = UnifiedHudLayout::current().panel;
-    CHECK(options.panel_bounds().t() == area.t());
-    CHECK(options.panel_bounds().b() == area.b());
+    CHECK(options.panel_bounds() == Constants::usable_ui());
     for (uint16_t id : {ProbeGameOptions::OK, ProbeGameOptions::CANCEL, ProbeGameOptions::MUTE_BGM})
     {
         const auto bounds = options.button_bounds(id);
@@ -931,248 +934,175 @@ namespace
     }
 }
 
-TEST_CASE("Minimap fills the layout minimap rect from its first frame and scales canvases to fit")
+TEST_CASE("Minimap holds the map row from its first frame and stays closed until toggled")
 {
     using namespace jrc;
     test_support::NxFile ui("UI.nx", nl::nx::ui);
     test_support::NxFile map("Map.nx", nl::nx::map);
     test_support::NxFile strings("String.nx", nl::nx::string);
     desktop();
-    const auto area = UnifiedHudLayout::current().minimap;
-
+    const auto layout = UnifiedHudLayout::current();
     StatsEntry entry{};
-    entry.name = "fixed minimap";
     CharStats stats(entry);
     ProbeMiniMap minimap(stats);
-    CHECK_FALSE(minimap.collapsed);
-    CHECK(minimap.location() == area.getlt());
-    CHECK(minimap.size() == area.getrb() - area.getlt());
+    CHECK(minimap.location() == layout.map_row.getlt());
+    CHECK(minimap.size() == layout.map_row.getrb() - layout.map_row.getlt());
+    CHECK_FALSE(minimap.expanded);
+    CHECK(minimap.card().empty());
     CHECK_FALSE(minimap.has_buttons());
 
+    minimap.load_map_for_test(1000000, nl::nx::map["Map"]["Map0"]["001000000.img"]);
+    REQUIRE_FALSE(minimap.area_name.empty());
+    CHECK(minimap.title.get_text() == minimap.area_name);
+    test_support::draws.clear();
+    test_support::rgba_draws.clear();
+    minimap.draw(1.0f);
+    // Closed: the two round buttons only, no card and no map canvas.
+    CHECK(test_support::draws.empty());
+    for (const auto& draw : test_support::rgba_draws) CHECK(inside(layout.map_row, draw.bounds));
+    const auto circle = UIIcons::centered_square(layout.minimap_button, Constants::ui_pixels(32));
+    CHECK(std::any_of(test_support::rgba_draws.begin(), test_support::rgba_draws.end(), [&](const auto& draw) {
+        return draw.bounds == circle && draw.color.r() == UIStyle::HUD_BUTTON.r();
+    }));
+    CHECK(test_support::drew_glyph(UIIcons::Glyph::QUICK_SLOTS, circle));
+    CHECK(test_support::drew_glyph(UIIcons::Glyph::WORLD_MAP,
+        UIIcons::centered_square(layout.worldmap_button, Constants::ui_pixels(32))));
+    Constants::set_viewsize(800, 600);
+}
+
+TEST_CASE("The toggle opens a card fitted to the map's aspect inside the layout card and closes it again")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    test_support::NxFile map("Map.nx", nl::nx::map);
+    test_support::NxFile strings("String.nx", nl::nx::string);
+    StatsEntry entry{};
+    CharStats stats(entry);
+    ProbeMiniMap minimap(stats);
     struct MapCase { int32_t id; const char* category; const char* name; };
     const MapCase cases[] = {
         {1000000, "Map0", "001000000.img"}, // Amherst
         {100000000, "Map1", "100000000.img"} // Henesys
     };
-    for (size_t i = 0; i < std::size(cases); ++i)
-    {
-        auto source = nl::nx::map["Map"][cases[i].category][cases[i].name];
-        REQUIRE(source["miniMap"]["canvas"]);
-        minimap.load_map_for_test(cases[i].id, source);
-        const int16_t source_width = minimap.canvas_width();
-        const int16_t source_height = minimap.canvas_height();
-        REQUIRE(source_width > 0);
-        REQUIRE(source_height > 0);
-        CHECK(minimap.size() == area.getrb() - area.getlt());
-        CHECK(minimap.canvas_scale() <= 1.0f);
-        CHECK(minimap.canvas_scale() > 0.0f);
-        CHECK_FALSE(minimap.title.get_text().empty());
-        const auto canvas = minimap.canvas(area);
-        CHECK(inside(area, canvas));
-        CHECK(inside(minimap.parts(area).canvas_box, canvas));
-        CHECK(std::abs(canvas.width() - source_width * minimap.canvas_scale()) <= 1.0f);
-        CHECK(std::abs(canvas.height() - source_height * minimap.canvas_scale()) <= 1.0f);
+    for (const auto size : {std::pair<int16_t, int16_t>{1280, 720}, {1920, 1080}, {568, 320}})
+        for (size_t i = 0; i < std::size(cases); ++i)
+        {
+            CAPTURE(size.first);
+            CAPTURE(cases[i].id);
+            Constants::set_viewport_metrics(size.first, size.second, 1);
+            Constants::set_usable_ui(0, 0, size.first, size.second, size.first == 568, false);
+            minimap.update_screen(size.first, size.second);
+            const auto layout = UnifiedHudLayout::current();
+            auto source = nl::nx::map["Map"][cases[i].category][cases[i].name];
+            REQUIRE(source["miniMap"]["canvas"]);
+            minimap.load_map_for_test(cases[i].id, source);
 
-        const auto canvas_id = source["miniMap"]["canvas"].get_bitmap().id();
-        minimap.set_map_visible(false); // Draw the panel/canvas without stage markers.
-        test_support::draws.clear();
-        test_support::rgba_draws.clear();
-        minimap.draw(1.0f);
-        CHECK_FALSE(test_support::rgba_draws.empty());
-        const auto* canvas_draw = find_draw(canvas_id);
-        REQUIRE(canvas_draw);
-        CHECK(inside(area, canvas_draw->bounds));
-        CHECK(std::abs(canvas_draw->bounds.width() - canvas.width()) <= 1);
-        CHECK(std::abs(canvas_draw->bounds.height() - canvas.height()) <= 1);
-        test_support::snapshot(test_support::artifact(i == 0 ? "minimap-amherst.ppm" : "minimap-henesys.ppm"),
-            1067, 600);
-        minimap.set_map_visible(true);
-    }
-    minimap.send_key(0, true, false);
-    CHECK_FALSE(minimap.expanded);
+            CHECK(tap(minimap, midpoint(layout.minimap_button)));
+            REQUIRE(minimap.expanded);
+            const auto card = minimap.card(), canvas = minimap.canvas();
+            CHECK(inside(layout.minimap_card, card));
+            CHECK(card.r() == layout.minimap_card.r());
+            CHECK(card.t() == layout.minimap_card.t());
+            const int16_t inset = Constants::ui_pixels(6);
+            CHECK(canvas == Rectangle<int16_t>(static_cast<int16_t>(card.l() + inset),
+                static_cast<int16_t>(card.r() - inset), static_cast<int16_t>(card.t() + inset),
+                static_cast<int16_t>(card.b() - inset)));
+            CHECK(minimap.canvas_scale() <= 1.0f);
+            CHECK(minimap.canvas_scale() > 0.0f);
+            CHECK(std::abs(canvas.width() - minimap.canvas_width() * minimap.canvas_scale()) <= 1.0f);
+            CHECK(std::abs(canvas.height() - minimap.canvas_height() * minimap.canvas_scale()) <= 1.0f);
+            CHECK(minimap.is_in_range(midpoint(card)));
+            CHECK(minimap.get_bounds().b() == card.b());
+
+            const auto canvas_id = source["miniMap"]["canvas"].get_bitmap().id();
+            minimap.set_map_visible(false);
+            test_support::draws.clear();
+            test_support::rgba_draws.clear();
+            minimap.draw(1.0f);
+            // Without stage markers the only bitmap is the canvas, drawn in place.
+            const auto* canvas_draw = find_draw(canvas_id);
+            REQUIRE(canvas_draw);
+            CHECK(inside(card, canvas_draw->bounds));
+            CHECK(std::abs(canvas_draw->bounds.width() - canvas.width()) <= 1);
+            CHECK(std::abs(canvas_draw->bounds.height() - canvas.height()) <= 1);
+            minimap.set_map_visible(true);
+            CHECK(test_support::drew_glyph(UIIcons::Glyph::CLOSE,
+                UIIcons::centered_square(layout.minimap_button, Constants::ui_pixels(32))));
+            if (i == 1 && size.first == 1280)
+                test_support::snapshot(test_support::artifact("minimap-henesys.ppm"), 1067, 600);
+
+            CHECK(tap(minimap, midpoint(layout.minimap_button)));
+            CHECK_FALSE(minimap.expanded);
+            CHECK(minimap.card().empty());
+            CHECK_FALSE(minimap.is_in_range(midpoint(card)));
+            minimap.send_key(0, true, false);
+            CHECK(minimap.expanded);
+            minimap.send_key(0, false, false);
+            CHECK(minimap.expanded);
+            minimap.send_key(0, true, false);
+            CHECK_FALSE(minimap.expanded);
+        }
     Constants::set_viewsize(800, 600);
 }
 
-TEST_CASE("Minimap without a map still shows its panel and the World Map action")
+TEST_CASE("Minimap without a map shows a message card and keeps the World Map action")
 {
     using namespace jrc;
     test_support::NxFile ui("UI.nx", nl::nx::ui);
     test_support::NxFile map("Map.nx", nl::nx::map);
     desktop();
+    const auto layout = UnifiedHudLayout::current();
     StatsEntry entry{};
     CharStats stats(entry);
     ProbeMiniMap minimap(stats);
     minimap.load_assets();
     minimap.set_map_visible(false);
-    CHECK(minimap.canvas(minimap.area).empty());
     CHECK(minimap.missing_map.get_text() == "No local map available.");
-
-    test_support::rgba_draws.clear();
-    minimap.draw(1.0f);
-    CHECK_FALSE(test_support::rgba_draws.empty());
-    for (const auto& draw : test_support::rgba_draws) CHECK(inside(minimap.area, draw.bounds));
-
-    opened_panels.clear();
-    const auto world = minimap.parts(minimap.area).world;
-    REQUIRE_FALSE(world.empty());
-    CHECK(tap(minimap, midpoint(world)));
-    CHECK((opened_panels == std::vector<UIElement::Type>{UIElement::WORLDMAP}));
-    Constants::set_viewsize(800, 600);
-}
-
-TEST_CASE("The minimap toggle collapses it to a launcher showing the area name and the launcher restores it")
-{
-    using namespace jrc;
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    test_support::NxFile map("Map.nx", nl::nx::map);
-    test_support::NxFile strings("String.nx", nl::nx::string);
-    desktop();
-    const auto layout = UnifiedHudLayout::current();
-    StatsEntry entry{};
-    CharStats stats(entry);
-    ProbeMiniMap minimap(stats);
-    minimap.load_map_for_test(1000000, nl::nx::map["Map"]["Map0"]["001000000.img"]);
-    REQUIRE_FALSE(minimap.area_name.empty());
-
-    CHECK_FALSE(minimap.collapsed);
-    CHECK(minimap.is_in_range(midpoint(layout.minimap)));
-    CHECK(tap(minimap, midpoint(minimap.parts(layout.minimap).toggle)));
-    CHECK(minimap.collapsed);
-    CHECK_FALSE(minimap.forced);
-    CHECK(minimap.area.height() < layout.minimap.height());
-    CHECK(minimap.area.height() >= Constants::ui_pixels(44));
-    CHECK(minimap.collapsed_title.get_text() == minimap.area_name);
-    CHECK(minimap.is_in_range(midpoint(minimap.area)));
-    CHECK_FALSE(minimap.is_in_range(midpoint(layout.minimap)));
-    CHECK_FALSE(minimap.expanded);
-
-    // Taps below the launcher reach the world.
-    const Point<int16_t> below{midpoint(layout.minimap).x(), static_cast<int16_t>(layout.minimap.b() - 2)};
-    CHECK_FALSE(minimap.is_in_range(below));
-    CHECK_FALSE(tap(minimap, below));
-
-    CHECK(tap(minimap, midpoint(minimap.area)));
-    CHECK_FALSE(minimap.collapsed);
-    CHECK(minimap.area == layout.minimap);
-    CHECK(minimap.is_in_range(midpoint(layout.minimap)));
-    Constants::set_viewsize(800, 600);
-}
-
-TEST_CASE("A panel tap outside its controls is claimed without opening anything")
-{
-    using namespace jrc;
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    test_support::NxFile map("Map.nx", nl::nx::map);
-    desktop();
-    StatsEntry entry{};
-    CharStats stats(entry);
-    ProbeMiniMap minimap(stats);
-    opened_panels.clear();
-    const auto name = minimap.parts(minimap.area).name;
-    CHECK(tap(minimap, midpoint(name)));
-    CHECK(opened_panels.empty());
-    CHECK_FALSE(minimap.collapsed);
-    CHECK_FALSE(tap(minimap, {0, 0}));
-    Constants::set_viewsize(800, 600);
-}
-
-TEST_CASE("The minimap name gets the full header width and the controls float over the map as glyph buttons")
-{
-    using namespace jrc;
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    test_support::NxFile map("Map.nx", nl::nx::map);
-    StatsEntry entry{};
-    CharStats stats(entry);
-    ProbeMiniMap minimap(stats);
-    // Bold 12 px Arial averages under 7 px per character.
-    constexpr int GLYPH_WIDTH = 7;
-    for (const auto size : {std::pair<int16_t, int16_t>{1280, 800}, {1280, 720}, {2560, 1440}})
-    {
-        CAPTURE(size.first);
-        Constants::set_viewport_metrics(size.first, size.second, 1);
-        Constants::set_usable_ui(0, 0, size.first, size.second, false, false);
-        minimap.update_screen(size.first, size.second);
-        REQUIRE_FALSE(minimap.collapsed);
-        const auto panel = minimap.area;
-        const auto part = minimap.parts(panel);
-        CHECK(part.name.l() == panel.l() + 6);
-        CHECK(part.name.r() == panel.r() - 6);
-        CHECK(part.name.width() >= GLYPH_WIDTH * static_cast<int>(std::string("Dangerous Forest").size()));
-        CHECK(part.name.width() < GLYPH_WIDTH * 40);
-        for (const auto& control : {part.world, part.toggle})
-        {
-            REQUIRE_FALSE(control.empty());
-            CHECK_FALSE(control.overlaps(part.name));
-            CHECK(inside(part.canvas_box, control));
-            CHECK(control.width() == control.height());
-        }
-        CHECK_FALSE(part.world.overlaps(part.toggle));
-
-        test_support::rgba_draws.clear();
-        minimap.draw(1.0f);
-        CHECK(test_support::drew_glyph(UIIcons::Glyph::WORLD_MAP, part.world));
-        CHECK(test_support::drew_glyph(UIIcons::Glyph::MINUS, part.toggle));
-        CHECK_FALSE(test_support::drew_glyph(UIIcons::Glyph::CLOSE, part.toggle));
-    }
-
-    // Collapsed, the launcher shows the expand glyph; a forced popover closes with the close glyph.
-    CHECK(tap(minimap, midpoint(minimap.parts(minimap.area).toggle)));
-    REQUIRE(minimap.collapsed);
-    test_support::rgba_draws.clear();
-    minimap.draw(1.0f);
-    CHECK(test_support::drew_glyph(UIIcons::Glyph::PLUS, minimap.expand_area()));
-    CHECK(minimap.expand_area().l() > minimap.area.l() + minimap.area.width() / 2);
-
-    touch_landscape();
-    minimap.update_screen(Constants::viewwidth(), Constants::viewheight());
-    REQUIRE(minimap.forced);
-    CHECK(tap(minimap, midpoint(minimap.area)));
+    CHECK(tap(minimap, midpoint(layout.minimap_button)));
     REQUIRE(minimap.expanded);
+    CHECK(minimap.canvas().empty());
+    CHECK(minimap.card().height() == Constants::ui_pixels(64));
+    CHECK(minimap.card().width() == layout.minimap_card.width());
+
     test_support::rgba_draws.clear();
     minimap.draw(1.0f);
-    CHECK(test_support::drew_glyph(UIIcons::Glyph::CLOSE, minimap.parts(minimap.popover).toggle));
+    for (const auto& draw : test_support::rgba_draws) CHECK(inside(minimap.get_bounds(), draw.bounds));
+
+    opened_panels.clear();
+    CHECK(tap(minimap, midpoint(layout.worldmap_button)));
+    CHECK((opened_panels == std::vector<UIElement::Type>{UIElement::WORLDMAP}));
+    CHECK_FALSE(minimap.expanded);
     Constants::set_viewsize(800, 600);
 }
 
-TEST_CASE("Forced minimap collapse opens a popover from the launcher and closes it from its toggle")
+TEST_CASE("Map row taps outside its buttons are claimed without opening anything; the playfield below is not")
 {
     using namespace jrc;
     test_support::NxFile ui("UI.nx", nl::nx::ui);
     test_support::NxFile map("Map.nx", nl::nx::map);
+    desktop();
+    const auto layout = UnifiedHudLayout::current();
     StatsEntry entry{};
     CharStats stats(entry);
     ProbeMiniMap minimap(stats);
     opened_panels.clear();
+    CHECK(tap(minimap, midpoint(layout.map_name)));
+    CHECK(opened_panels.empty());
+    CHECK_FALSE(minimap.expanded);
+    CHECK_FALSE(minimap.is_in_range(midpoint(layout.minimap_card)));
+    CHECK_FALSE(tap(minimap, midpoint(layout.minimap_card)));
+    CHECK_FALSE(tap(minimap, {0, 0}));
+    CHECK(opened_panels.empty());
+
+    // The row follows resizes and long names are shortened to the name area.
+    minimap.area_name = std::string(80, 'W');
     touch_landscape();
     minimap.update_screen(Constants::viewwidth(), Constants::viewheight());
-    const auto layout = UnifiedHudLayout::current();
-    REQUIRE(layout.minimap_collapsed);
-    CHECK(minimap.collapsed);
-    CHECK(minimap.forced);
-    CHECK(minimap.area == layout.minimap);
-    CHECK(minimap.popover == layout.minimap_panel);
-
-    CHECK_FALSE(minimap.is_in_range(midpoint(layout.minimap_panel)));
-    CHECK(tap(minimap, midpoint(layout.minimap)));
-    CHECK(minimap.expanded);
-    CHECK(minimap.is_in_range(midpoint(layout.minimap_panel)));
-    const auto popover_parts = minimap.parts(layout.minimap_panel);
-    CHECK(tap(minimap, midpoint(popover_parts.toggle)));
-    CHECK_FALSE(minimap.expanded);
-    CHECK(minimap.collapsed);
-
-    minimap.send_key(0, true, false);
-    CHECK(minimap.expanded);
-    CHECK(tap(minimap, midpoint(popover_parts.world)));
-    CHECK((opened_panels == std::vector<UIElement::Type>{UIElement::WORLDMAP}));
-    CHECK_FALSE(minimap.expanded);
-
-    // Leaving height pressure drops the popover and restores the docked panel.
+    const auto touch = UnifiedHudLayout::current();
+    CHECK(minimap.location() == touch.map_row.getlt());
+    CHECK(minimap.title.get_text().size() < 80);
+    CHECK(minimap.title.width() <= touch.map_name.width());
     Constants::set_viewsize(800, 600);
-    minimap.update_screen(800, 600);
-    CHECK_FALSE(minimap.collapsed);
-    CHECK_FALSE(minimap.expanded);
-    CHECK(minimap.popover.empty());
 }
 
 TEST_CASE("Quest tracker fills the layout quest rect, keeps quest links, and collapses on short screens")
@@ -1326,7 +1256,7 @@ TEST_CASE("A tracker with no quests shows an empty panel that opens nothing")
     Constants::set_viewsize(800, 600);
 }
 
-TEST_CASE("Touch map and quest popovers have independent tap bounds and destinations")
+TEST_CASE("Touch minimap card and quest popover have independent tap bounds and destinations")
 {
     using namespace jrc;
     test_support::NxFile ui("UI.nx", nl::nx::ui);
@@ -1352,22 +1282,22 @@ TEST_CASE("Touch map and quest popovers have independent tap bounds and destinat
     minimap.update_screen(Constants::viewwidth(), Constants::viewheight());
     tracker.update_screen(Constants::viewwidth(), Constants::viewheight());
     const auto layout = UnifiedHudLayout::current();
-    REQUIRE(layout.minimap_collapsed);
     REQUIRE(layout.quest_collapsed);
-    const auto map_body = midpoint(layout.minimap_panel);
+    minimap.load_assets();
+    const auto map_body = midpoint(layout.minimap_card);
     const auto quest_body = midpoint(layout.quest_panel);
     CHECK_FALSE(minimap.is_in_range(map_body));
     CHECK_FALSE(tracker.is_in_range(quest_body));
-    CHECK(tap(minimap, midpoint(layout.minimap)));
-    CHECK(minimap.is_in_range(map_body));
+    CHECK(tap(minimap, midpoint(layout.minimap_button)));
+    CHECK(minimap.card().contains(midpoint(minimap.card())));
+    CHECK(minimap.is_in_range(midpoint(minimap.card())));
     CHECK_FALSE(tracker.is_in_range(quest_body));
     CHECK(tap(tracker, midpoint(layout.quest)));
     CHECK(tracker.is_in_range(quest_body));
-    CHECK(tap(minimap, map_body));
     CHECK(tap(tracker, quest_body));
     CHECK(opened_panels.empty());
     CHECK_FALSE(journal.is_active());
-    CHECK(tap(minimap, midpoint(minimap.parts(layout.minimap_panel).world)));
+    CHECK(tap(minimap, midpoint(layout.worldmap_button)));
     CHECK((opened_panels == std::vector<UIElement::Type>{UIElement::WORLDMAP}));
     CHECK(tap(tracker, midpoint(tracker.journal_button())));
     CHECK(journal.is_active());
@@ -1378,14 +1308,9 @@ TEST_CASE("Touch map and quest popovers have independent tap bounds and destinat
     CHECK(tracker.is_in_range(quest_body));
     CHECK(tap(tracker, midpoint(layout.quest)));
     CHECK_FALSE(tracker.is_in_range(quest_body));
-    CHECK(tap(minimap, midpoint(layout.minimap)));
-    CHECK(minimap.is_in_range(map_body));
-    CHECK(tap(minimap, midpoint(layout.minimap)));
-    CHECK_FALSE(minimap.is_in_range(map_body));
 
     Constants::set_viewsize(800, 600);
     minimap.update_screen(800, 600);
-    CHECK_FALSE(minimap.collapsed);
-    CHECK(minimap.location() == UnifiedHudLayout::current().minimap.getlt());
+    CHECK(minimap.location() == UnifiedHudLayout::current().map_row.getlt());
     shown_journal = nullptr;
 }

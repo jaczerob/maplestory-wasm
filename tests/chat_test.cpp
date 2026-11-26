@@ -298,7 +298,7 @@ TEST_CASE("Party state accessors round-trip")
     CHECK(chat.bar.get_party_members().empty());
 }
 
-TEST_CASE("The preview shows the latest two lines and an unread dot until the tray opens")
+TEST_CASE("The preview shows the latest line and an unread dot until the tray opens")
 {
     Fixture fixture;
     Chat chat(1280, 720, false);
@@ -310,12 +310,13 @@ TEST_CASE("The preview shows the latest two lines and an unread dot until the tr
     chat.bar.send_line("third", UIChatbar::YELLOW);
     chat.bar.update();
     redraw(chat.bar);
+    // The 28 px desktop bar holds one line.
     CHECK_FALSE(drawn("first"));
-    CHECK(drawn("second"));
+    CHECK_FALSE(drawn("second"));
     CHECK(drawn("third"));
     const auto dot = [] {
         return std::any_of(test_support::rgba_draws.begin(), test_support::rgba_draws.end(),
-            [](const auto& draw) { return draw.color.r() == UIStyle::HP_FILL.r() && draw.color.g() == UIStyle::HP_FILL.g(); });
+            [](const auto& draw) { return draw.color.r() == UIStyle::HP.r() && draw.color.g() == UIStyle::HP.g(); });
     };
     CHECK(dot());
 

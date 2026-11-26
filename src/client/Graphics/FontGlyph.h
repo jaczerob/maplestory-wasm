@@ -34,8 +34,17 @@ namespace jrc
         {
             int line_height = 0;
             int raster_height = 0;
+            // FreeType ascender and descender (as a positive depth) at the logical size, in pixels.
+            int ascent = 0;
+            int descent = 0;
             std::vector<Glyph> glyphs;
         };
+
+        // Distance between baselines; the first baseline also sits this far below the draw position.
+        inline int16_t linespace(int line_height)
+        {
+            return static_cast<int16_t>(line_height * 1.35 + 1);
+        }
 
         inline std::optional<Font> load(FT_Face face, FT_UInt pixel_width, FT_UInt logical_height, FT_UInt scale =
             static_cast<FT_UInt>(TextDensity::RASTER_SCALE))
@@ -48,6 +57,8 @@ namespace jrc
             Font font;
             font.glyphs.reserve(96);
             if (FT_Set_Pixel_Sizes(face, pixel_width, logical_height)) return std::nullopt;
+            font.ascent = static_cast<int>((face->size->metrics.ascender + 63) >> 6);
+            font.descent = static_cast<int>((63 - face->size->metrics.descender) >> 6);
             for (unsigned char code = 32; code < 128; ++code)
             {
                 if (FT_Load_Char(face, code, FT_LOAD_RENDER)) return std::nullopt;

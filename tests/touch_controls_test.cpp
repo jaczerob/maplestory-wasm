@@ -48,6 +48,11 @@ namespace
         return a.r() == b.r() && a.g() == b.g() && a.b() == b.b() && a.a() == b.a();
     }
 
+    // Joystick knob colours, and the darker fill of a pressed button.
+    const Color KNOB = UIStyle::HUD_BUTTON;
+    const Color MOVING = UIStyle::shade(UIStyle::HUD_BUTTON, 0.2f);
+    const Color PRESSED = UIStyle::shade(UIStyle::HUD_FILL, -0.10f);
+
     bool drawn(const Rectangle<int16_t>& bounds, const Color& color)
     {
         return std::any_of(test_support::rgba_draws.begin(), test_support::rgba_draws.end(), [&](const auto& draw) {
@@ -199,14 +204,14 @@ TEST_CASE("The joystick dead zone is neutral, edges move at once, and the knob s
     CHECK(fixture.touch(1, TouchPhase::Move, {static_cast<int16_t>(zone.r() + 200), middle.y()}));
     CHECK(fixture.controls->holds(KeyAction::RIGHT));
     fixture.draw();
-    CHECK(drawn(around(middle + P(reach, 0), zone.width() / 6), UIStyle::ACCENT));
+    CHECK(drawn(around(middle + P(reach, 0), zone.width() / 6), MOVING));
     CHECK(fixture.touch(1, TouchPhase::Move, middle));
     CHECK_FALSE(fixture.controls->holds(KeyAction::RIGHT));
     CHECK(fixture.touch(1, TouchPhase::Up, middle));
 
     fixture.draw();
-    CHECK(drawn(around(middle, zone.width() / 6), UIStyle::PANEL_BORDER));
-    CHECK_FALSE(drawn_inside(zone, UIStyle::ACCENT));
+    CHECK(drawn(around(middle, zone.width() / 6), KNOB));
+    CHECK_FALSE(drawn_inside(zone, MOVING));
 
     CHECK(fixture.touch(2, TouchPhase::Down, {static_cast<int16_t>(zone.l() + 1), static_cast<int16_t>(zone.t() + 1)}));
     CHECK(fixture.touch(2, TouchPhase::Up, {}));
@@ -301,9 +306,9 @@ TEST_CASE("Talk is drawn and pressable only near an NPC while Pick Up holds unti
     Touch fixture;
     const auto& layout = fixture.layout;
     fixture.draw(false);
-    CHECK_FALSE(drawn_inside(layout.talk, UIStyle::PANEL));
+    CHECK_FALSE(drawn_inside(layout.talk, UIStyle::HUD_FILL));
     fixture.draw(true);
-    CHECK(drawn(layout.talk, UIStyle::PANEL));
+    CHECK(drawn(layout.talk, UIStyle::HUD_FILL));
 
     CHECK_FALSE(fixture.touch(1, TouchPhase::Down, center(layout.talk), false));
     CHECK(fixture.touch(1, TouchPhase::Down, center(layout.talk), true));
@@ -315,27 +320,28 @@ TEST_CASE("Talk is drawn and pressable only near an NPC while Pick Up holds unti
         {KeyAction::PICKUP, false}}));
 }
 
-TEST_CASE("Pressed buttons shrink with a cyan ring until released")
+TEST_CASE("Pressed buttons shrink and darken until released")
 {
     Touch fixture(12);
     const auto& attack = fixture.layout.attack;
     fixture.draw();
-    CHECK(drawn(attack, UIStyle::PANEL_BORDER));
-    CHECK_FALSE(drawn_inside(attack, UIStyle::ACCENT));
+    CHECK(drawn(attack, UIStyle::HUD_FILL));
+    CHECK_FALSE(drawn_inside(attack, PRESSED));
 
     CHECK(fixture.touch(1, TouchPhase::Down, center(attack)));
     CHECK(fixture.touch(2, TouchPhase::Down, center(fixture.layout.skills[0])));
     fixture.draw();
-    CHECK_FALSE(drawn(attack, UIStyle::PANEL_BORDER));
-    CHECK(drawn_inside(attack, UIStyle::ACCENT));
-    CHECK(drawn_inside(fixture.layout.skills[0], UIStyle::ACCENT));
+    CHECK_FALSE(drawn(attack, UIStyle::HUD_FILL));
+    CHECK_FALSE(drawn(attack, PRESSED));
+    CHECK(drawn_inside(attack, PRESSED));
+    CHECK_FALSE(drawn(fixture.layout.skills[0], UIStyle::HUD_FILL));
 
     CHECK(fixture.touch(1, TouchPhase::Up, center(attack)));
     CHECK(fixture.touch(2, TouchPhase::Cancel, {}));
     fixture.draw();
-    CHECK(drawn(attack, UIStyle::PANEL_BORDER));
-    CHECK_FALSE(drawn_inside(attack, UIStyle::ACCENT));
-    CHECK_FALSE(drawn_inside(fixture.layout.skills[0], UIStyle::ACCENT));
+    CHECK(drawn(attack, UIStyle::HUD_FILL));
+    CHECK_FALSE(drawn_inside(attack, PRESSED));
+    CHECK(drawn(fixture.layout.skills[0], UIStyle::HUD_FILL));
 }
 
 TEST_CASE("Quickslot taps fire once on release while action bindings hold like buttons")
@@ -436,14 +442,14 @@ TEST_CASE("Quickslots draw cooldown sweeps with seconds and potion counts with a
         fixture.draw();
         const auto& draws = test_support::rgba_draws;
         const auto found = std::find_if(draws.begin(), draws.end(), [&](const auto& draw) {
-            return draw.bounds == skill && same(draw.color, UIStyle::COOLDOWN);
+            return draw.bounds == skill && same(draw.color, UIStyle::TRACK);
         });
         return found == draws.end() ? size_t{0} : found->id;
     };
 
     fixture.draw();
     CHECK(text_drawn("5"));
-    CHECK_FALSE(drawn(potion, UIStyle::COOLDOWN));
+    CHECK_FALSE(drawn(potion, UIStyle::TRACK));
     CHECK(sweep_id() == 0);
 
     fixture.cooldown = 10;
@@ -466,7 +472,7 @@ TEST_CASE("Quickslots draw cooldown sweeps with seconds and potion counts with a
     test_support::held_items.clear();
     fixture.draw();
     CHECK(text_drawn("0"));
-    CHECK(drawn(potion, UIStyle::COOLDOWN));
+    CHECK(drawn(potion, UIStyle::TRACK));
 }
 
 TEST_CASE("Dropping a skill on a touch quickslot binds it and drops elsewhere are refused")

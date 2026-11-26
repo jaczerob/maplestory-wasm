@@ -82,7 +82,7 @@ namespace
             return {};
         }
 
-        Rectangle<int16_t> tab_area(size_t tab) const { return chrome.at(tab + 1)->bounds(position); }
+        Rectangle<int16_t> tab_area(size_t tab) const { return chrome.at(tab + FIRST_TAB)->bounds(position); }
         Rectangle<int16_t> close_area() const { return chrome.front()->bounds(position); }
         Rectangle<int16_t> cash_area() const { return buttons.at(BT_CASH)->bounds(position); }
 
@@ -232,7 +232,7 @@ TEST_CASE("Character panel offers Equipment and Stats tabs and hands the Stats t
     CHECK(drawn("Cash"));
     for (size_t tab = 0; tab < 2; ++tab)
     {
-        CHECK(panel.tab_area(tab).height() >= Constants::ui_pixels(44));
+        CHECK(panel.tab_area(tab).height() >= Constants::ui_pixels(Constants::touch_first() ? 44 : 40));
         CHECK(panel.tab_area(tab).width() >= Constants::ui_pixels(44));
     }
 

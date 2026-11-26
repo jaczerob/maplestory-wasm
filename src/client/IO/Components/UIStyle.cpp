@@ -34,7 +34,7 @@ namespace jrc
         constexpr size_t MAX_CACHED = 256;
         constexpr double TURN = 6.28318530717958647692;
 
-        enum Shape { FILL, OUTLINE, RING, SWEEP, CUSTOM };
+        enum Shape { CORNER, OUTLINE, RING, SWEEP, CUSTOM };
 
         struct Generated
         {
@@ -68,6 +68,22 @@ namespace jrc
             return x >= 0 && y >= 0 && x <= width && y <= height && dx * dx + dy * dy <= radius * radius;
         }
 
+        // Quarter disc of radius r for corner k (bit 0: right, bit 1: bottom) of a rounded rectangle.
+        std::vector<uint8_t> corner_mask(int16_t r, int k)
+        {
+            const double cx = k & 1 ? 0 : r, cy = k & 2 ? 0 : r;
+            return coverage(r, r, [=](double x, double y) { return std::hypot(x - cx, y - cy) <= r; });
+        }
+
+        void solid(int l, int r, int t, int b, const Color& color)
+        {
+            if (r <= l || b <= t) return;
+            const Rectangle<int16_t> bounds(static_cast<int16_t>(l), static_cast<int16_t>(r),
+                static_cast<int16_t>(t), static_cast<int16_t>(b));
+            DrawBounds::check(bounds, DrawBounds::Kind::RECTANGLE);
+            draw_solid(bounds, color);
+        }
+
         // Texture for key, built by make on first use. The cache resets when full.
         const Generated& cached(const std::array<int, 5>& key, const std::function<std::vector<uint8_t>()>& make)
         {
@@ -85,7 +101,9 @@ namespace jrc
                 std::vector<uint8_t> mask;
                 switch (shape)
                 {
-                case FILL:
+                case CORNER:
+                    mask = corner_mask(width, a);
+                    break;
                 case OUTLINE:
                     mask = UIStyle::rounded_mask(width, height, static_cast<int16_t>(a), static_cast<int16_t>(b));
                     break;
@@ -165,11 +183,35 @@ namespace jrc
         });
     }
 
-    void UIStyle::draw_panel(const Rectangle<int16_t>& bounds, int16_t radius, const Color& fill, const Color& border)
+    Color UIStyle::shade(const Color& color, float amount)
     {
-        if (bounds.width() <= 0 || bounds.height() <= 0) return;
-        draw(generated(FILL, bounds.width(), bounds.height(), radius, 0), bounds, fill);
-        draw(generated(OUTLINE, bounds.width(), bounds.height(), radius, BORDER), bounds, border);
+        const float target = amount > 0 ? 1.0f : 0.0f, t = std::min(std::abs(amount), 1.0f);
+        const auto mix = [=](float value) { return value + (target - value) * t; };
+        return {mix(color.r()), mix(color.g()), mix(color.b()), color.a()};
+    }
+
+    void UIStyle::draw_rounded(const Rectangle<int16_t>& bounds, int16_t radius, const Color& color)
+    {
+        const int width = bounds.width(), height = bounds.height();
+        if (width <= 0 || height <= 0 || color.invisible()) return;
+        // Solid middle and side strips plus four cached corner textures, so size costs nothing.
+        const auto r = static_cast<int16_t>(std::clamp<int>(radius, 0, std::min(width, height) / 2));
+        const int l = bounds.l(), right = bounds.r(), t = bounds.t(), b = bounds.b();
+        solid(l + r, right - r, t, b, color);
+        if (r == 0) return;
+        solid(l, l + r, t + r, b - r, color);
+        solid(right - r, right, t + r, b - r, color);
+        for (int k = 0; k < 4; ++k)
+        {
+            const auto x = static_cast<int16_t>(k & 1 ? right - r : l), y = static_cast<int16_t>(k & 2 ? b - r : t);
+            draw(generated(CORNER, r, r, k, 0), {x, static_cast<int16_t>(x + r), y, static_cast<int16_t>(y + r)}, color);
+        }
+    }
+
+    void UIStyle::draw_outline(const Rectangle<int16_t>& bounds, int16_t radius, int16_t thickness, const Color& color)
+    {
+        if (bounds.width() <= 0 || bounds.height() <= 0 || thickness <= 0) return;
+        draw(generated(OUTLINE, bounds.width(), bounds.height(), radius, thickness), bounds, color);
     }
 
     void UIStyle::draw_circle(const Rectangle<int16_t>& bounds, const Color& color)
@@ -193,22 +235,12 @@ namespace jrc
         if (square.width() <= 0 || steps == 0) return;
         draw(generated(SWEEP, square.width(), square.width(), steps, 0), square, color);
     }
-}
 
-// --- Top HUD helpers (slice 2) ---
-namespace jrc
-{
-    void UIStyle::draw_bar(const Rectangle<int16_t>& bounds, float fraction, const Color& fill)
+    void UIStyle::draw_bar(const Rectangle<int16_t>& bounds, int16_t radius, float fraction, const Color& fill)
     {
-        if (bounds.width() <= 0 || bounds.height() <= 0) return;
-        const auto radius = static_cast<int16_t>(bounds.height() / 2);
-        draw_panel(bounds, radius, BAR_TRACK, BAR_BORDER);
-        const auto inner = static_cast<int16_t>(bounds.width() - 2 * BORDER);
-        const auto width = static_cast<int16_t>(std::lround(std::clamp(fraction, 0.0f, 1.0f) * inner));
-        if (width <= 0 || bounds.height() <= 2 * BORDER) return;
-        const Rectangle<int16_t> filled{static_cast<int16_t>(bounds.l() + BORDER),
-            static_cast<int16_t>(bounds.l() + BORDER + width), static_cast<int16_t>(bounds.t() + BORDER),
-            static_cast<int16_t>(bounds.b() - BORDER)};
-        draw_panel(filled, static_cast<int16_t>(radius - BORDER), fill, Color());
+        draw_rounded(bounds, radius, TRACK);
+        const auto width = static_cast<int16_t>(std::lround(std::clamp(fraction, 0.0f, 1.0f) * bounds.width()));
+        if (width > 0)
+            draw_rounded({bounds.l(), static_cast<int16_t>(bounds.l() + width), bounds.t(), bounds.b()}, radius, fill);
     }
 }

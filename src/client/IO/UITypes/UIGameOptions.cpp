@@ -1,6 +1,8 @@
 #include "UIGameOptions.h"
 
 #include "../UI.h"
+#include "../Components/TextFit.h"
+#include "../Components/UIIcons.h"
 #include "../Components/UIStyle.h"
 #include "../../Net/Packets/GameSettingsPackets.h"
 
@@ -20,11 +22,11 @@ namespace jrc
         loaded(GameSettings::ready)
     {
         for (int row = 0; row < SLIDERS; ++row)
-            labels[row] = Text(Text::A12M, Text::LEFT, Text::WHITE, LABELS[row]);
-        buttons[OK] = std::make_unique<PanelButton>(PanelButton::TAB, "OK");
-        buttons[CANCEL] = std::make_unique<PanelButton>(PanelButton::TAB, "Cancel");
-        buttons[MUTE_BGM] = std::make_unique<PanelButton>(PanelButton::TAB, "Mute");
-        buttons[MUTE_SFX] = std::make_unique<PanelButton>(PanelButton::TAB, "Mute");
+            labels[row] = Text(Text::A12M, Text::LEFT, Text::SLATE, LABELS[row]);
+        buttons[OK] = std::make_unique<PanelButton>(PanelButton::BUTTON, "OK");
+        buttons[CANCEL] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Cancel", PanelButton::SECONDARY);
+        buttons[MUTE_BGM] = std::make_unique<PanelButton>(PanelButton::TOGGLE, "Mute");
+        buttons[MUTE_SFX] = std::make_unique<PanelButton>(PanelButton::TOGGLE, "Mute");
         sync_toggles();
         update_screen(Constants::viewwidth(), Constants::viewheight());
         if (!loaded && !GameSettings::loading)
@@ -87,26 +89,27 @@ namespace jrc
         {
             const auto& area = tracks[row];
             const int16_t middle = area.get_vertical().center();
-            labels[row].draw({rows[row].l(), static_cast<int16_t>(middle - labels[row].height() / 2)});
+            draw_text_in(labels[row], rows[row], Text::LEFT);
             const Rectangle<int16_t> groove(area.l(), area.r(), static_cast<int16_t>(middle - bar / 2),
                 static_cast<int16_t>(middle + bar / 2));
-            UIStyle::draw_panel(groove, bar / 2, UIStyle::CELL, UIStyle::PANEL_BORDER);
+            UIStyle::draw_rounded(groove, bar / 2, UIStyle::DIVIDER);
             const auto x = static_cast<int16_t>(area.l() + area.width() * draft.percent[row] / 100);
             if (x > area.l())
-                UIStyle::draw_panel({area.l(), x, groove.t(), groove.b()}, bar / 2, UIStyle::ACCENT, UIStyle::ACCENT);
+                UIStyle::draw_rounded({area.l(), x, groove.t(), groove.b()}, bar / 2, UIStyle::STEEL);
             const Rectangle<int16_t> thumb(static_cast<int16_t>(x - knob / 2), static_cast<int16_t>(x + knob / 2),
                 static_cast<int16_t>(middle - knob / 2), static_cast<int16_t>(middle + knob / 2));
-            UIStyle::draw_circle(thumb, UIStyle::CELL);
-            UIStyle::draw_ring(thumb, 2, row == selected ? UIStyle::ACCENT : UIStyle::PANEL_BORDER);
-            Text value(Text::A12M, Text::RIGHT, Text::WHITE, std::to_string(draft.percent[row]) + "%");
-            value.draw({value_right, static_cast<int16_t>(middle - value.height() / 2)});
+            UIStyle::draw_circle(thumb, row == selected ? UIStyle::ORANGE : UIStyle::STEEL);
+            UIStyle::draw_circle(UIIcons::glyph_bounds(thumb), Color::WHITE);
+            Text value(Text::A12M, Text::RIGHT, Text::SLATE, std::to_string(draft.percent[row]) + "%");
+            draw_text_in(value, {static_cast<int16_t>(value_right - Constants::ui_pixels(44)), value_right, area.t(),
+                area.b()}, Text::RIGHT);
         }
         if (selected >= SLIDERS)
         {
             const auto focus = buttons.at(MUTE_BGM + selected - SLIDERS)->bounds(position);
-            UIStyle::draw_panel({static_cast<int16_t>(focus.l() - 2), static_cast<int16_t>(focus.r() + 2),
+            UIStyle::draw_outline({static_cast<int16_t>(focus.l() - 2), static_cast<int16_t>(focus.r() + 2),
                 static_cast<int16_t>(focus.t() - 2), static_cast<int16_t>(focus.b() + 2)},
-                UIStyle::CELL_RADIUS, Color(Color::NONE), UIStyle::ACCENT);
+                UIStyle::CARD_RADIUS, 2, UIStyle::ORANGE);
         }
     }
 

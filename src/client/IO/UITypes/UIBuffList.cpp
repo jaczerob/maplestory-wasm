@@ -86,9 +86,10 @@ namespace jrc
     {
         // Fill rows from the buff row beneath the status panel, skipping other HUD rectangles.
         const auto layout = UnifiedHudLayout::current();
-        std::vector<Rectangle<int16_t>> reserved{layout.status, layout.quest, layout.minimap, layout.chat,
-            layout.exp, layout.notifications, layout.joystick, layout.attack, layout.jump, layout.pickup,
-            layout.talk, layout.potion, layout.page, layout.action_prev, layout.action_next};
+        std::vector<Rectangle<int16_t>> reserved{layout.status, layout.quest, layout.map_row, layout.party_button,
+            layout.chat, layout.exp, layout.exp_label, layout.notifications, layout.joystick, layout.attack, layout.jump,
+            layout.pickup, layout.talk, layout.potion, layout.page, layout.autobattle, layout.autobattle_pill,
+            layout.action_prev, layout.action_next};
         reserved.insert(reserved.end(), layout.icon_buttons.begin(), layout.icon_buttons.end());
         reserved.insert(reserved.end(), layout.skills.begin(), layout.skills.begin() + layout.skill_count);
         reserved.insert(reserved.end(), layout.action_cells.begin(), layout.action_cells.end());
