@@ -16,12 +16,12 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #include "UIItemInventory.h"
-#include "../../Gameplay/Stage.h"
+
+#include "UIKeyConfig.h"
+#include "UINotice.h"
 
 #include "../UI.h"
-#include "../Components/MapleButton.h"
-#include "../Components/TwoSpriteButton.h"
-#include "UIKeyConfig.h"
+#include "../Components/UIStyle.h"
 
 #include "../../Constants.h"
 #include "../../Data/ItemData.h"
@@ -31,309 +31,259 @@
 
 #include "nlnx/nx.hpp"
 
+#include <array>
+
 namespace jrc
 {
+    namespace
+    {
+        // CSS pixel metrics; Constants::ui_pixels scales them with the UI.
+        constexpr double CELL = 40;
+        constexpr double GAP = 4;
+        constexpr double TARGET = 44;
+        constexpr double BAR = 20;
+        constexpr double ACTION_WIDTH = 96;
+        constexpr double FOOTER_GAP = 8;
+        // Item icons are 32 UI pixels wide, so a cell never shrinks below this.
+        constexpr int16_t MIN_CELL = 36;
+        constexpr int16_t ICON = 32;
+
+        // Panel tab order.
+        constexpr std::array<InventoryType::Id, 5> TABS{InventoryType::EQUIP, InventoryType::USE,
+            InventoryType::SETUP, InventoryType::ETC, InventoryType::CASH};
+
+        int16_t px(double css) { return Constants::ui_pixels(css); }
+    }
+
     UIItemInventory::UIItemInventory(const Inventory& invent)
-        : UIDragElement<PosINV>(Point<int16_t>(172, 20)), inventory(invent) {
-
-        nl::node src = nl::nx::ui["UIWindow2.img"]["Item"];
-
-        sprites.emplace_back(src["backgrnd"]);
-        sprites.emplace_back(src["backgrnd2"]);
-        sprites.emplace_back(src["backgrnd3"]);
-
-        newitemslot = src["New"]["inventory"];
-        newitemtab = src["New"]["Tab0"];
-        projectile = src["activeIcon"];
-
-        nl::node taben = src["Tab"]["enabled"];
-        nl::node tabdis = src["Tab"]["disabled"];
-
-        buttons[BT_TAB_EQUIP]= std::make_unique<TwoSpriteButton>(tabdis["0"], taben["0"], Point<int16_t>(-1, -4));
-        buttons[BT_TAB_USE] = std::make_unique<TwoSpriteButton>(tabdis["1"], taben["1"], Point<int16_t>(-1, -4));
-        buttons[BT_TAB_ETC] = std::make_unique<TwoSpriteButton>(tabdis["2"], taben["2"], Point<int16_t>(0, -4));
-        buttons[BT_TAB_SETUP] = std::make_unique<TwoSpriteButton>(tabdis["3"], taben["3"], Point<int16_t>(-1, -4));
-        buttons[BT_TAB_CASH]= std::make_unique<TwoSpriteButton>(tabdis["4"], taben["4"], Point<int16_t>(-1, -4));
-
-        buttons[BT_DROPMESO]= std::make_unique<MapleButton>(src["BtCoin"]);
-        buttons[BT_POINTS]= std::make_unique<MapleButton>(src["BtPoint0"]);
-        buttons[BT_GATHER]= std::make_unique<MapleButton>(src["BtGather"]);
-        buttons[BT_SORT]= std::make_unique<MapleButton>(src["BtSort"]);
-        buttons[BT_EXPAND]= std::make_unique<MapleButton>(src["BtFull"]);
-        buttons[BT_ITEMPOT]= std::make_unique<MapleButton>(src["BtPot3"]);
-        buttons[BT_UPGRADE]= std::make_unique<MapleButton>(src["BtUpgrade3"]);
-        buttons[BT_MAGNIFY]= std::make_unique<MapleButton>(src["BtAppraise3"]);
-        buttons[BT_BITCASE]= std::make_unique<MapleButton>(src["BtBits3"]);
-        buttons[BT_CLOSE] = std::make_unique<MapleButton>(nl::nx::ui["Basic.img"]["BtClose"],
-            Point<int16_t>(151, 5), Point<int16_t>(16, 16));
-        buttons[BT_CLOSE]->set_active(Constants::touch_first());
-
-        tab = InventoryType::EQUIP;
-        slotrange.first = 1;
-        slotrange.second = 24;
-        newtab = InventoryType::NONE;
-        newslot = 0;
-
+        : UIPanel("Inventory", {"Equip", "Use", "Setup", "Etc", "Cash"}), inventory(invent),
+          mesolabel(Text::A11M, Text::LEFT, Text::WHITE)
+    {
+        buttons[BT_GATHER] = std::make_unique<PanelButton>(PanelButton::TAB, "Gather");
+        buttons[BT_SORT] = std::make_unique<PanelButton>(PanelButton::TAB, "Sort");
         buttons[BT_SORT]->set_active(false);
-        buttons[button_by_tab(tab)]->set_state(Button::PRESSED);
-
-        mesolabel = { Text::A11M, Text::RIGHT, Text::LIGHTGREY };
-
-        slider = {
-            11, { 50, 248 }, 152, 6, (inventory.get_slotmax(tab) + 3) / 4,
-            [&](bool upwards) {
-            int16_t shift = upwards ? -4 : 4;
-            bool above = slotrange.first + shift > 0;
-            bool below = slotrange.second + shift < inventory.get_slotmax(tab) + 1 + 4;
-            if (above && below)
-            {
-                slotrange.first += shift;
-                slotrange.second += shift;
-            }
-        } };
-
-        dimension = { 172, 335 };
-        active = true;
-
-        load_icons();
+        update_screen(Constants::viewwidth(), Constants::viewheight());
     }
 
-    void UIItemInventory::update_screen(int16_t width, int16_t height)
+    InventoryType::Id UIItemInventory::current_tab() const
     {
-        buttons[BT_CLOSE]->set_active(Constants::touch_first());
-        UIWindow::update_screen(width, height);
+        return TABS[selected_tab()];
     }
 
-    void UIItemInventory::draw(float alpha) const
+    void UIItemInventory::load_art()
     {
-        UIElement::draw(alpha);
+        projectile = Texture(nl::nx::ui["UIWindow2.img"]["Item"]["activeIcon"]);
+    }
 
-        slider.draw(position);
+    void UIItemInventory::layout_content()
+    {
+        const auto area = content();
+        const int16_t target = px(TARGET), bar = px(BAR);
+        gap = px(GAP);
+        cell = std::max(px(CELL), MIN_CELL);
+        footer = {area.l(), area.r(), static_cast<int16_t>(area.b() - target), area.b()};
+        const Rectangle<int16_t> grid(area.l(), static_cast<int16_t>(area.r() - bar - gap), area.t(),
+            static_cast<int16_t>(std::max<int>(area.t(), footer.t() - px(FOOTER_GAP))));
 
-        for (auto& icon : icons)
-        {
-            int16_t slot = icon.first;
-            if (icon.second && slot >= slotrange.first && slot <= slotrange.second)
+        const int pitch = cell + gap;
+        cols = std::max<int>(1, (grid.width() + gap) / pitch);
+        rows = std::max<int>(1, (grid.height() + gap) / pitch);
+        const int grid_width = static_cast<int>(cols) * pitch - gap;
+        origin = {static_cast<int16_t>(grid.l() + (grid.width() - grid_width) / 2), grid.t()};
+
+        scroll.set_extent((inventory.get_slotmax(current_tab()) + cols - 1) / cols, rows);
+        scroll.set_area({static_cast<int16_t>(grid.r() + gap), area.r(), grid.t(),
+            static_cast<int16_t>(grid.t() + rows * pitch - gap)});
+
+        const Rectangle<int16_t> action(static_cast<int16_t>(footer.r() - px(ACTION_WIDTH)), footer.r(), footer.t(),
+            footer.b());
+        for (uint16_t id : {BT_GATHER, BT_SORT})
+            static_cast<PanelButton&>(*buttons.at(id)).set_area({action.getlt() - position, action.getrb() - position});
+    }
+
+    Rectangle<int16_t> UIItemInventory::slot_bounds(int16_t slot) const
+    {
+        if (slot < 1 || slot > inventory.get_slotmax(current_tab()))
+            return {};
+        const size_t index = slot - 1, row = index / cols;
+        if (row < scroll.first() || row >= scroll.first() + rows)
+            return {};
+        const int pitch = cell + gap;
+        const auto x = static_cast<int16_t>(origin.x() + static_cast<int>(index % cols) * pitch);
+        const auto y = static_cast<int16_t>(origin.y() + static_cast<int>(row - scroll.first()) * pitch);
+        return {x, static_cast<int16_t>(x + cell), y, static_cast<int16_t>(y + cell)};
+    }
+
+    int16_t UIItemInventory::slot_at(Point<int16_t> pos) const
+    {
+        const int dx = pos.x() - origin.x(), dy = pos.y() - origin.y(), pitch = cell + gap;
+        if (dx < 0 || dy < 0 || dx % pitch >= cell || dy % pitch >= cell)
+            return 0;
+        const size_t col = dx / pitch, row = dy / pitch;
+        if (col >= cols || row >= rows)
+            return 0;
+        const size_t slot = (scroll.first() + row) * cols + col + 1;
+        return slot <= inventory.get_slotmax(current_tab()) ? static_cast<int16_t>(slot) : 0;
+    }
+
+    Point<int16_t> UIItemInventory::icon_position(int16_t slot) const
+    {
+        return slot_bounds(slot).getlt() + Point<int16_t>((cell - ICON) / 2, (cell - ICON) / 2);
+    }
+
+    void UIItemInventory::draw_content(float) const
+    {
+        const auto tab = current_tab();
+        const int16_t slotmax = inventory.get_slotmax(tab);
+        const int16_t bulletslot = inventory.get_bulletslot();
+        for (size_t row = 0; row < rows; ++row)
+            for (size_t col = 0; col < cols; ++col)
             {
-                Point<int16_t> slotpos = get_slotpos(slot);
-                icon.second->draw(position + slotpos);
+                const auto slot = static_cast<int16_t>((scroll.first() + row) * cols + col + 1);
+                if (slot > slotmax) break;
+
+                const auto box = slot_bounds(slot);
+                const bool fresh = newtab == tab && newslot == slot;
+                UIStyle::draw_panel(box, UIStyle::CELL_RADIUS, UIStyle::CELL,
+                    fresh ? UIStyle::ACCENT : UIStyle::PANEL_BORDER);
+                if (auto icon = icons.find(slot); icon != icons.end())
+                    icon->second->draw(icon_position(slot));
+                if (tab == InventoryType::USE && slot == bulletslot)
+                    projectile.draw({box.getlt()});
             }
-        }
 
-        int16_t bulletslot = inventory.get_bulletslot();
-        if (tab == InventoryType::USE && is_visible(bulletslot))
-        {
-            Point<int16_t> bulletslotpos = position + get_slotpos(bulletslot);
-            projectile.draw({ bulletslotpos });
-        }
-        else if (newtab == tab && is_visible(newslot))
-        {
-            Point<int16_t> newslotpos = position + get_slotpos(newslot);
-            newslotpos.shift_y(1);
-            newitemslot.draw({ newslotpos }, alpha);
-        }
-
-        if (newtab != tab && newtab != InventoryType::NONE)
-        {
-            Point<int16_t> newtabpos = position + get_tabpos(newtab);
-            newitemtab.draw({ newtabpos }, alpha);
-        }
-
-        Point<int16_t> mesopos = position + Point<int16_t>(124, 264);
-        mesolabel.draw(mesopos);
+        scroll.draw();
+        mesolabel.draw({footer.l(), static_cast<int16_t>(footer.get_vertical().center() - mesolabel.height() / 2)});
     }
 
     void UIItemInventory::update()
     {
-        UIElement::update();
+        UIPanel::update();
+        if (stale)
+        {
+            stale = false;
+            UI::get().cancel_drag();
+            layout_content();
+            load_icons();
+        }
 
-        newitemtab.update(6);
-        newitemslot.update(6);
-
-        int64_t meso = inventory.get_meso();
-        std::string mesostr = std::to_string(meso);
+        std::string mesostr = std::to_string(inventory.get_meso());
         string_format::split_number(mesostr);
-        mesolabel.change_text(mesostr);
+        mesolabel.change_text("Mesos  " + mesostr);
     }
 
     void UIItemInventory::update_slot(int16_t slot)
     {
+        const auto tab = current_tab();
         if (int32_t item_id = inventory.get_item_id(tab, slot))
         {
-            int32_t count;
-            if (tab == InventoryType::EQUIP)
-            {
-                count = -1;
-            }
-            else
-            {
-                count = inventory.get_item_count(tab, slot);
-            }
-
-            const Texture& texture = ItemData::get(item_id).get_icon(false);
-            Equipslot::Id eqslot = inventory.find_equipslot(item_id);
+            const int32_t count = tab == InventoryType::EQUIP ? -1 : inventory.get_item_count(tab, slot);
             icons[slot] = std::make_unique<Icon>(
-                std::make_unique<ItemIcon>(tab, eqslot, slot, item_id),
-                texture,
-                count
-                );
+                std::make_unique<ItemIcon>(tab, inventory.find_equipslot(item_id), slot, item_id, inventory),
+                ItemData::get(item_id).get_icon(false), count);
         }
-        else if (icons.count(slot))
-        {
+        else
             icons.erase(slot);
-        }
     }
 
     void UIItemInventory::load_icons()
     {
         icons.clear();
-
-        const int16_t numslots = inventory.get_slotmax(tab);
+        const int16_t numslots = inventory.get_slotmax(current_tab());
         for (int16_t i = 1; i <= numslots; ++i)
-        {
             update_slot(i);
+    }
+
+    void UIItemInventory::tab_changed(size_t)
+    {
+        UI::get().cancel_drag();
+        clear_tooltip();
+        if (newtab == current_tab())
+        {
+            newtab = InventoryType::NONE;
+            newslot = 0;
         }
+        scroll.reset();
+        layout_content();
+        load_icons();
+        enable_gather();
     }
 
     Button::State UIItemInventory::button_pressed(uint16_t buttonid)
     {
-        InventoryType::Id oldtab = tab;
-        switch (buttonid)
-        {
-        case BT_CLOSE:
-            toggle_active();
-            return Button::NORMAL;
-        case BT_TAB_EQUIP:
-            tab = InventoryType::EQUIP;
-            break;
-        case BT_TAB_USE:
-            tab = InventoryType::USE;
-            break;
-        case BT_TAB_SETUP:
-            tab = InventoryType::SETUP;
-            break;
-        case BT_TAB_ETC:
-            tab = InventoryType::ETC;
-            break;
-        case BT_TAB_CASH:
-            tab = InventoryType::CASH;
-            break;
-        case BT_GATHER:
-            GatherItemsPacket(tab).dispatch();
-            break;
-        case BT_SORT:
-            SortItemsPacket(tab).dispatch();
-            break;
-        }
-
-        if (tab != oldtab)
-        {
-            if (newtab == oldtab || newtab == tab)
-            {
-                newtab = InventoryType::NONE;
-                newslot = 0;
-            }
-            slotrange.first = 1;
-            slotrange.second = 24;
-
-            slider.setrows(6, (inventory.get_slotmax(tab) + 3) / 4);
-
-            buttons[button_by_tab(oldtab)]->set_state(Button::NORMAL);
-
-            load_icons();
-            enable_gather();
-        }
-        return Button::PRESSED;
+        if (buttonid == BT_GATHER)
+            GatherItemsPacket(current_tab()).dispatch();
+        else if (buttonid == BT_SORT)
+            SortItemsPacket(current_tab()).dispatch();
+        return Button::NORMAL;
     }
 
     void UIItemInventory::doubleclick(Point<int16_t> cursorpos)
     {
-        int16_t slot = slot_by_position(cursorpos - position);
-        if (icons.count(slot) && is_visible(slot))
+        const int16_t slot = slot_at(cursorpos);
+        if (!icons.count(slot))
+            return;
+
+        if (int32_t item_id = inventory.get_item_id(current_tab(), slot))
         {
-            if (int32_t item_id = inventory.get_item_id(tab, slot))
+            switch (current_tab())
             {
-                switch (tab)
-                {
-                case InventoryType::EQUIP:
-                    Stage::get().get_player().equip_item(
-                        slot,
-                        inventory.find_equipslot(item_id)
-                    );
-                    break;
-                case InventoryType::USE:
-                    if (
-                        item_id / 10000 != 204 &&
-                        item_id / 10000 != 206 &&
-                        item_id / 10000 != 207
-                    ) {
-                        UseItemPacket(slot, item_id).dispatch();
-                    }
-                    break;
-                default:
-                    break;
-                }
+            case InventoryType::EQUIP:
+                Stage::get().get_player().equip_item(slot, inventory.find_equipslot(item_id));
+                break;
+            case InventoryType::USE:
+                if (item_id / 10000 != 204 && item_id / 10000 != 206 && item_id / 10000 != 207)
+                    UseItemPacket(slot, item_id).dispatch();
+                break;
+            default:
+                break;
             }
         }
     }
 
     void UIItemInventory::send_icon(const Icon& icon, Point<int16_t> cursorpos)
     {
-        int16_t slot = slot_by_position(cursorpos - position);
-        if (slot > 0)
-        {
-            int32_t item_id = inventory.get_item_id(tab, slot);
-            Equipslot::Id eqslot;
-            bool equip;
-            if (item_id && tab == InventoryType::EQUIP)
-            {
-                eqslot = inventory.find_equipslot(item_id);
-                equip = true;
-            }
-            else
-            {
-                eqslot = Equipslot::NONE;
-                equip = false;
-            }
-            icon.drop_on_items(tab, eqslot, slot, equip);
-        }
+        const int16_t slot = slot_at(cursorpos);
+        if (slot <= 0)
+            return;
+
+        const auto tab = current_tab();
+        const bool equip = inventory.get_item_id(tab, slot) && tab == InventoryType::EQUIP;
+        icon.drop_on_items(tab, equip ? inventory.find_equipslot(inventory.get_item_id(tab, slot)) : Equipslot::NONE,
+            slot, equip);
     }
 
     UIElement::CursorResult UIItemInventory::send_window_cursor(bool pressed, Point<int16_t> cursorpos)
     {
-        Point<int16_t> cursor_relative = cursorpos - position;
-        if (slider.isenabled())
+        if (scroll.cursor(cursorpos, pressed))
         {
-            Cursor::State sstate = slider.send_cursor(cursor_relative, pressed);
-            if (sstate != Cursor::IDLE)
-            {
-                clear_tooltip();
-                return { sstate, true };
-            }
+            clear_tooltip();
+            return {pressed ? Cursor::CLICKING : Cursor::CANCLICK, true};
         }
 
-        int16_t slot = slot_by_position(cursor_relative);
-        Icon* icon = get_icon(slot);
-        if (icon && is_visible(slot))
+        const int16_t slot = slot_at(cursorpos);
+        if (Icon* icon = get_icon(slot))
         {
             if (pressed)
             {
-                Point<int16_t> slotpos = get_slotpos(slot);
-                icon->start_drag(cursor_relative - slotpos);
+                icon->start_drag(cursorpos - icon_position(slot));
                 UI::get().drag_icon(icon);
-
                 clear_tooltip();
-                return { Cursor::GRABBING, true };
+                return {Cursor::GRABBING, true};
             }
-            else
-            {
-                show_item(slot);
-                return { Cursor::CANGRAB, true };
-            }
+            show_item(slot);
+            return {Cursor::CANGRAB, true};
         }
 
         clear_tooltip();
-        return UIWindow::send_window_cursor(pressed, cursorpos);
+        return UIPanel::send_window_cursor(pressed, cursorpos);
+    }
+
+    bool UIItemInventory::remove_window_cursor(bool down, Point<int16_t> cursorpos)
+    {
+        if (scroll.cursor(cursorpos, down))
+            return down;
+        return UIPanel::remove_window_cursor(down, cursorpos);
     }
 
     void UIItemInventory::modify(InventoryType::Id type, int16_t slot, int8_t mode, int16_t arg)
@@ -341,29 +291,21 @@ namespace jrc
         if (slot <= 0)
             return;
 
-        if (type == tab)
+        if (type == current_tab())
         {
             switch (mode)
             {
             case Inventory::ADD:
-                update_slot(slot);
-                newtab = type;
-                newslot = slot;
+            case Inventory::REMOVE:
+                stale = true;
+                break;
+            case Inventory::SWAP:
+                stale = stale || arg != slot;
                 break;
             case Inventory::CHANGECOUNT:
             case Inventory::ADDCOUNT:
                 if (auto icon = get_icon(slot))
                     icon->set_count(arg);
-                break;
-            case Inventory::SWAP:
-                if (arg != slot)
-                {
-                    update_slot(slot);
-                    update_slot(arg);
-                }
-                break;
-            case Inventory::REMOVE:
-                update_slot(slot);
                 break;
             }
         }
@@ -403,43 +345,30 @@ namespace jrc
 
     void UIItemInventory::toggle_active()
     {
+        UI::get().cancel_drag();
         clear_tooltip();
-        UIElement::toggle_active();
+        UIPanel::toggle_active();
     }
 
-    bool UIItemInventory::remove_window_cursor(bool clicked, Point<int16_t> cursorpos)
+    void UIItemInventory::close()
     {
-        if (UIWindow::remove_window_cursor(clicked, cursorpos))
-            return true;
-
-        return slider.remove_cursor(clicked);
+        UI::get().cancel_drag();
+        clear_tooltip();
+        UIPanel::close();
     }
 
     void UIItemInventory::send_scroll(double yoffset)
     {
-        slider.send_scroll(yoffset);
+        scroll.scroll_wheel(yoffset);
         clear_tooltip();
-    }
-
-    void UIItemInventory::send_key(int32_t, bool pressed, bool escape)
-    {
-        if (pressed && escape)
-        {
-            toggle_active();
-        }
     }
 
     void UIItemInventory::show_item(int16_t slot)
     {
-        if (tab == InventoryType::EQUIP)
-        {
+        if (current_tab() == InventoryType::EQUIP)
             UI::get().show_equip(Tooltip::ITEMINVENTORY, slot);
-        }
         else
-        {
-            int32_t item_id = inventory.get_item_id(tab, slot);
-            UI::get().show_item(Tooltip::ITEMINVENTORY, item_id);
-        }
+            UI::get().show_item(Tooltip::ITEMINVENTORY, inventory.get_item_id(current_tab(), slot));
     }
 
     void UIItemInventory::clear_tooltip()
@@ -447,97 +376,28 @@ namespace jrc
         UI::get().clear_tooltip(Tooltip::ITEMINVENTORY);
     }
 
-    bool UIItemInventory::is_visible(int16_t slot) const
-    {
-        return !is_not_visible(slot);
-    }
-
-    bool UIItemInventory::is_not_visible(int16_t slot) const
-    {
-        return slot < slotrange.first || slot > slotrange.second || slot > inventory.get_slotmax(tab);
-    }
-
-    int16_t UIItemInventory::slot_by_position(Point<int16_t> cursorpos) const
-    {
-        int16_t xoff = cursorpos.x() - 11;
-        int16_t yoff = cursorpos.y() - 51;
-        if (xoff < 1 || xoff > 143 || yoff < 1)
-            return 0;
-
-        int16_t slot = slotrange.first + (xoff / 36) + 4 * (yoff / 35);
-        return is_visible(slot) ? slot : 0;
-    }
-
-    Point<int16_t> UIItemInventory::get_slotpos(int16_t slot) const
-    {
-        int16_t absslot = slot - slotrange.first;
-        return Point<int16_t>(
-            11 + (absslot % 4) * 36,
-            51 + (absslot / 4) * 35
-            );
-    }
-
-    Point<int16_t> UIItemInventory::get_tabpos(InventoryType::Id tb) const
-    {
-        switch (tb)
-        {
-        case InventoryType::EQUIP:
-            return Point<int16_t>(10, 28);
-        case InventoryType::USE:
-            return Point<int16_t>(42, 28);
-        case InventoryType::ETC:
-            return Point<int16_t>(74, 28);
-        case InventoryType::SETUP:
-            return Point<int16_t>(105, 28);
-        case InventoryType::CASH:
-            return Point<int16_t>(138, 28);
-        default:
-            return Point<int16_t>();
-        }
-    }
-
-    uint16_t UIItemInventory::button_by_tab(InventoryType::Id tb) const
-    {
-        switch (tb)
-        {
-        case InventoryType::EQUIP:
-            return BT_TAB_EQUIP;
-        case InventoryType::USE:
-            return BT_TAB_USE;
-        case InventoryType::SETUP:
-            return BT_TAB_SETUP;
-        case InventoryType::ETC:
-            return BT_TAB_ETC;
-        default:
-            return BT_TAB_CASH;
-        }
-    }
-
     Icon* UIItemInventory::get_icon(int16_t slot)
     {
         auto iter = icons.find(slot);
-        if (iter != icons.end())
-        {
-            return iter->second.get();
-        }
-        else
-        {
-            return nullptr;
-        }
+        return iter != icons.end() ? iter->second.get() : nullptr;
     }
 
-
-    UIItemInventory::ItemIcon::ItemIcon(InventoryType::Id st, Equipslot::Id eqs, int16_t s, int32_t id)
-    {
-        sourcetab = st;
-        eqsource = eqs;
-        source = s;
-        item_id = id;
-    }
+    UIItemInventory::ItemIcon::ItemIcon(InventoryType::Id st, Equipslot::Id eqs, int16_t s, int32_t id,
+        const Inventory& invent) : sourcetab(st), eqsource(eqs), source(s), item_id(id), inventory(invent) {}
 
     void UIItemInventory::ItemIcon::drop_on_stage() const
     {
-        MoveItemPacket(sourcetab, source, 0, 1).dispatch();
+        // Stacks ask how many to drop; single items drop at once.
+        const int32_t count = sourcetab == InventoryType::EQUIP ? 1 : inventory.get_item_count(sourcetab, source);
+        if (count <= 1)
+        {
+            MoveItemPacket(sourcetab, source, 0, 1).dispatch();
+            return;
+        }
+
+        UI::get().emplace<UIEnterNumber>("How many would you like to drop?",
+            [tab = sourcetab, slot = source](int32_t quantity) { MoveItemPacket(tab, slot, 0, quantity).dispatch(); },
+            1, count, 1);
     }
 
     void UIItemInventory::ItemIcon::drop_on_equips(Equipslot::Id eqslot) const

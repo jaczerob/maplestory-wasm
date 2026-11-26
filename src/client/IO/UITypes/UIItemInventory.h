@@ -16,62 +16,72 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #pragma once
-#include "../UIDragElement.h"
-
 #include "../Components/Icon.h"
-#include "../Components/Slider.h"
+#include "../Components/PanelScroll.h"
+#include "../Components/PanelShell.h"
 
 #include "../../Character/Inventory/Inventory.h"
 #include "../../Graphics/Text.h"
 
+#include <map>
+
 namespace jrc
 {
-    // The Item inventory.
-    class UIItemInventory : public UIDragElement<PosINV>
+    // The Item inventory: one tab per inventory type over a scrollable item grid.
+    class UIItemInventory : public UIPanel
     {
     public:
         static constexpr Type TYPE = ITEMINVENTORY;
         static constexpr bool FOCUSED = false;
         static constexpr bool TOGGLED = true;
 
-        UIItemInventory(const Inventory& inventory);
+        explicit UIItemInventory(const Inventory& inventory);
 
-        void draw(float inter) const override;
         void update() override;
-        void update_screen(int16_t width, int16_t height) override;
-
+        void toggle_active() override;
         void doubleclick(Point<int16_t> position) override;
         void send_icon(const Icon& icon, Point<int16_t> position) override;
-        void toggle_active() override;
-        bool remove_window_cursor(bool clicked, Point<int16_t> cursorpos) override;
-        CursorResult send_window_cursor(bool pressed, Point<int16_t> position) override;
         void send_scroll(double yoffset) override;
-        void send_key(int32_t keycode, bool pressed, bool escape) override;
 
+        // Icons are rebuilt on the next update; packet handlers never load assets.
         void modify(InventoryType::Id type, int16_t pos, int8_t mode, int16_t arg);
         void enable_sort();
         void enable_gather();
 
     protected:
+        enum Buttons : uint16_t { BT_GATHER, BT_SORT };
+
+        void close() override;
+        void load_art() override;
+        void layout_content() override;
+        void draw_content(float alpha) const override;
+        void tab_changed(size_t tab) override;
         Button::State button_pressed(uint16_t buttonid) override;
+        CursorResult send_window_cursor(bool pressed, Point<int16_t> position) override;
+        bool remove_window_cursor(bool down, Point<int16_t> position) override;
+
+        InventoryType::Id current_tab() const;
+        size_t columns() const { return cols; }
+        size_t visible_rows() const { return rows; }
+        // Screen rectangle of a slot in view; empty when it is scrolled out.
+        Rectangle<int16_t> slot_bounds(int16_t slot) const;
+        // Slot number under a screen point, or 0.
+        int16_t slot_at(Point<int16_t> position) const;
+        size_t first_row() const { return scroll.first(); }
 
     private:
         void show_item(int16_t slot);
         void clear_tooltip();
         void load_icons();
         void update_slot(int16_t slot);
-        bool is_visible(int16_t slot) const;
-        bool is_not_visible(int16_t slot) const;
-        int16_t slot_by_position(Point<int16_t> position) const;
-        uint16_t button_by_tab(InventoryType::Id tab) const;
-        Point<int16_t> get_slotpos(int16_t slot) const;
-        Point<int16_t> get_tabpos(InventoryType::Id tab) const;
+        Point<int16_t> icon_position(int16_t slot) const;
         Icon* get_icon(int16_t slot);
 
         class ItemIcon : public Icon::Type
         {
         public:
-            ItemIcon(InventoryType::Id sourcetab, Equipslot::Id eqsource, int16_t source, int32_t itemid);
+            ItemIcon(InventoryType::Id sourcetab, Equipslot::Id eqsource, int16_t source, int32_t itemid,
+                const Inventory& inventory);
 
             void drop_on_stage() const override;
             void drop_on_equips(Equipslot::Id eqslot) const override;
@@ -84,40 +94,27 @@ namespace jrc
             Equipslot::Id eqsource;
             int16_t source;
             int32_t item_id;
-        };
-
-        enum Buttons
-        {
-            BT_TAB_EQUIP,
-            BT_TAB_USE,
-            BT_TAB_ETC,
-            BT_TAB_SETUP,
-            BT_TAB_CASH,
-            BT_DROPMESO,
-            BT_POINTS,
-            BT_GATHER,
-            BT_SORT,
-            BT_EXPAND,
-            BT_ITEMPOT,
-            BT_UPGRADE,
-            BT_MAGNIFY,
-            BT_BITCASE,
-            BT_CLOSE
+            const Inventory& inventory;
         };
 
         const Inventory& inventory;
 
-        Animation newitemslot;
-        Animation newitemtab;
         Texture projectile;
         Text mesolabel;
-        Slider slider;
+        PanelScroll scroll;
 
         std::map<int16_t, std::unique_ptr<Icon>> icons;
 
-        InventoryType::Id tab;
-        std::pair<int16_t, int16_t> slotrange;
-        InventoryType::Id newtab;
-        int16_t newslot;
+        // Grid geometry in screen pixels, set by layout_content.
+        Point<int16_t> origin;
+        int16_t cell = 0;
+        int16_t gap = 0;
+        size_t cols = 1;
+        size_t rows = 1;
+        Rectangle<int16_t> footer;
+
+        InventoryType::Id newtab = InventoryType::NONE;
+        int16_t newslot = 0;
+        bool stale = true;
     };
 }

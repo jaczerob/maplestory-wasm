@@ -16,38 +16,49 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #pragma once
-#include "../UIDragElement.h"
-
 #include "../Components/EquipInventoryLayout.h"
 #include "../Components/Icon.h"
+#include "../Components/PanelShell.h"
 
 #include "../../Character/Inventory/Inventory.h"
 #include "../../Template/EnumMap.h"
 
 namespace jrc
 {
-    // The Equip inventory.
-    class UIEquipInventory : public UIDragElement<PosEQINV>
+    class CharLook;
+
+    // Equipment tab of the Character panel: slots around the character preview.
+    // The Stats tab hands over to UIStatsinfo.
+    class UIEquipInventory : public UIPanel
     {
     public:
         static constexpr Type TYPE = EQUIPINVENTORY;
         static constexpr bool FOCUSED = false;
         static constexpr bool TOGGLED = true;
 
-        UIEquipInventory(const Inventory& inventory);
+        // The preview is skipped without a look.
+        UIEquipInventory(const Inventory& inventory, const CharLook* look = nullptr);
 
-        void draw(float inter) const override;
-
+        void update() override;
         void toggle_active() override;
         void doubleclick(Point<int16_t> position) override;
         void send_icon(const Icon& icon, Point<int16_t> position) override;
-        CursorResult send_window_cursor(bool pressed, Point<int16_t> position) override;
-        void send_key(int32_t keycode, bool pressed, bool escape) override;
 
+        // Equipped slots changed; icons reload on the next update.
         void modify(int16_t pos, int8_t mode, int16_t arg);
 
     protected:
+        enum Buttons : uint16_t { BT_CASH };
+
+        void close() override;
+        void layout_content() override;
+        void draw_content(float alpha) const override;
+        void tab_changed(size_t tab) override;
         Button::State button_pressed(uint16_t buttonid) override;
+        CursorResult send_window_cursor(bool pressed, Point<int16_t> position) override;
+
+        const EquipInventoryLayout& slots() const { return layout; }
+        bool showing_cash() const { return cash; }
 
     private:
         void clear_tooltip();
@@ -67,18 +78,13 @@ namespace jrc
             const Inventory& inventory;
         };
 
-        enum Buttons
-        {
-            BT_EQUIP,
-            BT_CASH,
-            BT_CLOSE
-        };
-
         const Inventory& inventory;
+        const CharLook* look;
 
-        EquipInventoryLayout layouts[2];
-        Texture unavailable_tabs[2];
+        EquipInventoryLayout layout;
+        std::vector<Text> labels;
         EnumMap<Equipslot::Id, std::unique_ptr<Icon>> icons;
-        uint16_t selected_tab = BT_EQUIP;
+        bool cash = false;
+        bool stale = true;
     };
 }

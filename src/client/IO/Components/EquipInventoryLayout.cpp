@@ -1,43 +1,60 @@
 #include "EquipInventoryLayout.h"
 
+#include <algorithm>
+
 namespace jrc
 {
+    namespace
+    {
+        struct Entry
+        {
+            Equipslot::Id id;
+            const char* label;
+        };
+
+        constexpr size_t PER_SIDE = 9;
+        constexpr Entry LEFT[PER_SIDE] = {
+            {Equipslot::CAP, "Cap"}, {Equipslot::FACEACC, "Face"}, {Equipslot::EYEACC, "Eye"},
+            {Equipslot::EARRINGS, "Ear"}, {Equipslot::TOP, "Top"}, {Equipslot::PANTS, "Pants"},
+            {Equipslot::SHOES, "Shoes"}, {Equipslot::GLOVES, "Glove"}, {Equipslot::CAPE, "Cape"}};
+        constexpr Entry RIGHT[PER_SIDE] = {
+            {Equipslot::WEAPON, "Weap"}, {Equipslot::SHIELD, "Shld"}, {Equipslot::RING, "Ring"},
+            {Equipslot::RING2, "Ring"}, {Equipslot::RING3, "Ring"}, {Equipslot::RING4, "Ring"},
+            {Equipslot::PENDANT, "Pend"}, {Equipslot::MEDAL, "Medal"}, {Equipslot::BELT, "Belt"}};
+    }
+
     Point<int16_t> EquipInventoryLayout::Slot::icon_position() const
     {
         return bounds.getlt() + Point<int16_t>((bounds.width() - 32) / 2, (bounds.height() - 32) / 2);
     }
 
-    EquipInventoryLayout::EquipInventoryLayout(nl::node source, bool cash) : background(source["backgrnd"])
+    EquipInventoryLayout::EquipInventoryLayout(const Rectangle<int16_t>& area, int16_t cell, int16_t gap, bool cash)
     {
+        const int pitch = cell + gap;
+        const int rows = std::max(1, (area.height() + gap) / pitch);
+        const int columns = (static_cast<int>(PER_SIDE) + rows - 1) / rows;
+        const int used_rows = static_cast<int>(std::min<size_t>(PER_SIDE, rows));
+        const int top = area.t() + (area.height() - (used_rows * pitch - gap)) / 2;
         const int16_t offset = cash ? 100 : 0;
-        // The newer artwork includes slots that do not exist in this client's
-        // inventory model. Keep their labels, but never give them an address.
-        for (int16_t base = 1; base <= 65; ++base)
+
+        for (int side = 0; side < 2; ++side)
         {
-            nl::node art = source["Slots"][std::to_string(base + offset)];
-            if (art.data_type() != nl::node::type::bitmap)
-                continue;
-
-            const bool supported = (base >= Equipslot::CAP && base <= Equipslot::RING2)
-                || (base >= Equipslot::RING3 && base <= Equipslot::PENDANT)
-                || base == Equipslot::MEDAL || base == Equipslot::BELT;
-            Texture texture(art);
-            Point<int16_t> origin = art["origin"];
-            Point<int16_t> top_left = -origin;
-            Rectangle<int16_t> bounds(top_left, top_left + texture.get_dimensions());
-            // Linked ring bitmaps reuse pixels, not placement. Retain this
-            // node's origin even when Texture resolves a different source.
-            texture.shift(texture.get_origin());
-            slots.push_back({supported ? static_cast<Equipslot::Id>(base) : Equipslot::NONE,
-                static_cast<int16_t>(supported ? base + offset : 0), texture, bounds});
+            const Entry* entries = side ? RIGHT : LEFT;
+            for (int i = 0; i < static_cast<int>(PER_SIDE); ++i)
+            {
+                const int column = i / rows;
+                const int x = side ? area.r() - cell - column * pitch : area.l() + column * pitch;
+                const int y = top + (i % rows) * pitch;
+                slots.push_back({entries[i].id, static_cast<int16_t>(entries[i].id + offset), entries[i].label,
+                    {static_cast<int16_t>(x), static_cast<int16_t>(x + cell), static_cast<int16_t>(y),
+                        static_cast<int16_t>(y + cell)}});
+            }
         }
-    }
 
-    void EquipInventoryLayout::draw(Point<int16_t> position) const
-    {
-        background.draw(position);
-        for (const Slot& slot : slots)
-            slot.background.draw({position + slot.bounds.getlt(), slot.equip_slot != Equipslot::NONE ? 1.0f : 0.45f});
+        const auto left = static_cast<int16_t>(area.l() + (columns - 1) * pitch + cell + gap);
+        const auto right = static_cast<int16_t>(area.r() - (columns - 1) * pitch - cell - gap);
+        if (right - left >= cell)
+            preview = {left, right, area.t(), area.b()};
     }
 
     const std::vector<EquipInventoryLayout::Slot>& EquipInventoryLayout::get_slots() const
@@ -52,5 +69,10 @@ namespace jrc
                 && position.y() >= slot.bounds.t() && position.y() < slot.bounds.b())
                 return &slot;
         return nullptr;
+    }
+
+    const Rectangle<int16_t>& EquipInventoryLayout::get_preview() const
+    {
+        return preview;
     }
 }

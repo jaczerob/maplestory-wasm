@@ -1,53 +1,112 @@
-#include "support/render_capture.h"
-#include "support/assets.h"
-#include <doctest/doctest.h>
-#include "client/IO/UITypes/UIStatsInfo.h"
-#include "client/IO/UI.h"
-#include "client/Graphics/GraphicsGL.h"
-#include "client/Audio/Audio.h"
-#include "client/Net/OutPacket.h"
-#include "nlnx/nx.hpp"
-
-#include <fstream>
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <functional>
+#include <list>
+#include <optional>
+#include <set>
+#include <unordered_map>
+#include <unordered_set>
 #include <iostream>
+#include <map>
+#include <memory>
 #include <sstream>
+#include <string>
+#include <vector>
+
+#define private public
+#include "client/IO/Components/PanelShell.h"
+#undef private
+
+#include "support/assets.h"
+#include "support/panel_doubles.h"
+#include "support/render_capture.h"
+#include <doctest/doctest.h>
+
+#include "client/Character/CharStats.h"
+#include "client/Constants.h"
+#include "client/IO/UI.h"
+#include "client/IO/UITypes/UIStatsInfo.h"
+#include "nlnx/nx.hpp"
 
 namespace
 {
     using namespace jrc;
-    struct Label { std::string text; Point<int16_t> position; Text::Color color; };
-    using test_support::draws;
-    std::vector<Label> labels;
-    std::vector<std::vector<int8_t>> packets;
-    uint64_t press_id = 0;
-    int disables = 0;
+    using namespace test_support;
 
-    // Capture only external boundaries: the panel, input dispatcher, artwork,
-    // button states, stat updates and outgoing packet encoding are production code.
+    // The panel under test is production code; only its collaborators are doubles.
     class Panel : public UIStatsinfo
     {
     public:
-        explicit Panel(const CharStats& stats) : UIStatsinfo(stats) { set_type(TYPE); restore_position({}); }
-        Button& button(size_t id) { return *buttons.at(id); }
-        Point<int16_t> size() const { return dimension; }
-        Point<int16_t> location() const { return position; }
-        void move(Point<int16_t> p) { restore_position(p); }
-        void click(Point<int16_t> local)
+        using UIStatsinfo::BT_DETAIL;
+        using UIStatsinfo::BT_DEX;
+        using UIStatsinfo::BT_HP;
+        using UIStatsinfo::BT_INT;
+        using UIStatsinfo::BT_LUK;
+        using UIStatsinfo::BT_MP;
+        using UIStatsinfo::BT_STR;
+        using UIStatsinfo::content;
+        using UIStatsinfo::detail_shown;
+        using UIStatsinfo::first_row;
+        using UIStatsinfo::selected_tab;
+
+        explicit Panel(const CharStats& stats) : UIStatsinfo(stats)
+        {
+            update();
+        }
+
+        Button& button(uint16_t id) { return *buttons.at(id); }
+        Rectangle<int16_t> area(uint16_t id) const { return buttons.at(id)->bounds(position); }
+        Rectangle<int16_t> tab_area(size_t tab) const { return chrome.at(tab + 1)->bounds(position); }
+        Rectangle<int16_t> close_area() const { return chrome.front()->bounds(position); }
+
+        bool tap(Point<int16_t> at)
         {
             ++press_id;
-            send_cursor(true, position + local);
-            send_cursor(false, position + local);
+            const bool handled = send_cursor(true, at).handled;
+            send_cursor(false, at);
+            return handled;
         }
-        void render() { draws.clear(); labels.clear(); draw_checked(1.0f); }
+
+        bool tap_button(uint16_t id)
+        {
+            const auto box = area(id);
+            return tap({box.get_horizontal().center(), box.get_vertical().center()});
+        }
+
+        void render()
+        {
+            draws.clear();
+            rendered_text.clear();
+            draw_checked(1.0f);
+        }
+
+        // Scrolls to the end of the list.
+        void scroll_to_end()
+        {
+            for (int i = 0; i < 100; ++i)
+                send_scroll(-1);
+        }
     };
 
-    void snapshot(const std::string& path, const Panel& panel)
+    void viewport(double width, double height, bool touch = false)
     {
-        test_support::snapshot(path + ".ppm", panel.size().x(), panel.size().y(), 230);
-        std::ofstream output(path + ".tsv");
-        for (const auto& label : labels)
-            output << label.position.x() << '\t' << label.position.y() << '\t' << label.text << '\n';
-        REQUIRE(output.good());
+        Constants::set_viewport_metrics(width, height, 1);
+        Constants::set_usable_ui(0, 0, width, height, touch, false);
+    }
+
+    StatsEntry make_entry(uint16_t ap)
+    {
+        StatsEntry entry{};
+        entry.name = "berry";
+        entry.stats[Maplestat::HP] = 157;
+        entry.stats[Maplestat::MAXHP] = 176;
+        entry.stats[Maplestat::MP] = entry.stats[Maplestat::MAXMP] = 105;
+        entry.stats[Maplestat::STR] = 53;
+        entry.stats[Maplestat::DEX] = 9;
+        entry.stats[Maplestat::INT] = entry.stats[Maplestat::LUK] = 4;
+        entry.stats[Maplestat::AP] = ap;
+        return entry;
     }
 
     class LogCapture
@@ -60,44 +119,19 @@ namespace
         std::ostringstream log;
         std::streambuf* previous;
     };
-}
 
-namespace jrc
-{
-    GraphicsGL::GraphicsGL() : locked(false) {}
-    void GraphicsGL::addbitmap(const nl::bitmap&) {}
-    void GraphicsGL::draw(const nl::bitmap& bitmap, const Rectangle<int16_t>& rect, const Color&, float)
+    // Stat on the wire: opcode 0x57, then the stat mask at bytes 6-9.
+    uint32_t spent_mask(const std::vector<int8_t>& packet)
     {
-        draws.push_back({bitmap, rect});
+        uint32_t mask = 0;
+        for (size_t byte = 0; byte < 4; ++byte)
+            mask |= static_cast<uint32_t>(static_cast<uint8_t>(packet.at(6 + byte))) << (8 * byte);
+        return mask;
     }
-    void GraphicsGL::draw_clipped(const nl::bitmap&, const Rectangle<int16_t>&, const Color&, Range<int16_t>) {}
-    void GraphicsGL::draw_region(const nl::bitmap& bitmap, const Rectangle<int16_t>& bounds,
-        const Color& color, Rectangle<int16_t>) { draw(bitmap, bounds, color, 0.0f); }
-    Text::Layout GraphicsGL::createlayout(const std::string&, Text::Font, Text::Alignment, int16_t, bool) { return {}; }
-    void GraphicsGL::drawtext(const DrawArgument& args, const std::string& text, const Text::Layout&,
-        Text::Font, Text::Color color, Text::Background, const Range<int16_t>*)
-    {
-        labels.push_back({text, args.getpos(), color});
-    }
-    Configuration::Configuration() {}
-    Configuration::~Configuration() {}
-    Point<int16_t> Configuration::PointEntry::load() const { return {}; }
-    void Configuration::PointEntry::save(Point<int16_t>) {}
-    UI::UI() : cursor_press_id(0), enabled(true), quitted(false) {}
-    void UI::disable() { ++disables; }
-    uint64_t UI::get_cursor_press_id() const { return press_id; }
-    Keyboard::Keyboard() {}
-    Cursor::Cursor() : state(IDLE), hide_counter(0) {}
-    ScrollingNotice::ScrollingNotice() : active(false) {}
-    ColorBox::ColorBox() : width(0), height(0), color(Geometry::BLACK), opacity(0) {}
-    Sound::Sound(Name) : id(0) {}
-    void Sound::play() const {}
-    void OutPacket::dispatch() { packets.push_back(data()); }
 }
 
 TEST_CASE("Monster contact deals damage with and without equipped defense")
 {
-    using namespace jrc;
     CharStats stats(StatsEntry{});
 
     CHECK(stats.calculate_damage(20) == 30);
@@ -109,160 +143,250 @@ TEST_CASE("Monster contact deals damage with and without equipped defense")
     CHECK(stats.calculate_damage(20) == 12);
 }
 
-TEST_CASE("Stat panel input and drawing follow live character stats")
+TEST_CASE("Stats tab is selected by default and draws live character stats")
 {
-    using namespace jrc;
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    Constants::set_viewsize(800, 600);
-    StatsEntry entry{};
-    entry.name = "berry";
-    entry.stats[Maplestat::HP] = 157;
-    entry.stats[Maplestat::MAXHP] = 176;
-    entry.stats[Maplestat::MP] = entry.stats[Maplestat::MAXMP] = 105;
-    entry.stats[Maplestat::STR] = 53;
-    entry.stats[Maplestat::DEX] = 9;
-    entry.stats[Maplestat::INT] = entry.stats[Maplestat::LUK] = 4;
-    CharStats stats(entry);
-    stats.set_weapontype(Weapon::AXE_1H);
-    stats.set_total(Equipstat::WATK, 17);
+    NxFile ui("UI.nx", nl::nx::ui);
+    reset_doubles();
+    viewport(1280, 720);
+    CharStats stats(make_entry(0));
+    stats.set_stat(Maplestat::FAME, static_cast<uint16_t>(-12));
+    stats.set_total(Equipstat::STR, 60);
     stats.close_totalstats();
     Panel panel(stats);
-    LogCapture log;
+    CHECK(panel.selected_tab() == 1);
+    CHECK(panel.is_active());
+
+    panel.update_all_stats();
     panel.render();
-    REQUIRE_MESSAGE((panel.size() == Point<int16_t>(212, 318)), "Collapsed panel must match the artwork");
-    REQUIRE_MESSAGE((labels.at(0).text == "berry" && labels.at(1).text == "Beginner"), "Character identity must be displayed");
-    REQUIRE_MESSAGE((labels.at(5).text == "157 / 176" && labels.at(6).text == "105 / 105"), "HP/MP must display current and maximum values");
-    REQUIRE_MESSAGE((labels.at(8).text == "53"), "Attributes must be populated");
-    const int rows[] = {121, 139, 208, 226, 244, 262};
+    for (const char* text : {"Character", "Equipment", "Stats", "berry", "Beginner", "157 / 176", "105 / 105",
+             "60 (53 + 7)", "-12"})
+        CHECK_MESSAGE(drawn(text), text);
+    // Detail rows stay hidden until requested.
+    CHECK_FALSE(drawn("Crit rate"));
+
+    stats.set_stat(Maplestat::HP, 100);
+    panel.update_all_stats();
+    panel.render();
+    CHECK(drawn("100 / 176"));
+    CHECK_FALSE(drawn("157 / 176"));
+    viewport(800, 600);
+}
+
+TEST_CASE("AP buttons are inert at zero AP and spend the right stat otherwise")
+{
+    NxFile ui("UI.nx", nl::nx::ui);
+    reset_doubles();
+    viewport(1280, 720);
+    CharStats stats(make_entry(0));
+    Panel panel(stats);
+    const uint16_t ids[] = {Panel::BT_HP, Panel::BT_MP, Panel::BT_STR, Panel::BT_DEX, Panel::BT_INT, Panel::BT_LUK};
+    for (uint16_t id : ids)
+    {
+        CAPTURE(id);
+        CHECK(panel.button(id).is_visible());
+        CHECK_FALSE(panel.button(id).is_active());
+        panel.tap_button(id);
+    }
+    CHECK(packets.empty());
+    CHECK(disables == 0);
+
+    stats.set_stat(Maplestat::AP, 6);
+    panel.update_all_stats();
     const uint32_t masks[] = {0x800, 0x2000, 0x40, 0x80, 0x100, 0x200};
     for (size_t i = 0; i < 6; ++i)
     {
-        auto& button = panel.button(i);
-        const auto bounds = button.bounds({});
-        REQUIRE_MESSAGE((bounds.getlt() == Point<int16_t>(187, rows[i]) && bounds.getrb() == Point<int16_t>(199, rows[i] + 12)),
-            "Every plus button must fit its own stat row");
-        REQUIRE_MESSAGE((button.is_visible() && !button.is_active()), "Zero AP must show disabled controls");
-        panel.click(bounds.getlt() + Point<int16_t>(6, 6));
-        for (auto state : {Button::NORMAL, Button::MOUSEOVER, Button::PRESSED, Button::DISABLED})
-        {
-            button.set_state(state);
-            draws.clear();
-            button.draw({});
-            REQUIRE_MESSAGE((draws.size() == 1 && draws[0].bounds.getlt() == bounds.getlt() && draws[0].bounds.getrb() == bounds.getrb()),
-                "Normal, hover, pressed and disabled artwork must agree with the hitbox");
-        }
+        REQUIRE(panel.button(ids[i]).is_active());
+        CHECK(panel.tap_button(ids[i]));
+        REQUIRE(packets.size() == i + 1);
+        CHECK(packets[i].size() == 10);
+        CHECK(opcode(packets[i]) == 0x57);
+        // HP and MP raise their maximum.
+        CHECK(spent_mask(packets[i]) == masks[i]);
     }
-    REQUIRE_MESSAGE((packets.empty()), "Disabled AP buttons must not dispatch packets");
-    stats.set_stat(Maplestat::AP, 6);
-    panel.update_all_stats();
-    for (size_t i = 0; i < 6; ++i)
-    {
-        REQUIRE_MESSAGE((panel.button(i).is_active()), "AP must enable all six controls, including beginners");
-        panel.click({193, static_cast<int16_t>(rows[i] + 6)});
-        const auto& packet = packets.at(i);
-        REQUIRE_MESSAGE((packet.size() == 10 && packet[0] == 0x57 && packet[1] == 0), "AP request must use the v83 opcode and payload size");
-        uint32_t mask = 0;
-        for (size_t byte = 0; byte < 4; ++byte)
-            mask |= static_cast<uint32_t>(static_cast<uint8_t>(packet[6 + byte])) << (8 * byte);
-        REQUIRE_MESSAGE((mask == masks[i]), "AP request must target the correct stat; HP/MP increase the maximum");
-    }
-    REQUIRE_MESSAGE((disables == 6), "AP assignment must await the server response");
+    CHECK(disables == 6);
+
     stats.set_stat(Maplestat::AP, 0);
-    stats.set_stat(Maplestat::FAME, static_cast<uint16_t>(-12));
-    stats.set_stat(Maplestat::STR, 54);
-    stats.set_total(Equipstat::STR, 60);
-    stats.add_buff(Equipstat::WDEF, 10);
     panel.update_all_stats();
-    panel.render();
-    REQUIRE_MESSAGE((labels.at(3).text == "-12"), "Fame updates must refresh and preserve the wire sign");
-    REQUIRE_MESSAGE((labels.at(8).text == "60 (54 + 6)"), "Equipment contributions must refresh");
-    for (size_t i = 0; i < 6; ++i)
-        REQUIRE_MESSAGE((!panel.button(i).is_active()), "Spending the last AP must disable all controls");
-    snapshot(test_support::artifact("stats-collapsed"), panel);
-    panel.click({160, 296});
-    REQUIRE_MESSAGE((panel.size() == Point<int16_t>(425, 411)), "Expanded dimensions must include the full detail panel");
-    REQUIRE_MESSAGE((panel.is_in_range({424, 410})), "Detail panel must participate in input routing");
-    panel.render();
-    REQUIRE_MESSAGE((labels.size() == 27 && labels.at(20).color == Text::RED), "Detail stats and buff colors must be drawn");
-    stats.init_totalstats();
-    panel.update_all_stats();
-    panel.render();
-    REQUIRE_MESSAGE((labels.at(20).color == Text::DARKGREY), "Expired buffs must restore the normal stat color");
-    snapshot(test_support::artifact("stats-expanded"), panel);
-    REQUIRE_MESSAGE((log.str().empty()), "Valid collapsed and expanded panels must not produce layout warnings");
-    panel.click({160, 296});
-    panel.move({580, 280});
-    panel.click({160, 296});
-    REQUIRE_MESSAGE((panel.location() == Point<int16_t>(375, 189)), "Opening details at the screen edge must keep the whole panel reachable");
-    panel.click({160, 296});
-    REQUIRE_MESSAGE((!panel.is_in_range(panel.location() + Point<int16_t>(300, 350))), "Closing details must release their hit area");
-    panel.click({199, 11});
-    REQUIRE_MESSAGE((!panel.is_active()), "Header close control must close the window");
-    panel.makeactive();
-    panel.send_key(0, true, true);
-    REQUIRE_MESSAGE((!panel.is_active()), "Escape must close the window");
-
-    // Recreate the original misplaced disabled button: both its clickable
-    // geometry and real texture draw must be diagnosed, once even if moved.
-    panel.makeactive();
-    panel.button(5).set_position({20, 105});
-    panel.render();
-    const auto warning = log.str();
-    REQUIRE_MESSAGE((warning.find("STATSINFO button #5 bounds (207,367 .. 219,379)") != std::string::npos),
-        "Diagnostics must identify the broken control and local coordinates");
-    REQUIRE_MESSAGE((warning.find("STATSINFO texture #") != std::string::npos), "Actual artwork overflow must also be diagnosed");
-    panel.move({20, 20});
-    panel.render();
-    REQUIRE_MESSAGE((log.str() == warning), "Repeated frames and dragging must not spam warnings");
-
-    int violations = 0;
-    auto report = [&](DrawBounds::Kind, size_t, const Rectangle<int16_t>&) { ++violations; };
-    Texture frame(nl::nx::ui["UIWindow4.img"]["Stat"]["main"]["backgrnd"]);
-    {
-        DrawBounds scope(Rectangle<int16_t>(0, 212, 0, 318), report);
-        frame.draw({});
-        frame.draw({-1, 0});
-        frame.draw({1, 0});
-        frame.draw({0, -1});
-        frame.draw({0, 1});
-        REQUIRE_MESSAGE((violations == 4), "Partial overflow on all four edges must be detected");
-        frame.draw(DrawArgument({-5, 0}, 0.0f));
-        frame.draw_clipped({0, -10}, {0, 308});
-        DrawBounds::check({212, 0, 318, 0}, DrawBounds::Kind::TEXTURE);
-        REQUIRE_MESSAGE((violations == 4), "Invisible, clipped and flipped in-bounds content must not warn");
-        {
-            DrawBounds child(std::nullopt, report);
-            frame.draw({500, 500});
-        }
-        frame.draw({-1, 0});
-        REQUIRE_MESSAGE((violations == 5), "Nested scopes must restore their parent after intentional overflow");
-    }
-    frame.draw({-1000, -1000});
-    REQUIRE_MESSAGE((violations == 5), "World draws outside a UI scope must not warn");
+    for (uint16_t id : ids)
+        CHECK_FALSE(panel.button(id).is_active());
+    packets.clear();
+    panel.tap_button(Panel::BT_STR);
+    CHECK(packets.empty());
+    viewport(800, 600);
 }
 
-TEST_CASE("Expanded stat details and their controls fit compact landscape")
+TEST_CASE("Detail toggle adds the detailed stats and hides them again")
 {
-    using namespace jrc;
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    Constants::set_viewport_metrics(568, 320, 1);
-    Constants::set_usable_ui(16, 0, 552, 320, true, false);
-    const CharStats stats(StatsEntry{});
+    NxFile ui("UI.nx", nl::nx::ui);
+    reset_doubles();
+    viewport(1280, 720);
+    const CharStats stats(make_entry(0));
     Panel panel(stats);
-    LogCapture log;
-    panel.move({680, 340});
-    panel.click({160, 296});
-    REQUIRE(panel.is_in_range(panel.location() + Point<int16_t>(250, 325)));
+    CHECK_FALSE(panel.detail_shown());
     panel.render();
-    CHECK(labels.size() == 27);
-    CHECK(log.str().empty());
-    const auto usable = Constants::usable_ui();
-    for (const auto& draw : draws)
+    CHECK_FALSE(drawn("Honor"));
+
+    CHECK(panel.tap_button(Panel::BT_DETAIL));
+    CHECK(panel.detail_shown());
+    panel.scroll_to_end();
+    panel.render();
+    for (const char* text : {"Honor", "Jump", "Crit rate"})
+        CHECK_MESSAGE(drawn(text), text);
+
+    CHECK(panel.tap_button(Panel::BT_DETAIL));
+    CHECK_FALSE(panel.detail_shown());
+    panel.render();
+    CHECK_FALSE(drawn("Honor"));
+    viewport(800, 600);
+}
+
+TEST_CASE("Stat rows scroll within bounds and hide controls that scroll out")
+{
+    NxFile ui("UI.nx", nl::nx::ui);
+    reset_doubles();
+    viewport(568, 320, true);
+    CharStats stats(make_entry(5));
+    Panel panel(stats);
+    const int16_t target = Constants::ui_pixels(44);
+
+    // The compact panel shows only the first rows: HP is in view, LUK is not.
+    CHECK(panel.first_row() == 0);
+    CHECK(panel.button(Panel::BT_HP).is_visible());
+    CHECK_FALSE(panel.button(Panel::BT_LUK).is_visible());
+    CHECK_FALSE(panel.button(Panel::BT_LUK).is_active());
+    packets.clear();
+
+    panel.send_scroll(1);
+    CHECK(panel.first_row() == 0);
+    panel.send_scroll(-1);
+    CHECK(panel.first_row() == 1);
+    panel.scroll_to_end();
+    const size_t end = panel.first_row();
+    CHECK(end > 1);
+    panel.send_scroll(-1);
+    CHECK(panel.first_row() == end);
+    CHECK(panel.button(Panel::BT_LUK).is_visible());
+    CHECK_FALSE(panel.button(Panel::BT_HP).is_visible());
+    panel.tap_button(Panel::BT_LUK);
+    CHECK(packets.size() == 1);
+    CHECK(spent_mask(packets[0]) == 0x200);
+    for (uint16_t id : {Panel::BT_LUK, Panel::BT_INT})
     {
-        CHECK(usable.contains(draw.bounds.getlt()));
-        CHECK(usable.contains(draw.bounds.getrb()));
+        CHECK(panel.area(id).height() >= target);
+        CHECK(panel.area(id).width() >= target);
+        CHECK(panel.content().contains(panel.area(id).getlt()));
+        CHECK(panel.content().contains(panel.area(id).getrb()));
     }
-    panel.click({160, 296});
-    CHECK_FALSE(panel.is_in_range(panel.location() + Point<int16_t>(250, 325)));
-    Constants::set_viewsize(800, 600);
+    viewport(800, 600);
+}
+
+TEST_CASE("Dragging the scroll bar jumps to the matching row and a stray release ends the drag")
+{
+    NxFile ui("UI.nx", nl::nx::ui);
+    reset_doubles();
+    viewport(568, 320, true);
+    const CharStats stats(make_entry(0));
+    Panel panel(stats);
+    const auto area = panel.content();
+    const int16_t pitch = Constants::ui_pixels(44) + Constants::ui_pixels(4);
+    const int16_t rows = (area.height() + Constants::ui_pixels(4)) / pitch;
+    // The bar spans the visible rows at the right edge of the content.
+    const Point<int16_t> bar_top(area.r() - 4, area.t() + 1);
+    const Point<int16_t> bar_bottom(area.r() - 4, area.t() + rows * pitch - Constants::ui_pixels(4) - 1);
+
+    ++press_id;
+    CHECK(panel.send_cursor(true, bar_bottom).handled);
+    const size_t end = panel.first_row();
+    CHECK(end > 0);
+    // Moving the pressed pointer outside the panel keeps dragging; releasing there stops it.
+    panel.remove_cursor(true, bar_top + Point<int16_t>(100, -50));
+    CHECK(panel.first_row() == 0);
+    panel.remove_cursor(false, bar_bottom);
+    CHECK(panel.first_row() == 0);
+    panel.send_cursor(false, bar_bottom);
+    CHECK(panel.first_row() == 0);
+    viewport(800, 600);
+}
+
+TEST_CASE("Equipment tab opens the equipment panel without leaving the stats tab selected")
+{
+    NxFile ui("UI.nx", nl::nx::ui);
+    reset_doubles();
+    viewport(1280, 720);
+    const CharStats stats(make_entry(0));
+    Panel panel(stats);
+    const int16_t target = Constants::ui_pixels(44);
+    REQUIRE(menus.empty());
+
+    // Tabs are full size touch targets below the title.
+    for (size_t tab = 0; tab < 2; ++tab)
+    {
+        CHECK(panel.tab_area(tab).height() >= target);
+        CHECK(panel.tab_area(tab).width() >= target);
+    }
+    const auto equipment = panel.tab_area(0);
+    CHECK(panel.tap({equipment.get_horizontal().center(), equipment.get_vertical().center()}));
+    REQUIRE(menus.size() == 1);
+    CHECK(menus[0] == KeyAction::EQUIPS);
+    CHECK(panel.selected_tab() == 1);
+
+    // Tapping the active tab changes nothing.
+    const auto current = panel.tab_area(1);
+    panel.tap({current.get_horizontal().center(), current.get_vertical().center()});
+    CHECK(menus.size() == 1);
+    viewport(800, 600);
+}
+
+TEST_CASE("Close button and Escape close the panel, Escape release does not")
+{
+    NxFile ui("UI.nx", nl::nx::ui);
+    reset_doubles();
+    viewport(1280, 720);
+    const CharStats stats(make_entry(0));
+    Panel panel(stats);
+
+    panel.send_key(0, false, true);
+    CHECK(panel.is_active());
+    panel.send_key(0, true, false);
+    CHECK(panel.is_active());
+    panel.send_key(0, true, true);
+    CHECK_FALSE(panel.is_active());
+
+    panel.toggle_active();
+    REQUIRE(panel.is_active());
+    const auto close = panel.close_area();
+    CHECK(close.width() >= Constants::ui_pixels(44));
+    CHECK(panel.tap({close.get_horizontal().center(), close.get_vertical().center()}));
+    CHECK_FALSE(panel.is_active());
+    viewport(800, 600);
+}
+
+TEST_CASE("Stats layout uses two columns on wide panels, one on narrow ones, without layout warnings")
+{
+    NxFile ui("UI.nx", nl::nx::ui);
+    reset_doubles();
+    const CharStats stats(make_entry(3));
+    for (const auto& size : {Point<int16_t>(568, 320), Point<int16_t>(1280, 720), Point<int16_t>(360, 640)})
+    {
+        CAPTURE(size.x());
+        viewport(size.x(), size.y(), size.x() != 1280);
+        Panel panel(stats);
+        LogCapture log;
+        panel.render();
+        CHECK(log.str().empty());
+        const bool one_column = panel.content().width() < Constants::ui_pixels(420);
+        CHECK((size.x() == 360) == one_column);
+        // HP and MP share a row only in two columns.
+        const auto hp = panel.area(Panel::BT_HP), mp = panel.area(Panel::BT_MP);
+        CHECK((hp.t() == mp.t()) == !one_column);
+        for (uint16_t id : {Panel::BT_HP, Panel::BT_MP})
+        {
+            const auto box = panel.area(id);
+            CHECK(panel.get_bounds().contains(box.getlt()));
+            CHECK(panel.get_bounds().contains(box.getrb()));
+            CHECK(box.height() >= Constants::ui_pixels(44));
+        }
+        snapshot(artifact("stats-" + std::to_string(size.x()) + ".ppm"), size.x(), size.y());
+    }
+    viewport(800, 600);
 }
