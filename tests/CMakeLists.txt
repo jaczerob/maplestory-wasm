@@ -359,3 +359,17 @@ if(TEST_ASSETS)
         "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/Keyboard.cpp"
         "${CLIENT}/Data/SkillData.cpp" "${CLIENT}/Data/JobData.cpp" "${CLIENT}/Character/SkillBook.cpp")
 endif()
+
+# Slice 7: shop, storage, NPC dialogue, and notices. The shell's close button is a UIIcons glyph.
+target_sources(panel_shell_test PRIVATE ${UI_ICONS_SOURCE})
+if(TEST_ASSETS)
+    foreach(name quickslot_ui_test character_stats_test equip_inventory_test item_inventory_test skill_key_panels_test)
+        target_sources(${name} PRIVATE ${UI_ICONS_SOURCE})
+    endforeach()
+    set(SLICE7_STYLE_SOURCES "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/UIStyle.cpp"
+        ${UI_ICONS_SOURCE})
+    target_link_libraries(npc_shop_storage_test PRIVATE test_panel_doubles)
+    target_sources(npc_shop_storage_test PRIVATE ${SLICE7_STYLE_SOURCES} "${CLIENT}/IO/Components/PanelList.cpp")
+    target_link_libraries(npc_chat_test PRIVATE test_rgba_stub)
+    target_sources(npc_chat_test PRIVATE ${SLICE7_STYLE_SOURCES})
+endif()

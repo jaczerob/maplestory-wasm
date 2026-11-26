@@ -56,6 +56,7 @@ namespace jrc
     NpcText::NpcText(const std::string& source, int16_t max_width, Text::Color default_color)
     {
         max_width = std::max<int16_t>(1, max_width);
+        const bool dark = default_color == Text::WHITE;
         Text::Color color = default_color;
         Text::Font font = Text::A12M;
         const int16_t line_space = Text(font, Text::LEFT, color, "Ag").height();
@@ -157,10 +158,10 @@ namespace jrc
                 switch (token)
                 {
                 case '#': add_text("#", false); break;
-                case 'b': color = Text::BLUE; break;
+                case 'b': color = dark ? Text::MEDIUMBLUE : Text::BLUE; break;
                 case 'r': color = Text::RED; break;
                 case 'k': color = default_color; break;
-                case 'd': color = Text::VIOLET; break;
+                case 'd': color = dark ? Text::ORANGE : Text::VIOLET; break;
                 case 'e': font = Text::A12B; break;
                 case 'n': font = Text::A12M; break;
                 case 'f': case 'i': case 'v':

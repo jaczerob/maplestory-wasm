@@ -371,6 +371,14 @@ namespace jrc
             return;
         }
 
+        // Releases pass through so held movement keys still end in the stage.
+        if (pressed && type == KeyType::ACTION)
+            if (auto talk = UI::get().get_element<UINpcTalk>(); talk && talk->wants_key(action))
+            {
+                talk->send_key(action, pressed, escape);
+                return;
+            }
+
         if (pressed && type == KeyType::ACTION && action == KeyAction::RETURN)
         {
             if (auto statusbar = UI::get().get_element<UIStatusbar>())

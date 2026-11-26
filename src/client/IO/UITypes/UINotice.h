@@ -19,12 +19,15 @@
 #include "../UIWindow.h"
 #include "../Components/Textfield.h"
 
-#include "../../Graphics/Texture.h"
+#include "../../Graphics/Text.h"
 
 #include <functional>
+#include <string>
+#include <vector>
 
 namespace jrc
 {
+    // Small centered modal: message, optional field row, and pill buttons. Reads no NX data.
     class UINotice : public UIWindow
     {
     public:
@@ -32,25 +35,23 @@ namespace jrc
         static constexpr bool FOCUSED = true;
         static constexpr bool TOGGLED = false;
 
+        void draw(float alpha) const override;
         void update_screen(int16_t width, int16_t height) override;
 
     protected:
-        UINotice(std::string question);
+        explicit UINotice(std::string message, bool field = false);
 
-        void draw(bool textfield) const;
-
-        int16_t box2offset() const;
+        // Adds a pill button; buttons line up right to left in the order added.
+        void add_button(uint16_t id, const std::string& label);
+        // Field row relative to the window; empty without a field.
+        Rectangle<int16_t> field_area() const { return field_row; }
 
     private:
-        Texture top;
-        Texture center;
-        Texture centerbox;
-        Texture box;
-        Texture box2;
-        Texture bottom;
-        Texture bottombox;
-        Text question;
-        int16_t height;
+        std::string message_text;
+        Text message;
+        bool field;
+        Rectangle<int16_t> field_row;
+        std::vector<uint16_t> order;
     };
 
 
@@ -58,7 +59,6 @@ namespace jrc
     {
     public:
         UIRotationNotice();
-        void draw(float alpha) const override;
     };
 
     class UIYesNo : public UINotice
@@ -66,7 +66,6 @@ namespace jrc
     public:
         UIYesNo(std::string question, std::function<void(bool yes)> yesnohandler);
 
-        void draw(float alpha) const override;
         void send_key(int32_t keycode, bool pressed, bool escape) override;
 
     protected:
@@ -87,7 +86,6 @@ namespace jrc
     public:
         UIOk(std::string question, std::function<void()> okhandler);
 
-        void draw(float alpha) const override;
         void send_key(int32_t keycode, bool pressed, bool escape) override;
 
     protected:
@@ -111,6 +109,7 @@ namespace jrc
 
         void draw(float alpha) const override;
         void update() override;
+        void update_screen(int16_t width, int16_t height) override;
 
         CursorResult send_window_cursor(bool pressed, Point<int16_t> cursorpos) override;
         void send_key(int32_t keycode, bool pressed, bool escape) override;

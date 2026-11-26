@@ -24,8 +24,6 @@
 #include "../../Audio/Audio.h"
 #include "../../Constants.h"
 
-#include "nlnx/nx.hpp"
-
 #include <algorithm>
 
 namespace jrc
@@ -38,6 +36,7 @@ namespace jrc
         constexpr double TARGET = 44;
         constexpr double TAB_WIDTH = 160;
         constexpr double TAB_GAP = 4;
+        constexpr double LABEL_PADDING = 16;
 
         UIPanel* open_panel = nullptr;
 
@@ -57,20 +56,25 @@ namespace jrc
         const auto box = bounds(parentpos);
         const bool lit = selected || state == MOUSEOVER || state == PRESSED;
         const Color& edge = lit ? UIStyle::ACCENT : UIStyle::PANEL_BORDER;
+        const bool round = shape == ROUND || shape == CIRCLE;
+        const int16_t radius = shape == PILL ? box.height() / 2 : UIStyle::CELL_RADIUS;
         auto face = box;
-        if (shape == ROUND)
+        if (round)
         {
             const int16_t size = std::min<int16_t>(box.width(),
-                static_cast<int16_t>(box.height() - (label.empty() ? 0 : LABEL_HEIGHT)));
+                static_cast<int16_t>(box.height() - (shape == ROUND && !label.empty() ? LABEL_HEIGHT : 0)));
             const auto left = static_cast<int16_t>(box.l() + (box.width() - size) / 2);
-            face = {left, static_cast<int16_t>(left + size), box.t(), static_cast<int16_t>(box.t() + size)};
+            const auto top = static_cast<int16_t>(shape == CIRCLE ? box.t() + (box.height() - size) / 2 : box.t());
+            face = {left, static_cast<int16_t>(left + size), top, static_cast<int16_t>(top + size)};
             UIStyle::draw_circle(face, UIStyle::CELL);
             UIStyle::draw_ring(face, lit ? 2 : UIStyle::BORDER, edge);
         }
         else
-            UIStyle::draw_panel(face, UIStyle::CELL_RADIUS, UIStyle::CELL, edge);
+            UIStyle::draw_panel(face, radius, UIStyle::CELL, edge);
 
-        if (icon.is_valid() && face.width() > 0)
+        if (glyph)
+            UIIcons::draw_glyph(*glyph, face);
+        else if (icon.is_valid() && face.width() > 0)
         {
             // Fit the art into the inner 60% of the face, at most doubled.
             const auto native = icon.get_dimensions();
@@ -82,8 +86,8 @@ namespace jrc
         }
         if (state == PRESSED || state == DISABLED)
         {
-            if (shape == ROUND) UIStyle::draw_circle(face, UIStyle::COOLDOWN);
-            else UIStyle::draw_panel(face, UIStyle::CELL_RADIUS, UIStyle::COOLDOWN, UIStyle::COOLDOWN);
+            if (round) UIStyle::draw_circle(face, UIStyle::COOLDOWN);
+            else UIStyle::draw_panel(face, radius, UIStyle::COOLDOWN, UIStyle::COOLDOWN);
         }
 
         if (!label.empty())
@@ -110,6 +114,22 @@ namespace jrc
         icon = new_icon;
     }
 
+    void PanelButton::set_glyph(UIIcons::Glyph value)
+    {
+        glyph = value;
+    }
+
+    void PanelButton::set_label(const std::string& text)
+    {
+        label.change_text(text);
+    }
+
+    void PanelButton::set_enabled(bool enabled)
+    {
+        if (!enabled) state = DISABLED;
+        else if (state == DISABLED) state = NORMAL;
+    }
+
     void PanelButton::set_selected(bool value)
     {
         selected = value;
@@ -121,10 +141,40 @@ namespace jrc
         return label.width();
     }
 
+    int16_t PanelButton::natural_width() const
+    {
+        return std::max<int16_t>(px(TARGET), static_cast<int16_t>(label.width() + 2 * px(LABEL_PADDING)));
+    }
+
+    int16_t PanelButton::place_row(const std::vector<PanelButton*>& row, const Rectangle<int16_t>& area, bool fill)
+    {
+        if (row.empty()) return area.r();
+        const int gap = px(PADDING), count = static_cast<int>(row.size());
+        const int even = std::max(0, (area.width() - (count - 1) * gap) / count);
+        std::vector<int> widths;
+        int total = (count - 1) * gap;
+        for (const auto* button : row)
+        {
+            widths.push_back(fill ? even : button->natural_width());
+            total += widths.back();
+        }
+        const bool even_split = fill || total > area.width();
+        int right = area.r();
+        for (int i = 0; i < count; ++i)
+        {
+            // An even split gives the rounding remainder to the leftmost button.
+            const int left = even_split && i == count - 1 ? area.l() : right - (even_split ? even : widths[i]);
+            row[i]->set_area({static_cast<int16_t>(left), static_cast<int16_t>(right), area.t(), area.b()});
+            right = left - gap;
+        }
+        return static_cast<int16_t>(right + gap);
+    }
+
     UIPanel::UIPanel(const std::string& title_text, const std::vector<std::string>& tabs)
         : UIWindow({0, 0}), title(Text::A13B, Text::LEFT, Text::WHITE, title_text)
     {
         chrome.push_back(std::make_unique<PanelButton>(PanelButton::ROUND));
+        chrome.front()->set_glyph(UIIcons::Glyph::CLOSE);
         for (const auto& label : tabs)
             chrome.push_back(std::make_unique<PanelButton>(PanelButton::TAB, label));
         if (chrome.size() > 1) chrome[1]->set_selected(true);
@@ -146,6 +196,12 @@ namespace jrc
     void UIPanel::close()
     {
         deactivate();
+    }
+
+    void UIPanel::open()
+    {
+        active = true;
+        claim();
     }
 
     void UIPanel::toggle_active()
@@ -171,7 +227,6 @@ namespace jrc
         if (!art_loaded)
         {
             art_loaded = true;
-            chrome.front()->set_icon(Texture(nl::nx::ui["Basic.img"]["BtClose"]["normal"]["0"]));
             load_art();
         }
         UIWindow::update();
@@ -188,14 +243,17 @@ namespace jrc
         chrome.front()->set_area({static_cast<int16_t>(width - half - target), static_cast<int16_t>(width - half),
             half, static_cast<int16_t>(half + target)});
         int16_t top = target + pad;
-        if (const auto tabs = static_cast<int16_t>(chrome.size() - 1); tabs > 0)
+        std::vector<PanelButton*> tabs;
+        for (size_t i = 1; i < chrome.size(); ++i)
+            if (chrome[i]->is_visible()) tabs.push_back(chrome[i].get());
+        if (const auto count = static_cast<int16_t>(tabs.size()); count > 0)
         {
             const int16_t gap = px(TAB_GAP);
-            const auto tab_width = std::min<int16_t>(px(TAB_WIDTH), (width - 2 * pad - (tabs - 1) * gap) / tabs);
-            for (int16_t i = 0; i < tabs; ++i)
+            const auto tab_width = std::min<int16_t>(px(TAB_WIDTH), (width - 2 * pad - (count - 1) * gap) / count);
+            for (int16_t i = 0; i < count; ++i)
             {
                 const auto left = static_cast<int16_t>(pad + i * (tab_width + gap));
-                chrome[i + 1]->set_area({left, static_cast<int16_t>(left + tab_width), top,
+                tabs[i]->set_area({left, static_cast<int16_t>(left + tab_width), top,
                     static_cast<int16_t>(top + target)});
             }
             top += target + pad;
@@ -214,6 +272,52 @@ namespace jrc
     Rectangle<int16_t> UIPanel::content() const
     {
         return content_area;
+    }
+
+    std::array<Rectangle<int16_t>, 2> UIPanel::paired_content(int16_t min_width) const
+    {
+        const auto& area = content_area;
+        const int16_t gap = px(PADDING);
+        if ((area.width() - gap) / 2 >= min_width)
+        {
+            const auto split = static_cast<int16_t>(area.l() + (area.width() - gap) / 2);
+            return {{{area.l(), split, area.t(), area.b()},
+                {static_cast<int16_t>(split + gap), area.r(), area.t(), area.b()}}};
+        }
+        const auto split = static_cast<int16_t>(area.t() + (area.height() - gap) / 2);
+        return {{{area.l(), area.r(), area.t(), split},
+            {area.l(), area.r(), static_cast<int16_t>(split + gap), area.b()}}};
+    }
+
+    PanelButton* UIPanel::tab_button(size_t index) const
+    {
+        return index + 1 < chrome.size() ? chrome[index + 1].get() : nullptr;
+    }
+
+    Rectangle<int16_t> UIPanel::tab_bounds(size_t index) const
+    {
+        const auto* button = tab_button(index);
+        return button && button->is_visible() ? button->bounds(position) : Rectangle<int16_t>();
+    }
+
+    void UIPanel::set_tab_visible(size_t index, bool visible)
+    {
+        if (auto* button = tab_button(index); button && button->is_visible() != visible)
+        {
+            button->set_active(visible);
+            update_screen(Constants::viewwidth(), Constants::viewheight());
+        }
+    }
+
+    void UIPanel::set_tab_enabled(size_t index, bool enabled)
+    {
+        if (auto* button = tab_button(index))
+            button->set_state(enabled ? Button::NORMAL : Button::DISABLED);
+    }
+
+    void UIPanel::place_button(uint16_t id, const Rectangle<int16_t>& screen)
+    {
+        static_cast<PanelButton&>(*buttons.at(id)).set_area({screen.getlt() - position, screen.getrb() - position});
     }
 
     size_t UIPanel::selected_tab() const
@@ -237,16 +341,18 @@ namespace jrc
         for (size_t i = 0; i < chrome.size(); ++i)
         {
             auto& control = *chrome[i];
+            if (!control.is_visible()) continue;
             const bool over = control.bounds(position).contains(cursorpos);
             if (over)
             {
                 hit = &control;
                 index = i;
             }
-            if (!down || control.get_state() != Button::PRESSED)
+            if (control.get_state() != Button::DISABLED && (!down || control.get_state() != Button::PRESSED))
                 control.set_state(over ? Button::MOUSEOVER : Button::NORMAL);
         }
         if (!hit) return UIWindow::send_window_cursor(down, cursorpos);
+        if (hit->get_state() == Button::DISABLED) return {Cursor::IDLE, true};
 
         const uint64_t press = UI::get().get_cursor_press_id();
         if (down && chrome_press != press)

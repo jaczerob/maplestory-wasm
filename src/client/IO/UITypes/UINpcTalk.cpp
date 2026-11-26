@@ -17,9 +17,11 @@
 //////////////////////////////////////////////////////////////////////////////
 #include "UINpcTalk.h"
 
-#include "../Components/MapleButton.h"
-#include "../Components/NpcDialogLayout.h"
 #include "../Components/NpcMenu.h"
+#include "../Components/PanelShell.h"
+#include "../Components/TextFit.h"
+#include "../Components/UIStyle.h"
+#include "../Components/UnifiedHudLayout.h"
 #include "../UI.h"
 
 #include "../../Console.h"
@@ -27,7 +29,6 @@
 #include "../../Data/ItemData.h"
 #include "../../Gameplay/Stage.h"
 #include "../KeyAction.h"
-#include "../../Graphics/GraphicsGL.h"
 #include "../../Net/Packets/NpcInteractionPackets.h"
 #include "../../Net/Packets/QuestPackets.h"
 #include "../../Util/Misc.h"
@@ -44,42 +45,14 @@ namespace jrc
 {
     namespace
     {
-        constexpr int16_t TEXT_WIDTH = 320;
-        constexpr int16_t TEXT_VERTICAL_PADDING = NpcDialogLayout::PADDING;
-        constexpr int16_t BUTTON_MARGIN = 20;
-        constexpr int16_t BUTTON_GAP = 6;
-        constexpr int16_t DIALOG_TEXT_X = 156;
-        constexpr int16_t OPTION_VERTICAL_GAP = 2;
-        constexpr int16_t HOVER_UNDERLINE_THICKNESS = 1;
+        // CSS pixel metrics; Constants::ui_pixels scales them with the UI.
+        constexpr double OPTION_PADDING = 12;
+        constexpr double OPTION_TARGET = 44;
+        constexpr double OPTION_GAP = 4;
+        constexpr double INPUT_TEXT = 24;
+        constexpr double MIN_TEXT_WIDTH = 40;
         constexpr int8_t SELECTION_DIALOGUE_TYPE = 4;
         constexpr int8_t LEGACY_SELECTION_DIALOGUE_TYPE = 5;
-
-        class DialogueButton : public MapleButton
-        {
-        public:
-            using MapleButton::MapleButton;
-
-            void set_touch_size(int16_t minimum) { touch_size = minimum; }
-
-            void place(Point<int16_t> top_left)
-            {
-                position = {};
-                position = top_left - bounds({}).getlt();
-            }
-
-            Rectangle<int16_t> bounds(Point<int16_t> parent) const override
-            {
-                const auto art = MapleButton::bounds(parent);
-                if (!art.width() || !art.height()) return art;
-                const auto extra_x = std::max<int16_t>(0, touch_size - art.width());
-                const auto extra_y = std::max<int16_t>(0, touch_size - art.height());
-                return {static_cast<int16_t>(art.l() - extra_x / 2), static_cast<int16_t>(art.r() + extra_x - extra_x / 2),
-                    static_cast<int16_t>(art.t() - extra_y / 2), static_cast<int16_t>(art.b() + extra_y - extra_y / 2)};
-            }
-
-        private:
-            int16_t touch_size = 0;
-        };
 
         // Zero-parameter formatting tokens: bold, color switches, etc.
         // These must be handled before number-parsing to avoid greedily
@@ -280,34 +253,22 @@ namespace jrc
     }
 
     UINpcTalk::UINpcTalk()
-        : height(0),
-          vtile(0),
+        : UIWindow({0, 0}),
           dialogue_mode(DialogueMode::UNKNOWN),
-          slider(false),
           type(0),
-          end_confirms_dialogue(false),
           selected(0),
-          hovered_selection(-1),
-          scroll_offset(0),
-          max_scroll(0)
+          hovered_selection(-1)
     {
-        nl::node src = nl::nx::ui["UIWindow2.img"]["UtilDlgEx"];
-
-        top = src["t"];
-        fill = src["c"];
-        bottom = src["s"];
-        nametag = src["bar"];
-        input_art = nl::nx::ui["Basic.img"]["Notice6"]["box2"];
-        input = {Text::A13M, Text::LEFT, Text::DARKGREY, {}, 200};
+        input = {Text::A12M, Text::LEFT, Text::WHITE, {}, 200};
         input.set_state(Textfield::DISABLED);
         input.set_key_callback(KeyAction::RETURN, [this] { submit_input(); });
 
-        buttons[OK] = std::make_unique<DialogueButton>(src["BtOK"]);
-        buttons[NEXT] = std::make_unique<DialogueButton>(src["BtNext"]);
-        buttons[PREV] = std::make_unique<DialogueButton>(src["BtPrev"]);
-        buttons[END] = std::make_unique<DialogueButton>(src["BtClose"]);
-        buttons[YES] = std::make_unique<DialogueButton>(src["BtYes"]);
-        buttons[NO] = std::make_unique<DialogueButton>(src["BtNo"]);
+        buttons[OK] = std::make_unique<PanelButton>(PanelButton::PILL, "OK");
+        buttons[NEXT] = std::make_unique<PanelButton>(PanelButton::PILL, "Next");
+        buttons[PREV] = std::make_unique<PanelButton>(PanelButton::PILL, "Prev");
+        buttons[END] = std::make_unique<PanelButton>(PanelButton::PILL, "End Chat");
+        buttons[YES] = std::make_unique<PanelButton>(PanelButton::PILL, "Yes");
+        buttons[NO] = std::make_unique<PanelButton>(PanelButton::PILL, "No");
 
         active = false;
     }
@@ -339,95 +300,69 @@ namespace jrc
 
     void UINpcTalk::draw(float inter) const
     {
-        Point<int16_t> drawpos = position;
-        top.draw({drawpos, {dimension.x(), 0}});
-        drawpos.shift_y(top.height());
-        fill.draw({drawpos, {dimension.x(), height}});
-        drawpos.shift_y(height);
-        bottom.draw({drawpos, {dimension.x(), footer_height}});
+        UIStyle::draw_panel(layout.dialog, UIStyle::PANEL_RADIUS, UIStyle::PANEL, UIStyle::PANEL_BORDER);
 
-        UIElement::draw(inter);
-
-        if (show_speaker)
+        if (layout.portrait.width() > 0)
         {
-            speaker.draw({position + Point<int16_t>(80, 100), true});
-            nametag.draw(position + Point<int16_t>(25, 100));
-            name.draw(position + Point<int16_t>(80, 99));
+            UIStyle::draw_circle(layout.portrait, UIStyle::CELL);
+            UIStyle::draw_ring(layout.portrait, UIStyle::BORDER, UIStyle::PANEL_BORDER);
+            if (speaker.is_valid() && speaker.width() > 0 && speaker.height() > 0)
+            {
+                // Fit the sprite into the circle's inner square, never enlarged.
+                const float inner = layout.portrait.width() * 0.75f;
+                const float scale = std::min({1.0f, inner / speaker.width(), inner / speaker.height()});
+                const Point<int16_t> size(static_cast<int16_t>(speaker.width() * scale),
+                    static_cast<int16_t>(speaker.height() * scale));
+                const Point<int16_t> center(layout.portrait.get_horizontal().center(),
+                    layout.portrait.get_vertical().center());
+                const auto origin = speaker.get_origin();
+                const Point<int16_t> anchor(static_cast<int16_t>(center.x() - size.x() / 2 + origin.x() * scale),
+                    static_cast<int16_t>(center.y() - size.y() / 2 + origin.y() * scale));
+                speaker.draw(DrawArgument(anchor, scale, scale));
+            }
+            UIStyle::draw_panel(layout.name, layout.name.height() / 2, UIStyle::CELL, UIStyle::PANEL_BORDER);
+            name.draw({layout.name.get_horizontal().center(),
+                static_cast<int16_t>(layout.name.get_vertical().center() - name.height() / 2)});
         }
+
+        const Range<int16_t> clip(layout.text.t(), layout.text.b());
+        const int32_t top = layout.text.t() - static_cast<int32_t>(scroll.first());
+        text.draw_clipped({layout.text.l(), top}, clip);
+        const int16_t pad = Constants::ui_pixels(OPTION_PADDING);
+        for (size_t i = 0; i < selection_labels.size(); ++i)
+        {
+            const int32_t row_top = top + option_top(i), row_bottom = row_top + option_height(i);
+            if (row_bottom <= clip.first() || row_top >= clip.second()) continue;
+            const Rectangle<int16_t> row(layout.text.l(), layout.text.r(),
+                static_cast<int16_t>(std::max<int32_t>(row_top, clip.first())),
+                static_cast<int16_t>(std::min<int32_t>(row_bottom, clip.second())));
+            const bool chosen = static_cast<int32_t>(i) == selected;
+            UIStyle::draw_panel(row, UIStyle::CELL_RADIUS,
+                static_cast<int32_t>(i) == hovered_selection ? UIStyle::BUTTON_HOVER : UIStyle::CELL,
+                chosen ? UIStyle::ACCENT : UIStyle::PANEL_BORDER);
+            const auto& label = selection_labels[i];
+            label.draw_clipped({layout.text.l() + pad, row_top + (option_height(i) - label.height()) / 2}, clip);
+        }
+        scroll.draw();
+
         if (dialogue_mode == DialogueMode::INPUT)
         {
-            const auto field = input.get_bounds();
-            input_art.draw({field.getlt() - Point<int16_t>(4, 3), {field.width(), field.height()}});
+            UIStyle::draw_panel(input_row(), UIStyle::CELL_RADIUS, UIStyle::CELL, UIStyle::ACCENT);
             input.draw(position);
         }
 
-        // Visible content bounds (relative to dialog position).
-        int16_t content_top = get_dialogue_text_y();
-        int16_t content_bottom = static_cast<int16_t>(top.height() + height - text_padding);
-
-        int32_t text_y = get_dialogue_text_y() - scroll_offset;
-        if (text_y + text.height() > content_top && text_y < content_bottom)
-        {
-            text.draw_clipped({position.x() + text_left, position.y() + text_y},
-                {static_cast<int16_t>(position.y() + content_top), static_cast<int16_t>(position.y() + content_bottom)});
-        }
-
-        if (!selection_labels.empty())
-        {
-            int32_t option_y = get_options_start_y() - scroll_offset;
-            for (size_t i = 0; i < selection_labels.size(); ++i)
-            {
-                const NpcText& option_label = selection_labels[i];
-                const int32_t row_height = option_height(i);
-                const int32_t label_y = option_y + (row_height - option_label.height()) / 2;
-
-                // Only draw options within visible content area.
-                if (label_y + option_label.height() > content_top && label_y < content_bottom)
-                {
-                    option_label.draw_clipped({position.x() + text_left, position.y() + label_y},
-                        {static_cast<int16_t>(position.y() + content_top), static_cast<int16_t>(position.y() + content_bottom)});
-
-                    if (static_cast<int32_t>(i) == hovered_selection && label_y + option_label.height() < content_bottom)
-                    {
-                        int16_t underline_width = std::min<int16_t>(
-                            text_width,
-                            std::max<int16_t>(1, option_label.width())
-                        );
-                        GraphicsGL::get().drawrectangle(
-                            static_cast<int16_t>(position.x() + text_left),
-                            static_cast<int16_t>(position.y() + label_y + option_label.height()),
-                            underline_width,
-                            HOVER_UNDERLINE_THICKNESS,
-                            1.0f, 0.5f, 0.0f, 1.0f
-                        );
-                    }
-                }
-
-                option_y += row_height;
-                if (i + 1 < selection_labels.size())
-                    option_y += OPTION_VERTICAL_GAP;
-            }
-        }
+        UIElement::draw(inter);
     }
 
     void UINpcTalk::update()
     {
         UIWindow::update();
-        input.update(position);
-    }
-
-    bool UINpcTalk::is_in_range(Point<int16_t> cursorpos) const
-    {
-        if (UIElement::is_in_range(cursorpos))
-            return true;
-
-        for (const auto& button : buttons)
+        if (stale)
         {
-            if (button.second->is_active() && button.second->bounds(position).contains(cursorpos))
-                return true;
+            stale = false;
+            refresh();
         }
-
-        return false;
+        input.update(position);
     }
 
     void UINpcTalk::cycle_selection(int32_t direction)
@@ -439,7 +374,18 @@ namespace jrc
 
         int32_t count = static_cast<int32_t>(selections.size());
         selected = (selected + direction + count) % count;
-        refresh_selection_styles();
+        reveal(selected);
+    }
+
+    void UINpcTalk::reveal(int32_t index)
+    {
+        if (index < 0 || static_cast<size_t>(index) >= selection_labels.size()) return;
+        const int32_t first = static_cast<int32_t>(scroll.first()), visible = layout.text.height();
+        const int32_t row_top = option_top(index), row_bottom = row_top + option_height(index);
+        if (row_top < first)
+            scroll.scroll(row_top - first);
+        else if (row_bottom > first + visible)
+            scroll.scroll(row_bottom - first - visible);
     }
 
     Button::State UINpcTalk::button_pressed(uint16_t buttonid)
@@ -459,12 +405,6 @@ namespace jrc
                     active = false;
                     on_select(choice);
                 }
-                break;
-            case NEXT:
-                cycle_selection(1);
-                break;
-            case PREV:
-                cycle_selection(-1);
                 break;
             case NO:
             case END:
@@ -490,6 +430,9 @@ namespace jrc
             }
             if (dialogue_mode == DialogueMode::SELECTION)
             {
+                // Options are known only once the page has been expanded.
+                if (!expanded)
+                    break;
                 int32_t selection = selections.empty() ? 0 : selections[selected];
                 NpcTalkMorePacket::selection(type, selection).dispatch();
                 active = false;
@@ -501,22 +444,14 @@ namespace jrc
             }
             break;
         case NEXT:
-            if (dialogue_mode == DialogueMode::SELECTION)
-            {
-                cycle_selection(1);
-            }
-            else if (dialogue_mode == DialogueMode::TEXT)
+            if (dialogue_mode == DialogueMode::TEXT)
             {
                 NpcTalkMorePacket(type, 1).dispatch();
                 active = false;
             }
             break;
         case PREV:
-            if (dialogue_mode == DialogueMode::SELECTION)
-            {
-                cycle_selection(-1);
-            }
-            else if (dialogue_mode == DialogueMode::TEXT)
+            if (dialogue_mode == DialogueMode::TEXT)
             {
                 NpcTalkMorePacket(type, 0).dispatch();
                 active = false;
@@ -537,14 +472,7 @@ namespace jrc
             }
             break;
         case END:
-            if (end_confirms_dialogue)
-            {
-                NpcTalkMorePacket(type, 1).dispatch();
-            }
-            else
-            {
-                close_server_dialogue();
-            }
+            close_server_dialogue();
             active = false;
             break;
         }
@@ -567,10 +495,11 @@ namespace jrc
                 {
                     input_error = "Enter a number from " + std::to_string(number_prompt->minimum) + " to " +
                         std::to_string(number_prompt->maximum) + ".";
-                    rebuild_text();
-                    update_screen(0, 0);
+                    // Rewrap with the message on the next update.
+                    text_width = 0;
                 }
-                scroll_offset = max_scroll;
+                stale = true;
+                reveal_end = true;
                 return false;
             }
             NpcTalkMorePacket::selection(type, value).dispatch();
@@ -644,12 +573,6 @@ namespace jrc
                     finish_quest_dialogue();
                 break;
             }
-            case NEXT:
-                cycle_selection(1);
-                break;
-            case PREV:
-                cycle_selection(-1);
-                break;
             case NO:
             case END:
                 quest.reset();
@@ -889,7 +812,6 @@ namespace jrc
         bool input_prompt
     )
     {
-        std::string processed_tx = replace_macros(tx);
         // A menu selection can replace the dialog during a mouse press.
         // Require a new press before any control on the replacement fires.
         handled_button_press_id = UI::get().get_cursor_press_id();
@@ -897,35 +819,20 @@ namespace jrc
         input.set_state(Textfield::DISABLED);
         input_error.clear();
 
+        // Expansion reads NX data, so it waits for the next update.
+        source = tx;
+        speaker_id = npcid;
+        npc_speaks = speakerbyte == 0;
+        expanded = false;
+        stale = true;
+        prompttext.clear();
+        text = {};
         selections.clear();
         selection_texts.clear();
         selection_labels.clear();
         selected = 0;
         hovered_selection = -1;
-        end_confirms_dialogue = false;
-
-        if (dialogue_mode == DialogueMode::SELECTION)
-            parse_selections(processed_tx, prompttext);
-        else
-            prompttext = processed_tx;
-        rebuild_text();
-
-        if (speakerbyte == 0)
-        {
-            std::string strid = std::to_string(npcid);
-            strid.insert(0, 7 - strid.size(), '0');
-            strid.append(".img");
-            speaker = nl::nx::npc[strid]["stand"]["0"];
-            std::string namestr = nl::nx::string["Npc.img"][std::to_string(npcid)]["name"];
-            name = { Text::A11M, Text::CENTER, Text::WHITE, namestr };
-        }
-        else
-        {
-            speaker = {};
-            name.change_text("");
-        }
-
-        scroll_offset = 0;
+        scroll.reset();
 
         for (auto& button : buttons)
         {
@@ -933,6 +840,9 @@ namespace jrc
             button.second->set_state(Button::NORMAL);
         }
         auto activate_button = [&](Buttons id) { buttons[id]->set_active(true); };
+        const bool accept = dialogue_mode == DialogueMode::ACCEPT_DECLINE;
+        static_cast<PanelButton&>(*buttons[YES]).set_label(accept ? "Accept" : "Yes");
+        static_cast<PanelButton&>(*buttons[NO]).set_label(accept ? "Decline" : "No");
 
         activate_button(END);
         switch (dialogue_mode)
@@ -953,9 +863,7 @@ namespace jrc
             activate_button(YES);
             break;
         case DialogueMode::SELECTION:
-            activate_button(OK);
-            activate_button(NEXT);
-            activate_button(PREV);
+            // Options are tapped directly; OK appears only for a menu without options.
             break;
         case DialogueMode::INPUT:
         case DialogueMode::UNKNOWN:
@@ -965,151 +873,148 @@ namespace jrc
             break;
         }
 
-        auto has_visible_action_button = [&](Buttons id) {
-            return buttons[id]->is_active() && buttons[id]->width() > 0 && buttons[id]->height() > 0;
-        };
-
-        // If text-only dialogue effectively has no visible action button besides
-        // END, treat END as confirm to avoid trapping the player in mode=0 exits.
-        if (dialogue_mode == DialogueMode::TEXT &&
-            !has_visible_action_button(OK) &&
-            !has_visible_action_button(NEXT) &&
-            !has_visible_action_button(PREV))
-        {
-            end_confirms_dialogue = true;
-        }
-
-        // Same fallback for accept/decline prompts when YES/NO buttons fail
-        // to render in some WZ/UI variants: END acts as accept so flow advances.
-        if ((dialogue_mode == DialogueMode::YES_NO || dialogue_mode == DialogueMode::ACCEPT_DECLINE) &&
-            !has_visible_action_button(YES) &&
-            !has_visible_action_button(NO))
-        {
-            end_confirms_dialogue = true;
-        }
-
         type = msgtype;
-
-        update_layout();
-        place_dialogue();
     }
 
     void UINpcTalk::update_screen(int16_t, int16_t)
     {
-        update_layout();
-        place_dialogue();
+        stale = true;
     }
 
-    void UINpcTalk::place_dialogue()
+    void UINpcTalk::refresh()
     {
-        if (!Constants::touch_first() && Constants::viewwidth() >= top.width())
+        if (!expanded)
         {
-            center_on_screen();
-            return;
+            expanded = true;
+            speaker = {};
+            speaker_name.clear();
+            if (npc_speaks)
+            {
+                std::string strid = std::to_string(speaker_id);
+                strid.insert(0, 7 - std::min<size_t>(7, strid.size()), '0');
+                speaker = nl::nx::npc[strid + ".img"]["stand"]["0"];
+                speaker_name = try_get_npc_name(speaker_id);
+            }
+            const std::string processed = replace_macros(source);
+            if (dialogue_mode == DialogueMode::SELECTION)
+            {
+                parse_selections(processed, prompttext);
+                buttons[OK]->set_active(selections.empty());
+            }
+            else
+                prompttext = processed;
+            text_width = 0;
         }
-        const auto& area = Constants::usable_ui();
-        set_default_position({static_cast<int16_t>(area.l() + std::max(0, (area.width() - dimension.x()) / 2)),
-            static_cast<int16_t>(area.t() + std::max(0, (area.height() - dimension.y()) / 2))});
+
+        const auto area = UnifiedHudLayout::current().panel;
+        const double scale = Constants::viewwidth() / Constants::csswidth();
+        const auto probe = NpcDialogLayout::compute(area, scale, npc_speaks, 0);
+        const auto wrap = std::max<int16_t>(Constants::ui_pixels(MIN_TEXT_WIDTH), probe.text.width());
+        if (wrap != text_width)
+        {
+            text_width = wrap;
+            rebuild_text();
+        }
+
+        layout = NpcDialogLayout::compute(area, scale, npc_speaks, content_height());
+        position = layout.dialog.getlt();
+        dimension = {layout.dialog.width(), layout.dialog.height()};
+        scroll.set_area(layout.bar);
+        scroll.set_extent(static_cast<size_t>(content_height()), static_cast<size_t>(layout.text.height()));
+        if (reveal_end)
+        {
+            reveal_end = false;
+            scroll.scroll(content_height());
+        }
+
+        name = {Text::A11M, Text::CENTER, Text::WHITE, speaker_name};
+        fit_text(name, static_cast<int16_t>(layout.name.width() - Constants::ui_pixels(OPTION_PADDING)));
+        place_buttons();
+    }
+
+    void UINpcTalk::place_buttons()
+    {
+        const auto& footer = layout.footer;
+        const auto button = [this](Buttons id) { return static_cast<PanelButton*>(buttons[id].get()); };
+        const Rectangle<int16_t> row(footer.getlt() - position, footer.getrb() - position);
+        std::vector<PanelButton*> right;
+        for (auto id : {NEXT, OK, PREV, YES, NO})
+            if (buttons[id]->is_active()) right.push_back(button(id));
+
+        const int16_t gap = Constants::ui_pixels(OPTION_PADDING) / 2;
+        const auto end_width = std::min<int16_t>(button(END)->natural_width(), row.width() / 2);
+        const auto end_right = static_cast<int16_t>(row.l() + end_width);
+        button(END)->set_area({row.l(), end_right, row.t(), row.b()});
+        PanelButton::place_row(right, {static_cast<int16_t>(end_right + gap), row.r(), row.t(), row.b()});
+
+        if (dialogue_mode == DialogueMode::INPUT)
+        {
+            const auto field = input_row();
+            const int16_t inset = gap, height = Constants::ui_pixels(INPUT_TEXT);
+            const auto top = static_cast<int16_t>(field.t() + (field.height() - height) / 2 - position.y());
+            input.set_bounds({static_cast<int16_t>(field.l() + inset - position.x()),
+                static_cast<int16_t>(field.r() - inset - position.x()), top, static_cast<int16_t>(top + height)});
+        }
+    }
+
+    Rectangle<int16_t> UINpcTalk::input_row() const
+    {
+        const auto end = buttons.at(END)->bounds(position);
+        int16_t right = layout.footer.r();
+        for (auto id : {NEXT, OK, PREV, YES, NO})
+            if (buttons.at(id)->is_active())
+                right = std::min(right, buttons.at(id)->bounds(position).l());
+        const int16_t gap = Constants::ui_pixels(OPTION_PADDING) / 2;
+        return {static_cast<int16_t>(end.r() + gap), static_cast<int16_t>(std::max<int>(end.r() + gap, right - gap)),
+            layout.footer.t(), layout.footer.b()};
     }
 
     void UINpcTalk::rebuild_text()
     {
-        text = NpcText(input_error.empty() ? prompttext : prompttext + "\r\n" + input_error, text_width);
+        text = NpcText(input_error.empty() ? prompttext : prompttext + "\r\n" + input_error, text_width, Text::WHITE);
         selection_labels.clear();
         selection_labels.reserve(selection_texts.size());
+        const auto label_width = static_cast<int16_t>(std::max<int>(1,
+            text_width - 2 * Constants::ui_pixels(OPTION_PADDING)));
         for (const auto& option : selection_texts)
-            selection_labels.emplace_back(option, text_width, Text::BLUE);
-        refresh_selection_styles();
+            selection_labels.emplace_back(option, label_width, Text::WHITE);
     }
 
-    void UINpcTalk::update_layout()
+    bool UINpcTalk::wants_key(int32_t keycode) const
     {
-        const auto& area = Constants::usable_ui();
-        const bool touch = Constants::touch_first();
-        const int16_t target = touch ? Constants::ui_pixels(44) : 0;
-        const int16_t panel_width = std::min(top.width(), area.width());
-        const int16_t screen_height = touch ? area.height() : Constants::viewheight();
-        footer_height = std::max(bottom.height(), target);
-        text_padding = touch ? std::min<int16_t>(TEXT_VERTICAL_PADDING,
-            std::max<int16_t>(2, (screen_height - top.height() - footer_height) / 6)) : TEXT_VERTICAL_PADDING;
-        option_min_height = target;
-        show_speaker = panel_width >= 450 && (!touch || screen_height >= 155);
-        text_left = show_speaker ? DIALOG_TEXT_X : BUTTON_MARGIN;
-        const int16_t available_width = std::max<int16_t>(1, panel_width - text_left - BUTTON_MARGIN);
-        const int16_t wrapped_width = show_speaker ? std::min(TEXT_WIDTH, available_width) : available_width;
-        if (wrapped_width != text_width)
-        {
-            text_width = wrapped_width;
-            rebuild_text();
-        }
-        const auto layout = NpcDialogLayout::measure(get_dialogue_content_height(),
-            top.height(), fill.height(), footer_height, screen_height, touch ? 8 : 40, text_padding, show_speaker ? 8 : 1);
-        vtile = layout.tiles;
-        height = vtile * fill.height();
-        max_scroll = layout.max_scroll;
-        scroll_offset = std::clamp(scroll_offset, 0, max_scroll);
-        dimension = {panel_width, static_cast<int16_t>(top.height() + height + footer_height)};
+        return active && (keycode == KeyAction::RETURN ||
+            (dialogue_mode == DialogueMode::SELECTION && (keycode == KeyAction::UP || keycode == KeyAction::DOWN)));
+    }
 
-        const int16_t button_y = static_cast<int16_t>(top.height() + height);
-        for (const auto& entry : buttons)
-            static_cast<DialogueButton&>(*entry.second).set_touch_size(target);
-        auto place_button = [&](Buttons id, int16_t x)
-        {
-            auto& button = static_cast<DialogueButton&>(*buttons[id]);
-            button.place({x, static_cast<int16_t>(button_y + std::max(0, (footer_height - button.height()) / 2))});
-        };
-        if (buttons[END]->is_active())
-            place_button(END, BUTTON_MARGIN);
-
-        int16_t right_edge = panel_width - BUTTON_MARGIN;
-        auto place_button_from_right = [&](Buttons id)
-        {
-            if (!buttons[id]->is_active())
-                return;
-            right_edge -= buttons[id]->width();
-            place_button(id, right_edge);
-            right_edge -= BUTTON_GAP;
-        };
+    void UINpcTalk::confirm()
+    {
         if (dialogue_mode == DialogueMode::SELECTION)
         {
-            place_button_from_right(OK);
-            place_button_from_right(NEXT);
-            place_button_from_right(PREV);
+            button_pressed(OK);
+            return;
         }
-        else
-        {
-            place_button_from_right(NEXT);
-            place_button_from_right(OK);
-            place_button_from_right(PREV);
-            place_button_from_right(NO);
-            place_button_from_right(YES);
-        }
-        if (dialogue_mode == DialogueMode::INPUT)
-        {
-            const int16_t left = BUTTON_MARGIN + buttons[END]->width() + BUTTON_GAP + 4;
-            const int16_t right = std::max<int16_t>(left + 1, right_edge - 4);
-            const int16_t top = button_y + (footer_height - 22) / 2;
-            input.set_bounds({left, right, top, static_cast<int16_t>(top + 22)});
-        }
+        for (auto id : {YES, NEXT, OK})
+            if (buttons[id]->is_active())
+            {
+                button_pressed(id);
+                return;
+            }
     }
 
     void UINpcTalk::send_key(int32_t keycode, bool pressed, bool escape)
     {
-        if (keycode == KeyAction::NPCCHAT)
+        if (!escape && (keycode == KeyAction::NPCCHAT || keycode == KeyAction::RETURN ||
+            keycode == KeyAction::UP || keycode == KeyAction::DOWN))
         {
-            if (pressed && active)
+            if (!pressed || !active)
+                return;
+            if (keycode == KeyAction::UP || keycode == KeyAction::DOWN)
             {
-                if (dialogue_mode == DialogueMode::SELECTION && buttons[OK]->is_active())
-                    button_pressed(OK);
-                else if (buttons[YES]->is_active())
-                    button_pressed(YES);
-                else if (buttons[NEXT]->is_active())
-                    button_pressed(NEXT);
-                else if (buttons[OK]->is_active())
-                    button_pressed(OK);
-                else if (end_confirms_dialogue)
-                    button_pressed(END);
+                if (dialogue_mode == DialogueMode::SELECTION)
+                    cycle_selection(keycode == KeyAction::UP ? -1 : 1);
             }
+            else
+                confirm();
             return;
         }
 
@@ -1159,48 +1064,32 @@ namespace jrc
 
     void UINpcTalk::send_scroll(double yoffset)
     {
-        if (max_scroll <= 0)
-            return;
-
-        constexpr int16_t SCROLL_STEP = 24;
-        scroll_offset = static_cast<int32_t>(std::clamp<double>(
-            scroll_offset - yoffset * SCROLL_STEP, 0, max_scroll));
+        constexpr double SCROLL_STEP = 24;
+        scroll.scroll(static_cast<int>(std::clamp(-yoffset * SCROLL_STEP, -32768.0, 32767.0)));
     }
 
     UIElement::CursorResult UINpcTalk::send_window_cursor(bool clicked, Point<int16_t> cursorpos)
     {
         if (clicked && handled_button_press_id == UI::get().get_cursor_press_id())
             return { Cursor::CLICKING, true };
-        if (active && dialogue_mode == DialogueMode::INPUT)
+        if (scroll.cursor(cursorpos, clicked))
+            return {clicked ? Cursor::CLICKING : Cursor::CANCLICK, true};
+        if (active && dialogue_mode == DialogueMode::INPUT && input.get_state() != Textfield::DISABLED)
         {
-            if (const auto cursor = input.send_cursor(cursorpos, clicked); cursor != Cursor::IDLE)
+            // The whole input row is the touch target.
+            const auto field = input.get_bounds();
+            const auto target = input_row().contains(cursorpos) ?
+                Point<int16_t>(field.get_horizontal().center(), field.get_vertical().center()) : cursorpos;
+            if (const auto cursor = input.send_cursor(target, clicked); cursor != Cursor::IDLE)
                 return {cursor, true};
         }
         if (active && dialogue_mode == DialogueMode::SELECTION && !selection_labels.empty())
         {
-            Point<int16_t> relative = cursorpos - position;
-            int32_t hovered_option = get_option_at(relative);
-
-            bool style_changed = false;
-            if (hovered_selection != hovered_option)
-            {
-                hovered_selection = hovered_option;
-                style_changed = true;
-            }
-
-            if (hovered_option >= 0 && selected != hovered_option)
-            {
-                selected = hovered_option;
-                style_changed = true;
-            }
-
-            if (style_changed)
-            {
-                refresh_selection_styles();
-            }
-
+            const int32_t hovered_option = option_at(cursorpos);
+            hovered_selection = hovered_option;
             if (hovered_option >= 0)
             {
+                selected = hovered_option;
                 if (clicked)
                 {
                     handled_button_press_id = UI::get().get_cursor_press_id();
@@ -1213,9 +1102,17 @@ namespace jrc
         return UIWindow::send_window_cursor(clicked, cursorpos);
     }
 
-    void UINpcTalk::parse_selections(const std::string& source, std::string& rendered_text)
+    bool UINpcTalk::remove_window_cursor(bool clicked, Point<int16_t> cursorpos)
     {
-        auto menu = NpcMenu::parse(source);
+        hovered_selection = -1;
+        if (scroll.cursor(cursorpos, clicked))
+            return clicked;
+        return UIWindow::remove_window_cursor(clicked, cursorpos);
+    }
+
+    void UINpcTalk::parse_selections(const std::string& source_text, std::string& rendered_text)
+    {
+        auto menu = NpcMenu::parse(source_text);
         rendered_text = std::move(menu.prompt);
         selections.clear();
         selection_texts.clear();
@@ -1226,92 +1123,39 @@ namespace jrc
         }
     }
 
-    void UINpcTalk::refresh_selection_styles()
-    {
-        for (size_t i = 0; i < selection_labels.size(); ++i)
-        {
-            Text::Color option_color = Text::BLUE;
-            if (static_cast<int32_t>(i) == selected)
-            {
-                option_color = Text::MEDIUMBLUE;
-            }
-            if (static_cast<int32_t>(i) == hovered_selection)
-            {
-                option_color = Text::ORANGE;
-            }
-            selection_labels[i].change_color(option_color);
-        }
-    }
-
-    int32_t UINpcTalk::get_selection_text_height() const
-    {
-        int32_t selection_height = 0;
-        for (size_t i = 0; i < selection_labels.size(); ++i)
-        {
-            selection_height += option_height(i);
-            if (i + 1 < selection_labels.size())
-            {
-                selection_height += OPTION_VERTICAL_GAP;
-            }
-        }
-        return selection_height;
-    }
-
     int32_t UINpcTalk::option_height(size_t index) const
     {
-        return std::max<int32_t>(selection_labels[index].height(), option_min_height);
+        return std::max<int32_t>(selection_labels[index].height() + Constants::ui_pixels(OPTION_PADDING),
+            Constants::ui_pixels(OPTION_TARGET));
     }
 
-    int32_t UINpcTalk::get_dialogue_content_height() const
+    int32_t UINpcTalk::option_top(size_t index) const
     {
-        int32_t content_height = text.height();
-        if (!selection_labels.empty())
-        {
-            if (!prompttext.empty())
-            {
-                content_height += OPTION_VERTICAL_GAP;
-            }
-            content_height += get_selection_text_height();
-        }
-        return content_height;
+        int32_t top = text.height() + (prompttext.empty() ? 0 : Constants::ui_pixels(OPTION_GAP));
+        for (size_t i = 0; i < index; ++i)
+            top += option_height(i) + Constants::ui_pixels(OPTION_GAP);
+        return top;
     }
 
-    int16_t UINpcTalk::get_dialogue_text_y() const
+    int32_t UINpcTalk::content_height() const
     {
-        return top.height() + text_padding;
+        if (selection_labels.empty())
+            return text.height();
+        const size_t last = selection_labels.size() - 1;
+        return option_top(last) + option_height(last);
     }
 
-    int32_t UINpcTalk::get_options_start_y() const
+    int32_t UINpcTalk::option_at(Point<int16_t> cursorpos) const
     {
-        int32_t options_y = get_dialogue_text_y() + text.height();
-        if (!prompttext.empty())
-        {
-            options_y += OPTION_VERTICAL_GAP;
-        }
-        return options_y;
-    }
-
-    int32_t UINpcTalk::get_option_at(Point<int16_t> relative) const
-    {
-        const int16_t content_top = get_dialogue_text_y();
-        const int16_t content_bottom = top.height() + height - text_padding;
-        if (relative.y() < content_top || relative.y() >= content_bottom ||
-            relative.x() < text_left || relative.x() >= text_left + text_width)
+        if (!layout.text.contains(cursorpos))
             return -1;
-        int32_t options_y = get_options_start_y() - scroll_offset;
+        const int32_t y = cursorpos.y() - layout.text.t() + static_cast<int32_t>(scroll.first());
         for (size_t i = 0; i < selection_labels.size(); ++i)
         {
-            const int32_t row_height = option_height(i);
-            if (relative.y() >= options_y && relative.y() < options_y + row_height)
+            const int32_t top = option_top(i);
+            if (y >= top && y < top + option_height(i))
                 return static_cast<int32_t>(i);
-
-            options_y += row_height;
-            if (i + 1 < selection_labels.size())
-            {
-                options_y += OPTION_VERTICAL_GAP;
-            }
         }
-
         return -1;
     }
 

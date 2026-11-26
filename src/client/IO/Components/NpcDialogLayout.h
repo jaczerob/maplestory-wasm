@@ -1,31 +1,54 @@
 #pragma once
 
+#include "../../Template/Rectangle.h"
+
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 namespace jrc
 {
+    // Bottom NPC dialog geometry in UI pixels: portrait and name plate, scrolling text, footer buttons.
     struct NpcDialogLayout
     {
-        static constexpr int16_t PADDING = 16;
-        int16_t tiles;
-        int16_t text_top;
-        int16_t visible_height;
-        int32_t max_scroll;
+        using Rect = Rectangle<int16_t>;
 
-        static NpcDialogLayout measure(int32_t content_height, int16_t top_height,
-            int16_t tile_height, int16_t bottom_height, int16_t screen_height,
-            int16_t margin = 40, int16_t padding = PADDING, int16_t minimum_tiles = 8)
+        // Empty portrait and name when the portrait is hidden.
+        Rect dialog, portrait, name, text, bar, footer;
+        int32_t max_scroll = 0;
+
+        // Dialog across the bottom of area; scale is UI pixels per CSS pixel.
+        static NpcDialogLayout compute(Rect area, double scale, bool portrait, int32_t content_height)
         {
-            tile_height = std::max<int16_t>(1, tile_height);
-            const int32_t required = std::max<int32_t>(minimum_tiles, (content_height + 2 * padding + tile_height - 1) / tile_height);
-            const int32_t capacity = std::max<int32_t>(1, (screen_height - top_height - bottom_height - margin) / tile_height);
-            const int16_t tiles = static_cast<int16_t>(std::min(required, capacity));
-            const int16_t visible = std::max<int16_t>(1, tiles * tile_height - 2 * padding);
-            // Text starts inside the same viewport that clips it. Centering
-            // overflowing content would make its first lines unreachable.
-            return {tiles, static_cast<int16_t>(top_height + padding), visible,
-                std::max<int32_t>(0, content_height - visible)};
+            const auto px = [scale](double css) { return static_cast<int>(std::ceil(css * scale)); };
+            const auto rect = [](int l, int r, int t, int b) {
+                return Rect(static_cast<int16_t>(l), static_cast<int16_t>(std::max(l, r)),
+                    static_cast<int16_t>(t), static_cast<int16_t>(std::max(t, b)));
+            };
+            const int pad = px(12), gap = px(8), target = px(44), bar = px(12), line = px(20), name = px(22);
+            const int width = std::min<int>(area.width(), px(760));
+            const int left = area.l() + (area.width() - width) / 2, right = left + width;
+            const int max_body = std::max(line, static_cast<int>(area.height() * 0.6) - 2 * pad - gap - target);
+            const int face = std::min(px(96), max_body - name - gap / 2);
+            const bool show = portrait && width >= px(400) && face >= px(40);
+            const int min_body = show ? face + name + gap / 2 : line;
+            const int body = std::clamp<int>(content_height, min_body, std::max(min_body, max_body));
+            const int bottom = area.b(), top = bottom - (2 * pad + body + gap + target);
+
+            NpcDialogLayout layout;
+            layout.dialog = rect(left, right, top, bottom);
+            if (show)
+            {
+                layout.portrait = rect(left + pad, left + pad + face, top + pad, top + pad + face);
+                layout.name = rect(left + pad, left + pad + face, layout.portrait.b() + gap / 2,
+                    layout.portrait.b() + gap / 2 + name);
+            }
+            const int text_left = left + pad + (show ? face + gap : 0);
+            layout.bar = rect(right - pad - bar, right - pad, top + pad, top + pad + body);
+            layout.text = rect(text_left, layout.bar.l() - gap, top + pad, top + pad + body);
+            layout.footer = rect(left + pad, right - pad, layout.text.b() + gap, layout.text.b() + gap + target);
+            layout.max_scroll = std::max<int32_t>(0, content_height - body);
+            return layout;
         }
 
         struct Navigation { bool prev; bool next; bool ok; };

@@ -19,328 +19,199 @@
 #include "UINotice.h"
 
 #include "../UI.h"
-#include "../Components/AreaButton.h"
-#include "../Components/Charset.h"
-#include "../Components/MapleButton.h"
-#include "../Components/TwoSpriteButton.h"
 
+#include "../../Constants.h"
 #include "../../Data/ItemData.h"
 #include "../../Net/Packets/NpcInteractionPackets.h"
-#include "../../Util/Misc.h"
-
-#include "nlnx/nx.hpp"
-
 
 namespace jrc
 {
-    UIShop::UIShop(const CharLook& in_charlook, const Inventory& in_inventory)
-        : charlook(in_charlook), inventory(in_inventory), last_cursor_pos()
+    namespace
     {
-        nl::node src  = nl::nx::ui["UIWindow2.img"]["Shop"];
-        nl::node src2 = nl::nx::ui["UIWindow2.img"]["Shop2"];
+        // CSS pixel metrics; Constants::ui_pixels scales them with the UI.
+        constexpr double TARGET = 44;
+        constexpr double GAP = 8;
+        constexpr double MIN_VIEW = 220;
 
-        sprites.emplace_back(src["backgrnd"]);
-        sprites.emplace_back(src["backgrnd2"]);
-        sprites.emplace_back(src["backgrnd3"]);
+        int16_t px(double css) { return Constants::ui_pixels(css); }
 
-        buttons[BUY_ITEM]  = std::make_unique<MapleButton>(src["BtBuy"]);
-        buttons[SELL_ITEM] = std::make_unique<MapleButton>(src["BtSell"]);
-        buttons[EXIT]      = std::make_unique<MapleButton>(src["BtExit"]);
-        if (nl::node rechargenode = src["BtRecharge"])
+        bool rechargeable(int32_t id)
         {
-            for (uint16_t i = RECHARGE0; i <= RECHARGE4; ++i)
-            {
-                auto recharge = std::make_unique<MapleButton>(rechargenode);
-                recharge->set_position({ 398, static_cast<int16_t>(133 + 42 * (i - RECHARGE0)) });
-                recharge->set_active(false);
-                buttons[i] = std::move(recharge);
-            }
+            return id / 10000 == 207 || id / 10000 == 233;
         }
-
-        nl::node sellen  = src2["TabSell"]["enabled"];
-        nl::node selldis = src2["TabSell"]["disabled"];
-
-        constexpr Point<int16_t> stshift(-43, -9);
-        for (uint16_t i = EQUIP; i <= CASH; ++i)
-        {
-            std::string tabnum = std::to_string(i - EQUIP);
-            buttons[i] = std::make_unique<TwoSpriteButton>(selldis[tabnum], sellen[tabnum], stshift);
-        }
-
-        for (uint16_t i = BUY0; i <= BUY4; ++i)
-        {
-            Point<int16_t> pos(8, 116 + 42 * (i - BUY0));
-            Point<int16_t> dim(200, 36);
-            buttons[i] = std::make_unique<AreaButton>(pos, dim);
-        }
-        for (uint16_t i = SELL0; i <= SELL4; ++i)
-        {
-            Point<int16_t> pos(242, 116 + 42 * (i - SELL0));
-            Point<int16_t> dim(200, 36);
-            buttons[i] = std::make_unique<AreaButton>(pos, dim);
-        }
-
-        selection  = src["select"];
-        impossible = src["ShopSpecial"]["impossible"];
-        meso       = src["meso"];
-
-        mesolabel = { Text::A11M, Text::RIGHT, Text::LIGHTGREY };
-
-        buyslider  = {
-            11, { 115, 308 }, 214, 5, 1,
-            [&](bool upwards) {
-                int16_t shift = upwards ? -1 : 1;
-                bool above = buystate.offset + shift >= 0;
-                bool below = buystate.offset + shift <= buystate.lastslot - 5;
-                if (above && below)
-                {
-                    buystate.offset += shift;
-                }
-            }
-        };
-        sellslider = {
-            11, { 115, 308 }, 445, 5, 1,
-            [&](bool upwards) {
-                int16_t shift = upwards ? -1 : 1;
-                bool above = sellstate.offset + shift >= 0;
-                bool below = sellstate.offset + shift <= sellstate.lastslot - 5;
-                if (above && below)
-                {
-                    sellstate.offset += shift;
-                }
-            }
-        };
-
-        active    = false;
-        dimension = Texture(src["backgrnd"]).get_dimensions();
-        center_on_screen();
     }
 
-    void UIShop::update_screen(int16_t, int16_t)
+    UIShop::UIShop(const CharLook&, const Inventory& in_inventory)
+        : UIPanel("Shop"), inventory(in_inventory), mesolabel(Text::A11M, Text::LEFT, Text::WHITE),
+          merchant_title(Text::A12M, Text::LEFT, Text::WHITE, "Merchant")
     {
-        const bool touch = Constants::touch_first();
-        buttons[BUY_ITEM]->set_position({0, static_cast<int16_t>(touch ? 17 : 0)});
-        buttons[SELL_ITEM]->set_position({0, static_cast<int16_t>(touch ? 17 : 0)});
-        buttons[EXIT]->set_position({0, static_cast<int16_t>(touch ? -9 : 0)});
-        for (auto id : {BUY_ITEM, SELL_ITEM})
-            buttons[id]->set_touch_padding({7, 14});
-        buttons[EXIT]->set_touch_padding({7, 15});
-        for (uint16_t i = BUY0; i <= SELL4; ++i)
-            buttons[i]->set_touch_padding({0, 2});
-        center_on_screen();
+        buttons[BUY] = std::make_unique<PanelButton>(PanelButton::PILL, "Buy");
+        buttons[SELL] = std::make_unique<PanelButton>(PanelButton::PILL, "Sell");
+        buttons[RECHARGE] = std::make_unique<PanelButton>(PanelButton::PILL, "Recharge");
+        for (size_t i = 0; i < ITEM_TABS.size(); ++i)
+            buttons[TAB0 + i] = std::make_unique<PanelButton>(PanelButton::TAB, ITEM_TAB_LABELS[i]);
+        change_tab(InventoryType::EQUIP);
+        active = false;
+        update_screen(Constants::viewwidth(), Constants::viewheight());
     }
 
-    void UIShop::draw(float alpha) const
+    void UIShop::layout_content()
     {
-        UIElement::draw(alpha);
+        const int16_t target = px(TARGET), gap = px(GAP);
+        const auto rel = [this](int l, int r, int t, int b) {
+            return Rectangle<int16_t>(static_cast<int16_t>(l - position.x()), static_cast<int16_t>(r - position.x()),
+                static_cast<int16_t>(t - position.y()), static_cast<int16_t>(b - position.y()));
+        };
+        views = paired_content(px(MIN_VIEW));
+        const auto& left = views[0];
+        const auto& right = views[1];
 
-        npc.draw({ position + Point<int16_t>(64, 76), true });
-        charlook.draw(
-            position + Point<int16_t>(294, 76),
-            false,
-            Stance::STAND1,
-            Expression::DEFAULT
-        );
+        merchant.set_area({left.l(), left.r(), static_cast<int16_t>(left.t() + target + gap),
+            static_cast<int16_t>(left.b() - target - gap)});
+        footer = {left.l(), left.r(), static_cast<int16_t>(left.b() - target), left.b()};
+        PanelButton::place_row({static_cast<PanelButton*>(buttons[BUY].get())},
+            rel(footer.l(), footer.r(), footer.t(), footer.b()));
 
-        mesolabel.draw(position + Point<int16_t>(450, 62));
+        std::vector<PanelButton*> tabs;
+        for (size_t i = ITEM_TABS.size(); i-- > 0;)
+            tabs.push_back(static_cast<PanelButton*>(buttons[TAB0 + i].get()));
+        PanelButton::place_row(tabs, rel(right.l(), right.r(), right.t(), right.t() + target), true);
+        owned.set_area({right.l(), right.r(), static_cast<int16_t>(right.t() + target + gap),
+            static_cast<int16_t>(right.b() - target - gap)});
+        PanelButton::place_row({static_cast<PanelButton*>(buttons[SELL].get()),
+            static_cast<PanelButton*>(buttons[RECHARGE].get())}, rel(right.l(), right.r(), right.b() - target, right.b()));
+    }
 
-        buystate.draw(position, selection);
-        sellstate.draw(position, selection);
-
-        buyslider.draw(position);
-        sellslider.draw(position);
+    void UIShop::draw_content(float) const
+    {
+        const auto& left = views[0];
+        merchant_title.draw({left.l(), static_cast<int16_t>(left.t() + (px(TARGET) - merchant_title.height()) / 2)});
+        merchant.draw();
+        owned.draw();
+        mesolabel.draw({footer.l(), static_cast<int16_t>(footer.get_vertical().center() - mesolabel.height() / 2)});
     }
 
     void UIShop::update()
     {
-        int64_t num_mesos   = inventory.get_meso();
-        std::string mesostr = std::to_string(num_mesos);
-        string_format::split_number(mesostr);
-        mesolabel.change_text(mesostr);
+        UIPanel::update();
+        if (stale)
+        {
+            stale = false;
+            std::vector<PanelList::Row> rows;
+            for (const auto& offer : offers)
+                rows.push_back(PanelList::item(offer.id, 0, PanelList::mesos(offer.price)));
+            merchant.set_rows(rows);
+            rows.clear();
+            for (const auto& item : items)
+                rows.push_back(PanelList::item(item.id, tab == InventoryType::EQUIP ? 0 : item.count,
+                    PanelList::mesos(ItemData::get(item.id).get_price())));
+            owned.set_rows(rows);
+            refresh_actions();
+        }
+
+        const auto mesos = PanelList::mesos(inventory.get_meso());
+        if (mesos != mesolabel.get_text())
+            mesolabel.change_text(mesos);
+    }
+
+    void UIShop::refresh_actions()
+    {
+        static_cast<PanelButton&>(*buttons[BUY]).set_enabled(merchant.selected() >= 0);
+        static_cast<PanelButton&>(*buttons[SELL]).set_enabled(owned.selected() >= 0);
+        buttons[RECHARGE]->set_active(can_recharge());
     }
 
     Button::State UIShop::button_pressed(uint16_t buttonid)
     {
         clear_tooltip();
-
-        constexpr Range<uint16_t> recharge(RECHARGE0, RECHARGE4);
-        constexpr Range<uint16_t> buy(BUY0, BUY4);
-        constexpr Range<uint16_t> sell(SELL0, SELL4);
-        if (recharge.contains(buttonid))
+        switch (buttonid)
         {
-            int16_t selected = buttonid - RECHARGE0;
-            sellstate.selection = selected + sellstate.offset;
-            sellstate.recharge_at(selected);
-            update_recharge_buttons();
-
+        case BUY:
+            buy();
+            return merchant.selected() >= 0 ? Button::NORMAL : Button::DISABLED;
+        case SELL:
+            sell();
+            return owned.selected() >= 0 ? Button::NORMAL : Button::DISABLED;
+        case RECHARGE:
+            recharge();
+            return Button::NORMAL;
+        default:
+            if (buttonid >= TAB0 && buttonid < TAB0 + ITEM_TABS.size())
+                change_tab(ITEM_TABS[buttonid - TAB0]);
             return Button::NORMAL;
         }
-        else if (buy.contains(buttonid))
-        {
-            int16_t selected = buttonid - BUY0;
-            buystate.select(selected);
-
-            return Button::NORMAL;
-        }
-        else if(sell.contains(buttonid))
-        {
-            int16_t selected = buttonid - SELL0;
-            sellstate.select(selected);
-            update_recharge_buttons();
-
-            return Button::NORMAL;
-        }
-        else
-        {
-            switch (buttonid)
-            {
-            case BUY_ITEM:
-                buystate.buy();
-                return Button::NORMAL;
-            case SELL_ITEM:
-                sellstate.sell();
-                return Button::NORMAL;
-            case EXIT:
-                active = false;
-                NpcShopActionPacket().dispatch();
-                return Button::PRESSED;
-            case EQUIP:
-                changeselltab(InventoryType::EQUIP);
-                return Button::IDENTITY;
-            case USE:
-                changeselltab(InventoryType::USE);
-                return Button::IDENTITY;
-            case ETC:
-                changeselltab(InventoryType::ETC);
-                return Button::IDENTITY;
-            case SETUP:
-                changeselltab(InventoryType::SETUP);
-                return Button::IDENTITY;
-            case CASH:
-                changeselltab(InventoryType::CASH);
-                return Button::IDENTITY;
-            default:
-                break;
-            }
-        }
-        return Button::PRESSED;
     }
 
-    bool UIShop::remove_window_cursor(bool clicked, Point<int16_t> cursorpos)
+    UIElement::CursorResult UIShop::send_window_cursor(bool pressed, Point<int16_t> cursorpos)
     {
-        if (buyslider.remove_cursor(clicked))
+        last_cursor = cursorpos;
+        for (auto* list : {&merchant, &owned})
+            if (list->cursor(cursorpos, pressed))
+            {
+                clear_tooltip();
+                return {pressed ? Cursor::CLICKING : Cursor::CANCLICK, true};
+            }
+
+        for (const bool merchant_side : {true, false})
         {
-            return true;
+            auto& list = merchant_side ? merchant : owned;
+            const int row = list.row_at(cursorpos);
+            if (row < 0) continue;
+            if (!pressed)
+            {
+                show_item(row, merchant_side);
+                return {Cursor::CANCLICK, true};
+            }
+            if (const uint64_t press = UI::get().get_cursor_press_id(); press != row_press)
+            {
+                // A second click on the selection confirms on desktop; touch requires Buy or Sell.
+                row_press = press;
+                clear_tooltip();
+                const bool again = row == list.selected();
+                list.select(row);
+                refresh_actions();
+                if (again && !Constants::touch_first())
+                    merchant_side ? buy() : sell();
+            }
+            return {Cursor::CLICKING, true};
         }
 
-        if (sellslider.remove_cursor(clicked))
-        {
-            return true;
-        }
-
-        return UIWindow::remove_window_cursor(clicked, cursorpos);
+        clear_tooltip();
+        return UIPanel::send_window_cursor(pressed, cursorpos);
     }
 
-    UIElement::CursorResult UIShop::send_window_cursor(bool clicked, Point<int16_t> cursorpos)
+    bool UIShop::remove_window_cursor(bool down, Point<int16_t> cursorpos)
     {
-        Point<int16_t> cursoroffset = cursorpos - position;
-        last_cursor_pos = cursoroffset;
-
-        if (buyslider.isenabled())
-        {
-            Cursor::State bstate = buyslider.send_cursor(cursoroffset, clicked);
-            if (bstate != Cursor::IDLE)
-            {
-                clear_tooltip();
-                return { bstate, true };
-            }
-        }
-
-        if (sellslider.isenabled())
-        {
-            Cursor::State sstate = sellslider.send_cursor(cursoroffset, clicked);
-            if (sstate != Cursor::IDLE)
-            {
-                update_recharge_buttons();
-                clear_tooltip();
-                return { sstate, true };
-            }
-        }
-
-        int16_t xoff = cursoroffset.x();
-        int16_t yoff = cursoroffset.y();
-        int16_t slot = slot_by_position(yoff);
-        if (slot >= 0 && slot <= 4)
-        {
-            if (xoff > 7 && xoff < 209)
-            {
-                show_item(slot, true);
-            }
-            else if (xoff > 241 && xoff < 443)
-            {
-                show_item(slot, false);
-            }
-            else
-            {
-                clear_tooltip();
-            }
-        }
-        else
-        {
-            clear_tooltip();
-        }
-        return UIWindow::send_window_cursor(clicked, cursorpos);
+        if (merchant.cursor(cursorpos, down) || owned.cursor(cursorpos, down))
+            return down;
+        return UIPanel::remove_window_cursor(down, cursorpos);
     }
 
     void UIShop::send_scroll(double yoffset)
     {
-        int16_t xoff = last_cursor_pos.x();
-        int16_t yoff = last_cursor_pos.y();
-        if (yoff < 115 || yoff > 308)
-        {
-            return;
-        }
-
-        if (buyslider.isenabled() && xoff >= 7 && xoff <= 223)
-        {
-            buyslider.send_scroll(yoffset);
-        }
-        else if (sellslider.isenabled() && xoff >= 241 && xoff <= 454)
-        {
-            sellslider.send_scroll(yoffset);
-            update_recharge_buttons();
-        }
+        clear_tooltip();
+        if (views[0].contains(last_cursor))
+            merchant.scroll_wheel(yoffset);
+        else if (views[1].contains(last_cursor))
+            owned.scroll_wheel(yoffset);
     }
 
     void UIShop::rightclick(Point<int16_t> cursorpos)
     {
         if (Constants::touch_first()) return;
 
-        Point<int16_t> cursoroffset = cursorpos - position;
-        int16_t slot = slot_by_position(cursoroffset.y());
-        if (slot < 0 || slot > 4)
-        {
-            return;
-        }
-
-        if (cursoroffset.x() > 241 && cursoroffset.x() < 443)
-        {
-            clear_tooltip();
-            buystate.selection = -1;
-            sellstate.selection = slot + sellstate.offset;
-            update_recharge_buttons();
-            sellstate.sell();
-        }
+        const int row = owned.row_at(cursorpos);
+        if (row < 0) return;
+        clear_tooltip();
+        owned.select(row);
+        refresh_actions();
+        sell();
     }
 
-    void UIShop::send_key(int32_t, bool pressed, bool escape)
+    void UIShop::close()
     {
-        if (!pressed || !escape)
-        {
-            return;
-        }
-
-        active = false;
+        clear_tooltip();
+        UIPanel::close();
         NpcShopActionPacket().dispatch();
     }
 
@@ -349,55 +220,47 @@ namespace jrc
         UI::get().clear_tooltip(Tooltip::SHOP);
     }
 
-    void UIShop::show_item(int16_t slot, bool buy)
+    void UIShop::show_item(int index, bool merchant_side)
     {
-        if (buy)
+        if (merchant_side && index < static_cast<int>(offers.size()))
+            UI::get().show_item(Tooltip::SHOP, offers[index].id);
+        else if (!merchant_side && index < static_cast<int>(items.size()))
         {
-            buystate.show_item(slot);
-        }
-        else
-        {
-            sellstate.show_item(slot);
+            if (tab == InventoryType::EQUIP)
+                UI::get().show_equip(Tooltip::SHOP, items[index].slot);
+            else
+                UI::get().show_item(Tooltip::SHOP, items[index].id);
         }
     }
 
-    void UIShop::changeselltab(InventoryType::Id type)
+    void UIShop::change_tab(InventoryType::Id type)
     {
-        uint16_t oldtab = tabbyinventory(sellstate.tab);
-        if (oldtab > 0)
-        {
-            buttons[oldtab]->set_state(Button::NORMAL);
-        }
-
-        uint16_t newtab = tabbyinventory(type);
-        if (newtab > 0)
-        {
-            buttons[newtab]->set_state(Button::PRESSED);
-        }
-
-        sellstate.change_tab(inventory, type, meso);
-
-        sellslider.setrows(5, sellstate.lastslot);
-        update_recharge_buttons();
+        tab = type;
+        for (size_t i = 0; i < ITEM_TABS.size(); ++i)
+            static_cast<PanelButton&>(*buttons[TAB0 + i]).set_selected(ITEM_TABS[i] == tab);
+        items = inventory_items(inventory, tab);
+        owned.reset();
+        stale = true;
+        refresh_actions();
     }
 
 #ifdef JOURNEY_HEADLESS_BOT
     std::vector<int32_t> UIShop::bot_stock() const
     {
         std::vector<int32_t> stock;
-        for (const auto& item : buystate.items)
-            stock.push_back(item.get_id());
+        for (const auto& offer : offers)
+            stock.push_back(offer.id);
         return stock;
     }
 
     bool UIShop::bot_buy(int32_t id)
     {
-        for (size_t index = 0; index < buystate.items.size(); ++index)
+        for (size_t index = 0; index < offers.size(); ++index)
         {
-            if (buystate.items[index].get_id() != id)
+            if (offers[index].id != id)
                 continue;
-            buystate.selection = static_cast<int16_t>(index);
-            buystate.buy();
+            merchant.select(static_cast<int>(index));
+            buy();
             return true;
         }
         return false;
@@ -405,487 +268,109 @@ namespace jrc
 
     bool UIShop::bot_sell(int32_t id)
     {
-        const auto tab = InventoryType::by_item_id(id);
-        if (tab == InventoryType::NONE || !inventory.find_item(tab, id))
+        const auto type = InventoryType::by_item_id(id);
+        if (type == InventoryType::NONE || !inventory.find_item(type, id))
             return false;
-        changeselltab(tab);
-        for (size_t index = 0; index < sellstate.items.size(); ++index)
+        change_tab(type);
+        for (size_t index = 0; index < items.size(); ++index)
         {
-            if (sellstate.items[index].get_id() != id)
+            if (items[index].id != id)
                 continue;
-            sellstate.selection = static_cast<int16_t>(index);
-            sellstate.sell();
+            owned.select(static_cast<int>(index));
+            sell();
             return true;
         }
         return false;
     }
 #endif
 
-    void UIShop::update_recharge_buttons()
+    void UIShop::reset(int32_t)
     {
-        for (uint16_t i = RECHARGE0; i <= RECHARGE4; ++i)
-        {
-            auto iter = buttons.find(i);
-            if (iter == buttons.end())
-            {
-                continue;
-            }
-
-            Button* recharge = iter->second.get();
-            int16_t visibleslot = i - RECHARGE0;
-            if (sellstate.can_recharge_at(visibleslot))
-            {
-                recharge->set_active(true);
-                recharge->set_state(Button::NORMAL);
-            }
-            else
-            {
-                recharge->set_active(false);
-                recharge->set_state(Button::NORMAL);
-            }
-        }
-    }
-
-    void UIShop::reset(int32_t npcid)
-    {
-        std::string strid = string_format::extend_id(npcid, 7);
-        npc = nl::nx::npc[strid + ".img"]["stand"]["0"];
-
-        for (auto& button : buttons)
-        {
-            button.second->set_state(Button::NORMAL);
-        }
-        buttons[EQUIP]->set_state(Button::PRESSED);
-
-        buystate.reset();
-        sellstate.reset();
-
-        changeselltab(InventoryType::EQUIP);
-
-        active = true;
+        offers.clear();
+        merchant.reset();
+        change_tab(InventoryType::EQUIP);
+        open();
     }
 
     void UIShop::modify(InventoryType::Id type)
     {
-        if (type == sellstate.tab)
-        {
-            changeselltab(type);
-        }
+        if (type == tab)
+            change_tab(type);
     }
 
-    void UIShop::add_item(int32_t id,
-                          int32_t price,
-                          int32_t pitch,
-                          int32_t time,
-                          int16_t buyable)
+    void UIShop::add_item(int32_t id, int32_t price, int32_t pitch, int32_t time, int16_t buyable)
     {
         add_rechargable(id, price, pitch, time, 0, buyable);
     }
 
-    void UIShop::add_rechargable(int32_t id,
-                                 int32_t price,
-                                 int32_t pitch,
-                                 int32_t time,
-                                 int16_t chargeprice,
-                                 int16_t buyable)
+    void UIShop::add_rechargable(int32_t id, int32_t price, int32_t, int32_t, int16_t, int16_t buyable)
     {
-        auto buyitem = BuyItem(meso, id, price, pitch, time, chargeprice, buyable);
-        buystate.add(buyitem);
-
-        buyslider.setrows(5, buystate.lastslot);
+        offers.push_back({id, price, buyable});
+        stale = true;
     }
 
-    int16_t UIShop::slot_by_position(int16_t y)
+    void UIShop::buy() const
     {
-        int16_t yoff = y - 115;
-        if (yoff > 0 && yoff < 38)
-        {
-            return 0;
-        }
-        else if (yoff > 42 && yoff < 80)
-        {
-            return 1;
-        }
-        else if (yoff > 84 && yoff < 122)
-        {
-            return 2;
-        }
-        else if (yoff > 126 && yoff < 164)
-        {
-            return 3;
-        }
-        else if (yoff > 168 && yoff < 206)
-        {
-            return 4;
-        }
-        else
-        {
-            return -1;
-        }
-    }
-
-    uint16_t UIShop::tabbyinventory(InventoryType::Id type)
-    {
-        switch (type)
-        {
-        case InventoryType::EQUIP:
-            return EQUIP;
-        case InventoryType::USE:
-            return USE;
-        case InventoryType::ETC:
-            return ETC;
-        case InventoryType::SETUP:
-            return SETUP;
-        case InventoryType::CASH:
-            return CASH;
-        default:
-            return 0;
-        }
-    }
-
-
-    UIShop::BuyItem::BuyItem(Texture cur,
-                             int32_t i,
-                             int32_t p,
-                             int32_t pt,
-                             int32_t t,
-                             int16_t cp,
-                             int16_t b)
-        : currency(cur), id(i), price(p), pitch(pt), time(t), chargeprice(cp),
-          buyable(b)
-    {
-        namelabel  = { Text::A11M, Text::LEFT, Text::DARKGREY };
-        pricelabel = { Text::A11M, Text::LEFT, Text::DARKGREY };
-
-        const ItemData& item = ItemData::get(id);
-        if (item.is_valid())
-        {
-            icon = item.get_icon(false);
-            namelabel.change_text(item.get_name());
-        }
-
-        std::string mesostr = std::to_string(price);
-        string_format::split_number(mesostr);
-        pricelabel.change_text(mesostr + " Mesos");
-    }
-
-    void UIShop::BuyItem::draw(Point<int16_t> pos) const
-    {
-        icon.draw(pos + Point<int16_t>(0, 32));
-        namelabel.draw(pos + Point<int16_t>(40, -1));
-        currency.draw(pos + Point<int16_t>(38, 20));
-        pricelabel.draw(pos + Point<int16_t>(53, 17));
-    }
-
-    int32_t UIShop::BuyItem::get_id() const
-    {
-        return id;
-    }
-
-    int16_t UIShop::BuyItem::get_buyable() const
-    {
-        return buyable;
-    }
-
-    UIShop::SellItem::SellItem(int32_t item_id,
-                               int32_t count,
-                               int16_t s,
-                               bool sc,
-                               Texture cur)
-    {
-        const ItemData& idata = ItemData::get(item_id);
-
-        icon      = idata.get_icon(false);
-        id        = item_id;
-        sellable  = count;
-        slot      = s;
-        rechargable = item_id / 10000 == 207 || item_id / 10000 == 233;
-        showcount = sc;
-        currency  = cur;
-
-        namelabel  = { Text::A11M, Text::LEFT, Text::DARKGREY };
-        pricelabel = { Text::A11M, Text::LEFT, Text::DARKGREY };
-
-        std::string name = idata.get_name();
-        namelabel.change_text(name);
-
-        int32_t price = idata.get_price();
-        std::string mesostr = std::to_string(price);
-        string_format::split_number(mesostr);
-        pricelabel.change_text(mesostr + " Mesos");
-    }
-
-    void UIShop::SellItem::draw(Point<int16_t> pos) const
-    {
-        icon.draw(pos + Point<int16_t>(0, 32));
-        if (showcount)
-        {
-            static const Charset countset = { nl::nx::ui["Basic.img"]["ItemNo"], Charset::LEFT };
-            countset.draw(std::to_string(sellable), pos + Point<int16_t>(0, 20));
-        }
-        namelabel.draw(pos + Point<int16_t>(40, -1));
-        currency.draw(pos + Point<int16_t>(38, 20));
-        pricelabel.draw(pos + Point<int16_t>(53, 17));
-    }
-
-    int32_t UIShop::SellItem::get_id() const
-    {
-        return id;
-    }
-
-    int16_t UIShop::SellItem::get_slot() const
-    {
-        return slot;
-    }
-
-    int32_t UIShop::SellItem::get_sellable() const
-    {
-        return sellable;
-    }
-
-    bool UIShop::SellItem::is_rechargable() const
-    {
-        return rechargable;
-    }
-
-    void UIShop::BuyState::reset()
-    {
-        items.clear();
-
-        offset    = 0;
-        lastslot  = 0;
-        selection = -1;
-    }
-
-    void UIShop::BuyState::draw(Point<int16_t> parentpos, const Texture& selected) const
-    {
-        for (int16_t i = 0; i < 5; ++i)
-        {
-            int16_t slot = i + offset;
-            if (slot >= lastslot)
-            {
-                break;
-            }
-
-            auto itempos = Point<int16_t>(12, 116 + 42 * i);
-            if (slot == selection)
-            {
-                selected.draw(parentpos + itempos + Point<int16_t>(35, -1));
-            }
-            items[slot].draw(parentpos + itempos);
-        }
-    }
-
-    void UIShop::BuyState::show_item(int16_t slot)
-    {
-        int16_t absslot = slot + offset;
-        if (absslot < 0 || absslot >= lastslot)
-        {
+        const int selection = merchant.selected();
+        if (selection < 0 || selection >= static_cast<int>(offers.size()))
             return;
-        }
 
-        int32_t itemid = items[absslot].get_id();
-        UI::get().show_item(Tooltip::SHOP, itemid);
-    }
-
-    void UIShop::BuyState::add(BuyItem item)
-    {
-        items.push_back(item);
-
-        lastslot++;
-    }
-
-    void UIShop::BuyState::buy() const
-    {
-        if (selection < 0 || selection >= lastslot)
+        const Offer& offer = offers[selection];
+        const auto slot = static_cast<int16_t>(selection);
+        const int32_t itemid = offer.id;
+        if (offer.buyable > 1)
         {
-            return;
-        }
-
-        const BuyItem& item = items[selection];
-        int16_t buyable = item.get_buyable();
-        int16_t slot = selection;
-        int32_t itemid = item.get_id();
-        if (buyable > 1)
-        {
-            constexpr auto question = "How many would you like to buy?";
-            auto onenter = [slot, itemid](int32_t qty){
+            auto onenter = [slot, itemid](int32_t qty) {
                 NpcShopActionPacket(slot, itemid, qty, true).dispatch();
             };
-            UI::get().emplace<UIEnterNumber>(question, onenter, 1, buyable, 1);
+            UI::get().emplace<UIEnterNumber>("How many would you like to buy?", onenter, 1, offer.buyable, 1);
         }
-        else if (buyable > 0)
+        else if (offer.buyable > 0)
         {
-            constexpr auto question = "Would you like to buy the item?";
-            auto ondecide = [slot, itemid](bool yes){
+            auto ondecide = [slot, itemid](bool yes) {
                 if (yes)
-                {
                     NpcShopActionPacket(slot, itemid, 1, true).dispatch();
-                }
             };
-            UI::get().emplace<UIYesNo>(question, ondecide);
+            UI::get().emplace<UIYesNo>("Would you like to buy the item?", ondecide);
         }
     }
 
-    void UIShop::BuyState::select(int16_t selected)
+    void UIShop::sell() const
     {
-        int16_t slot = selected + offset;
-        if (slot >= lastslot)
-        {
-            selection = -1;
-        }
-        else if (slot == selection && !Constants::touch_first())
-        {
-            buy();
-        }
-        else
-        {
-            selection = slot;
-        }
-    }
-
-
-    void UIShop::SellState::reset()
-    {
-        items.clear();
-
-        offset    = 0;
-        lastslot  = 0;
-        selection = -1;
-        tab       = InventoryType::NONE;
-    }
-
-    void UIShop::SellState::change_tab(const Inventory& inventory, InventoryType::Id newtab, Texture meso)
-    {
-        tab = newtab;
-
-        offset    = 0;
-        selection = -1;
-
-        items.clear();
-
-        int16_t slots = inventory.get_slotmax(tab);
-        for (int16_t i = 1; i <= slots; ++i)
-        {
-            if (int32_t item_id = inventory.get_item_id(tab, i))
-            {
-                int32_t count = inventory.get_item_count(tab, i);
-                items.emplace_back(item_id, count, i, tab != InventoryType::EQUIP, meso);
-            }
-        }
-
-        lastslot = static_cast<int16_t>(items.size());
-    }
-
-    void UIShop::SellState::draw(Point<int16_t> parentpos, const Texture& selected) const
-    {
-        for (int16_t i = 0; i < 5; ++i)
-        {
-            int16_t slot = i + offset;
-            if (slot >= lastslot)
-            {
-                break;
-            }
-
-            Point<int16_t> itempos(243, 116 + 42 * i);
-            if (slot == selection)
-            {
-                selected.draw(parentpos + itempos + Point<int16_t>(35, -1));
-            }
-            items[slot].draw(parentpos + itempos);
-        }
-    }
-
-    void UIShop::SellState::show_item(int16_t slot)
-    {
-        int16_t absslot = slot + offset;
-        if (absslot < 0 || absslot >= lastslot)
-        {
+        const int selection = owned.selected();
+        if (selection < 0 || selection >= static_cast<int>(items.size()))
             return;
-        }
 
-        if (tab == InventoryType::EQUIP)
+        const InventoryItem& item = items[selection];
+        const int32_t itemid = item.id;
+        const int16_t slot = item.slot;
+        if (item.count > 1)
         {
-            int16_t realslot = items[absslot].get_slot();
-            UI::get().show_equip(Tooltip::SHOP, realslot);
-        }
-        else
-        {
-            int32_t itemid = items[absslot].get_id();
-            UI::get().show_item(Tooltip::SHOP, itemid);
-        }
-    }
-
-    bool UIShop::SellState::can_recharge_at(int16_t visibleslot) const
-    {
-        if (tab != InventoryType::USE)
-        {
-            return false;
-        }
-
-        int16_t absslot = visibleslot + offset;
-        return absslot >= 0 &&
-            absslot < lastslot &&
-            items[absslot].is_rechargable();
-    }
-
-    void UIShop::SellState::recharge_at(int16_t visibleslot) const
-    {
-        int16_t absslot = visibleslot + offset;
-        if (!can_recharge_at(visibleslot))
-        {
-            return;
-        }
-
-        NpcShopActionPacket(items[absslot].get_slot()).dispatch();
-    }
-
-    void UIShop::SellState::sell() const
-    {
-        if (selection < 0 || selection >= lastslot)
-        {
-            return;
-        }
-
-        const SellItem& item = items[selection];
-        int32_t itemid = item.get_id();
-        int32_t sellable = item.get_sellable();
-        int16_t slot = item.get_slot();
-        if (sellable > 1)
-        {
-            constexpr auto question = "How many would you like to sell?";
-            auto onenter = [itemid, slot](int32_t qty){
+            auto onenter = [itemid, slot](int32_t qty) {
                 NpcShopActionPacket(slot, itemid, qty, false).dispatch();
             };
-            UI::get().emplace<UIEnterNumber>(question, onenter, 1, sellable, 1);
+            UI::get().emplace<UIEnterNumber>("How many would you like to sell?", onenter, 1, item.count, 1);
         }
-        else if (sellable > 0)
+        else if (item.count > 0)
         {
-            constexpr auto question = "Would you like to sell the item?";
-            auto ondecide = [itemid, slot](bool yes){
+            auto ondecide = [itemid, slot](bool yes) {
                 if (yes)
-                {
                     NpcShopActionPacket(slot, itemid, 1, false).dispatch();
-                }
             };
-            UI::get().emplace<UIYesNo>(question, ondecide);
+            UI::get().emplace<UIYesNo>("Would you like to sell the item?", ondecide);
         }
     }
 
-    void UIShop::SellState::select(int16_t selected)
+    bool UIShop::can_recharge() const
     {
-        int16_t slot = selected + offset;
-        if (slot >= lastslot)
-        {
-            selection = -1;
-        }
-        else if (slot == selection && !Constants::touch_first())
-        {
-            sell();
-        }
-        else
-        {
-            selection = slot;
-        }
+        const int selection = owned.selected();
+        return tab == InventoryType::USE && selection >= 0 && selection < static_cast<int>(items.size()) &&
+            rechargeable(items[selection].id);
+    }
+
+    void UIShop::recharge() const
+    {
+        if (can_recharge())
+            NpcShopActionPacket(items[owned.selected()].slot).dispatch();
     }
 }
