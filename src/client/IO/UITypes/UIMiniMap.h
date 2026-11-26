@@ -26,7 +26,8 @@
 
 namespace jrc
 {
-    // Minimap in the HUD minimap rect, or a launcher and popover under height pressure.
+    // Rounded minimap panel in the HUD minimap rect. The user toggle or height pressure
+    // collapses it to a launcher showing the area name; the launcher opens a popover.
     class UIMiniMap : public UIDragElement<PosMINIMAP>
     {
     public:
@@ -50,22 +51,33 @@ namespace jrc
         std::optional<Rectangle<int16_t>> draw_bounds() const override { return get_bounds(); }
 
     private:
-        static constexpr int16_t CENTER_START_X = 64;
-        static constexpr int16_t ML_MR_Y = 17;
-        static constexpr int16_t MAX_ADJ = 40;
-        // Frame height around the map canvas: header, rails, and bottom edge.
-        static constexpr int16_t FRAME_HEIGHT = 27 + MAX_ADJ;
+        // Header controls and map area inside a panel.
+        struct Parts
+        {
+            Rectangle<int16_t> name;
+            Rectangle<int16_t> world;
+            Rectangle<int16_t> toggle;
+            Rectangle<int16_t> canvas_box;
+        };
 
         void load_map();
         void update_text();
+        void fit_labels();
+        void load_assets();
         void update_canvas();
-        void draw_map_markers(Point<int16_t> origin, float ratio, float alpha,
-            const Rectangle<int16_t>& clip = {}) const;
+        void update_scale();
         void update_static_markers();
         void update_hud_layout();
-        void draw_collapsed(float alpha) const;
-        void update_collapsed_title();
-        Rectangle<int16_t> world_button() const;
+        void draw_launcher() const;
+        void draw_panel_contents(const Rectangle<int16_t>& panel, const Text& toggle_glyph, float alpha) const;
+        void draw_map_markers(Point<int16_t> origin, float ratio, float alpha,
+            const Rectangle<int16_t>& clip = {}) const;
+        void press_launcher();
+        void press_toggle();
+        void show_marker_tooltip(Point<int16_t> cursorpos) const;
+        Parts parts(const Rectangle<int16_t>& panel) const;
+        Rectangle<int16_t> open_panel() const;
+        Rectangle<int16_t> canvas(const Rectangle<int16_t>& panel) const;
 
         int32_t mapid;
         bool has_map;
@@ -76,25 +88,26 @@ namespace jrc
         nl::node map_helper_node;
         Texture map_sprite;
         Animation player_marker;
-        std::vector<Sprite> max_sprites;
         std::vector<std::pair<std::string, Point<int16_t>>> static_marker_info;
-        int16_t map_draw_origin_x;
-        int16_t map_draw_origin_y;
         float map_sprite_scale = 1.0f;
         Point<int16_t> center_offset;
-        Text region_text;
-        Text town_text;
 
         const CharStats& stats;
         Rectangle<int16_t> area;
         Rectangle<int16_t> popover;
         bool collapsed = false;
+        bool forced = false;
+        bool user_collapsed = false;
         bool expanded = false;
+        bool assets_loaded = false;
         uint64_t last_press = 0;
         std::string area_name;
+        Text title;
         Text collapsed_title;
         Text missing_map;
-        Texture collapsed_background;
+        Text glyph_collapse;
+        Text glyph_expand;
+        Text glyph_close;
         Texture world_button_art;
     };
 }

@@ -172,3 +172,21 @@ namespace jrc
         draw(generated(SWEEP, square.width(), square.width(), steps, 0), square, color);
     }
 }
+
+// --- Top HUD helpers (slice 2) ---
+namespace jrc
+{
+    void UIStyle::draw_bar(const Rectangle<int16_t>& bounds, float fraction, const Color& fill)
+    {
+        if (bounds.width() <= 0 || bounds.height() <= 0) return;
+        const auto radius = static_cast<int16_t>(bounds.height() / 2);
+        draw_panel(bounds, radius, BAR_TRACK, BAR_BORDER);
+        const auto inner = static_cast<int16_t>(bounds.width() - 2 * BORDER);
+        const auto width = static_cast<int16_t>(std::lround(std::clamp(fraction, 0.0f, 1.0f) * inner));
+        if (width <= 0 || bounds.height() <= 2 * BORDER) return;
+        const Rectangle<int16_t> filled{static_cast<int16_t>(bounds.l() + BORDER),
+            static_cast<int16_t>(bounds.l() + BORDER + width), static_cast<int16_t>(bounds.t() + BORDER),
+            static_cast<int16_t>(bounds.b() - BORDER)};
+        draw_panel(filled, static_cast<int16_t>(radius - BORDER), fill, Color());
+    }
+}

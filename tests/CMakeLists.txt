@@ -130,9 +130,15 @@ target_sources(action_bar_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/IO/UIType
     "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/MapleButton.cpp" "${CLIENT}/IO/Components/Button.cpp")
 client_test(player_status_test unit test_hud_doubles test_inventory_stub)
 target_sources(player_status_test PRIVATE "${CLIENT}/IO/Keyboard.cpp" "${CLIENT}/IO/UITypes/UIPlayerStatus.cpp"
-    "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp" "${CLIENT}/IO/Components/Gauge.cpp"
-    "${CLIENT}/IO/Components/MapleFrame.cpp" "${CLIENT}/Character/ExpTable.cpp"
+    "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp"
+    "${CLIENT}/IO/Components/UIStyle.cpp" "${CLIENT}/Character/ExpTable.cpp"
     "${CLIENT}/Character/CharStats.cpp" "${CLIENT}/Character/MapleStat.cpp")
+client_test(hud_buttons_test unit test_hud_doubles test_inventory_stub)
+target_sources(hud_buttons_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/IO/UITypes/UIHudButtons.cpp"
+    "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/MapleButton.cpp" "${CLIENT}/IO/Components/Button.cpp")
+client_test(status_toast_test unit test_hud_doubles test_inventory_stub)
+target_sources(status_toast_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/IO/UITypes/UIStatusMessenger.cpp"
+    "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Button.cpp")
 client_test(render_spaces_test unit)
 client_test(text_density_test unit)
 client_test(camera_test unit)
@@ -246,7 +252,10 @@ if(TEST_ASSETS)
         "${CLIENT}/IO/Keyboard.cpp" "${CLIENT}/Data/SkillData.cpp" "${CLIENT}/Data/BulletData.cpp"
         "${CLIENT}/Configuration.cpp" "${CLIENT}/IO/Components/MapleFrame.cpp")
     target_sources(mob_foothold_assets_test PRIVATE "${CLIENT}/Gameplay/Physics/Physics.cpp" "${CLIENT}/Gameplay/Physics/FootholdTree.cpp")
-    client_test(hud_menu_test assets test_texture_capture test_asset_client test_asset_support)
+    add_library(test_rgba_stub OBJECT support/rgba_stub.cpp)
+    target_link_libraries(test_rgba_stub PUBLIC test_options)
+    client_test(hud_menu_test assets test_texture_capture test_asset_client test_asset_support test_rgba_stub)
+    target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/Components/UIStyle.cpp")
     target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/UITypes/UIHudMenus.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp")
     target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/UITypes/UIGameOptions.cpp")
     target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/UITypes/UIMiniMap.cpp")

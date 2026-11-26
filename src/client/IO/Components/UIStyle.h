@@ -48,6 +48,18 @@ namespace jrc
         // Clockwise sweep from twelve o'clock covering fraction (0..1) of the circle.
         void draw_cooldown(const Rectangle<int16_t>& bounds, float fraction, const Color& color);
 
+        // --- Top HUD helpers (slice 2) ---
+        inline constexpr Color BAR_TRACK{0x050B16D9u};
+        inline constexpr Color BAR_BORDER{0x4A5C7AFFu};
+        inline constexpr Color HP_FILL{0xE04A4AFFu};
+        inline constexpr Color MP_FILL{0x3C8CF0FFu};
+        inline constexpr Color EXP_FILL{0xF0C040FFu};
+        inline constexpr Color BUTTON_HOVER{0x2A4A78E6u};
+        inline constexpr Color BUTTON_PRESSED{0x07101EF2u};
+
+        // Pill-shaped bar: dark track with a fill covering fraction (0..1) of its width.
+        void draw_bar(const Rectangle<int16_t>& bounds, float fraction, const Color& fill);
+
         // Anti-aliased coverage masks (one byte per pixel) behind the drawn shapes.
         std::vector<uint8_t> rounded_mask(int16_t width, int16_t height, int16_t radius, int16_t border);
         std::vector<uint8_t> ring_mask(int16_t diameter, int16_t thickness);

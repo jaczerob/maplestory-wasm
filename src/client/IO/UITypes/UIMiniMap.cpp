@@ -20,7 +20,8 @@
 #include "UIWorldMap.h"
 
 #include "../UI.h"
-#include "../Components/ScrollingNotice.h"
+#include "../Components/TextFit.h"
+#include "../Components/UIStyle.h"
 #include "../Components/UnifiedHudLayout.h"
 
 #include "../../Gameplay/MapleMap/Npc.h"
@@ -33,24 +34,38 @@ namespace jrc
 {
     namespace
     {
-        void truncate_text(Text& label, int16_t max_width)
-        {
-            if (label.empty() || max_width <= 0 || label.width() <= max_width)
-            {
-                return;
-            }
-
-            std::string text = label.get_text();
-            while (!text.empty() && label.width() > max_width)
-            {
-                text.pop_back();
-                label.change_text(text + "..");
-            }
-        }
+        constexpr int16_t PAD = 6;
+        constexpr int16_t CELL_INSET = 3;
+        // Narrowest wrap width; Text layout cannot wrap below one glyph.
+        constexpr int16_t MIN_TEXT_WIDTH = 40;
 
         Point<int16_t> scale_map_point(Point<int16_t> point, float scale)
         {
             return {static_cast<int16_t>(point.x() * scale), static_cast<int16_t>(point.y() * scale)};
+        }
+
+        Rectangle<int16_t> make_rect(int l, int r, int t, int b)
+        {
+            if (r <= l || b <= t) return {};
+            return {static_cast<int16_t>(l), static_cast<int16_t>(r), static_cast<int16_t>(t), static_cast<int16_t>(b)};
+        }
+
+        Rectangle<int16_t> inset(const Rectangle<int16_t>& rect, int amount)
+        {
+            return make_rect(rect.l() + amount, rect.r() - amount, rect.t() + amount, rect.b() - amount);
+        }
+
+        // Draw texture scaled into bounds.
+        void draw_in(const Texture& texture, const Rectangle<int16_t>& bounds)
+        {
+            if (bounds.empty()) return;
+            texture.draw(DrawArgument(bounds.getlt() + texture.get_origin(),
+                bounds.getrb() - bounds.getlt()).with_clip(bounds));
+        }
+
+        int16_t centered(int start, int extent, int size)
+        {
+            return static_cast<int16_t>(start + (extent - size) / 2);
         }
     }
 
@@ -59,125 +74,129 @@ namespace jrc
           mapid(-1),
           has_map(false),
           scale(1),
-          region_text(Text::A12B, Text::LEFT, Text::WHITE),
-          town_text(Text::A12B, Text::LEFT, Text::WHITE),
-          stats(stats)
+          stats(stats),
+          title(Text::A12B, Text::LEFT, Text::WHITE),
+          collapsed_title(Text::A12B, Text::LEFT, Text::WHITE),
+          glyph_collapse(Text::A13B, Text::LEFT, Text::WHITE, "-"),
+          glyph_expand(Text::A13B, Text::LEFT, Text::WHITE, "+"),
+          glyph_close(Text::A13B, Text::LEFT, Text::WHITE, "x")
     {
-        if (position.y() < ScrollingNotice::HEIGHT)
-        {
-            position.set_y(ScrollingNotice::HEIGHT);
-        }
+        // Map entry constructs this inside packet handling, where an asset read must not suspend
+        // (WASM Asyncify). Artwork and the map load in the first update(); until then hold the layout rect.
+        update_hud_layout();
+    }
 
+    void UIMiniMap::load_assets()
+    {
+        assets_loaded = true;
         nl::node ui_window = nl::nx::ui["UIWindow2.img"];
-
         minimap_node = ui_window["MiniMap"];
         map_helper_node = nl::nx::map["MapHelper.img"];
-
         marker_node = Setting<MiniMapDefaultHelpers>::get().load() && ui_window["MiniMapSimpleMode"] ?
             ui_window["MiniMapSimpleMode"]["DefaultHelper"] :
             map_helper_node["minimap"];
-
-        collapsed_title = {Text::A11B, Text::LEFT, Text::WHITE};
-        collapsed_background = minimap_node["MaxMap"]["c"];
         world_button_art = minimap_node["BtMap"]["normal"]["0"];
-
         player_marker = Animation(marker_node["user"]);
-        map_draw_origin_x = 0;
-        map_draw_origin_y = 0;
-        center_offset = {};
+    }
 
-        // Map entry constructs this inside packet handling, where an asset read must not suspend
-        // (WASM Asyncify). The canvas loads in the first update(); until then hold the layout rect.
-        update_hud_layout();
-        dimension = area.getrb() - area.getlt();
+    UIMiniMap::Parts UIMiniMap::parts(const Rectangle<int16_t>& panel) const
+    {
+        Parts result;
+        if (panel.empty()) return result;
+        const int target = Constants::ui_pixels(44);
+        const int header = std::min<int>(panel.height(), std::max<int>(Constants::ui_pixels(28), 22));
+        const int cell = std::min(target, panel.width() / 4);
+        result.toggle = make_rect(panel.r() - cell, panel.r(), panel.t(), panel.t() + header);
+        const bool has_world = panel.width() >= 3 * target;
+        if (has_world) result.world = make_rect(panel.r() - 2 * cell, panel.r() - cell, panel.t(), panel.t() + header);
+        const int controls = has_world ? 2 * cell : cell;
+        result.name = make_rect(panel.l() + PAD, panel.r() - controls - PAD, panel.t(), panel.t() + header);
+        result.canvas_box = make_rect(panel.l() + PAD, panel.r() - PAD, panel.t() + header + PAD / 2, panel.b() - PAD);
+        return result;
+    }
+
+    Rectangle<int16_t> UIMiniMap::open_panel() const
+    {
+        return collapsed ? popover : area;
+    }
+
+    Rectangle<int16_t> UIMiniMap::canvas(const Rectangle<int16_t>& panel) const
+    {
+        const auto box = parts(panel).canvas_box;
+        if (box.empty() || map_sprite.width() <= 0 || map_sprite.height() <= 0) return {};
+        const auto size = scale_map_point(map_sprite.get_dimensions(), map_sprite_scale);
+        if (size.x() <= 0 || size.y() <= 0) return {};
+        const Point<int16_t> origin(centered(box.l(), box.width(), size.x()), centered(box.t(), box.height(), size.y()));
+        return {origin, origin + size};
     }
 
     void UIMiniMap::draw(float alpha) const
     {
-        if (collapsed)
-        {
-            draw_collapsed(alpha);
-            return;
-        }
-
-        for (const Sprite& sprite : max_sprites)
-        {
-            sprite.draw(position, alpha);
-        }
-
-        region_text.draw(position + Point<int16_t>(48, 28));
-        town_text.draw(position + Point<int16_t>(48, 14));
-
-        if (has_map)
-        {
-            draw_map_markers(position + Point<int16_t>(map_draw_origin_x, map_draw_origin_y + MAX_ADJ),
-                map_sprite_scale, alpha);
-        }
-
-        UIElement::draw(alpha);
-    }
-
-    Rectangle<int16_t> UIMiniMap::world_button() const
-    {
-        const int16_t target = Constants::ui_pixels(44);
-        if (popover.width() < target || popover.height() < target) return {};
-        const int16_t width = std::min<int16_t>(popover.width(), Constants::ui_pixels(68));
-        return {static_cast<int16_t>(popover.r() - width), popover.r(), popover.t(),
-            static_cast<int16_t>(popover.t() + target)};
-    }
-
-    void UIMiniMap::draw_collapsed(float alpha) const
-    {
-        const auto draw_in = [](const Texture& texture, const Rectangle<int16_t>& bounds) {
-            if (bounds.empty()) return;
-            texture.draw(DrawArgument(bounds.getlt() + texture.get_origin(),
-                bounds.getrb() - bounds.getlt()).with_clip(bounds));
-        };
         if (area.empty()) return;
-        draw_in(collapsed_background, area);
-        ColorBox(area.width(), area.height(), Geometry::BLACK, 0.65f).draw(area.getlt());
-        collapsed_title.draw_clipped({static_cast<int16_t>(area.l() + 6),
-            static_cast<int16_t>(area.get_vertical().center() - collapsed_title.height() / 2)},
-            {area.t(), area.b()});
-        const auto world = world_button();
-        if (!expanded || world.empty()) return;
-        draw_in(collapsed_background, popover);
-        ColorBox(popover.width(), popover.height(), Geometry::BLACK, 0.65f).draw(popover.getlt());
-        const auto icon_top = Point<int16_t>(world.get_horizontal().center() - world_button_art.width() / 2,
-            world.get_vertical().center() - world_button_art.height() / 2);
-        world_button_art.draw(DrawArgument(icon_top + world_button_art.get_origin()).with_clip(world));
-        if (!has_map)
+        if (!collapsed)
         {
-            if (popover.height() > world.height())
-                missing_map.draw_clipped({static_cast<int16_t>(popover.l() + 6), world.b()}, {world.b(), popover.b()});
+            draw_panel_contents(area, glyph_collapse, alpha);
             return;
         }
+        draw_launcher();
+        if (expanded && !popover.empty()) draw_panel_contents(popover, glyph_close, alpha);
+    }
 
-        const int canvas_width = popover.width() - 12;
-        const int canvas_height = popover.b() - world.b() - 8;
-        if (canvas_width <= 0 || canvas_height <= 0 || map_sprite.width() <= 0 || map_sprite.height() <= 0) return;
-        const float ratio = std::min({1.0f, static_cast<float>(canvas_width) / map_sprite.width(),
-            static_cast<float>(canvas_height) / map_sprite.height()});
-        const auto size = scale_map_point(map_sprite.get_dimensions(), ratio);
-        const Point<int16_t> origin(popover.get_horizontal().center() - size.x() / 2,
-            world.b() + (canvas_height - size.y()) / 2);
-        const Rectangle<int16_t> canvas(origin, origin + size);
-        draw_in(map_sprite, canvas);
-        draw_map_markers(origin, ratio, alpha, canvas);
+    void UIMiniMap::draw_launcher() const
+    {
+        UIStyle::draw_panel(area, UIStyle::PANEL_RADIUS, UIStyle::PANEL, UIStyle::PANEL_BORDER);
+        collapsed_title.draw({static_cast<int16_t>(area.l() + PAD),
+            centered(area.t(), area.height(), collapsed_title.height())});
+        glyph_expand.draw({static_cast<int16_t>(area.r() - PAD - glyph_expand.width()),
+            centered(area.t(), area.height(), glyph_expand.height())});
+    }
+
+    void UIMiniMap::draw_panel_contents(const Rectangle<int16_t>& panel, const Text& toggle_glyph, float alpha) const
+    {
+        UIStyle::draw_panel(panel, UIStyle::PANEL_RADIUS, UIStyle::PANEL, UIStyle::PANEL_BORDER);
+        const auto part = parts(panel);
+        title.draw({part.name.l(), centered(part.toggle.t(), part.toggle.height(), title.height())});
+
+        const auto button = [](const Rectangle<int16_t>& cell) {
+            const auto face = inset(cell, CELL_INSET);
+            UIStyle::draw_panel(face, UIStyle::CELL_RADIUS, UIStyle::CELL, UIStyle::ACCENT);
+            return face;
+        };
+        const auto toggle = button(part.toggle);
+        toggle_glyph.draw({static_cast<int16_t>(toggle.get_horizontal().center() - toggle_glyph.width() / 2),
+            centered(toggle.t(), toggle.height(), toggle_glyph.height())});
+        if (!part.world.empty())
+        {
+            const auto world = button(part.world);
+            const Point<int16_t> icon(world.get_horizontal().center() - world_button_art.width() / 2,
+                world.get_vertical().center() - world_button_art.height() / 2);
+            world_button_art.draw(DrawArgument(icon + world_button_art.get_origin()).with_clip(world));
+        }
+
+        if (part.canvas_box.empty()) return;
+        UIStyle::draw_panel(part.canvas_box, UIStyle::CELL_RADIUS, UIStyle::CELL, Color());
+        const auto map = canvas(panel);
+        if (map.empty())
+        {
+            if (!has_map) missing_map.draw({static_cast<int16_t>(part.canvas_box.l() + PAD),
+                static_cast<int16_t>(part.canvas_box.t() + PAD)});
+            return;
+        }
+        draw_in(map_sprite, map);
+        if (has_map) draw_map_markers(map.getlt(), map_sprite_scale, alpha, map);
     }
 
     Rectangle<int16_t> UIMiniMap::get_bounds() const
     {
-        if (!collapsed) return UIWindow::get_bounds();
-        if (!expanded || world_button().empty()) return area;
+        if (!collapsed || !expanded || popover.empty()) return area;
         return {std::min(area.l(), popover.l()), std::max(area.r(), popover.r()),
-            area.t(), std::max(area.b(), popover.b())};
+            std::min(area.t(), popover.t()), std::max(area.b(), popover.b())};
     }
 
     bool UIMiniMap::is_in_range(Point<int16_t> cursorpos) const
     {
-        if (!collapsed) return UIWindow::is_in_range(cursorpos);
-        return area.contains(cursorpos) || (expanded && !world_button().empty() && popover.contains(cursorpos));
+        if (area.contains(cursorpos)) return true;
+        return collapsed && expanded && popover.contains(cursorpos);
     }
 
     void UIMiniMap::update_screen(int16_t, int16_t)
@@ -187,12 +206,8 @@ namespace jrc
 
     void UIMiniMap::update()
     {
+        if (!assets_loaded) load_assets();
         if (Stage::get().get_mapid() != mapid) load_map();
-
-        for (Sprite& sprite : max_sprites)
-        {
-            sprite.update();
-        }
 
         player_marker.update();
         update_hud_layout();
@@ -219,202 +234,166 @@ namespace jrc
     void UIMiniMap::update_hud_layout()
     {
         const auto layout = UnifiedHudLayout::current();
-        const bool resized = area.width() != layout.minimap.width() || area.height() != layout.minimap.height();
-        const bool changed = area != layout.minimap || popover != layout.minimap_panel ||
-            collapsed != layout.minimap_collapsed;
+        const auto previous_area = area;
+        const auto previous_popover = popover;
+        const bool was_collapsed = collapsed;
+
+        forced = layout.minimap_collapsed;
+        collapsed = forced || user_collapsed;
         area = layout.minimap;
-        popover = layout.minimap_panel;
-        collapsed = layout.minimap_collapsed;
+        popover = forced ? layout.minimap_panel : Rectangle<int16_t>();
+        if (collapsed && !forced && !area.empty())
+            area = make_rect(area.l(), area.r(), area.t(), area.t() + std::min<int>(area.height(), Constants::ui_pixels(44)));
+        if (!forced) expanded = false;
         dragarea = {};
         position = area.getlt();
-        if (collapsed && changed) update_collapsed_title();
-        else if (!collapsed && resized && mapid >= 0)
+        dimension = area.getrb() - area.getlt();
+
+        if (area != previous_area || popover != previous_popover || collapsed != was_collapsed)
         {
-            update_text();
-            update_canvas();
+            fit_labels();
+            update_scale();
         }
     }
 
-    bool UIMiniMap::remove_window_cursor(bool clicked, Point<int16_t> cursorpos)
+    bool UIMiniMap::remove_window_cursor(bool, Point<int16_t> cursorpos)
     {
-        if (collapsed) return false;
-        bool removed = UIWindow::remove_window_cursor(clicked, cursorpos);
+        if (!is_in_range(cursorpos)) UI::get().clear_tooltip(Tooltip::MINIMAP);
+        return false;
+    }
 
-        if (!is_in_range(cursorpos))
+    void UIMiniMap::press_launcher()
+    {
+        if (forced)
+        {
+            expanded = !expanded;
+            return;
+        }
+        user_collapsed = false;
+        update_hud_layout();
+    }
+
+    void UIMiniMap::press_toggle()
+    {
+        if (collapsed)
+        {
+            expanded = false;
+            return;
+        }
+        user_collapsed = true;
+        update_hud_layout();
+    }
+
+    void UIMiniMap::show_marker_tooltip(Point<int16_t> cursorpos) const
+    {
+        const auto map = canvas(open_panel());
+        if (!has_map || map.empty() || !map.contains(cursorpos))
         {
             UI::get().clear_tooltip(Tooltip::MINIMAP);
+            return;
         }
 
-        return removed;
+        MapObjects* npcs = Stage::get().get_npcs().get_npcs();
+        for (auto npc = npcs->begin(); npc != npcs->end(); ++npc)
+        {
+            Point<int16_t> npc_pos = scale_map_point(
+                (npc->second->get_position() + center_offset) / scale, map_sprite_scale) + map.getlt();
+            Rectangle<int16_t> marker_spot(npc_pos - Point<int16_t>(4, 8), npc_pos + Point<int16_t>(4, 8));
+
+            if (marker_spot.contains(cursorpos))
+            {
+                Npc* map_npc = static_cast<Npc*>(npc->second.get());
+                UI::get().show_map(Tooltip::MINIMAP, map_npc->get_name(), map_npc->get_func(), 0, false, false);
+                return;
+            }
+        }
+
+        const Animation portal_marker(marker_node["portal"]);
+        const auto marker_offset = portal_marker.get_dimensions() / Point<int16_t>(2, 1);
+        for (const auto& portal : static_marker_info)
+        {
+            const auto point = scale_map_point(portal.second, map_sprite_scale) - marker_offset + map.getlt();
+            Rectangle<int16_t> marker_spot(point, point + Point<int16_t>(8, 8));
+            if (!marker_spot.contains(cursorpos)) continue;
+
+            int32_t target_mapid = map_node["portal"][portal.first]["tm"];
+            std::string portal_category = NxHelper::Map::get_map_category(target_mapid);
+            std::string target_map_str = std::to_string(target_mapid);
+            std::string target_name = nl::nx::string["Map.img"][portal_category][target_map_str]["mapName"];
+            if (!target_name.empty())
+            {
+                UI::get().show_map(Tooltip::MINIMAP, target_name, "", target_mapid, false, true);
+                return;
+            }
+        }
+        UI::get().clear_tooltip(Tooltip::MINIMAP);
     }
 
     UIElement::CursorResult UIMiniMap::send_window_cursor(bool clicked, Point<int16_t> cursorpos)
     {
-        if (collapsed)
+        const bool launcher = collapsed && area.contains(cursorpos);
+        const auto open = collapsed ? (expanded ? popover : Rectangle<int16_t>()) : area;
+        const auto part = parts(open);
+        const bool on_world = part.world.contains(cursorpos);
+        const bool on_toggle = part.toggle.contains(cursorpos);
+        const bool control = launcher || on_world || on_toggle;
+        const bool claimed = is_in_range(cursorpos);
+
+        const auto press = UI::get().get_cursor_press_id();
+        if (clicked && control && press != last_press)
         {
-            const auto world = world_button();
-            const bool launcher = area.contains(cursorpos);
-            const bool open_world = expanded && world.contains(cursorpos);
-            const auto press = UI::get().get_cursor_press_id();
-            if (clicked && (launcher || open_world) && press != last_press)
+            last_press = press;
+            if (launcher) press_launcher();
+            else if (on_world)
             {
-                last_press = press;
-                if (open_world || world.empty()) UI::get().emplace<UIWorldMap>();
-                else expanded = !expanded;
+                expanded = false;
+                UI::get().emplace<UIWorldMap>();
             }
-            return {launcher || open_world ? Cursor::CANCLICK : Cursor::IDLE, is_in_range(cursorpos)};
+            else press_toggle();
         }
-
-        Point<int16_t> relative = cursorpos - position;
-        bool found = false;
-        MapObjects* npcs = Stage::get().get_npcs().get_npcs();
-
-        for (auto npc = npcs->begin(); npc != npcs->end(); ++npc)
-        {
-            Point<int16_t> npc_pos = scale_map_point(
-                (npc->second->get_position() + center_offset) / scale, map_sprite_scale) +
-                Point<int16_t>(map_draw_origin_x, map_draw_origin_y + MAX_ADJ);
-            Rectangle<int16_t> marker_spot(npc_pos - Point<int16_t>(4, 8), npc_pos + Point<int16_t>(4, 8));
-
-            if (marker_spot.contains(relative))
-            {
-                found = true;
-
-                Npc* map_npc = static_cast<Npc*>(npc->second.get());
-                UI::get().show_map(
-                    Tooltip::MINIMAP,
-                    map_npc->get_name(),
-                    map_npc->get_func(),
-                    0,
-                    false,
-                    false
-                );
-                break;
-            }
-        }
-
-        if (!found)
-        {
-            const Animation portal_marker(marker_node["portal"]);
-            const auto marker_offset = portal_marker.get_dimensions() / Point<int16_t>(2, 1);
-            for (const auto& portal : static_marker_info)
-            {
-                const auto point = scale_map_point(portal.second, map_sprite_scale) - marker_offset +
-                    Point<int16_t>(map_draw_origin_x, map_draw_origin_y + MAX_ADJ);
-                Rectangle<int16_t> marker_spot(point, point + Point<int16_t>(8, 8));
-
-                if (marker_spot.contains(relative))
-                {
-                    int32_t target_mapid = map_node["portal"][portal.first]["tm"];
-                    std::string portal_category = NxHelper::Map::get_map_category(target_mapid);
-                    std::string target_map_str = std::to_string(target_mapid);
-                    std::string target_name = nl::nx::string["Map.img"][portal_category][target_map_str]["mapName"];
-
-                    if (!target_name.empty())
-                    {
-                        UI::get().show_map(Tooltip::MINIMAP, target_name, "", target_mapid, false, true);
-                        found = true;
-                        break;
-                    }
-                }
-            }
-        }
-
-        if (!found)
-        {
-            UI::get().clear_tooltip(Tooltip::MINIMAP);
-        }
-
-        return UIWindow::send_window_cursor(clicked, cursorpos);
+        else if (!control && open.contains(cursorpos))
+            show_marker_tooltip(cursorpos);
+        return {control ? Cursor::CANCLICK : Cursor::IDLE, claimed};
     }
 
     void UIMiniMap::send_key(int32_t, bool pressed, bool)
     {
-        if (!pressed || !collapsed) return;
-        if (world_button().empty()) UI::get().emplace<UIWorldMap>();
-        else expanded = !expanded;
+        if (pressed && collapsed) press_launcher();
     }
 
     void UIMiniMap::update_text()
     {
         NxHelper::Map::MapInfo map_info = NxHelper::Map::get_map_info_by_id(mapid);
-        region_text.change_text(map_info.name);
-        town_text.change_text(map_info.street_name);
         area_name = map_info.name.empty() ? map_info.street_name : map_info.name;
-        const int16_t header_width = area.width() - 48 - 10;
-        truncate_text(region_text, header_width);
-        truncate_text(town_text, header_width);
-        if (collapsed) update_collapsed_title();
+        fit_labels();
     }
 
-    void UIMiniMap::update_collapsed_title()
+    void UIMiniMap::fit_labels()
     {
-        collapsed_title.change_text(area_name.empty() ? "Map" : area_name);
-        truncate_text(collapsed_title, area.width() - 12);
-        // Text layout never finishes wrapping to a width narrower than a glyph; skip unusable popovers.
-        if (!world_button().empty())
-            missing_map = {Text::A11M, Text::LEFT, Text::WHITE, "No local map available.",
-                static_cast<uint16_t>(popover.width() - 12), false};
+        const std::string text = area_name.empty() ? "Map" : area_name;
+        title.change_text(text);
+        fit_text(title, parts(open_panel()).name.width());
+        collapsed_title.change_text(text);
+        fit_text(collapsed_title, area.width() - 3 * PAD - glyph_expand.width());
+
+        const auto box = parts(open_panel()).canvas_box;
+        missing_map = box.width() - 2 * PAD >= MIN_TEXT_WIDTH ?
+            Text(Text::A11M, Text::LEFT, Text::WHITE, "No local map available.",
+                static_cast<uint16_t>(box.width() - 2 * PAD), false) : Text();
     }
 
     void UIMiniMap::update_canvas()
     {
-        max_sprites.clear();
-
-        nl::node max_src = minimap_node["MaxMap"];
-        nl::node middle_center = minimap_node["MaxMap"]["c"];
-
         map_sprite = Texture(map_node["miniMap"]["canvas"]);
-        Point<int16_t> map_dimensions = map_sprite.get_dimensions();
+        update_scale();
+    }
 
-        const int16_t window_width = std::max<int16_t>(128, area.width());
-        const int16_t canvas_width = static_cast<int16_t>(window_width - 20);
-        const int16_t canvas_height = static_cast<int16_t>(std::max(20, area.height() - FRAME_HEIGHT));
-        map_sprite_scale = std::min({1.0f,
-            map_dimensions.x() > 0 ? static_cast<float>(canvas_width) / map_dimensions.x() : 1.0f,
-            map_dimensions.y() > 0 ? static_cast<float>(canvas_height) / map_dimensions.y() : 1.0f});
-        const int16_t scaled_map_width = static_cast<int16_t>(map_dimensions.x() * map_sprite_scale);
-        const int16_t scaled_map_height = static_cast<int16_t>(map_dimensions.y() * map_sprite_scale);
-        int16_t c_stretch = std::max<int16_t>(0, window_width - 128);
-        int16_t ur_x_offset = CENTER_START_X + c_stretch;
-
-        map_draw_origin_x = std::max<int16_t>(10, window_width / 2 - scaled_map_width / 2);
-
-        int16_t m_stretch = 5;
-        int16_t down_y_offset = 22;
-        if (scaled_map_height > 20)
-        {
-            m_stretch = scaled_map_height - 17;
-            down_y_offset = 17 + m_stretch;
-            map_draw_origin_y = 20;
-        }
-        else
-        {
-            m_stretch = 5;
-            down_y_offset = 17 + m_stretch;
-            map_draw_origin_y = 10 + m_stretch - scaled_map_height;
-        }
-
-        const int16_t middle_right_x = ur_x_offset + 55;
-
-        max_sprites.emplace_back(middle_center, DrawArgument(Point<int16_t>(7, 50), Point<int16_t>(c_stretch + 114, m_stretch + 27)));
-        if (has_map)
-        {
-            max_sprites.emplace_back(map_node["miniMap"]["canvas"],
-                DrawArgument(Point<int16_t>(map_draw_origin_x, map_draw_origin_y + MAX_ADJ), map_sprite_scale, map_sprite_scale));
-        }
-
-        max_sprites.emplace_back(max_src["w"], DrawArgument(Point<int16_t>(0, ML_MR_Y + MAX_ADJ), Point<int16_t>(0, m_stretch)));
-        max_sprites.emplace_back(max_src["e"], DrawArgument(Point<int16_t>(middle_right_x, ML_MR_Y + MAX_ADJ), Point<int16_t>(0, m_stretch)));
-        max_sprites.emplace_back(max_src["n"], DrawArgument(Point<int16_t>(CENTER_START_X, 0), Point<int16_t>(c_stretch, 0)));
-        max_sprites.emplace_back(max_src["nw"], DrawArgument(Point<int16_t>(0, 0)));
-        max_sprites.emplace_back(max_src["ne"], DrawArgument(Point<int16_t>(ur_x_offset, 0)));
-        max_sprites.emplace_back(max_src["s"], DrawArgument(Point<int16_t>(CENTER_START_X, down_y_offset + MAX_ADJ + 18), Point<int16_t>(c_stretch, 0)));
-        max_sprites.emplace_back(max_src["sw"], DrawArgument(Point<int16_t>(0, down_y_offset + MAX_ADJ)));
-        max_sprites.emplace_back(max_src["se"], DrawArgument(Point<int16_t>(ur_x_offset, down_y_offset + MAX_ADJ)));
-        max_sprites.emplace_back(map_helper_node["mark"][map_node["info"]["mapMark"]], DrawArgument(Point<int16_t>(7, 17)));
-
-        dimension = Point<int16_t>(ur_x_offset + 64, down_y_offset + 27 + MAX_ADJ);
+    void UIMiniMap::update_scale()
+    {
+        const auto box = parts(open_panel()).canvas_box;
+        const auto size = map_sprite.get_dimensions();
+        map_sprite_scale = box.empty() || size.x() <= 0 || size.y() <= 0 ? 1.0f :
+            std::min({1.0f, static_cast<float>(box.width()) / size.x(), static_cast<float>(box.height()) / size.y()});
     }
 
     void UIMiniMap::draw_map_markers(Point<int16_t> origin, float ratio, float alpha,

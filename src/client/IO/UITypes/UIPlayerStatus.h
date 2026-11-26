@@ -14,17 +14,12 @@
 //                                                                          //
 // You should have received a copy of the GNU Affero General Public License //
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
-//////////////////////////////////////////////////////////////////////////////
 #pragma once
 #include "../UIElement.h"
-
-#include "../Components/Gauge.h"
-#include "../Components/MapleFrame.h"
 
 #include "../../Character/CharStats.h"
 #include "../../Character/Look/CharLook.h"
 #include "../../Graphics/Text.h"
-#include "../../Graphics/Texture.h"
 
 namespace jrc
 {
@@ -50,6 +45,7 @@ namespace jrc
     private:
         void update_layout();
         void update_labels();
+        void draw_gauge(const Rectangle<int16_t>& bar, float fraction, const Color& fill, const Text& label) const;
         float exp_percent() const;
         float hp_percent() const;
         float mp_percent() const;
@@ -57,15 +53,12 @@ namespace jrc
         const CharStats& stats;
         const CharLook* look;
         Rectangle<int16_t> panel;
+        Rectangle<int16_t> portrait;
+        Rectangle<int16_t> badge;
+        Rectangle<int16_t> hp_area;
+        Rectangle<int16_t> mp_area;
         Rectangle<int16_t> exp_area;
-        MapleFrame frame;
-        Point<int16_t> frame_size;
-        Point<int16_t> frame_anchor;
-        Texture background;
-        Texture gauge_background;
-        Gauge expbar;
-        Gauge hpbar;
-        Gauge mpbar;
+        Point<int16_t> name_pos;
         Text exptext;
         Text hptext;
         Text mptext;
