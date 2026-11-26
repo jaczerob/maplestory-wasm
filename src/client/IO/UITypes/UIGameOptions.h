@@ -4,10 +4,16 @@
 #include "../../Configuration.h"
 
 #include <array>
+#include <string>
+#include <vector>
 
 namespace jrc
 {
-    // Audio and auto-potion options; edits apply immediately and roll back unless confirmed.
+    // Options sections in navigation order; Keys is the key config panel, which shows the same navigation.
+    enum class OptionsSection : size_t { GAME, KEYS, SOUND };
+    const std::vector<std::string>& options_sections();
+
+    // Options: auto-potion (Game) and audio (Sound) sections; edits apply immediately and roll back unless confirmed.
     class UIGameOptions : public UIPanel
     {
     public:
@@ -15,7 +21,7 @@ namespace jrc
         static constexpr bool FOCUSED = true;
         static constexpr bool TOGGLED = false;
 
-        UIGameOptions();
+        explicit UIGameOptions(OptionsSection section = OptionsSection::GAME);
         ~UIGameOptions() override;
         void send_key(int32_t key, bool pressed, bool escape) override;
         void received();
@@ -27,26 +33,38 @@ namespace jrc
         void close() override;
         void layout_content() override;
         void draw_content(float alpha) const override;
+        void tab_changed(size_t tab) override;
         Button::State button_pressed(uint16_t id) override;
         CursorResult send_window_cursor(bool down, Point<int16_t> cursor) override;
         bool remove_window_cursor(bool down, Point<int16_t> cursor) override;
-        // Screen rectangle of a slider track.
+        // Screen rectangle of a slider track (GameSettings::Percent order); empty outside its section.
         Rectangle<int16_t> track(int row) const;
+        // Section bands of the current section.
+        const std::vector<Rectangle<int16_t>>& bands() const { return band_rects; }
+        // Screen rectangle of a mute toggle's label; empty outside its section.
+        Rectangle<int16_t> mute_label_rect(int box) const { return mute_labels[box]; }
 
     private:
+        // Sliders and toggles of the current section, in Tab order.
+        std::vector<int> controls() const;
         void change_percent(int row, int value);
         void drag_to(int row, int16_t x);
         void toggle_mute(int box);
         void apply_draft();
         void sync_toggles();
         void cancel();
+        void commit();
 
         GameSettings draft;
         GameSettings baseline;
         std::array<Text, SLIDERS> labels;
+        Text mute_label;
+        std::vector<Text> band_labels;
+        std::vector<Rectangle<int16_t>> band_rects;
         std::array<Rectangle<int16_t>, SLIDERS> rows;
         std::array<Rectangle<int16_t>, SLIDERS> tracks;
-        int16_t value_right = 0;
+        std::array<Rectangle<int16_t>, SLIDERS> values;
+        std::array<Rectangle<int16_t>, 2> mute_labels;
         int selected = 0;
         int dragging_slider = -1;
         bool loaded = false;

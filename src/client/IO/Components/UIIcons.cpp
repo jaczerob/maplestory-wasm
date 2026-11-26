@@ -190,6 +190,10 @@ namespace jrc
                 return inside(Glyph::CHEVRON_LEFT, {p.y, p.x});
             case Glyph::CHEVRON_DOWN:
                 return inside(Glyph::CHEVRON_UP, {p.x, 1 - p.y});
+            case Glyph::CROWN:
+                return polygon(p, {{0.14, 0.74}, {0.14, 0.34}, {0.33, 0.52}, {0.5, 0.24}, {0.67, 0.52}, {0.86, 0.34},
+                    {0.86, 0.74}}) || box(p, 0.14, 0.78, 0.86, 0.86, 0.02) || disc(p, {0.14, 0.30}, 0.06) ||
+                    disc(p, {0.5, 0.19}, 0.06) || disc(p, {0.86, 0.30}, 0.06);
             case Glyph::COUNT:
                 break;
             }

@@ -137,9 +137,9 @@ TEST_CASE("NPC rich text preserves content and dialog navigation")
     REQUIRE_MESSAGE((drawn_text() == "Caf?"), "Unsupported UTF-8 must not index outside the ASCII font atlas");
 
     const jrc::Rectangle<int16_t> area(8, 1272, 8, 712);
-    const auto short_page = Layout::compute(area, 1.0, true, roger.height());
+    const auto short_page = Layout::compute(area, 1.0, true, roger.height(), false);
     REQUIRE_MESSAGE((short_page.text.t() > short_page.dialog.t()), "First line must start below the dialog edge");
-    const auto long_page = Layout::compute(area, 1.0, true, long_word.height());
+    const auto long_page = Layout::compute(area, 1.0, true, long_word.height(), false);
     REQUIRE_MESSAGE((long_page.text.t() - long_page.dialog.t() == short_page.text.t() - short_page.dialog.t()),
         "Long pages must keep their first line reachable at scroll zero");
     REQUIRE_MESSAGE((long_page.dialog.height() <= area.height() * 6 / 10), "Dialog growth must leave the playfield visible");
@@ -164,12 +164,13 @@ TEST_CASE("NPC rich text preserves content and dialog navigation")
     REQUIRE_MESSAGE((legacy.ok && !legacy.prev && !legacy.next), "Absent navigation flags must not expose stale buttons");
 }
 
-TEST_CASE("Bottom NPC dialog layout fits 568x320 and 1280x720 and drops the portrait when short")
+TEST_CASE("NPC dialogue band fits 568x320, 1280x720, and 1920x1080 with its parts inside")
 {
     using Layout = jrc::NpcDialogLayout;
     using Rect = jrc::Rectangle<int16_t>;
-    // UI-pixel panel areas and scales for a 568x320 phone (0.8 UI scale) and a 1280x720 desktop (1.2).
-    const struct { Rect area; double scale; } sizes[] = {{{8, 702, 8, 392}, 1.25}, {{8, 1059, 8, 592}, 1.0 / 1.2}};
+    // UI-pixel usable areas and scales for a 568x320 phone (0.8 UI scale), a 1280x720 desktop (1.2), and 1920x1080.
+    const struct { Rect area; double scale; bool touch; } sizes[] = {{{0, 710, 0, 400}, 1.25, true},
+        {{0, 1067, 0, 600}, 1.0 / 1.2, false}, {{0, 1920, 0, 1080}, 1.0, false}};
     for (const auto& size : sizes)
     {
         CAPTURE(size.scale);
@@ -177,21 +178,25 @@ TEST_CASE("Bottom NPC dialog layout fits 568x320 and 1280x720 and drops the port
         for (const int32_t content : {0, 40, 5000})
         {
             CAPTURE(content);
-            const auto layout = Layout::compute(size.area, size.scale, true, content);
+            const auto layout = Layout::compute(size.area, size.scale, true, content, size.touch);
             CHECK(layout.dialog.b() == size.area.b());
-            CHECK(layout.dialog.t() > size.area.t());
-            CHECK(layout.dialog.height() <= size.area.height() * 6 / 10);
-            CHECK(layout.dialog.width() <= px(760));
-            CHECK(layout.footer.height() >= px(44));
+            CHECK(layout.dialog.l() == size.area.l());
+            CHECK(layout.dialog.r() == size.area.r());
+            CHECK(layout.dialog.height() == std::max(size.area.height() * 34 / 100, px(120)));
+            CHECK(layout.footer.height() >= px(size.touch ? 44 : 36));
+            CHECK(layout.end.height() >= px(size.touch ? 44 : 28));
             CHECK(layout.text.width() >= px(40));
-            CHECK(layout.portrait.width() >= px(40));
-            CHECK(layout.portrait.width() == layout.portrait.height());
-            CHECK(layout.name.t() > layout.portrait.b());
+            CHECK(layout.text.width() <= size.area.width() * 70 / 100);
+            CHECK(layout.portrait.width() == std::min(size.area.width() / 4, px(220)));
+            CHECK(layout.name.width() <= px(160));
+            CHECK(layout.name.height() == px(32));
+            CHECK(layout.name.t() >= layout.portrait.b());
             CHECK(layout.text.l() > layout.portrait.r());
             CHECK(layout.bar.l() > layout.text.r());
+            CHECK(layout.end.l() > layout.bar.r());
             CHECK(layout.footer.t() > layout.text.b());
-            CHECK(layout.footer.t() > layout.name.b());
-            for (const auto& part : {layout.portrait, layout.name, layout.text, layout.bar, layout.footer})
+            CHECK(layout.end.b() < layout.footer.t());
+            for (const auto& part : {layout.name, layout.text, layout.bar, layout.footer, layout.end})
             {
                 CHECK(layout.dialog.contains(part.getlt()));
                 CHECK(layout.dialog.contains(part.getrb()));
@@ -200,14 +205,16 @@ TEST_CASE("Bottom NPC dialog layout fits 568x320 and 1280x720 and drops the port
         }
     }
 
-    // Short or narrow areas keep the footer and text but hide the portrait.
-    const auto short_area = Layout::compute({8, 702, 8, 100}, 1.25, true, 200);
-    CHECK(short_area.portrait.width() == 0);
-    CHECK(short_area.footer.height() >= 55);
-    CHECK(short_area.text.l() == short_area.dialog.l() + 15);
-    const auto narrow = Layout::compute({8, 400, 8, 392}, 1.25, true, 20);
-    CHECK(narrow.portrait.width() == 0);
-    const auto no_speaker = Layout::compute({8, 702, 8, 392}, 1.25, false, 20);
+    // Without buttons the text takes the footer's place; without a speaking NPC the column goes.
+    const auto menu = Layout::compute({0, 710, 0, 400}, 1.25, true, 20, true, false);
+    CHECK(menu.footer.empty());
+    CHECK(menu.text.b() > Layout::compute({0, 710, 0, 400}, 1.25, true, 20, true).text.b());
+    const auto no_speaker = Layout::compute({0, 710, 0, 400}, 1.25, false, 20, true);
     CHECK(no_speaker.portrait.width() == 0);
-    CHECK(no_speaker.text.width() > Layout::compute({8, 702, 8, 392}, 1.25, true, 20).text.width());
+    CHECK(no_speaker.name.width() == 0);
+    CHECK(no_speaker.text.l() == 15);
+    // A narrow area keeps no column it cannot fit a plate into.
+    CHECK(Layout::compute({0, 300, 0, 400}, 1.25, true, 20, true).portrait.width() == 0);
+    // A short area gives the band all of it.
+    CHECK(Layout::compute({0, 710, 0, 100}, 1.25, true, 200, true).dialog.height() == 100);
 }

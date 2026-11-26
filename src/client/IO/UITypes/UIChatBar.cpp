@@ -513,11 +513,6 @@ namespace jrc
         pending_party_invite_id = -1;
         pending_party_inviter.clear();
 
-        if (auto party_window = UI::get().get_element<UIParty>())
-        {
-            party_window->clear_pending_party_invite();
-        }
-
         if (auto messenger = UI::get().get_element<UIStatusMessenger>())
         {
             messenger->clear_party_invite();

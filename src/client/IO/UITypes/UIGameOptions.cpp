@@ -1,9 +1,11 @@
 #include "UIGameOptions.h"
 
 #include "../UI.h"
+#include "../Components/PanelControls.h"
 #include "../Components/TextFit.h"
 #include "../Components/UIIcons.h"
 #include "../Components/UIStyle.h"
+#include "../../Constants.h"
 #include "../../Net/Packets/GameSettingsPackets.h"
 
 #include <algorithm>
@@ -13,21 +15,53 @@ namespace jrc
 {
     namespace
     {
-        // Four sliders, then the BGM and SFX mute toggles.
-        constexpr int CONTROLS = 6;
-        constexpr std::array<const char*, 4> LABELS{"BGM volume", "Effect volume", "Auto HP %", "Auto MP %"};
+        using Rect = Rectangle<int16_t>;
+
+        // Controls are the four sliders (GameSettings::Percent order), then the BGM and SFX mute toggles.
+        constexpr int TOGGLE0 = 4;
+        constexpr std::array<const char*, 4> LABELS{"Volume", "Volume", "Auto HP %", "Auto MP %"};
+        constexpr Color TRACK_OFF{0xA0A4AAFFu};
+
+        // A section band and its slider rows; a row's toggle mutes it (-1 for none).
+        struct Line { int slider; int toggle; };
+        struct Group { const char* title; std::vector<Line> lines; };
+
+        const std::vector<Group>& groups(size_t section)
+        {
+            static const std::vector<Group> game{{"Auto Potion", {{GameSettings::HP, -1}, {GameSettings::MP, -1}}}};
+            static const std::vector<Group> sound{{"Music", {{GameSettings::BGM, 0}}},
+                {"Effects", {{GameSettings::SFX, 1}}}};
+            return section == static_cast<size_t>(OptionsSection::SOUND) ? sound : game;
+        }
+
+        int16_t px(double css) { return Constants::ui_pixels(css); }
+
+        Rect make_rect(int l, int r, int t, int b)
+        {
+            if (r <= l || b <= t) return {};
+            return {static_cast<int16_t>(l), static_cast<int16_t>(r), static_cast<int16_t>(t), static_cast<int16_t>(b)};
+        }
     }
 
-    UIGameOptions::UIGameOptions() : UIPanel("Game Options"), draft(GameSettings::load()), baseline(draft),
-        loaded(GameSettings::ready)
+    const std::vector<std::string>& options_sections()
+    {
+        static const std::vector<std::string> sections{"Game", "Keys", "Sound"};
+        return sections;
+    }
+
+    UIGameOptions::UIGameOptions(OptionsSection section)
+        : UIPanel("Options", options_sections(), NAVIGATION), draft(GameSettings::load()), baseline(draft),
+          mute_label(Text::A12M, Text::LEFT, Text::WHITE, "Mute"), loaded(GameSettings::ready)
     {
         for (int row = 0; row < SLIDERS; ++row)
-            labels[row] = Text(Text::A12M, Text::LEFT, Text::SLATE, LABELS[row]);
+            labels[row] = Text(Text::A12M, Text::LEFT, Text::WHITE, LABELS[row]);
         buttons[OK] = std::make_unique<PanelButton>(PanelButton::BUTTON, "OK");
         buttons[CANCEL] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Cancel", PanelButton::SECONDARY);
-        buttons[MUTE_BGM] = std::make_unique<PanelButton>(PanelButton::TOGGLE, "Mute");
-        buttons[MUTE_SFX] = std::make_unique<PanelButton>(PanelButton::TOGGLE, "Mute");
+        buttons[MUTE_BGM] = std::make_unique<PanelButton>(PanelButton::TOGGLE);
+        buttons[MUTE_SFX] = std::make_unique<PanelButton>(PanelButton::TOGGLE);
         sync_toggles();
+        if (section != OptionsSection::KEYS) select_tab(static_cast<size_t>(section));
+        selected = controls().front();
         update_screen(Constants::viewwidth(), Constants::viewheight());
         if (!loaded && !GameSettings::loading)
         {
@@ -42,38 +76,90 @@ namespace jrc
             cancel();
     }
 
+    std::vector<int> UIGameOptions::controls() const
+    {
+        std::vector<int> result;
+        for (const auto& group : groups(selected_tab()))
+            for (const auto& line : group.lines)
+                result.push_back(line.slider);
+        for (const auto& group : groups(selected_tab()))
+            for (const auto& line : group.lines)
+                if (line.toggle >= 0) result.push_back(TOGGLE0 + line.toggle);
+        return result;
+    }
+
+    void UIGameOptions::tab_changed(size_t tab)
+    {
+        if (tab == static_cast<size_t>(OptionsSection::KEYS))
+        {
+            // Keys is the key config panel; leaving keeps the applied edits.
+            commit();
+            UI::get().send_menu(KeyAction::KEYCONFIG);
+            return;
+        }
+        dragging_slider = -1;
+        selected = controls().front();
+        layout_content();
+    }
+
     void UIGameOptions::layout_content()
     {
         const auto area = content();
-        const int16_t gap = Constants::ui_pixels(8);
-        const int16_t target = Constants::ui_pixels(44);
-        const int16_t toggle = Constants::ui_pixels(72);
-        const int16_t action = Constants::ui_pixels(96);
-        int16_t label_width = 0;
-        for (const auto& label : labels)
-            label_width = std::max(label_width, label.width());
+        const int gap = px(8), target = px(44), band = px(36), inset = px(10);
+        const int toggle = px(52), value = px(44);
+        const auto rel = [this](const Rect& screen) { return Rect(screen.getlt() - position, screen.getrb() - position); };
+        rows.fill({});
+        tracks.fill({});
+        values.fill({});
+        mute_labels.fill({});
+        band_rects.clear();
+        band_labels.clear();
+        buttons.at(MUTE_BGM)->set_active(false);
+        buttons.at(MUTE_SFX)->set_active(false);
 
+        const auto& section = groups(selected_tab());
+        int lines = 0, label_width = 0;
+        for (const auto& group : section)
+            for (const auto& line : group.lines)
+            {
+                ++lines;
+                label_width = std::max<int>(label_width, labels[line.slider].width());
+            }
         // Rows shrink only when the panel is too short for the 44 px target.
-        const auto row_height = static_cast<int16_t>(std::clamp((area.height() - target - gap) / SLIDERS, 0, +target));
-        const auto track_left = static_cast<int16_t>(area.l() + label_width + 2 * gap);
-        // Right to left: mute toggle, percent value, track.
-        value_right = static_cast<int16_t>(area.r() - toggle - gap);
-        const auto track_right = static_cast<int16_t>(std::max<int>(track_left, value_right - target - gap));
-        for (int row = 0; row < SLIDERS; ++row)
+        const int footer_top = area.b() - target;
+        const int spare = footer_top - gap - area.t() - static_cast<int>(section.size()) * (band + gap);
+        const int row_height = std::clamp(lines > 0 ? spare / lines : 0, 0, target);
+
+        int top = area.t();
+        for (const auto& group : section)
         {
-            const auto top = static_cast<int16_t>(area.t() + row * row_height);
-            rows[row] = {area.l(), area.r(), top, static_cast<int16_t>(top + row_height)};
-            tracks[row] = {track_left, track_right, top, static_cast<int16_t>(top + row_height)};
+            band_rects.push_back(make_rect(area.l(), area.r(), top, top + band));
+            band_labels.emplace_back(Text::A12B, Text::LEFT, Text::WHITE, group.title);
+            top += band + gap;
+            for (const auto& line : group.lines)
+            {
+                const int slider = line.slider;
+                rows[slider] = make_rect(area.l() + inset, area.r(), top, top + row_height);
+                // Right to left: the mute toggle and its label, the percent value, then the track.
+                int right = area.r() - inset;
+                if (line.toggle >= 0)
+                {
+                    auto& button = static_cast<PanelButton&>(*buttons.at(MUTE_BGM + line.toggle));
+                    button.set_active(true);
+                    button.set_area(rel(make_rect(right - toggle, right, top, top + row_height)));
+                    right -= toggle + gap;
+                    mute_labels[line.toggle] = make_rect(right - mute_label.width(), right, top, top + row_height);
+                    right -= mute_label.width() + 2 * gap;
+                }
+                values[slider] = make_rect(right - value, right, top, top + row_height);
+                right -= value + gap;
+                tracks[slider] = make_rect(area.l() + inset + label_width + 2 * gap, right, top, top + row_height);
+                top += row_height;
+            }
+            top += gap;
         }
-        const auto place = [this](uint16_t id, Rectangle<int16_t> screen) {
-            static_cast<PanelButton&>(*buttons.at(id)).set_area({screen.getlt() - position, screen.getrb() - position});
-        };
-        for (int box = 0; box < 2; ++box)
-            place(MUTE_BGM + box, {static_cast<int16_t>(area.r() - toggle), area.r(), rows[box].t(), rows[box].b()});
-        const auto bottom = area.b();
-        place(OK, {static_cast<int16_t>(area.r() - action), area.r(), static_cast<int16_t>(bottom - target), bottom});
-        place(CANCEL, {static_cast<int16_t>(area.r() - 2 * action - gap), static_cast<int16_t>(area.r() - action - gap),
-            static_cast<int16_t>(bottom - target), bottom});
+        PanelButton::place_row({static_cast<PanelButton*>(buttons.at(OK).get()),
+            static_cast<PanelButton*>(buttons.at(CANCEL).get())}, rel(make_rect(area.l(), area.r(), footer_top, area.b())));
     }
 
     Rectangle<int16_t> UIGameOptions::track(int row) const
@@ -83,32 +169,31 @@ namespace jrc
 
     void UIGameOptions::draw_content(float) const
     {
-        const int16_t bar = Constants::ui_pixels(6);
-        const int16_t knob = Constants::ui_pixels(20);
+        for (size_t i = 0; i < band_rects.size(); ++i)
+            draw_section(band_rects[i], band_labels[i]);
+        const int16_t bar = px(6), knob = px(20), ring = px(2);
         for (int row = 0; row < SLIDERS; ++row)
         {
             const auto& area = tracks[row];
+            if (area.empty()) continue;
+            draw_text_in(labels[row], rows[row], Text::LEFT, UIStyle::TEXT);
             const int16_t middle = area.get_vertical().center();
-            draw_text_in(labels[row], rows[row], Text::LEFT);
-            const Rectangle<int16_t> groove(area.l(), area.r(), static_cast<int16_t>(middle - bar / 2),
-                static_cast<int16_t>(middle + bar / 2));
-            UIStyle::draw_rounded(groove, bar / 2, UIStyle::DIVIDER);
-            const auto x = static_cast<int16_t>(area.l() + area.width() * draft.percent[row] / 100);
-            if (x > area.l())
-                UIStyle::draw_rounded({area.l(), x, groove.t(), groove.b()}, bar / 2, UIStyle::STEEL);
-            const Rectangle<int16_t> thumb(static_cast<int16_t>(x - knob / 2), static_cast<int16_t>(x + knob / 2),
-                static_cast<int16_t>(middle - knob / 2), static_cast<int16_t>(middle + knob / 2));
-            UIStyle::draw_circle(thumb, row == selected ? UIStyle::ORANGE : UIStyle::STEEL);
-            UIStyle::draw_circle(UIIcons::glyph_bounds(thumb), Color::WHITE);
-            Text value(Text::A12M, Text::RIGHT, Text::SLATE, std::to_string(draft.percent[row]) + "%");
-            draw_text_in(value, {static_cast<int16_t>(value_right - Constants::ui_pixels(44)), value_right, area.t(),
-                area.b()}, Text::RIGHT);
+            const auto groove = make_rect(area.l(), area.r(), middle - bar / 2, middle + bar / 2);
+            UIStyle::draw_rounded(groove, bar / 2, TRACK_OFF);
+            const int x = area.l() + area.width() * draft.percent[row] / 100;
+            UIStyle::draw_rounded(make_rect(area.l(), x, groove.t(), groove.b()), bar / 2, UIStyle::STEEL);
+            const auto thumb = make_rect(x - knob / 2, x + knob / 2, middle - knob / 2, middle + knob / 2);
+            UIStyle::draw_circle(thumb, Color::WHITE);
+            UIStyle::draw_ring(thumb, ring, row == selected ? UIStyle::ORANGE : UIStyle::STEEL);
+            Text value(Text::A12M, Text::LEFT, Text::WHITE, std::to_string(draft.percent[row]) + "%");
+            draw_text_in(value, values[row], Text::RIGHT, UIStyle::TEXT);
         }
+        for (size_t box = 0; box < mute_labels.size(); ++box)
+            if (!mute_labels[box].empty()) draw_text_in(mute_label, mute_labels[box], Text::LEFT, UIStyle::TEXT);
         if (selected >= SLIDERS)
         {
             const auto focus = buttons.at(MUTE_BGM + selected - SLIDERS)->bounds(position);
-            UIStyle::draw_outline({static_cast<int16_t>(focus.l() - 2), static_cast<int16_t>(focus.r() + 2),
-                static_cast<int16_t>(focus.t() - 2), static_cast<int16_t>(focus.b() + 2)},
+            UIStyle::draw_outline(make_rect(focus.l() - 2, focus.r() + 2, focus.t() - 2, focus.b() + 2),
                 UIStyle::CARD_RADIUS, 2, UIStyle::ORANGE);
         }
     }
@@ -162,6 +247,13 @@ namespace jrc
         draft = baseline;
     }
 
+    void UIGameOptions::commit()
+    {
+        committed = true;
+        deactivate();
+        if (loaded) GameSettingsPacket(draft).dispatch();
+    }
+
     void UIGameOptions::close()
     {
         cancel();
@@ -178,12 +270,11 @@ namespace jrc
         }
         if (loaded)
         {
-            const int16_t reach = Constants::ui_pixels(10);
+            const int16_t reach = px(10);
             for (int row = 0; row < SLIDERS; ++row)
             {
                 const auto& area = tracks[row];
-                if (!Rectangle<int16_t>(static_cast<int16_t>(area.l() - reach), static_cast<int16_t>(area.r() + reach),
-                    area.t(), area.b()).contains(cursor))
+                if (area.empty() || !make_rect(area.l() - reach, area.r() + reach, area.t(), area.b()).contains(cursor))
                     continue;
                 if (down)
                 {
@@ -213,7 +304,10 @@ namespace jrc
         else if (key == KeyAction::RETURN) button_pressed(OK);
         else if (key == KeyAction::TAB)
         {
-            if (loaded) selected = (selected + 1) % CONTROLS;
+            if (!loaded) return;
+            const auto order = controls();
+            const auto at = std::find(order.begin(), order.end(), selected);
+            selected = at == order.end() || at + 1 == order.end() ? order.front() : *(at + 1);
         }
         else if (loaded)
         {
@@ -230,9 +324,7 @@ namespace jrc
         switch (id)
         {
         case OK:
-            committed = true;
-            deactivate();
-            if (loaded) GameSettingsPacket(draft).dispatch();
+            commit();
             break;
         case CANCEL:
             close();

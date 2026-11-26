@@ -34,7 +34,7 @@
 
 namespace jrc
 {
-    // Bottom NPC dialog: portrait and name plate, scrolling text, tappable #L rows, and pill buttons.
+    // NPC dialogue band: sprite column with a name plate, scrolling text, #L choice rows, End Chat, and buttons.
     // Packets only store the page; art, macros, and layout load on the next update().
     class UINpcTalk : public UIWindow
     {
@@ -158,7 +158,7 @@ namespace jrc
         int32_t option_top(size_t index) const;
         int32_t option_height(size_t index) const;
         int32_t option_at(Point<int16_t> cursorpos) const;
-        // Screen rectangle of the input row, between End Chat and the right-hand buttons.
+        // Screen rectangle of the input row: the footer left of the buttons.
         Rectangle<int16_t> input_row() const;
 
         enum Buttons

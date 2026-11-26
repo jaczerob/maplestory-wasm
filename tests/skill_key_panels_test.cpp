@@ -179,6 +179,8 @@ namespace
         using UIKeyConfig::reset_to_defaults;
         using UIKeyConfig::staged_mapping;
         using UIPanel::content;
+        using UIPanel::selected_tab;
+        using UIPanel::tab_bounds;
 
         Rectangle<int16_t> button_area(uint16_t id) const { return buttons.at(id)->bounds(position); }
         void press(uint16_t id) { click(*this, center(button_area(id))); }
@@ -215,6 +217,8 @@ namespace jrc
         tooltips.push_back("skill:" + std::to_string(id) + ":" + std::to_string(level));
     }
     void UI::clear_tooltip(Tooltip::Parent) { tooltips.push_back("clear"); }
+    void UI::send_menu(KeyAction::Id action) { tooltips.push_back("menu:" + std::to_string(action)); }
+    void UI::apply_audio_settings() {}
 
     GraphicsGL::GraphicsGL() : locked(false) {}
     Text::Layout GraphicsGL::createlayout(const std::string& text, Text::Font, Text::Alignment, int16_t, bool)
@@ -730,7 +734,7 @@ TEST_CASE("key config loads art on update and fits the 568x320 and 1280x720 scre
                 CHECK_FALSE(button.overlaps(panel.button_area(other)));
         }
         check_contained(panel);
-        for (const auto& label : {"Key Config", "Cancel", "Default", "Clear", "Quick Slot", "OK"})
+        for (const auto& label : {"Options", "Game", "Keys", "Sound", "Cancel", "Default", "Clear", "Quick Slot", "OK"})
             CHECK(drawn(label));
     }
 }
@@ -962,4 +966,44 @@ TEST_CASE("key config ignores drops that miss keys and unbindable mappings")
     again.unstage_mapping(Keyboard::Mapping{});
     CHECK_FALSE(again.has_unsaved_changes());
     open_key_config = nullptr;
+}
+
+TEST_CASE("key config is the Options Keys section and another section leaves through the save prompt")
+{
+    Assets assets;
+    viewport(1280, 720, false);
+    Inventory inventory;
+    Skillbook book;
+    const Keyboard::Mapping skill{ KeyType::SKILL, 1001004 };
+    added.clear();
+
+    // Clean: Game closes the panel and opens Options at once.
+    {
+        KeyConfigProbe panel(inventory, book);
+        panel.update();
+        CHECK(panel.selected_tab() == static_cast<size_t>(OptionsSection::KEYS));
+        click(panel, center(panel.tab_bounds(static_cast<size_t>(OptionsSection::GAME))));
+        CHECK_FALSE(panel.is_active());
+        CHECK(panel.selected_tab() == static_cast<size_t>(OptionsSection::KEYS));
+        CHECK(added == std::vector<UIElement::Type>{UIElement::GAMEOPTIONS});
+    }
+
+    // Dirty: Sound asks to save first; Options opens only once answered.
+    added.clear();
+    KeyConfigProbe panel(inventory, book);
+    panel.update();
+    panel.stage_mapping(center(panel.key_rect(KeyConfig::Q)), skill);
+    click(panel, center(panel.tab_bounds(static_cast<size_t>(OptionsSection::SOUND))));
+    CHECK(panel.is_active());
+    CHECK(added == std::vector<UIElement::Type>{UIElement::NOTICE});
+    panel.finish_close(false);
+    CHECK_FALSE(panel.is_active());
+    CHECK(added == std::vector<UIElement::Type>{UIElement::NOTICE, UIElement::GAMEOPTIONS});
+
+    // Closing without a section opens nothing else.
+    added.clear();
+    KeyConfigProbe plain(inventory, book);
+    plain.update();
+    plain.send_key(0, true, true);
+    CHECK(added.empty());
 }

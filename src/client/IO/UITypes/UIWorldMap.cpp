@@ -1,25 +1,9 @@
-//////////////////////////////////////////////////////////////////////////////
-// This file is part of the Journey MMORPG client                           //
-// Copyright © 2015-2016 Daniel Allendorf                                   //
-//                                                                          //
-// This program is free software: you can redistribute it and/or modify     //
-// it under the terms of the GNU Affero General Public License as           //
-// published by the Free Software Foundation, either version 3 of the       //
-// License, or (at your option) any later version.                          //
-//                                                                          //
-// This program is distributed in the hope that it will be useful,          //
-// but WITHOUT ANY WARRANTY; without even the implied warranty of           //
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the            //
-// GNU Affero General Public License for more details.                      //
-//                                                                          //
-// You should have received a copy of the GNU Affero General Public License //
-// along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
-//////////////////////////////////////////////////////////////////////////////
 #include "UIWorldMap.h"
 
 #include "../UI.h"
-#include "../Components/ActionButton.h"
 #include "../Components/AreaButton.h"
+#include "../Components/PanelControls.h"
+#include "../Components/TextFit.h"
 #include "../Components/UIStyle.h"
 
 #include "../../Constants.h"
@@ -35,28 +19,71 @@ namespace jrc
 {
     namespace
     {
+        using Rect = Rectangle<int16_t>;
+
         // The region art is drawn around this offset below the middle of the frame art.
         constexpr int16_t BASE_OFFSET = 15;
-        constexpr double BACK_WIDTH = 48;
+        // CSS pixel metrics.
+        constexpr double PAD = 12;
+        constexpr double INSET = 6;
+        constexpr double GAP = 8;
+        constexpr double MARKER = 14;
+        constexpr double SELECTION = 22;
+        constexpr double HIT = 12;
+        constexpr double TOUCH_HIT = 22;
+        constexpr double CHIP = 28;
+        constexpr double BAND = 36;
+        constexpr double LINE = 20;
+        constexpr double TITLE = 24;
+
+        int16_t px(double css) { return Constants::ui_pixels(css); }
+
+        Rect make_rect(int l, int r, int t, int b)
+        {
+            if (r <= l || b <= t) return {};
+            return {static_cast<int16_t>(l), static_cast<int16_t>(r), static_cast<int16_t>(t), static_cast<int16_t>(b)};
+        }
+
+        Rect around(Point<int16_t> center, int size)
+        {
+            return make_rect(center.x() - size / 2, center.x() - size / 2 + size, center.y() - size / 2,
+                center.y() - size / 2 + size);
+        }
     }
 
-    UIWorldMap::UIWorldMap() : UIPanel("World Map")
+    UIWorldMap::UIWorldMap()
+        : UIPanel("Map", std::vector<std::string>(MAX_REGIONS), NAVIGATION),
+          region_label(Text::A12B, Text::LEFT, Text::WHITE), info_title(Text::A13B, Text::LEFT, Text::WHITE),
+          npc_heading(Text::A12B, Text::LEFT, Text::WHITE, "NPCs"), mob_heading(Text::A12B, Text::LEFT, Text::WHITE, "Monsters")
     {
-        buttons[BT_BACK] = std::make_unique<ActionButton>(UIIcons::Glyph::CHEVRON_LEFT, "Back");
-        buttons[BT_BACK]->set_active(false);
+        // Regions come from the world map data, which loads on the first update.
+        for (size_t tab = 0; tab < MAX_REGIONS; ++tab)
+            set_tab_visible(tab, false);
         update_screen(Constants::viewwidth(), Constants::viewheight());
     }
 
     void UIWorldMap::load_art()
     {
-        const nl::node helper = nl::nx::map["MapHelper.img"]["worldMap"];
         // The frame art only gives the size of the region's coordinate space.
-        frame = Texture(nl::nx::ui["UIWindow2.img"]["WorldMap"]["Border"]["0"]);
+        const Texture frame(nl::nx::ui["UIWindow2.img"]["WorldMap"]["Border"]["0"]);
         logical_size = frame.get_dimensions();
         base_position = Point<int16_t>(logical_size.x() / 2, logical_size.y() / 2 + BASE_OFFSET);
-        cur_pos = helper["curPos"];
-        for (size_t i = 0; i < MAPSPOT_TYPE_MAX; ++i)
-            npc_pos[i] = helper["npcPos" + std::to_string(i)];
+
+        region_maps = {"WorldMap"};
+        region_names = {"Maple World"};
+        for (nl::node link : nl::nx::map["WorldMap"]["WorldMap.img"]["MapLink"])
+        {
+            const std::string target = link["link"]["linkMap"];
+            if (target.empty() || region_maps.size() >= MAX_REGIONS) continue;
+            const std::string name = link["toolTip"];
+            region_maps.push_back(target);
+            region_names.push_back(name.empty() ? target : name);
+        }
+        for (size_t tab = 0; tab < MAX_REGIONS; ++tab)
+        {
+            set_tab_label(tab, tab < region_names.size() ? region_names[tab] : "");
+            set_tab_visible(tab, tab < region_names.size());
+        }
         loaded = true;
         update_screen(Constants::viewwidth(), Constants::viewheight());
     }
@@ -74,10 +101,7 @@ namespace jrc
             user_map = "WorldMap0" + std::to_string(mapid / 10000000);
             update_world(user_map);
         }
-
-        for (auto& animation : npc_pos)
-            animation.update();
-        cur_pos.update();
+        if (info_spot != selected_spot) build_info();
     }
 
     void UIWorldMap::release()
@@ -108,6 +132,25 @@ namespace jrc
             UIPanel::send_key(keycode, pressed, escape);
     }
 
+    void UIWorldMap::tab_changed(size_t tab)
+    {
+        if (!syncing && tab < region_maps.size()) update_world(region_maps[tab]);
+    }
+
+    void UIWorldMap::sync_navigation()
+    {
+        for (const auto& candidate : {current_map, parent_map})
+        {
+            const auto found = std::find(region_maps.begin(), region_maps.end(), candidate);
+            if (found == region_maps.end()) continue;
+            syncing = true;
+            select_tab(static_cast<size_t>(found - region_maps.begin()));
+            syncing = false;
+            break;
+        }
+        region_label.change_text(selected_tab() < region_names.size() ? region_names[selected_tab()] : "");
+    }
+
     Point<int16_t> UIWorldMap::scaled(Point<int16_t> point) const
     {
         return Point<int16_t>(std::lround(point.x() * scale), std::lround(point.y() * scale));
@@ -128,27 +171,46 @@ namespace jrc
         return origin + scaled(map_spots.at(index).first + base_position);
     }
 
-    const UIWorldMap::MapSpot* UIWorldMap::current_spot() const
+    int UIWorldMap::current_spot() const
     {
-        for (const auto& spot : map_spots)
-            if (std::find(spot.second.map_ids.begin(), spot.second.map_ids.end(), mapid) != spot.second.map_ids.end())
-                return &spot.second;
-        return nullptr;
+        for (size_t i = 0; i < map_spots.size(); ++i)
+        {
+            const auto& ids = map_spots[i].second.map_ids;
+            if (std::find(ids.begin(), ids.end(), mapid) != ids.end()) return static_cast<int>(i);
+        }
+        return -1;
+    }
+
+    int UIWorldMap::spot_at(Point<int16_t> cursorpos) const
+    {
+        const int64_t reach = px(Constants::touch_first() ? TOUCH_HIT : HIT);
+        int nearest = -1;
+        int64_t nearest_distance = reach * reach + 1;
+        for (size_t i = 0; i < map_spots.size(); ++i)
+        {
+            const auto center = marker_center(i);
+            const int64_t dx = cursorpos.x() - center.x(), dy = cursorpos.y() - center.y();
+            if (dx * dx + dy * dy < nearest_distance)
+            {
+                nearest = static_cast<int>(i);
+                nearest_distance = dx * dx + dy * dy;
+            }
+        }
+        return nearest;
     }
 
     void UIWorldMap::layout_content()
     {
-        const auto area = content();
-        scale = std::min(area.width() / static_cast<float>(std::max<int16_t>(1, logical_size.x())),
-            area.height() / static_cast<float>(std::max<int16_t>(1, logical_size.y())));
+        // The map card and the info pane share the body right of the navigation.
+        const auto columns = panes({64, 36});
+        const int pad = px(PAD), inset = px(INSET);
+        map_card = make_rect(columns[0].l() + pad, columns[0].r() - pad, columns[0].t() + pad, columns[0].b() - pad);
+        info_pane = columns[1];
+        const auto art = make_rect(map_card.l() + inset, map_card.r() - inset, map_card.t() + inset, map_card.b() - inset);
+        scale = std::min(art.width() / static_cast<float>(std::max<int16_t>(1, logical_size.x())),
+            art.height() / static_cast<float>(std::max<int16_t>(1, logical_size.y())));
         const auto size = scaled(logical_size);
-        origin = Point<int16_t>(area.l() + (area.width() - size.x()) / 2, area.t() + (area.height() - size.y()) / 2);
-
-        const int16_t back_width = Constants::ui_pixels(BACK_WIDTH);
-        const Rectangle<int16_t> back(area.l(), area.l() + back_width, area.t(),
-            area.t() + Constants::ui_pixels(44) + PanelButton::LABEL_HEIGHT);
-        static_cast<PanelButton&>(*buttons.at(BT_BACK)).set_area({back.getlt() - position, back.getrb() - position});
-        buttons.at(BT_BACK)->set_active(!at_root());
+        origin = Point<int16_t>(art.l() + (art.width() - size.x()) / 2, art.t() + (art.height() - size.y()) / 2);
 
         for (const auto& [id, image] : link_images)
         {
@@ -161,13 +223,55 @@ namespace jrc
             link->set_active(true);
             link->set_state(Button::NORMAL);
         }
+        // The pane's text wraps to its width; rebuild it on the next update.
+        info_spot = -2;
     }
 
-    void UIWorldMap::draw_content(float alpha) const
+    void UIWorldMap::build_info()
     {
-        UIStyle::draw_rounded(content(), UIStyle::CARD_RADIUS, UIStyle::CARD);
-        base_img.draw(map_draw(base_position));
+        info_spot = selected_spot;
+        npcs.clear();
+        mobs.clear();
+        const int16_t width = std::max<int16_t>(1, info_pane.width() - 2 * px(PAD));
+        if (selected_spot < 0 || selected_spot >= static_cast<int>(map_spots.size()))
+        {
+            info_title.change_text("");
+            info_description = Text(Text::A12M, Text::LEFT, Text::WHITE, "Select a map to see what is there.", width);
+            return;
+        }
+        const auto& spot = map_spots[selected_spot].second;
+        info_title.change_text(spot.title);
+        fit_text(info_title, width);
+        info_description = Text(Text::A12M, Text::LEFT, Text::WHITE, spot.description, width);
+        if (spot.map_ids.empty()) return;
 
+        // NPCs and monsters placed on the spot's first map, sorted by name.
+        std::vector<std::string> npc_names, mob_names;
+        for (const auto& [id, life] : NxHelper::Map::get_life_on_map(spot.map_ids.front()))
+            (life.first == "n" ? npc_names : mob_names).push_back(life.second);
+        for (auto* names : {&npc_names, &mob_names})
+        {
+            std::sort(names->begin(), names->end());
+            auto& lines = names == &npc_names ? npcs : mobs;
+            for (const auto& name : *names)
+            {
+                lines.emplace_back(Text::A12M, Text::LEFT, Text::WHITE, name);
+                fit_text(lines.back(), width);
+            }
+        }
+    }
+
+    void UIWorldMap::draw_content(float) const
+    {
+        // Header region chip.
+        const auto header = header_actions();
+        const int chip = px(CHIP), chip_top = header.get_vertical().center() - chip / 2;
+        if (!region_label.empty())
+            draw_chip(make_rect(header.l(), std::min<int>(header.r(), header.l() + chip_width(region_label, true)),
+                chip_top, chip_top + chip), region_label, UIIcons::Glyph::WORLD_MAP, true);
+
+        UIStyle::draw_rounded(map_card, UIStyle::CARD_RADIUS, UIStyle::NAV);
+        base_img.draw(map_draw(base_position));
         for (const auto& [id, button] : buttons)
         {
             if (id < BT_LINK0 || !button || button->get_state() != Button::MOUSEOVER) continue;
@@ -180,43 +284,69 @@ namespace jrc
         if (show_path_img)
             path_img.draw(map_draw(base_position));
 
-        const auto* current = current_spot();
-        for (const auto& spot : map_spots)
+        // Markers: white rings, ORANGE at the player's map, and an ORANGE ring around the selection.
+        const int current = current_spot(), marker = px(MARKER), ring = px(2);
+        for (size_t i = 0; i < map_spots.size(); ++i)
         {
-            const auto marker = map_draw(base_position + spot.first);
-            spot.second.marker.draw(marker);
-            if (&spot.second != current) continue;
-            if (spot.second.type < MAPSPOT_TYPE_MAX)
-                npc_pos[spot.second.type].draw(marker, alpha);
-            cur_pos.draw(marker, alpha);
+            const auto center = marker_center(i);
+            UIStyle::draw_circle(around(center, marker), Color::WHITE);
+            UIStyle::draw_circle(around(center, marker - 2 * ring),
+                static_cast<int>(i) == current ? UIStyle::ORANGE : UIStyle::STEEL);
+            if (static_cast<int>(i) == selected_spot)
+                UIStyle::draw_ring(around(center, px(SELECTION)), ring, UIStyle::ORANGE);
+        }
+
+        // Info pane: name, description, then the NPCs and monsters that fit.
+        UIStyle::draw_rounded(info_pane, 0, UIStyle::CARD);
+        UIStyle::draw_rounded(make_rect(info_pane.l(), info_pane.l() + 1, info_pane.t(), info_pane.b()), 0,
+            UIStyle::DIVIDER);
+        const int pad = px(PAD), gap = px(GAP), line = px(LINE), band = px(BAND);
+        const int left = info_pane.l() + pad, right = info_pane.r() - pad, bottom = info_pane.b() - pad;
+        int y = info_pane.t() + pad;
+        if (!info_title.empty())
+        {
+            draw_text_in(info_title, make_rect(left, right, y, y + px(TITLE)), Text::LEFT, UIStyle::TEXT);
+            y += px(TITLE) + gap / 2;
+        }
+        if (!info_description.empty() && y + info_description.height() <= bottom)
+        {
+            info_description.draw(DrawArgument(Point<int16_t>(static_cast<int16_t>(left), static_cast<int16_t>(y)),
+                UIStyle::TEXT_MUTED));
+            y += info_description.height() + gap;
+        }
+        for (const auto* section : {&npcs, &mobs})
+        {
+            if (section->empty() || y + band > bottom) continue;
+            draw_section(make_rect(left, right, y, y + band), section == &npcs ? npc_heading : mob_heading);
+            y += band + gap / 2;
+            for (const auto& name : *section)
+            {
+                if (y + line > bottom) break;
+                draw_text_in(name, make_rect(left + px(INSET), right, y, y + line), Text::LEFT, UIStyle::TEXT);
+                y += line;
+            }
+            y += gap;
         }
     }
 
     UIElement::CursorResult UIWorldMap::send_window_cursor(bool down, Point<int16_t> cursorpos)
     {
         show_path_img = false;
-        const MapSpot* nearest = nullptr;
-        int64_t nearest_distance = 0;
-        for (const auto& spot : map_spots)
+        const int spot = map_card.contains(cursorpos) ? spot_at(cursorpos) : -1;
+        if (spot >= 0)
         {
-            const auto center = origin + scaled(spot.first + base_position);
-            const auto marker_lt = center - scaled({10, 10});
-            const auto marker_rb = marker_lt + scaled(spot.second.marker.get_dimensions());
-            const auto radius = Constants::ui_pixels(15);
-            const int64_t dx = cursorpos.x() - center.x(), dy = cursorpos.y() - center.y();
-            const int64_t distance = dx * dx + dy * dy;
-            const bool hit = Constants::touch_first() ? distance <= radius * radius :
-                Rectangle<int16_t>(marker_lt, marker_rb).contains(cursorpos);
-            if (!hit || (nearest && distance >= nearest_distance)) continue;
-            nearest = &spot.second;
-            nearest_distance = distance;
-        }
-        if (nearest && (!down || Constants::touch_first()))
-        {
-            path_img = nearest->path;
+            const auto& nearest = map_spots[spot].second;
+            path_img = nearest.path;
             show_path_img = path_img.is_valid();
-            UI::get().show_map(Tooltip::WORLDMAP, nearest->title, nearest->description,
-                nearest->map_ids.empty() ? 0 : nearest->map_ids.front(), nearest->bolded, false);
+            if (!down || Constants::touch_first())
+                UI::get().show_map(Tooltip::WORLDMAP, nearest.title, nearest.description,
+                    nearest.map_ids.empty() ? 0 : nearest.map_ids.front(), nearest.bolded, false);
+            const uint64_t press = UI::get().get_cursor_press_id();
+            if (down && press != marker_press)
+            {
+                marker_press = press;
+                selected_spot = spot;
+            }
         }
         return UIPanel::send_window_cursor(down, cursorpos);
     }
@@ -234,22 +364,23 @@ namespace jrc
     Button::State UIWorldMap::button_pressed(uint16_t id)
     {
         if (!active) return Button::NORMAL;
-        if (id >= BT_LINK0)
+        if (auto link = link_maps.find(id); link != link_maps.end())
         {
-            if (auto link = link_maps.find(id); link != link_maps.end())
-                update_world(link->second);
+            update_world(link->second);
             return Button::IDENTITY;
         }
-        if (id == BT_BACK && !at_root())
-            update_world(parent_map);
         return Button::NORMAL;
     }
 
-    void UIWorldMap::update_world(const std::string& map)
+    void UIWorldMap::update_world(const std::string& world)
     {
-        nl::node world_map = nl::nx::map["WorldMap"][map + ".img"];
+        nl::node world_map = nl::nx::map["WorldMap"][world + ".img"];
+        current_map = world;
         if (!world_map)
+        {
             world_map = nl::nx::map["WorldMap"]["WorldMap.img"];
+            current_map = "WorldMap";
+        }
 
         base_img = world_map["BaseImg"][0];
         parent_map = world_map["info"]["parentMap"].get_string();
@@ -270,13 +401,11 @@ namespace jrc
             ++link_id;
         }
 
-        const nl::node map_image = nl::nx::map["MapHelper.img"]["worldMap"]["mapImage"];
         map_spots.clear();
         for (nl::node list : world_map["MapList"])
         {
             std::string description = list["desc"];
             std::string title = list["title"];
-            const auto type = static_cast<uint8_t>(static_cast<int32_t>(list["type"]));
             std::vector<int32_t> map_ids;
             for (nl::node map_no : list["mapNo"])
                 map_ids.push_back(map_no);
@@ -289,10 +418,12 @@ namespace jrc
                 title = info.full_name;
                 bolded = !description.empty();
             }
-            map_spots.emplace_back(Point<int16_t>(list["spot"]),
-                MapSpot{description, Texture(list["path"]), title, type, Texture(map_image[std::to_string(type)]),
-                    bolded, map_ids});
+            map_spots.emplace_back(Point<int16_t>(list["spot"]), MapSpot{description, Texture(list["path"]), title,
+                bolded, map_ids});
         }
+        selected_spot = current_spot();
+        info_spot = -2;
+        sync_navigation();
         update_screen(Constants::viewwidth(), Constants::viewheight());
     }
 }

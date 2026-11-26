@@ -395,3 +395,14 @@ target_sources(text_fit_test PRIVATE ${HUD_MODEL_SOURCES})
 client_test(panel_controls_test unit test_hud_doubles test_inventory_stub)
 target_sources(panel_controls_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE}
     "${CLIENT}/IO/Components/PanelControls.cpp")
+
+# Unified UI R2c: dialogs, Options, Quests, World map, Party, Shop, and Storage use the small controls; Key Config
+# opens Options sections.
+if(TEST_ASSETS)
+    foreach(name hud_menu_test npc_shop_storage_test item_inventory_test skill_key_panels_test
+        quest_map_party_panels_test)
+        target_sources(${name} PRIVATE "${CLIENT}/IO/Components/PanelControls.cpp")
+    endforeach()
+    target_sources(quest_map_party_panels_test PRIVATE "${CLIENT}/IO/Components/PanelList.cpp")
+    target_sources(skill_key_panels_test PRIVATE "${CLIENT}/IO/UITypes/UIGameOptions.cpp" "${CLIENT}/Configuration.cpp")
+endif()

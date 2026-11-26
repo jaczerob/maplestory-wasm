@@ -137,6 +137,7 @@ namespace jrc
         void set_tab_visible(size_t tab, bool visible);
         void set_tab_enabled(size_t tab, bool enabled);
         void set_tab_caption(size_t tab, const std::string& caption);
+        void set_tab_label(size_t tab, const std::string& label);
         // Places the PanelButton buttons[id] at a screen rectangle.
         void place_button(uint16_t id, const Rectangle<int16_t>& screen);
         // Activates the panel and closes the open one.
@@ -147,6 +148,8 @@ namespace jrc
         // Places content after the panel moves or resizes.
         virtual void layout_content() {}
         virtual void draw_content(float alpha) const {}
+        // Background, header, title, navigation, and tab strip; a non-full-screen panel draws its own.
+        virtual void draw_frame() const;
         virtual void tab_changed(size_t tab) {}
 
         // Adopters delegate unhandled input here so Close, the tabs, and the navigation chevrons work.

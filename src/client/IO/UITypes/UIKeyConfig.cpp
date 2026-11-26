@@ -97,7 +97,7 @@ namespace jrc
     }
 
     UIKeyConfig::UIKeyConfig(const Inventory& in_inventory, const Skillbook& in_skillbook)
-        : UIPanel("Key Config"),
+        : UIPanel("Options", options_sections(), NAVIGATION),
           inventory(in_inventory),
           skillbook(in_skillbook),
           keyboard(&UI::get().get_keyboard()),
@@ -111,7 +111,26 @@ namespace jrc
 
         load_key_bounds();
         staged_mappings = keyboard->get_maplekeys();
+        select_tab(static_cast<size_t>(OptionsSection::KEYS));
         update_screen(Constants::viewwidth(), Constants::viewheight());
+    }
+
+    void UIKeyConfig::tab_changed(size_t tab)
+    {
+        const auto keys = static_cast<size_t>(OptionsSection::KEYS);
+        if (tab == keys) return;
+        leave_to = static_cast<OptionsSection>(tab);
+        select_tab(keys);
+        close();
+    }
+
+    void UIKeyConfig::leave()
+    {
+        UIPanel::close();
+        if (!leave_to) return;
+        const auto section = *leave_to;
+        leave_to.reset();
+        UI::get().emplace<UIGameOptions>(section);
     }
 
     void UIKeyConfig::load_art()
@@ -688,7 +707,7 @@ namespace jrc
     {
         if (!dirty)
         {
-            UIPanel::close();
+            leave();
             return;
         }
 
@@ -706,7 +725,7 @@ namespace jrc
             reset_from_keyboard();
         }
 
-        UIPanel::close();
+        leave();
     }
 
     void UIKeyConfig::clear_bindings()

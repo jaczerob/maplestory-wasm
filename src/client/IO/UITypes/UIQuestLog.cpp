@@ -3,7 +3,6 @@
 #include "UIQuestTracker.h"
 #include "UINotice.h"
 #include "../UI.h"
-#include "../Components/ActionButton.h"
 #include "../Components/QuestText.h"
 #include "../Components/TextFit.h"
 #include "../../Character/CharStats.h"
@@ -15,51 +14,49 @@
 #include "nlnx/node.hpp"
 
 #include <algorithm>
-#include <map>
+#include <set>
 
 namespace jrc
 {
     namespace
     {
+        using Rect = Rectangle<int16_t>;
+
         // CSS pixel metrics; Constants::ui_pixels scales them with the UI.
-        constexpr double ROW = 44;
+        constexpr double PAD = 12;
         constexpr double GAP = 8;
-        constexpr double PAD = 6;
-        constexpr double ICON = 24;
-        constexpr double BUTTON_WIDTH = 48;
+        constexpr double TARGET = 44;
+        constexpr double TITLE = 20;
+        constexpr double SUBTITLE = 16;
         constexpr double BAR = 10;
-        constexpr double TOUCH_BAR = 20;
         constexpr double MIN_TEXT = 40;
-        constexpr double SIDE_BY_SIDE = 420;
-        constexpr double LIST_MIN = 160;
-        constexpr double LIST_MAX = 240;
         constexpr double SCROLL_STEP = 16;
 
         int16_t px(double css) { return Constants::ui_pixels(css); }
 
-        Rectangle<int16_t> rect(int16_t left, int16_t right, int16_t top, int16_t bottom)
+        Rect make_rect(int l, int r, int t, int b)
         {
-            return {left, std::max(left, right), top, std::max(top, bottom)};
+            if (r <= l || b <= t) return {};
+            return {static_cast<int16_t>(l), static_cast<int16_t>(r), static_cast<int16_t>(t), static_cast<int16_t>(b)};
         }
 
         const char* empty_message(size_t tab)
         {
             switch (tab)
             {
-            case 0: return "No quests are available.";
-            case 1: return "No quests in progress.";
+            case 0: return "No quests in progress.";
+            case 1: return "No quests are available.";
             default: return "No completed quests.";
             }
         }
     }
 
     UIQuestLog::UIQuestLog(const CharStats& in_stats, const Inventory& in_inventory, const Questlog& in_questlog)
-        : UIPanel("Quests", {"Available", "In Progress", "Completed"}),
+        : UIPanel("Quests", {"In Progress", "Available", "Completed"}, NAVIGATION),
           stats(in_stats), inventory(in_inventory), questlog(in_questlog)
     {
-        buttons[BT_TRACK] = std::make_unique<ActionButton>(UIIcons::Glyph::PLUS, "Track");
-        buttons[BT_FORFEIT] = std::make_unique<ActionButton>(UIIcons::Glyph::CLOSE, "Forfeit");
-        select_tab(TAB_IN_PROGRESS);
+        buttons[BT_TRACK] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Track", PanelButton::SECONDARY);
+        buttons[BT_FORFEIT] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Forfeit", PanelButton::TERTIARY);
         update_screen(Constants::viewwidth(), Constants::viewheight());
     }
 
@@ -94,7 +91,7 @@ namespace jrc
     void UIQuestLog::tab_changed(size_t)
     {
         selected = -1;
-        list_scroll.reset();
+        cards.reset();
         detail_scroll.reset();
         stale = true;
     }
@@ -103,23 +100,17 @@ namespace jrc
     {
         stale = false;
         rebuild_entries();
-        const bool reveal = std::find(entries.begin(), entries.end(), pending) != entries.end();
-        if (reveal)
+        if (std::find(entries.begin(), entries.end(), pending) != entries.end())
         {
             selected = pending;
-            collapsed.erase(QuestText::category(pending));
             detail_scroll.reset();
         }
         pending = -1;
         if (std::find(entries.begin(), entries.end(), selected) == entries.end())
             selected = -1;
-        build_rows();
+        build_cards();
         build_detail();
         update_extents();
-        if (reveal)
-            for (size_t i = 0; i < rows.size(); ++i)
-                if (rows[i].qid == selected)
-                    list_scroll.scroll(static_cast<int>(i) - static_cast<int>(list_scroll.first()));
     }
 
     void UIQuestLog::rebuild_entries()
@@ -144,40 +135,54 @@ namespace jrc
                     ids.insert(static_cast<int16_t>(qid));
             }
         }
+        // Grouped by region, then by name.
         entries.assign(ids.begin(), ids.end());
+        std::stable_sort(entries.begin(), entries.end(), [](int16_t a, int16_t b) {
+            const auto region_a = QuestText::category(a), region_b = QuestText::category(b);
+            return region_a != region_b ? region_a < region_b : QuestData::get(a).get_name() < QuestData::get(b).get_name();
+        });
     }
 
-    void UIQuestLog::build_rows()
+    std::string UIQuestLog::progress(int16_t qid) const
     {
-        rows.clear();
-        std::map<std::string, std::vector<int16_t>> groups;
-        for (int16_t qid : entries) groups[QuestText::category(qid)].push_back(qid);
-        const int16_t text_width = row_rect(0).width() - px(2 * PAD) - px(ICON);
-        for (auto& [category, quests] : groups)
+        const auto& data = QuestData::get(qid);
+        if (selected_tab() == TAB_AVAILABLE)
+            return data.get_min_level() ? "Lv. " + std::to_string(data.get_min_level()) : "";
+        if (selected_tab() == TAB_COMPLETED) return "";
+        if (questlog.get_eligibility(qid, false, stats.get_stat(Maplestat::LEVEL), stats.get_job().get_id(), inventory,
+            stats.get_mapid()) == Questlog::Eligibility::AVAILABLE)
+            return "Ready";
+        int32_t done = 0, needed = 0;
+        const auto& mobs = data.get_mob_requirements();
+        for (size_t i = 0; i < mobs.size(); ++i)
         {
-            std::sort(quests.begin(), quests.end(), [](int16_t a, int16_t b) {
-                return QuestData::get(a).get_name() < QuestData::get(b).get_name();
-            });
-            const bool closed = collapsed.count(category) > 0;
-            Text heading(Text::A12B, Text::LEFT, Text::SLATE,
-                (closed ? "+ " : "- ") + category + " (" + std::to_string(quests.size()) + ")", 0, false);
-            fit_text(heading, text_width);
-            rows.push_back({-1, category, heading, ICON_AVAILABLE});
-            if (closed) continue;
-            for (int16_t qid : quests)
-            {
-                Icon icon = selected_tab() == TAB_AVAILABLE ? ICON_AVAILABLE :
-                    selected_tab() == TAB_COMPLETED ? ICON_DONE : ICON_PROGRESS;
-                if (selected_tab() == TAB_IN_PROGRESS &&
-                    questlog.get_eligibility(qid, false, stats.get_stat(Maplestat::LEVEL), stats.get_job().get_id(),
-                        inventory, stats.get_mapid()) == Questlog::Eligibility::AVAILABLE)
-                    icon = ICON_READY;
-                Text label(Text::A12M, Text::LEFT, qid == selected ? Text::SLATE : Text::MUTED,
-                    QuestData::get(qid).get_name(), 0, false);
-                fit_text(label, text_width);
-                rows.push_back({qid, category, label, icon});
-            }
+            needed += mobs[i].count;
+            done += std::min<int32_t>(questlog.get_mob_progress(qid, i), mobs[i].count);
         }
+        for (const auto& item : data.get_item_requirements())
+            if (item.count > 0)
+            {
+                needed += item.count;
+                done += std::min<int32_t>(inventory.count_items(item.id), item.count);
+            }
+        return needed > 0 ? std::to_string(done) + "/" + std::to_string(needed) : "";
+    }
+
+    void UIQuestLog::build_cards()
+    {
+        std::vector<PanelList::Row> rows;
+        for (int16_t qid : entries)
+        {
+            const std::string meta = progress(qid);
+            const Icon icon = selected_tab() == TAB_AVAILABLE ? ICON_AVAILABLE : selected_tab() == TAB_COMPLETED ?
+                ICON_DONE : meta == "Ready" ? ICON_READY : ICON_PROGRESS;
+            PanelList::Row row{icons[icon], QuestData::get(qid).get_name(), meta};
+            row.note = QuestText::category(qid);
+            rows.push_back(std::move(row));
+        }
+        cards.set_rows(rows);
+        const auto at = std::find(entries.begin(), entries.end(), selected);
+        cards.select(at == entries.end() ? -1 : static_cast<int>(at - entries.begin()));
     }
 
     void UIQuestLog::build_detail()
@@ -234,22 +239,21 @@ namespace jrc
 
     void UIQuestLog::layout_detail()
     {
-        hint = Text(Text::A12M, Text::CENTER, Text::MUTED, "Select a quest to see its details.",
+        hint = Text(Text::A12M, Text::CENTER, Text::WHITE, "Select a quest to see its details.",
             std::max<int16_t>(px(MIN_TEXT), detail.width() - px(2 * PAD)), false);
-        notice = Text(Text::A12M, Text::CENTER, Text::MUTED, empty_message(selected_tab()),
+        notice = Text(Text::A12M, Text::CENTER, Text::WHITE, empty_message(selected_tab()),
             std::max<int16_t>(px(MIN_TEXT), list.width() - px(2 * PAD)), false);
         if (selected < 0) return;
-        const int16_t buttons_width = selected_tab() == TAB_IN_PROGRESS ? 2 * px(BUTTON_WIDTH) + px(GAP) : 0;
-        const int16_t text_width = std::max<int16_t>(px(MIN_TEXT), head.width() - buttons_width);
-        title = Text(Text::A12B, Text::LEFT, Text::SLATE, title_string, text_width, false);
-        subtitle = Text(Text::A11M, Text::LEFT, Text::MUTED, subtitle_string, 0, false);
-        fit_text(subtitle, text_width);
-        body_text = Text(Text::A12M, Text::LEFT, Text::SLATE, body_string, std::max<int16_t>(px(MIN_TEXT), body.width()), false);
+        title = Text(Text::A13B, Text::LEFT, Text::WHITE, title_string);
+        fit_text(title, head.width());
+        subtitle = Text(Text::A11M, Text::LEFT, Text::WHITE, subtitle_string);
+        fit_text(subtitle, head.width());
+        body_text = Text(Text::A12M, Text::LEFT, Text::SLATE, body_string, std::max<int16_t>(px(MIN_TEXT), body.width()),
+            false);
     }
 
     void UIQuestLog::update_extents()
     {
-        list_scroll.set_extent(rows.size(), visible);
         step = static_cast<size_t>(std::max<int16_t>(1, px(SCROLL_STEP)));
         const size_t lines = (static_cast<size_t>(std::max<int16_t>(0, body_text.height())) + step - 1) / step;
         detail_scroll.set_extent(selected < 0 ? 0 : lines, static_cast<size_t>(std::max<int16_t>(1, body.height())) / step);
@@ -265,134 +269,78 @@ namespace jrc
 
     void UIQuestLog::layout_content()
     {
-        const auto area = content();
-        const int16_t gap = px(GAP), pad = px(PAD);
-        const int16_t old_width = list.width();
-        if (area.width() >= px(SIDE_BY_SIDE))
-        {
-            const auto list_width = std::clamp<int16_t>(area.width() * 2 / 5, px(LIST_MIN), px(LIST_MAX));
-            list = rect(area.l(), area.l() + list_width, area.t(), area.b());
-            detail = rect(list.r() + gap, area.r(), area.t(), area.b());
-        }
-        else
-        {
-            const auto list_height = std::max<int16_t>(px(2 * ROW), area.height() * 2 / 5);
-            list = rect(area.l(), area.r(), area.t(), area.t() + list_height);
-            detail = rect(area.l(), area.r(), list.b() + gap, area.b());
-        }
+        const auto columns = panes({55, 45});
+        const int pad = px(PAD), gap = px(GAP), target = px(TARGET);
+        list = make_rect(columns[0].l() + pad, columns[0].r() - pad, columns[0].t() + pad, columns[0].b() - pad);
+        detail = columns[1];
+        cards.set_area(list);
 
-        const int16_t bar = Constants::touch_first() ? px(TOUCH_BAR) : px(BAR);
-        row_height = px(ROW);
-        visible = std::max<size_t>(1, static_cast<size_t>(std::max(0, list.height() - 2 * pad) / row_height));
-        list_scroll.set_area(rect(list.r() - pad / 2 - bar, list.r() - pad / 2, list.t() + pad, list.b() - pad));
-        detail_scroll.set_area(rect(detail.r() - pad / 2 - bar, detail.r() - pad / 2, detail.t() + pad, detail.b() - pad));
+        // Detail: title and subtitle, the scrolling body, and Forfeit and Track at the bottom.
+        const auto inner = make_rect(detail.l() + pad, detail.r() - pad, detail.t() + pad, detail.b() - pad);
+        head = make_rect(inner.l(), inner.r(), inner.t(), inner.t() + px(TITLE) + px(SUBTITLE));
+        const int footer = inner.b() - target;
+        body = make_rect(inner.l(), inner.r() - px(BAR) - gap, head.b() + gap, footer - gap);
+        detail_scroll.set_area(make_rect(inner.r() - px(BAR), inner.r(), body.t(), body.b()));
+        PanelButton::place_row({static_cast<PanelButton*>(buttons.at(BT_TRACK).get()),
+            static_cast<PanelButton*>(buttons.at(BT_FORFEIT).get())},
+            Rect(Point<int16_t>(inner.l(), footer) - position, inner.getrb() - position));
 
-        const int16_t button_width = px(BUTTON_WIDTH), button_height = px(44) + PanelButton::LABEL_HEIGHT;
-        head = rect(detail.l() + pad, detail.r() - pad, detail.t() + pad, detail.t() + pad + button_height);
-        body = rect(head.l(), detail.r() - pad - bar - pad / 2, head.b() + pad / 2, detail.b() - pad);
-        const auto place = [this](uint16_t id, const Rectangle<int16_t>& screen) {
-            static_cast<PanelButton&>(*buttons.at(id)).set_area({screen.getlt() - position, screen.getrb() - position});
-        };
-        place(BT_FORFEIT, rect(head.r() - button_width, head.r(), head.t(), head.b()));
-        place(BT_TRACK, rect(head.r() - 2 * button_width - gap, head.r() - button_width - gap, head.t(), head.b()));
-
-        if (list.width() != old_width) stale = true;
         layout_detail();
         update_extents();
     }
 
-    Rectangle<int16_t> UIQuestLog::row_rect(size_t slot) const
-    {
-        const int16_t pad = px(PAD);
-        const int16_t top = list.t() + pad + static_cast<int16_t>(slot) * row_height;
-        const int16_t right = list.r() - pad - (Constants::touch_first() ? px(TOUCH_BAR) : px(BAR)) - pad / 2;
-        return rect(list.l() + pad, right, top, top + row_height);
-    }
-
-    void UIQuestLog::draw_row(const Row& row, const Rectangle<int16_t>& box) const
-    {
-        const bool heading = row.qid < 0;
-        const bool chosen = row.qid == selected;
-        if (heading || chosen)
-            UIStyle::draw_rounded(box, UIStyle::CARD_RADIUS, heading ? UIStyle::SECTION : UIStyle::CARD);
-        if (chosen) UIStyle::draw_outline(box, UIStyle::CARD_RADIUS, 2, UIStyle::ORANGE);
-        int16_t x = box.l() + px(PAD);
-        if (!heading && icons[row.icon].is_valid())
-        {
-            const auto& icon = icons[row.icon];
-            icon.draw(Point<int16_t>(x, box.get_vertical().center() - icon.get_dimensions().y() / 2) + icon.get_origin());
-            x += px(ICON);
-        }
-        draw_text_in(row.label, {x, box.r(), box.t(), box.b()}, Text::LEFT);
-    }
-
     void UIQuestLog::draw_content(float) const
     {
-        UIStyle::draw_rounded(list, UIStyle::CARD_RADIUS, UIStyle::WELL);
-        UIStyle::draw_rounded(detail, UIStyle::CARD_RADIUS, UIStyle::CARD);
-
-        for (size_t slot = 0; slot < visible && first_row() + slot < rows.size(); ++slot)
-            draw_row(rows[first_row() + slot], row_rect(slot));
-        list_scroll.draw();
-        if (!stale && rows.empty())
-            draw_text_in(notice, list, Text::CENTER);
+        UIStyle::draw_rounded(detail, 0, UIStyle::CARD);
+        UIStyle::draw_rounded(make_rect(detail.l(), detail.l() + 1, detail.t(), detail.b()), 0, UIStyle::DIVIDER);
+        cards.draw();
+        if (!stale && entries.empty())
+            draw_text_in(notice, list, Text::CENTER, UIStyle::TEXT_MUTED);
 
         if (selected < 0)
         {
-            hint.draw({static_cast<int16_t>(detail.get_horizontal().center()),
-                static_cast<int16_t>(detail.get_vertical().center() - hint.height() / 2)});
+            hint.draw(DrawArgument(Point<int16_t>(detail.get_horizontal().center(),
+                static_cast<int16_t>(detail.get_vertical().center() - hint.height() / 2)), UIStyle::TEXT_MUTED));
             return;
         }
-        const int16_t subtitle_top = head.b() - subtitle.height();
-        title.draw_clipped(head.getlt(), {head.t(), subtitle_top});
-        subtitle.draw({head.l(), subtitle_top});
+        draw_text_in(title, make_rect(head.l(), head.r(), head.t(), head.t() + px(TITLE)), Text::LEFT, UIStyle::TEXT);
+        draw_text_in(subtitle, make_rect(head.l(), head.r(), head.b() - px(SUBTITLE), head.b()), Text::LEFT,
+            UIStyle::TEXT_MUTED);
+        UIStyle::draw_rounded(make_rect(head.l(), detail.r() - px(PAD), head.b() + px(GAP) / 2 - 1,
+            head.b() + px(GAP) / 2), 0, UIStyle::DIVIDER);
         body_text.draw_clipped({body.l(), static_cast<int16_t>(body.t() - static_cast<int16_t>(detail_scroll.first() * step))},
             {body.t(), body.b()});
         detail_scroll.draw();
     }
 
-    int UIQuestLog::row_at(Point<int16_t> cursorpos) const
+    void UIQuestLog::select(int16_t qid)
     {
-        for (size_t slot = 0; slot < visible && first_row() + slot < rows.size(); ++slot)
-            if (row_rect(slot).contains(cursorpos))
-                return static_cast<int>(first_row() + slot);
-        return -1;
-    }
-
-    void UIQuestLog::select_row(size_t index)
-    {
-        const auto chosen = rows.at(index);
-        if (chosen.qid < 0)
-        {
-            if (!collapsed.erase(chosen.category)) collapsed.insert(chosen.category);
-        }
-        else if (chosen.qid != selected)
-        {
-            selected = chosen.qid;
-            detail_scroll.reset();
-        }
-        build_rows();
+        if (qid == selected) return;
+        selected = qid;
+        detail_scroll.reset();
+        build_cards();
         build_detail();
         update_extents();
     }
 
     void UIQuestLog::send_scroll(double yoffset)
     {
-        (over_detail && selected >= 0 ? detail_scroll : list_scroll).scroll_wheel(yoffset);
+        if (over_detail && selected >= 0) detail_scroll.scroll_wheel(yoffset);
+        else cards.scroll_wheel(yoffset);
     }
 
     UIElement::CursorResult UIQuestLog::send_window_cursor(bool down, Point<int16_t> cursorpos)
     {
         over_detail = detail.contains(cursorpos);
-        if (list_scroll.cursor(cursorpos, down) || (selected >= 0 && detail_scroll.cursor(cursorpos, down)))
+        if (cards.cursor(cursorpos, down) || (selected >= 0 && detail_scroll.cursor(cursorpos, down)))
             return {down ? Cursor::CLICKING : Cursor::CANCLICK, true};
-        if (const int row = row_at(cursorpos); row >= 0)
+        if (const int row = cards.row_at(cursorpos); row >= 0)
         {
             const uint64_t press = UI::get().get_cursor_press_id();
             if (down && row_press != press)
             {
                 row_press = press;
-                select_row(static_cast<size_t>(row));
+                select(entries[static_cast<size_t>(row)]);
             }
             return {down ? Cursor::CLICKING : Cursor::CANCLICK, true};
         }
@@ -401,7 +349,7 @@ namespace jrc
 
     bool UIQuestLog::remove_window_cursor(bool down, Point<int16_t> cursorpos)
     {
-        if (list_scroll.cursor(cursorpos, down) || detail_scroll.cursor(cursorpos, down))
+        if (cards.cursor(cursorpos, down) || detail_scroll.cursor(cursorpos, down))
             return down;
         return UIPanel::remove_window_cursor(down, cursorpos);
     }

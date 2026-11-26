@@ -1,23 +1,7 @@
-//////////////////////////////////////////////////////////////////////////////
-// This file is part of the Journey MMORPG client                           //
-// Copyright © 2015-2016 Daniel Allendorf                                   //
-//                                                                          //
-// This program is free software: you can redistribute it and/or modify     //
-// it under the terms of the GNU Affero General Public License as           //
-// published by the Free Software Foundation, either version 3 of the       //
-// License, or (at your option) any later version.                          //
-//                                                                          //
-// This program is distributed in the hope that it will be useful,          //
-// but WITHOUT ANY WARRANTY; without even the implied warranty of           //
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the            //
-// GNU Affero General Public License for more details.                      //
-//                                                                          //
-// You should have received a copy of the GNU Affero General Public License //
-// along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
-//////////////////////////////////////////////////////////////////////////////
 #pragma once
 #include "../Components/PanelList.h"
 #include "../Components/PanelShell.h"
+#include "../Components/SlotGrid.h"
 
 #include "../../Character/Inventory/Inventory.h"
 #include "../../Character/Look/CharLook.h"
@@ -28,7 +12,7 @@
 
 namespace jrc
 {
-    // NPC shop: the merchant's stock with Buy beside the player's inventory tabs with Sell and Recharge.
+    // NPC shop: merchant cards with Buy beside the Bag's tabs and slot grid with Sell and Recharge.
     class UIShop : public UIPanel
     {
     public:
@@ -57,7 +41,8 @@ namespace jrc
 #endif
 
     protected:
-        enum Buttons : uint16_t { BUY, SELL, RECHARGE, TAB0 };
+        // One Buy button per visible merchant card, from BUY0; they are added as the visible rows grow.
+        enum Buttons : uint16_t { SELL, RECHARGE, TAB0, BUY0 = TAB0 + 5 };
 
         void close() override;
         void layout_content() override;
@@ -68,8 +53,10 @@ namespace jrc
 
         InventoryType::Id sell_tab() const { return tab; }
         void change_tab(InventoryType::Id tab);
+        // Merchant pane, Bag pane.
+        const std::array<Rectangle<int16_t>, 2>& shop_panes() const { return views; }
         PanelList merchant;
-        PanelList owned;
+        SlotGrid owned;
 
     private:
         struct Offer
@@ -84,6 +71,9 @@ namespace jrc
         void recharge() const;
         bool can_recharge() const;
         void refresh_actions();
+        // Places Buy on the visible merchant cards.
+        void place_buy_buttons();
+        bool is_buy(uint16_t id) const { return id >= BUY0; }
         void show_item(int index, bool merchant_side);
         void clear_tooltip();
 
@@ -92,10 +82,7 @@ namespace jrc
         std::vector<InventoryItem> items;
         InventoryType::Id tab = InventoryType::EQUIP;
         Text mesolabel;
-        Text merchant_title;
-        // Merchant and inventory views, and the merchant footer holding mesos and Buy.
         std::array<Rectangle<int16_t>, 2> views;
-        Rectangle<int16_t> footer;
         Point<int16_t> last_cursor;
         uint64_t row_press = 0;
         bool stale = true;

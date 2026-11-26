@@ -6,6 +6,7 @@
 #include "../Keyboard.h"
 #include "../KeyConfig.h"
 #include "../Components/PanelShell.h"
+#include "UIGameOptions.h"
 
 #include "../../Character/Inventory/Inventory.h"
 #include "../../Character/SkillBook.h"
@@ -13,11 +14,12 @@
 #include <array>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 
 namespace jrc
 {
-    // Key binding editor: keyboard, action palette, and skill/item drops, staged until saved.
+    // Options > Keys: keyboard, action palette, and skill/item drops, staged until saved.
     class UIKeyConfig : public UIPanel
     {
     public:
@@ -49,6 +51,8 @@ namespace jrc
         void load_art() override;
         void layout_content() override;
         void draw_content(float alpha) const override;
+        // Another Options section closes this panel (asking to save) and opens Options there.
+        void tab_changed(size_t tab) override;
         Button::State button_pressed(uint16_t buttonid) override;
         CursorResult send_window_cursor(bool clicked, Point<int16_t> cursorpos) override;
 
@@ -89,6 +93,8 @@ namespace jrc
         void apply_staged_mappings();
         void reset_from_keyboard();
         void sync_quickslot_mapping(const std::set<uint8_t>& keys, Keyboard::Mapping mapping);
+        // Closes the panel, then opens the Options section chosen in the navigation, if any.
+        void leave();
 
         Icon* icon_for_mapping(const Keyboard::Mapping& mapping) const;
         Point<int16_t> key_icon_position(KeyConfig::Key key) const;
@@ -116,6 +122,7 @@ namespace jrc
         std::set<int32_t> bound_actions;
 
         bool dirty;
+        std::optional<OptionsSection> leave_to;
 
         std::array<Texture, 3> keyboard_art;
         Point<int16_t> native_size;
