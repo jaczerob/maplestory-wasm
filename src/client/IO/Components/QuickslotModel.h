@@ -19,6 +19,8 @@
 #include "Icon.h"
 #include "UIIcons.h"
 
+#include "../../Graphics/Text.h"
+
 #include "../Keyboard.h"
 
 #include <functional>
@@ -48,6 +50,8 @@ namespace jrc
 
         size_t size() const;
         uint8_t key(size_t slot) const;
+        // The key's display name for key chips; empty when unbound or out of range.
+        const Text& key_label(size_t slot) const;
         Keyboard::Mapping mapping(size_t slot) const;
         // Skill or item artwork, loaded on first use; null otherwise (action bindings draw binding_glyph).
         const Icon* icon(size_t slot) const;
@@ -69,6 +73,7 @@ namespace jrc
         struct Slot
         {
             uint8_t key = 0;
+            Text label;
             Keyboard::Mapping mapping;
             mutable std::unique_ptr<Icon> icon;
             mutable bool icon_loaded = false;

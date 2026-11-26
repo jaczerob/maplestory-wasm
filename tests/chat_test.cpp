@@ -368,10 +368,10 @@ TEST_CASE("The tray draws a collapse chevron, tabs, history, and the Send button
 TEST_CASE("The bar shows the open glyph at its left and a left-aligned placeholder or latest line")
 {
     Fixture fixture;
-    for (const bool touch : {false, true})
+    for (const int16_t width : {1280, 568})
     {
-        CAPTURE(touch);
-        Chat chat(touch ? 568 : 1280, touch ? 320 : 720, touch);
+        CAPTURE(width);
+        Chat chat(width, width == 1280 ? 720 : 320, false);
         const auto bar = chat.layout.chat;
         REQUIRE(bar.width() >= 3 * bar.height());
         const auto text_left = static_cast<int16_t>(bar.l() + bar.height());
@@ -630,4 +630,26 @@ TEST_CASE("Taps inside the tray are claimed even on empty space")
     CHECK(tap(chat.bar, {static_cast<int16_t>(chat.bar.tray.l() + 1), static_cast<int16_t>(chat.bar.tray.t() + 1)}));
     CHECK(chat.bar.is_tray_open());
     CHECK_FALSE(tap(chat.bar, {static_cast<int16_t>(chat.bar.tray.r() + 5), chat.bar.tray.t()}));
+}
+
+TEST_CASE("Touch chat is a round glyph button without text that opens the tray")
+{
+    Fixture fixture;
+    Chat chat(568, 320, true);
+    const auto button = chat.layout.chat;
+    REQUIRE(button.width() == button.height());
+    redraw(chat.bar);
+    CHECK(test_support::drawn_text.empty());
+    CHECK(std::any_of(test_support::rgba_draws.begin(), test_support::rgba_draws.end(), [&](const auto& draw) {
+        return draw.bounds == button && draw.color.r() == UIStyle::HUD_FILL.r() && draw.id != 0;
+    }));
+    CHECK(drew_glyph_in(UIIcons::Glyph::CHEVRON_UP, UIIcons::glyph_bounds(button, 40)));
+
+    chat.bar.send_line("hello", UIChatbar::WHITE);
+    chat.bar.update();
+    redraw(chat.bar);
+    CHECK_FALSE(drawn("hello"));
+    CHECK(tap(chat.bar, center(button)));
+    CHECK(chat.bar.is_tray_open());
+    CHECK(chat.layout.chat_tray.b() == button.b());
 }

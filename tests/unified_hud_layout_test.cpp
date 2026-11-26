@@ -142,10 +142,15 @@ namespace
         CHECK(layout.chat_tray.l() == Constants::usable_ui().l() + px(8));
         CHECK(layout.chat_tray.width() == std::min<int>(px(360), Constants::usable_ui().width() - 2 * px(8)));
         CHECK(layout.chat.width() <= px(360));
-        // Room for the open glyph's square and a line of text, never a lone square.
-        CHECK(layout.chat.width() >= 3 * layout.chat.height());
         if (layout.touch)
         {
+            // Chat is a round 44 px button at the left edge, below the quest tracker and above the joystick,
+            // which keeps a full knob travel above and below its base.
+            CHECK(layout.chat.width() == px(44));
+            CHECK(layout.chat.l() == layout.joystick.l());
+            CHECK(layout.chat.b() + px(8) <= layout.joystick.t());
+            CHECK(layout.chat.t() >= (layout.quest.empty() ? layout.buffs.b() : layout.quest.b()) + px(8));
+            CHECK(layout.joystick.height() >= 2 * (layout.joystick.width() / 3));
             CHECK(layout.autobattle.r() < layout.potion.l());
             CHECK(layout.chat.height() == px(44));
         }
@@ -154,6 +159,8 @@ namespace
             CHECK(layout.minimap_button.width() == px(32));
             CHECK(layout.party_button.width() == px(40));
             CHECK(layout.chat.height() == px(28));
+            // Room for the open glyph's square and a line of text.
+            CHECK(layout.chat.width() >= 3 * layout.chat.height());
             CHECK(layout.autobattle.r() < layout.action_prev.l());
             CHECK(layout.action_cells.back().r() < layout.action_next.l());
         }

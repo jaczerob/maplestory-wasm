@@ -452,14 +452,15 @@ TEST_CASE("Quickslots draw cooldown sweeps with seconds and potion counts with a
     CHECK_FALSE(drawn(potion, UIStyle::TRACK));
     CHECK(sweep_id() == 0);
 
-    fixture.cooldown = 10;
+    // Seconds that are not also key names ("1".."0") on the cells' key chips.
+    fixture.cooldown = 20;
     fixture.controls->update(fixture.layout);
     const auto full = sweep_id();
-    CHECK(text_drawn("10"));
-    fixture.cooldown = 4;
+    CHECK(text_drawn("20"));
+    fixture.cooldown = 12;
     fixture.controls->update(fixture.layout);
     const auto partial = sweep_id();
-    CHECK(text_drawn("4"));
+    CHECK(text_drawn("12"));
     CHECK(full != 0);
     CHECK(partial != 0);
     CHECK(partial != full);
@@ -467,7 +468,7 @@ TEST_CASE("Quickslots draw cooldown sweeps with seconds and potion counts with a
     fixture.cooldown = 0;
     fixture.controls->update(fixture.layout);
     CHECK(sweep_id() == 0);
-    CHECK_FALSE(text_drawn("4"));
+    CHECK_FALSE(text_drawn("12"));
 
     test_support::held_items.clear();
     fixture.draw();
@@ -516,28 +517,49 @@ TEST_CASE("Action buttons and the page button draw their glyphs; hidden Talk and
     CHECK(test_support::drew_glyph(Glyph::SWORD, single.layout.attack));
 }
 
-TEST_CASE("Skill arc cells draw action bindings as glyphs and empty cells as a plus, all on HUD_FILL circles")
+TEST_CASE("Skill arc cells draw action glyphs and key chips; empty cells are a faint fill with a small plus")
 {
     using UIIcons::Glyph;
+    const Color faint{0x1B202A5Cu};
+    // True when the 40 % plus glyph was drawn in cell.
+    const auto small_plus = [](const Rectangle<int16_t>& cell) {
+        const auto before = test_support::rgba_draws;
+        UIIcons::draw_glyph_in(Glyph::PLUS, UIIcons::glyph_bounds(cell, 40));
+        const auto expected = test_support::rgba_draws.back();
+        test_support::rgba_draws = before;
+        return std::any_of(before.begin(), before.end(), [&](const auto& draw) {
+            return draw.id == expected.id && draw.bounds == expected.bounds;
+        });
+    };
     Touch fixture(12);
     const auto& layout = fixture.layout;
     fixture.draw();
     // Pages skip the potion slot: cell 0 is the skill, cell 1 the Jump action, the rest are empty.
-    CHECK_FALSE(test_support::drew_glyph(Glyph::PLUS, layout.skills[0]));
+    CHECK(drawn(layout.skills[0], UIStyle::HUD_FILL));
+    CHECK_FALSE(small_plus(layout.skills[0]));
     CHECK(test_support::drew_glyph(Glyph::JUMP, layout.skills[1]));
-    CHECK_FALSE(test_support::drew_glyph(Glyph::PLUS, layout.skills[1]));
+    CHECK(drawn(layout.skills[1], UIStyle::HUD_FILL));
     for (size_t cell = 2; cell < layout.skill_count; ++cell)
     {
         CAPTURE(cell);
-        CHECK(test_support::drew_glyph(Glyph::PLUS, layout.skills[cell]));
-        CHECK(drawn(layout.skills[cell], UIStyle::HUD_FILL));
+        CHECK(small_plus(layout.skills[cell]));
+        CHECK_FALSE(test_support::drew_glyph(Glyph::PLUS, layout.skills[cell]));
+        CHECK(drawn(layout.skills[cell], faint));
+        CHECK_FALSE(drawn(layout.skills[cell], UIStyle::HUD_FILL));
     }
+    // Every arc cell and the potion carry their key chip, on the cell's top-right corner.
+    CHECK(text_drawn(Keyboard::display_name(2)));
+    CHECK(text_drawn(Keyboard::display_name(3)));
+    CHECK(text_drawn(Keyboard::display_name(4)));
+    CHECK(drawn_inside({static_cast<int16_t>(layout.skills[0].get_horizontal().center()),
+        static_cast<int16_t>(layout.skills[0].r() + 3), static_cast<int16_t>(layout.skills[0].t() - 3),
+        static_cast<int16_t>(layout.skills[0].get_vertical().center())}, Color(0x1B202AE6u)));
     // The joystick base is a HUD_FILL disc with a white thumb at rest.
     CHECK(drawn_inside(layout.joystick, UIStyle::HUD_FILL));
     CHECK(drawn_inside(layout.joystick, KNOB));
 
     Touch empty;
     empty.draw();
-    CHECK(test_support::drew_glyph(Glyph::PLUS, empty.layout.potion));
-    CHECK(drawn(empty.layout.potion, UIStyle::HUD_FILL));
+    CHECK(small_plus(empty.layout.potion));
+    CHECK(drawn(empty.layout.potion, faint));
 }

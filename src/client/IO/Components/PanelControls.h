@@ -89,7 +89,7 @@ namespace jrc
     // Value chip; on_header uses the translucent header fill and white text.
     void draw_chip(const Rectangle<int16_t>& chip, const Text& label, std::optional<UIIcons::Glyph> glyph = {},
         bool on_header = false);
-    // Key chip on a cell's top-right (or top-left) corner, overlapping it by 3 and short of the cell's centre.
+    // Key chip on a cell's top-right (or top-left) corner, overhanging it by 3 and at most the cell's width.
     Rectangle<int16_t> key_chip_bounds(const Rectangle<int16_t>& cell, const Text& label, bool left = false);
     void draw_key_chip(const Rectangle<int16_t>& cell, const Text& label, bool left = false);
 }

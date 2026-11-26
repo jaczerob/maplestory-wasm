@@ -1,5 +1,6 @@
 #include "UITouchControls.h"
 
+#include "../Components/PanelControls.h"
 #include "../Components/UIIcons.h"
 #include "../Components/TextFit.h"
 #include "../Components/UIStyle.h"
@@ -22,6 +23,9 @@ namespace jrc
         // The other axis must lead the held one by this percentage to switch direction.
         constexpr int HYSTERESIS = 125;
         constexpr Color THUMB{0xFFFFFFE6u};
+        // HUD_FILL at half its alpha, and the plus glyph's share of the cell, for empty quickslots.
+        constexpr Color EMPTY_CELL{0x1B202A5Cu};
+        constexpr int EMPTY_PLUS = 40;
 
         bool present(const Rect& area)
         {
@@ -286,19 +290,25 @@ namespace jrc
 
     void UITouchControls::draw_quickslot(const Rect& cell, int slot) const
     {
-        const auto mapping = quickslots.mapping(slot);
-        const bool assigned = slot >= 0 && mapping.type != KeyType::NONE;
-        const auto bounds = draw_button(cell, pressed(cell), UIStyle::HUD_FILL);
-        const auto* icon = assigned ? quickslots.icon(slot) : nullptr;
-        if (icon)
+        const bool assigned = slot >= 0 && quickslots.mapping(slot).type != KeyType::NONE;
+        // Empty cells stay quiet: a fainter fill and a small plus.
+        const auto bounds = draw_button(cell, pressed(cell), assigned ? UIStyle::HUD_FILL : EMPTY_CELL);
+        if (assigned) draw_binding(bounds, slot);
+        else UIIcons::draw_glyph_in(UIIcons::Glyph::PLUS, UIIcons::glyph_bounds(bounds, EMPTY_PLUS), Color::WHITE, true);
+        if (const auto& label = quickslots.key_label(slot); slot >= 0 && !label.empty()) draw_key_chip(bounds, label);
+    }
+
+    void UITouchControls::draw_binding(const Rect& bounds, int slot) const
+    {
+        if (const auto* icon = quickslots.icon(slot))
         {
             const int16_t size = std::min(bounds.width(), bounds.height());
             const auto padding = static_cast<int16_t>(std::max(0, (size - 32) / 2));
             icon->draw_scaled(bounds.getlt() + Point<int16_t>(padding, padding), std::min(1.0f, size / 32.0f));
         }
         else
-            UIIcons::draw_glyph(binding_glyph(mapping).value_or(UIIcons::Glyph::PLUS), bounds, Color::WHITE, true);
-        if (!assigned) return;
+            UIIcons::draw_glyph(binding_glyph(quickslots.mapping(slot)).value_or(UIIcons::Glyph::PLUS), bounds,
+                Color::WHITE, true);
         if (const auto cooldown = quickslots.cooldown(slot); cooldown > 0)
         {
             UIStyle::draw_cooldown(bounds, quickslots.cooldown_fraction(slot), UIStyle::TRACK);

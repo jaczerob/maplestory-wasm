@@ -18,6 +18,7 @@
 #include "UIHudButtons.h"
 
 #include "../UI.h"
+#include "../Components/PanelControls.h"
 #include "../Components/UIIcons.h"
 
 #include <algorithm>
@@ -38,22 +39,43 @@ namespace jrc
         }
     }
 
-    UIHudButtons::UIHudButtons() : UIElement({}, {})
+    UIHudButtons::UIHudButtons(const Keyboard& in_keyboard) : UIElement({}, {}), keyboard(in_keyboard)
     {
         for (uint16_t id = 0; id < GLYPHS.size(); ++id)
             buttons[id] = std::make_unique<GlyphButton>(GLYPHS[id]);
         update_layout();
+        update_keys();
     }
 
     void UIHudButtons::draw(float alpha) const
     {
         draw_buttons(alpha);
+        // Chips sit on the top left of the 28 px glyph, not the larger hit box.
+        for (size_t i = 0; i < areas.size(); ++i)
+            if (!areas[i].empty() && !key_labels[i].empty())
+                draw_key_chip(UIIcons::centered_square(areas[i], Constants::ui_pixels(28)), key_labels[i], true);
     }
 
     void UIHudButtons::update()
     {
         UIElement::update();
         update_layout();
+        update_keys();
+    }
+
+    void UIHudButtons::update_keys()
+    {
+        std::array<int32_t, UnifiedHudLayout::ICON_BUTTONS> found{};
+        for (const auto& [key, mapping] : keyboard.get_maplekeys())
+            for (size_t i = 0; i < MENUS.size(); ++i)
+                if (!found[i] && mapping == Keyboard::Mapping(KeyType::MENU, MENUS[i])) found[i] = key;
+        for (size_t i = 0; i < found.size(); ++i)
+        {
+            if (found[i] == keys[i]) continue;
+            keys[i] = found[i];
+            key_labels[i] = {Text::A11B, Text::LEFT, Text::WHITE,
+                found[i] ? Keyboard::display_name(static_cast<uint8_t>(found[i])) : ""};
+        }
     }
 
     void UIHudButtons::update_screen(int16_t, int16_t)

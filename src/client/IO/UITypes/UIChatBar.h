@@ -30,7 +30,7 @@ namespace jrc
 {
     struct UnifiedHudLayout;
 
-    // Chat bar (open glyph and the latest line) plus a tray with target tabs, scrollable history, and composer.
+    // Chat bar (open glyph and the latest line; a round glyph button on touch) plus a tray with target tabs, scrollable history, and composer.
     class UIChatbar : public UIElement
     {
     public:
@@ -127,6 +127,8 @@ namespace jrc
         void set_chat_open(bool open);
         void place_button(uint16_t id, const Rectangle<int16_t>& area);
         void refresh_text();
+        // Touch chat is a round button (a square launcher) with no text.
+        bool round() const;
         // Text area right of the bar's glyph square.
         Rectangle<int16_t> preview_area() const;
         int32_t resolve_party_member_id(const std::string& token) const;
