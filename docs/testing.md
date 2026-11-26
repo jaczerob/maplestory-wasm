@@ -156,6 +156,9 @@ Reusable support lives in `tests/support/`:
   stay open for the process lifetime because production metadata caches hold nodes.
 - `inventory_stub.h`: controlled inventory contents for quest scenarios, reset
   between cases. Inventory behavior itself is tested with the production class.
+- `hud_doubles.h`: graphics, NX data, and UI-singleton doubles for asset-free HUD
+  tests. They record generated-texture draws, text, sent actions, and quickslot
+  bindings; `HudFixture` resets them between cases.
 - `render_capture.h`: captured bitmap draws and a shared PPM compositor supporting
   scaling, mirroring and opacity.
 - `texture_capture.cpp`: a shared boundary stub for character/equipment composition

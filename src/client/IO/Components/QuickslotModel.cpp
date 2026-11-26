@@ -1,0 +1,192 @@
+//////////////////////////////////////////////////////////////////////////////
+// This file is part of the Journey MMORPG client                           //
+// Copyright © 2015-2016 Daniel Allendorf                                   //
+//                                                                          //
+// This program is free software: you can redistribute it and/or modify     //
+// it under the terms of the GNU Affero General Public License as           //
+// published by the Free Software Foundation, either version 3 of the       //
+// License, or (at your option) any later version.                          //
+//                                                                          //
+// This program is distributed in the hope that it will be useful,          //
+// but WITHOUT ANY WARRANTY; without even the implied warranty of           //
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the            //
+// GNU Affero General Public License for more details.                      //
+//                                                                          //
+// You should have received a copy of the GNU Affero General Public License //
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
+//////////////////////////////////////////////////////////////////////////////
+#include "QuickslotModel.h"
+
+#include "../../Character/Inventory/Inventory.h"
+#include "../../Data/ItemData.h"
+#include "../../Data/SkillData.h"
+#include "../UITypes/UIKeyConfig.h"
+
+#include "nlnx/nx.hpp"
+
+#include <algorithm>
+
+namespace jrc
+{
+    QuickslotModel::QuickslotModel(const Keyboard& in_keyboard, const Inventory* in_inventory, Cooldown cooldown)
+        : keyboard(in_keyboard), inventory(in_inventory), skill_cooldown(std::move(cooldown))
+    {
+        update();
+    }
+
+    void QuickslotModel::update()
+    {
+        const auto& keys = keyboard.get_quickslots();
+        slots.resize(keys.size());
+        for (size_t slot = 0; slot < keys.size(); ++slot)
+        {
+            auto& entry = slots[slot];
+            const auto mapping = keyboard.get_maple_mapping(keys[slot]);
+            if (entry.key == keys[slot] && entry.mapping == mapping) continue;
+            entry.key = keys[slot];
+            entry.mapping = mapping;
+            entry.icon.reset();
+            entry.icon_loaded = false;
+        }
+    }
+
+    size_t QuickslotModel::size() const
+    {
+        return slots.size();
+    }
+
+    uint8_t QuickslotModel::key(size_t slot) const
+    {
+        return slot < slots.size() ? slots[slot].key : 0;
+    }
+
+    Keyboard::Mapping QuickslotModel::mapping(size_t slot) const
+    {
+        return slot < slots.size() ? slots[slot].mapping : Keyboard::Mapping();
+    }
+
+    const Icon* QuickslotModel::icon(size_t slot) const
+    {
+        if (slot >= slots.size()) return nullptr;
+        const auto& entry = slots[slot];
+        if (entry.icon_loaded) return entry.icon.get();
+        entry.icon_loaded = true;
+
+        const auto mapping = entry.mapping;
+        Texture texture;
+        if (mapping.type == KeyType::SKILL && mapping.action > 0)
+            texture = SkillData::get(mapping.action).get_icon(SkillData::NORMAL);
+        else if (mapping.type == KeyType::ITEM && mapping.action > 0)
+        {
+            if (const auto& item = ItemData::get(mapping.action)) texture = item.get_icon(false);
+        }
+        else if ((mapping.type == KeyType::MENU || mapping.type == KeyType::ACTION || mapping.type == KeyType::FACE) &&
+            mapping.action >= 0 && mapping.action <= 106)
+        {
+            if (nl::node art = nl::nx::ui["UIWindow.img"]["KeyConfig"]["icon"][std::to_string(mapping.action)])
+                texture = Texture(art);
+        }
+        if (texture.is_valid())
+            entry.icon = std::make_unique<Icon>(std::make_unique<Icon::NullType>(), texture, -1);
+        return entry.icon.get();
+    }
+
+    int32_t QuickslotModel::count(size_t slot) const
+    {
+        const auto binding = mapping(slot);
+        if (binding.type != KeyType::ITEM) return -1;
+        return inventory ? inventory->count_items(binding.action) : 0;
+    }
+
+    int32_t QuickslotModel::cooldown(size_t slot) const
+    {
+        const auto binding = mapping(slot);
+        if (binding.type != KeyType::SKILL || !skill_cooldown) return 0;
+        return std::max(0, skill_cooldown(binding.action));
+    }
+
+    bool QuickslotModel::usable(size_t slot) const
+    {
+        const auto binding = mapping(slot);
+        switch (binding.type)
+        {
+        case KeyType::ITEM:
+            return binding.action > 0 && InventoryType::by_item_id(binding.action) == InventoryType::USE &&
+                count(slot) > 0;
+        case KeyType::SKILL:
+            return binding.action > 0 && cooldown(slot) == 0;
+        case KeyType::ACTION:
+        case KeyType::FACE:
+        case KeyType::MENU:
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    int QuickslotModel::potion_slot() const
+    {
+        int mp_potion = -1;
+        for (size_t slot = 0; slot < slots.size(); ++slot)
+        {
+            const auto binding = slots[slot].mapping;
+            if (binding.type != KeyType::ITEM || binding.action <= 0) continue;
+            const auto& item = ItemData::get(binding.action);
+            if (item.restores_hp()) return static_cast<int>(slot);
+            if (mp_potion < 0 && item.restores_mp()) mp_potion = static_cast<int>(slot);
+        }
+        return mp_potion;
+    }
+
+    bool QuickslotModel::activate(size_t slot, const Send& send) const
+    {
+        if (!usable(slot)) return false;
+        const auto binding = mapping(slot);
+        if (send(binding.type, binding.action, true) && binding.type == KeyType::ACTION)
+            send(binding.type, binding.action, false);
+        return true;
+    }
+
+    bool QuickslotModel::bind(size_t slot, Keyboard::Mapping dropped) const
+    {
+        if (slot >= slots.size() || (dropped.type != KeyType::SKILL && dropped.type != KeyType::ITEM)) return false;
+        UIKeyConfig::assign_quickslot_mapping(slots[slot].key, dropped);
+        return true;
+    }
+
+    void QuickslotPager::refresh(const QuickslotModel& model, size_t size, int excluded)
+    {
+        page_size = std::max<size_t>(1, size);
+        order.clear();
+        size_t index = first;
+        for (size_t slot = 0; slot < model.size(); ++slot)
+        {
+            if (static_cast<int>(slot) == excluded) continue;
+            if (first_key && model.key(slot) == *first_key) index = order.size();
+            order.push_back(static_cast<int>(slot));
+        }
+        first = std::min(index, order.empty() ? 0 : order.size() - 1) / page_size * page_size;
+        first_key.reset();
+        if (!order.empty()) first_key = model.key(order[first]);
+    }
+
+    int QuickslotPager::slot_at(size_t cell) const
+    {
+        const size_t index = first + cell;
+        return cell < page_size && index < order.size() ? order[index] : -1;
+    }
+
+    void QuickslotPager::step(const QuickslotModel& model, int direction)
+    {
+        if (order.empty()) return;
+        const auto pages = static_cast<int>((order.size() + page_size - 1) / page_size);
+        const int page = (static_cast<int>(first / page_size) + direction % pages + pages) % pages;
+        first = static_cast<size_t>(page) * page_size;
+        first_key = model.key(order[first]);
+    }
+
+    bool QuickslotPager::paged() const
+    {
+        return order.size() > page_size;
+    }
+}

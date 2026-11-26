@@ -67,13 +67,9 @@ namespace jrc
 
         static constexpr int16_t INVITE_WIDTH = 300;
         static constexpr int16_t INVITE_HEIGHT = 96;
-        static constexpr int16_t STATUSBAR_HEIGHT = 80;
-        static constexpr int16_t SCREEN_PADDING = 12;
         static constexpr size_t MAX_MESSAGES = 5;
 
         Point<int16_t> status_anchor;
-        int16_t screen_width;
-        int16_t screen_height;
 
         bool has_party_invite;
         int32_t pending_party_invite_id;

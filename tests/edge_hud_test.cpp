@@ -13,7 +13,7 @@
 #include "client/IO/UITypes/UIParty.h"
 #include "client/IO/UITypes/UIQuestTracker.h"
 #include "client/IO/UITypes/UIStatusMessenger.h"
-#include "client/IO/UITypes/UIStatusBar.h"
+#include "client/IO/Components/UnifiedHudLayout.h"
 #include "client/Gameplay/Stage.h"
 #include "client/Audio/Audio.h"
 #include "client/Net/OutPacket.h"
@@ -26,21 +26,6 @@
 
 namespace
 {
-    class ProbeChatbar : public jrc::UIChatbar
-    {
-    public:
-        using jrc::UIChatbar::UIChatbar;
-
-        jrc::Rectangle<int16_t> arrow_bounds(const jrc::Texture& texture) const
-        {
-            const auto top_left = position - texture.get_origin();
-            return {top_left, top_left + texture.get_dimensions()};
-        }
-
-        int16_t panel_right() const { return static_cast<int16_t>(position.x() - 10); }
-
-    };
-
     struct TextDraw
     {
         std::string text;
@@ -106,7 +91,6 @@ namespace jrc
     {
         if (focused_chat_field == field) focused_chat_field = nullptr;
     }
-    Rectangle<int16_t> UIStatusbar::player_panel_bounds() const { return {}; }
     Rectangle<int16_t> UIMiniMap::get_bounds() const { return UIWindow::get_bounds(); }
     Rectangle<int16_t> UIQuestTracker::get_bounds() const { return UIWindow::get_bounds(); }
     void OutPacket::dispatch() { ++chat_dispatches; }
@@ -123,203 +107,17 @@ namespace jrc
     void UIStatusMessenger::clear_party_invite() {}
 }
 
-TEST_CASE("Chat reflows background, transcript, field and hit region to its measured width")
-{
-    using namespace jrc;
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    Constants::set_viewsize(800, 600);
-    ProbeChatbar chat({512, 590});
-    chat.update();
-    chat.send_line(std::string(120, 'x'), UIChatbar::WHITE);
-    chat.set_width(300);
-
-    CHECK_FALSE(chat.is_in_range({201, 470}));
-    CHECK(chat.is_in_range({202, 470}));
-    CHECK(chat.send_cursor(false, {300, 540}).state == Cursor::CANCLICK);
-
-    test_support::draws.clear();
-    rectangles.clear();
-    text_draws.clear();
-    chat.draw(1.0f);
-    CHECK(std::any_of(rectangles.begin(), rectangles.end(), [](const auto& rect) {
-        return rect.width() == 300;
-    }));
-    auto transcript = std::find_if(text_draws.begin(), text_draws.end(), [](const auto& draw) {
-        return draw.text == std::string(120, 'x');
-    });
-    REQUIRE(transcript != text_draws.end());
-    CHECK(transcript->position.x() == 206);
-    CHECK(transcript->maxwidth == 278);
-    auto main = ui.root()["StatusBar2.img"]["mainBar"];
-    const auto up_id = main["scrollUp"]["normal"]["0"].get_bitmap().id();
-    const auto down_id = main["scrollDown"]["normal"]["0"].get_bitmap().id();
-    const auto close_id = main["chatClose"]["normal"]["0"].get_bitmap().id();
-    REQUIRE(up_id > 0);
-    REQUIRE(down_id > 0);
-    REQUIRE(close_id > 0);
-    CHECK(std::none_of(test_support::draws.begin(), test_support::draws.end(), [up_id, down_id](const auto& draw) {
-        return draw.bitmap.id() == up_id || draw.bitmap.id() == down_id;
-    }));
-    CHECK(std::any_of(test_support::draws.begin(), test_support::draws.end(), [close_id](const auto& draw) {
-        return draw.bitmap.id() == close_id;
-    }));
-    const Texture scroll_up(main["scrollUp"]["normal"]["0"]);
-    const Texture scroll_down(main["scrollDown"]["normal"]["0"]);
-    for (const auto& arrow : {chat.arrow_bounds(scroll_up), chat.arrow_bounds(scroll_down)})
-    {
-        const jrc::Point<int16_t> point{static_cast<int16_t>(arrow.r() - 1),
-            static_cast<int16_t>((arrow.t() + arrow.b()) / 2)};
-        REQUIRE(point.x() > chat.panel_right());
-        CHECK_FALSE(chat.is_in_range(point));
-        const auto result = chat.send_cursor(false, point);
-        CHECK(result.state == Cursor::IDLE);
-        CHECK_FALSE(result.handled);
-    }
-    for (const char* name : {"chatEnter", "chatSpace2", "chatCover"})
-    {
-        const auto source = main[name].get_bitmap();
-        auto artwork = std::find_if(test_support::draws.begin(), test_support::draws.end(),
-            [source](const auto& draw) { return draw.bitmap.id() == source.id(); });
-        REQUIRE(artwork != test_support::draws.end());
-        CHECK(artwork->bounds.height() == source.height());
-        CHECK(artwork->bounds.width() == (std::string(name) == "chatCover" ? source.width() : 300));
-    }
-    CHECK(chat.send_cursor(false, {210, 540}).state == Cursor::CANCLICK);
-
-    chat.set_width(502);
-    CHECK_FALSE(chat.is_in_range({-1, 470}));
-    CHECK(chat.is_in_range({0, 470}));
-    test_support::draws.clear();
-    rectangles.clear();
-    text_draws.clear();
-    chat.draw(1.0f);
-    CHECK(std::any_of(rectangles.begin(), rectangles.end(), [](const auto& rect) {
-        return rect.width() == 502;
-    }));
-    transcript = std::find_if(text_draws.begin(), text_draws.end(), [](const auto& draw) {
-        return draw.text == std::string(120, 'x');
-    });
-    REQUIRE(transcript != text_draws.end());
-    CHECK(transcript->position.x() == 4);
-    CHECK(transcript->maxwidth == 480);
-}
-
-TEST_CASE("Chat artwork stays inside its right edge beside the identity panel")
-{
-    using namespace jrc;
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    Constants::set_viewsize(800, 600);
-    for (const int16_t width : {140, 300, 502})
-    {
-        ProbeChatbar chat({static_cast<int16_t>(width + 10), 590});
-        chat.set_width(width);
-        for (const bool open : {true, false})
-        {
-            INFO("width=" << width << ", open=" << open);
-            test_support::draws.clear();
-            chat.draw(1.0f);
-            REQUIRE_FALSE(test_support::draws.empty());
-            const auto space_id = ui.root()["StatusBar2.img"]["mainBar"][open ? "chatEnter" : "chatSpace"].get_bitmap().id();
-            CHECK(std::any_of(test_support::draws.begin(), test_support::draws.end(), [space_id](const auto& draw) {
-                return draw.bitmap.id() == space_id;
-            }));
-            for (const auto& draw : test_support::draws)
-            {
-                INFO("bitmap=" << draw.bitmap.id() << ", right=" << draw.bounds.r() << ", top=" << draw.bounds.t());
-                CHECK(draw.bounds.r() <= chat.panel_right());
-            }
-            if (open)
-            {
-                const Texture close(ui.root()["StatusBar2.img"]["mainBar"]["chatClose"]["normal"]["0"]);
-                const auto bounds = chat.arrow_bounds(close);
-                const Point<int16_t> center{static_cast<int16_t>((bounds.l() + bounds.r()) / 2),
-                    static_cast<int16_t>((bounds.t() + bounds.b()) / 2)};
-                CHECK(chat.send_cursor(false, center).handled);
-                CHECK(chat.send_cursor(true, center).handled);
-                chat.send_cursor(false, center);
-            }
-        }
-    }
-}
-
-TEST_CASE("Modern HUD chat artwork sits four pixels above the EXP track")
-{
-    using namespace jrc;
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    Constants::set_viewsize(1067, 720);
-
-    UIHudLayout layout;
-    layout.update(Constants::viewwidth(), Constants::viewheight(), 0);
-    ProbeChatbar chat(layout.chat_position);
-    chat.set_width(layout.chat_width);
-    chat.update();
-    test_support::draws.clear();
-    chat.draw(1.0f);
-
-    const size_t field_art_id = ui.root()["StatusBar2.img"]["mainBar"]["chatSpace2"].get_bitmap().id();
-    const auto field_art = std::find_if(test_support::draws.begin(), test_support::draws.end(),
-        [field_art_id](const auto& draw) { return draw.bitmap.id() == field_art_id; });
-    REQUIRE(field_art != test_support::draws.end());
-    CHECK(field_art->bounds.b() == layout.exp_top - 4);
-    CHECK(layout.exp_top - field_art->bounds.b() == 4);
-    const Point<int16_t> field_edge{static_cast<int16_t>(layout.chat_position.x() - 50),
-        static_cast<int16_t>(layout.chat_position.y() - 35)};
-    CHECK(chat.send_cursor(false, field_edge).state == Cursor::CANCLICK);
-    CHECK(chat.send_cursor(false, {field_edge.x(), static_cast<int16_t>(field_edge.y() + 1)}).state == Cursor::IDLE);
-}
-
-TEST_CASE("Compact chat keeps its scrolled transcript and draft through a resize")
-{
-    using namespace jrc;
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    Constants::set_viewsize(710, 390);
-    ProbeChatbar chat({580, 320});
-    chat.set_width(360, true);
-    chat.update();
-    chat.send_line("first line", UIChatbar::WHITE);
-    chat.send_line("second line", UIChatbar::WHITE);
-    chat.send_line("latest line", UIChatbar::WHITE);
-    chat.send_scroll(2);
-    chat.focus_chatfield();
-    REQUIRE(focused_chat_field);
-    focused_chat_field->apply_browser_edit("draft text", 10);
-
-    chat.set_width(300, true);
-    chat.set_position({500, 210});
-    chat.update();
-    text_draws.clear();
-    test_support::draws.clear();
-    chat.draw(1.0f);
-    const auto has_text = [](const std::string& value) {
-        return std::any_of(text_draws.begin(), text_draws.end(),
-            [&](const auto& draw) { return draw.text == value; });
-    };
-    CHECK(has_text("first line"));
-    CHECK_FALSE(has_text("latest line"));
-    CHECK(has_text("draft text"));
-
-    const auto send = ui.root()["Basic.img"]["BtOK4"]["normal"]["0"].get_bitmap().id();
-    const auto image = std::find_if(test_support::draws.begin(), test_support::draws.end(),
-        [send](const auto& draw) { return draw.bitmap.id() == send; });
-    REQUIRE(image != test_support::draws.end());
-    chat_dispatches = 0;
-    CHECK(chat.send_cursor(true, image->bounds.getlt() + Point<int16_t>(2, 2)).handled);
-    CHECK(chat_dispatches == 1);
-    CHECK(focused_chat_field->empty());
-    focused_chat_field = nullptr;
-}
-
-TEST_CASE("Touch chat opens on demand and keeps draft, channel, and history when reopened")
+TEST_CASE("Chat opens on demand and keeps draft, channel, and history when reopened")
 {
     using namespace jrc;
     test_support::NxFile ui("UI.nx", nl::nx::ui);
     Constants::set_viewport_metrics(568, 320, 1);
     Constants::set_usable_ui(0, 0, 568, 320, true, false);
-    TouchHudLayout layout;
+    UnifiedHudLayout layout;
     layout.chat = {236, 320, 266, 310};
     layout.chat_tray = {12, 366, 90, 310};
-    ProbeChatbar chat(Point<int16_t>{});
-    chat.set_touch_layout(layout);
+    UIChatbar chat(Point<int16_t>{});
+    chat.set_layout(layout);
     chat.update();
     chat.send_line("first line", UIChatbar::WHITE);
     chat.send_line("second line", UIChatbar::WHITE);
@@ -331,11 +129,12 @@ TEST_CASE("Touch chat opens on demand and keeps draft, channel, and history when
         chat.send_cursor(false, point);
         return result.handled;
     };
-    const auto draw = [&] {
+    const auto draw_chat = [](const UIChatbar& bar) {
         text_draws.clear();
         test_support::draws.clear();
-        chat.draw(1.0f);
+        bar.draw(1.0f);
     };
+    const auto draw = [&] { draw_chat(chat); };
     const auto art_center = [&](size_t id) {
         const auto it = std::find_if(test_support::draws.begin(), test_support::draws.end(),
             [id](const auto& image) { return image.bitmap.id() == id; });
@@ -353,13 +152,13 @@ TEST_CASE("Touch chat opens on demand and keeps draft, channel, and history when
     const auto buddy_art = main["chatTarget"]["friend"].get_bitmap().id();
     const auto send_art = ui.root()["Basic.img"]["BtOK4"]["normal"]["0"].get_bitmap().id();
 
-    CHECK_FALSE(chat.is_touch_tray_open());
+    CHECK_FALSE(chat.is_tray_open());
     CHECK_FALSE(tap({30, 160}));
     draw();
-    CHECK(has_text("Chat"));
-    CHECK_FALSE(has_text("second line"));
+    CHECK(has_text("second line"));
+    CHECK_FALSE(has_text("first line"));
     CHECK(tap(launcher));
-    CHECK(chat.is_touch_tray_open());
+    CHECK(chat.is_tray_open());
     CHECK_FALSE(focused_chat_field);
     chat.update();
     draw();
@@ -374,7 +173,7 @@ TEST_CASE("Touch chat opens on demand and keeps draft, channel, and history when
     chat.send_scroll(1);
 
     layout.chat_tray = {16, 340, 24, 138};
-    chat.set_touch_layout(layout);
+    chat.set_layout(layout);
     chat.update();
     CHECK(focused_chat_field == field);
     draw();
@@ -383,8 +182,8 @@ TEST_CASE("Touch chat opens on demand and keeps draft, channel, and history when
     CHECK_FALSE(has_text("second line"));
 
     chat_dispatches = 0;
-    chat.dismiss_touch_tray();
-    CHECK_FALSE(chat.is_touch_tray_open());
+    chat.dismiss_tray();
+    CHECK_FALSE(chat.is_tray_open());
     CHECK_FALSE(focused_chat_field);
     CHECK(field->get_state() == Textfield::DISABLED);
     chat.send_line("third line", UIChatbar::WHITE);
@@ -402,15 +201,21 @@ TEST_CASE("Touch chat opens on demand and keeps draft, channel, and history when
     CHECK(chat_dispatches == 1);
     CHECK(tap(send));
     CHECK(chat_dispatches == 1);
-    chat.dismiss_touch_tray();
+    chat.dismiss_tray();
+
+    UIChatbar empty(Point<int16_t>{});
+    empty.set_layout(layout);
+    draw_chat(empty);
+    CHECK(has_text("Chat"));
     Constants::set_viewsize(800, 600);
 }
 
-TEST_CASE("Buff icons wrap inside the viewport and keep their cooldown cover aligned")
+TEST_CASE("Buff icons start beneath the status panel and keep their cooldown cover aligned")
 {
     using namespace jrc;
     test_support::NxFile skill("Skill.nx", nl::nx::skill);
-    Constants::set_viewsize(120, 200);
+    Constants::set_viewsize(800, 600);
+    const auto layout = UnifiedHudLayout::current();
     UIBuffList buffs;
     buffs.add_buff(1001004, 60'000);
     buffs.add_buff(2001002, 60'000);
@@ -420,12 +225,14 @@ TEST_CASE("Buff icons wrap inside the viewport and keep their cooldown cover ali
     rectangles.clear();
     buffs.draw(1.0f);
     REQUIRE(test_support::draws.size() == 3);
-    CHECK(std::all_of(test_support::draws.begin(), test_support::draws.end(), [](const auto& draw) {
-        return draw.bounds.l() >= 0 && draw.bounds.t() >= 0 && draw.bounds.r() <= 120 && draw.bounds.b() <= 200;
-    }));
-    CHECK(std::any_of(test_support::draws.begin(), test_support::draws.end(), [](const auto& draw) {
-        return draw.bounds.t() > 40;
-    }));
+    for (const auto& draw : test_support::draws)
+    {
+        CHECK(draw.bounds.t() == layout.buffs.t());
+        CHECK(draw.bounds.l() >= layout.buffs.l());
+        CHECK(draw.bounds.r() <= 800);
+        CHECK_FALSE(draw.bounds.overlaps(layout.status));
+        CHECK_FALSE(buffs.is_in_range(draw.bounds.getlt()));
+    }
 
     BuffIcon cooldown(1001004, 8);
     cooldown.update();
@@ -448,7 +255,7 @@ TEST_CASE("Touch buffs leave the HUD targets and notification slot available")
     test_support::NxFile skill("Skill.nx", nl::nx::skill);
     Constants::set_viewport_metrics(568, 320, 1);
     Constants::set_usable_ui(16, 0, 552, 320, true, false);
-    const auto layout = TouchHudLayout::current();
+    const auto layout = UnifiedHudLayout::current();
     UIBuffList buffs;
     buffs.add_buff(1001004, 60'000);
     buffs.add_buff(2001002, 60'000);
@@ -459,10 +266,12 @@ TEST_CASE("Touch buffs leave the HUD targets and notification slot available")
     REQUIRE(test_support::draws.size() == 3);
     for (const auto& draw : test_support::draws)
     {
-        CHECK_FALSE(draw.bounds.overlaps(layout.menu));
-        CHECK_FALSE(draw.bounds.overlaps(layout.map));
+        for (const auto& button : layout.icon_buttons)
+            CHECK_FALSE(draw.bounds.overlaps(button));
+        CHECK_FALSE(draw.bounds.overlaps(layout.minimap));
+        CHECK_FALSE(draw.bounds.overlaps(layout.quest));
         CHECK_FALSE(draw.bounds.overlaps(layout.notifications));
-        CHECK_FALSE(draw.bounds.overlaps(layout.movement));
+        CHECK_FALSE(draw.bounds.overlaps(layout.joystick));
         CHECK_FALSE(buffs.is_in_range(draw.bounds.getlt()));
     }
     Constants::set_viewsize(800, 600);

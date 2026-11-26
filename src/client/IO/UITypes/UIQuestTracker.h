@@ -1,7 +1,5 @@
 #pragma once
 #include "../UIDragElement.h"
-#include "../HudStyle.h"
-#include "../Components/UIHudLayout.h"
 #include "../../Character/QuestLog.h"
 #include "../../Graphics/Text.h"
 #include "../../Graphics/Texture.h"
@@ -13,6 +11,7 @@ namespace jrc
 {
     class Inventory;
 
+    // Tracked quest progress in the HUD quest rect, or a launcher and popover when collapsed.
     class UIQuestTracker : public UIDragElement<PosQUESTHELPER>
     {
     public:
@@ -36,7 +35,7 @@ namespace jrc
         std::optional<Rectangle<int16_t>> draw_bounds() const override { return get_bounds(); }
 
     private:
-        enum Buttons : uint16_t { BT_JOURNAL, BT_AUTO, BT_MIN, BT_MAX, BT_QUEST0 };
+        enum Buttons : uint16_t { BT_QUEST0 };
         struct TrackedQuest
         {
             int16_t qid;
@@ -46,21 +45,21 @@ namespace jrc
         };
         void reanchor();
         void open_journal(int16_t qid);
-        int16_t panel_width() const;
-        void refresh_touch_text();
-        void draw_touch() const;
-        Rectangle<int16_t> touch_journal_button() const;
+        void refresh_collapsed_text();
+        void draw_collapsed() const;
+        Rectangle<int16_t> journal_button() const;
 
-        static constexpr int16_t PANEL_WIDTH = 223;
-        static constexpr int16_t TOP_MARGIN = 90;
-        static constexpr int16_t RIGHT_MARGIN = 8;
         static constexpr size_t MAX_TRACKED = 5;
+        // Narrowest wrap width; Text layout cannot wrap below one glyph.
+        static constexpr int16_t MIN_TEXT_WIDTH = 40;
 
         const Inventory& inventory;
         const Questlog& questlog;
-        int16_t screen_width;
-        int16_t screen_height;
-        bool minimized = false;
+        Rectangle<int16_t> area;
+        Rectangle<int16_t> popover;
+        bool collapsed = false;
+        bool expanded = false;
+        uint64_t last_press = 0;
         int16_t body_height = 0;
         std::set<int16_t> excluded;
         std::vector<int16_t> preferred;
@@ -71,15 +70,9 @@ namespace jrc
         Text header;
         Text empty;
         Text more;
-        HudStyle layout_style = HudStyle::CLASSIC;
-        Point<int16_t> classic_position;
-        bool classic_minimized = false;
-        bool touch_layout = false;
-        bool touch_expanded = false;
-        uint64_t touch_press = 0;
-        Text touch_title;
-        Text touch_progress;
-        Text touch_detail_title;
-        Text touch_details;
+        Text summary_title;
+        Text summary_progress;
+        Text detail_title;
+        Text details;
     };
 }

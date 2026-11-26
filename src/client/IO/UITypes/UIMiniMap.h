@@ -17,9 +17,6 @@
 //////////////////////////////////////////////////////////////////////////////
 #pragma once
 #include "../UIDragElement.h"
-#include "../HudStyle.h"
-
-#include "../Components/Slider.h"
 
 #include "../../Character/CharStats.h"
 #include "../../Gameplay/Stage.h"
@@ -29,6 +26,7 @@
 
 namespace jrc
 {
+    // Minimap in the HUD minimap rect, or a launcher and popover under height pressure.
     class UIMiniMap : public UIDragElement<PosMINIMAP>
     {
     public:
@@ -46,113 +44,57 @@ namespace jrc
 
         bool remove_window_cursor(bool clicked, Point<int16_t> cursorpos) override;
         CursorResult send_window_cursor(bool clicked, Point<int16_t> cursorpos) override;
-        void send_scroll(double yoffset) override;
         void send_key(int32_t keycode, bool pressed, bool escape) override;
 
     protected:
-        Button::State button_pressed(uint16_t buttonid) override;
         std::optional<Rectangle<int16_t>> draw_bounds() const override { return get_bounds(); }
 
     private:
         static constexpr int16_t CENTER_START_X = 64;
-        static constexpr int16_t BTN_MIN_Y = 4;
         static constexpr int16_t ML_MR_Y = 17;
         static constexpr int16_t MAX_ADJ = 40;
-        static constexpr int16_t M_START = 36;
-        static constexpr int16_t LISTNPC_ITEM_HEIGHT = 17;
-        static constexpr int16_t LISTNPC_ITEM_WIDTH = 140;
-        static constexpr int16_t LISTNPC_TEXT_WIDTH = 114;
+        // Frame height around the map canvas: header, rails, and bottom edge.
+        static constexpr int16_t FRAME_HEIGHT = 27 + MAX_ADJ;
 
-        enum Buttons
-        {
-            BT_MIN,
-            BT_MAX,
-            BT_SMALL,
-            BT_BIG,
-            BT_MAP,
-            BT_NPC
-        };
-
-        enum WindowType
-        {
-            MIN,
-            NORMAL,
-            MAX
-        };
-
-        void update_buttons();
-        void toggle_buttons();
+        void load_map();
         void update_text();
         void update_canvas();
         void draw_map_markers(Point<int16_t> origin, float ratio, float alpha,
             const Rectangle<int16_t>& clip = {}) const;
         void update_static_markers();
-        void set_npclist_active(bool active);
-        void update_dimensions();
         void update_hud_layout();
-        void update_type_for_map(bool map_available, bool town);
-        void update_npclist();
-        void draw_npclist(Point<int16_t> minimap_dims, float alpha) const;
-        void select_npclist(int16_t choice);
-        void draw_touch(float alpha) const;
-        void update_touch_title();
-        Rectangle<int16_t> touch_world_button() const;
+        void draw_collapsed(float alpha) const;
+        void update_collapsed_title();
+        Rectangle<int16_t> world_button() const;
 
         int32_t mapid;
-        int8_t type;
-        int8_t user_type;
-        bool big_map;
         bool has_map;
         int16_t scale;
         nl::node map_node;
         nl::node minimap_node;
         nl::node marker_node;
+        nl::node map_helper_node;
         Texture map_sprite;
         Animation player_marker;
-        int16_t combined_text_width;
-        int16_t middle_right_x;
-        int16_t bt_min_width;
-        int16_t bt_max_width;
-        int16_t bt_map_width;
-        std::vector<Sprite> min_sprites;
-        std::vector<Sprite> normal_sprites;
         std::vector<Sprite> max_sprites;
         std::vector<std::pair<std::string, Point<int16_t>>> static_marker_info;
         int16_t map_draw_origin_x;
         int16_t map_draw_origin_y;
         float map_sprite_scale = 1.0f;
         Point<int16_t> center_offset;
-        Point<int16_t> min_dimensions;
-        Point<int16_t> normal_dimensions;
-        Point<int16_t> max_dimensions;
-        Text combined_text;
         Text region_text;
         Text town_text;
 
-        bool list_npc_enabled;
-        nl::node list_npc_node;
-        nl::node map_helper_node;
-        std::vector<Sprite> list_npc_sprites;
-        std::vector<MapObject*> list_npc_list;
-        std::vector<Text> list_npc_names;
-        std::vector<std::string> list_npc_full_names;
-        Point<int16_t> list_npc_dimensions;
-        Slider list_npc_slider;
-        int16_t list_npc_offset;
-        int16_t selected;
-        Animation selected_marker;
-
         const CharStats& stats;
-        HudStyle layout_style = HudStyle::CLASSIC;
-        int8_t classic_type;
-        Point<int16_t> classic_position;
-        bool touch_layout = false;
-        bool touch_expanded = false;
-        uint64_t touch_press = 0;
-        std::string touch_area_name;
-        Text touch_title;
+        Rectangle<int16_t> area;
+        Rectangle<int16_t> popover;
+        bool collapsed = false;
+        bool expanded = false;
+        uint64_t last_press = 0;
+        std::string area_name;
+        Text collapsed_title;
         Text missing_map;
-        Texture touch_background;
+        Texture collapsed_background;
         Texture world_button_art;
     };
 }

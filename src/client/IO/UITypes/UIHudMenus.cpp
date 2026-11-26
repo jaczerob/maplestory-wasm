@@ -4,7 +4,7 @@
 #include "UIGameOptions.h"
 #include "../UI.h"
 #include "../Components/MapleButton.h"
-#include "../Components/UIHudLayout.h"
+#include "../Components/UnifiedHudLayout.h"
 
 #include "../../Constants.h"
 #include "../../Configuration.h"
@@ -20,7 +20,7 @@ namespace jrc
         constexpr int16_t TOP_HEIGHT = 34;
         constexpr int16_t BOTTOM_HEIGHT = 41;
         constexpr int16_t BUTTON_HEIGHT = 25;
-        constexpr int16_t MAIN_BUTTONS = 5;
+        constexpr int16_t MAIN_BUTTONS = 7;
         constexpr int16_t SYSTEM_BUTTONS = 3;
         constexpr int16_t main_height = MAIN_BUTTONS * BUTTON_HEIGHT + 24;
         constexpr int16_t system_height = std::max<int16_t>(
@@ -50,6 +50,17 @@ namespace jrc
             draw_part(top, bounds.t(), top_height);
             draw_part(tile, static_cast<int16_t>(bounds.t() + top_height), tile_height);
             draw_part(bottom, static_cast<int16_t>(bounds.b() - bottom_height), bottom_height);
+        }
+
+        // Touch drawer on the right of the panel area, below the HUD icon row.
+        Rectangle<int16_t> drawer_bounds()
+        {
+            const auto layout = UnifiedHudLayout::current();
+            const auto& panel = layout.panel;
+            const auto width = std::min<int16_t>(panel.width(), Constants::ui_pixels(240));
+            const auto top = std::clamp<int16_t>(layout.icon_buttons[UnifiedHudLayout::MENU].b() + Constants::ui_pixels(8),
+                panel.t(), panel.b());
+            return {static_cast<int16_t>(panel.r() - width), panel.r(), top, panel.b()};
         }
 
         void place_button(Button& button, Point<int16_t> offset, Point<int16_t> size)
@@ -111,7 +122,7 @@ namespace jrc
         if (Constants::touch_first())
         {
             touch_layout = true;
-            const auto bounds = TouchHudLayout::current().drawer;
+            const auto bounds = drawer_bounds();
             position = bounds.getlt();
             dimension = bounds.getrb() - bounds.getlt();
             const int16_t padding = Constants::ui_pixels(6);
@@ -144,7 +155,15 @@ namespace jrc
                 button.set_active(true);
             }
         touch_layout = false;
-        for (auto id : {CASHSHOP, TRADE, SYSTEM}) buttons.at(id)->set_active(false);
+        buttons.at(CASHSHOP)->set_active(false);
+        // Trade and System lost their dock buttons; list them below the panel buttons.
+        for (auto id : {TRADE, SYSTEM})
+        {
+            auto& button = *buttons.at(id);
+            place_button(button, {8, static_cast<int16_t>(8 + (id - 1) * BUTTON_HEIGHT)},
+                {PANEL_WIDTH - 16, BUTTON_HEIGHT - 3});
+            button.set_active(true);
+        }
         dimension = {PANEL_WIDTH, main_height};
         set_default_position(popup_position(anchor, main_height));
     }
@@ -251,7 +270,7 @@ namespace jrc
         if (Constants::touch_first())
         {
             touch_layout = true;
-            const auto drawer = TouchHudLayout::current().drawer;
+            const auto drawer = drawer_bounds();
             const int16_t pad = Constants::ui_pixels(6);
             const int16_t target = Constants::ui_pixels(44);
             const int16_t panel_width = std::min<int16_t>(drawer.width(), Constants::ui_pixels(130));

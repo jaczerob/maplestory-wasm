@@ -1,0 +1,94 @@
+//////////////////////////////////////////////////////////////////////////////
+// This file is part of the Journey MMORPG client                           //
+// Copyright © 2015-2016 Daniel Allendorf                                   //
+//                                                                          //
+// This program is free software: you can redistribute it and/or modify     //
+// it under the terms of the GNU Affero General Public License as           //
+// published by the Free Software Foundation, either version 3 of the       //
+// License, or (at your option) any later version.                          //
+//                                                                          //
+// This program is distributed in the hope that it will be useful,          //
+// but WITHOUT ANY WARRANTY; without even the implied warranty of           //
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the            //
+// GNU Affero General Public License for more details.                      //
+//                                                                          //
+// You should have received a copy of the GNU Affero General Public License //
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
+//////////////////////////////////////////////////////////////////////////////
+#pragma once
+#include "Icon.h"
+
+#include "../Keyboard.h"
+
+#include <functional>
+#include <memory>
+#include <optional>
+#include <vector>
+
+namespace jrc
+{
+    class Inventory;
+
+    // Saved quickslot bindings with icons, counts, cooldowns, usability, and potion choice.
+    class QuickslotModel
+    {
+    public:
+        using Cooldown = std::function<int32_t(int32_t)>;
+        using Send = std::function<bool(KeyType::Id, int32_t, bool)>;
+
+        QuickslotModel(const Keyboard& keyboard, const Inventory* inventory, Cooldown cooldown);
+
+        // Reload slots whose key or binding changed.
+        void update();
+
+        size_t size() const;
+        uint8_t key(size_t slot) const;
+        Keyboard::Mapping mapping(size_t slot) const;
+        // Loaded on first use; null when unbound or without artwork.
+        const Icon* icon(size_t slot) const;
+        // Held items for item bindings, otherwise -1.
+        int32_t count(size_t slot) const;
+        // Remaining skill cooldown in seconds.
+        int32_t cooldown(size_t slot) const;
+        bool usable(size_t slot) const;
+        // First HP potion slot, else first MP potion slot, else -1.
+        int potion_slot() const;
+        // Sends one press, plus a release for actions. False when the slot is unusable.
+        bool activate(size_t slot, const Send& send) const;
+        // Binds a dropped skill or item to the slot's key. False for other drops.
+        bool bind(size_t slot, Keyboard::Mapping dropped) const;
+
+    private:
+        struct Slot
+        {
+            uint8_t key = 0;
+            Keyboard::Mapping mapping;
+            mutable std::unique_ptr<Icon> icon;
+            mutable bool icon_loaded = false;
+        };
+
+        const Keyboard& keyboard;
+        const Inventory* inventory;
+        Cooldown skill_cooldown;
+        std::vector<Slot> slots;
+    };
+
+    // Fixed-size pages over quickslots that keep their first binding through rebinding.
+    class QuickslotPager
+    {
+    public:
+        // Rebuild the page order, leaving out excluded (for example, a fixed potion slot).
+        void refresh(const QuickslotModel& model, size_t page_size, int excluded = -1);
+        // Quickslot shown in a page cell, or -1.
+        int slot_at(size_t cell) const;
+        // Move one page forward or back, wrapping around.
+        void step(const QuickslotModel& model, int direction);
+        bool paged() const;
+
+    private:
+        std::vector<int> order;
+        size_t first = 0;
+        size_t page_size = 1;
+        std::optional<uint8_t> first_key;
+    };
+}

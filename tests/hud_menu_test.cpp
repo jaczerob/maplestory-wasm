@@ -2,8 +2,7 @@
 #include "support/render_capture.h"
 #include <doctest/doctest.h>
 #include "client/IO/UI.h"
-#include "client/IO/HudStyle.h"
-#include "client/IO/Components/UIHudLayout.h"
+#include "client/IO/Components/UnifiedHudLayout.h"
 #include "client/IO/UITypes/UIHudMenus.h"
 #include "client/Graphics/GraphicsGL.h"
 #include "client/Audio/Audio.h"
@@ -144,6 +143,7 @@ namespace
     {
     public:
         Point<int16_t> location() const { return position; }
+        Point<int16_t> size() const { return dimension; }
         void press_button(uint16_t id) { button_pressed(id); }
         Point<int16_t> button_point(uint16_t id) const
         {
@@ -166,24 +166,15 @@ namespace
             mapid = id;
             map_node = source;
             has_map = static_cast<bool>(source["miniMap"]);
-            type = MAX;
-            classic_type = MAX;
             update_text();
-            update_buttons();
             update_canvas();
             update_static_markers();
         }
         int16_t canvas_width() const { return map_sprite.width(); }
         int16_t canvas_height() const { return map_sprite.height(); }
-        int16_t normal_width() const { return normal_dimensions.x(); }
         float canvas_scale() const { return map_sprite_scale; }
         void set_map_visible(bool visible) { has_map = visible; }
-        bool buttons_inactive() const
-        {
-            return std::all_of(buttons.begin(), buttons.end(), [](const auto& button) {
-                return !button.second->is_active();
-            });
-        }
+        bool has_buttons() const { return !buttons.empty(); }
     };
 
     class ProbeQuestTracker : public UIQuestTracker
@@ -349,7 +340,7 @@ TEST_CASE("HUD menus use native popup artwork at stable opacity and dock anchors
     REQUIRE(bottom);
     CHECK(top->bounds.width() == 79);
     CHECK(top->bounds.height() == 34);
-    CHECK(tile->bounds.height() == 74);
+    CHECK(tile->bounds.height() == 124);
     CHECK(bottom->bounds.height() == 41);
     CHECK(top->opacity == 1.0f);
     CHECK(tile->opacity == 1.0f);
@@ -486,8 +477,10 @@ TEST_CASE("Touch drawer dispatches the existing menus and scrolls to hidden acti
         const auto bounds = menu.button_bounds(id);
         CHECK(bounds.height() >= Constants::ui_pixels(44));
         CHECK(bounds.width() >= Constants::ui_pixels(44));
-        CHECK(TouchHudLayout::current().drawer.contains(bounds.getlt()));
-        CHECK(TouchHudLayout::current().drawer.contains(bounds.getrb()));
+        const auto layout = UnifiedHudLayout::current();
+        CHECK(layout.panel.contains(bounds.getlt()));
+        CHECK(layout.panel.contains(bounds.getrb()));
+        CHECK(bounds.t() > layout.icon_buttons[UnifiedHudLayout::MENU].b());
         ++press_id;
         CHECK(menu.send_cursor(true, menu.button_center(id)).handled);
         CHECK_FALSE(menu.is_active());
@@ -810,112 +803,33 @@ TEST_CASE("Game options mouse controls apply slider and mute changes and submit 
     CHECK_FALSE(options.is_active());
 }
 
-TEST_CASE("HUD selector keeps keyboard choices as a draft until OK and discards Cancel and Escape")
-{
-    using namespace jrc;
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    set_hud_style(HudStyle::MODERN);
-    GameSettings{}.store();
-    GameSettings::ready = true;
-    GameSettings::loading = false;
-    settings_packets.clear();
-
-    ProbeGameOptions cancelled;
-    for (int i = 0; i < 6; ++i) cancelled.send_key(KeyAction::TAB, true, false);
-    cancelled.send_key(KeyAction::RIGHT, true, false);
-    CHECK(hud_style() == HudStyle::MODERN);
-    cancelled.press_button(1);
-    CHECK(hud_style() == HudStyle::MODERN);
-
-    ProbeGameOptions escaped;
-    for (int i = 0; i < 6; ++i) escaped.send_key(KeyAction::TAB, true, false);
-    escaped.send_key(KeyAction::SPACE, true, false);
-    escaped.send_key(0, true, true);
-    CHECK(escaped.is_active());
-    escaped.send_key(0, true, true);
-    CHECK_FALSE(escaped.is_active());
-    CHECK(hud_style() == HudStyle::MODERN);
-    CHECK(settings_packets.empty());
-}
-
-TEST_CASE("HUD selector mouse choice is committed once by OK")
+TEST_CASE("Game options no longer offer a HUD selector")
 {
     using namespace jrc;
     test_support::NxFile ui("UI.nx", nl::nx::ui);
     Constants::set_viewsize(800, 600);
-    set_hud_style(HudStyle::MODERN);
-    GameSettings{}.store();
+    GameSettings{{0, 100, 50, 50}, false, false}.store();
     GameSettings::ready = true;
     GameSettings::loading = false;
     settings_packets.clear();
+
     ProbeGameOptions options;
-    const auto click = [&](Point<int16_t> local)
-    {
-        ++press_id;
-        const auto point = options.location() + local;
-        CHECK(options.send_cursor(true, point).handled);
-        options.send_cursor(false, point);
-    };
+    CHECK(options.size() == Point<int16_t>(283, 172));
+    CHECK(options.ok_point().y() > 142);
+    CHECK(options.ok_point().y() < 172);
 
-    click({100, 155});
-    const Point<int16_t> classic_row{190, 132};
-    ++press_id;
-    const auto choice = options.location() + classic_row;
-    CHECK(options.send_cursor(true, choice).handled);
-    CHECK(options.send_cursor(true, choice).handled);
-    CHECK(options.send_cursor(true, choice + Point<int16_t>(20, 0)).handled);
-    options.send_cursor(false, choice);
-    CHECK(Setting<MPThreshold>::get().load() == 50);
-    CHECK(hud_style() == HudStyle::MODERN);
+    // TAB cycles the six audio controls; a seventh press returns to the first slider.
+    for (int i = 0; i < 6; ++i) options.send_key(KeyAction::TAB, true, false);
+    options.send_key(KeyAction::RIGHT, true, false);
+    CHECK(Setting<BGMVolume>::get().load() == 1);
+    for (int i = 0; i < 4; ++i) options.send_key(KeyAction::TAB, true, false);
+    options.send_key(KeyAction::SPACE, true, false);
+    CHECK(Setting<BGMMuted>::get().load());
+
     options.press_button(0);
-    CHECK(hud_style() == HudStyle::CLASSIC);
-    CHECK(Setting<MPThreshold>::get().load() == 50);
     REQUIRE(settings_packets.size() == 1);
-    options.press_button(0);
-    CHECK(settings_packets.size() == 1);
-    set_hud_style(HudStyle::MODERN);
-}
-
-TEST_CASE("HUD selector choice survives late settings and can commit without account settings")
-{
-    using namespace jrc;
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    set_hud_style(HudStyle::MODERN);
+    CHECK_FALSE(options.is_active());
     GameSettings{}.store();
-    GameSettings::ready = false;
-    GameSettings::loading = false;
-    settings_packets.clear();
-
-    ProbeGameOptions loaded;
-    shown_options = &loaded;
-    for (int i = 0; i < 6; ++i) loaded.send_key(KeyAction::TAB, true, false);
-    loaded.send_key(KeyAction::RIGHT, true, false);
-    auto response = GameSettingsPacket(GameSettings{{30, 40, 20, 10}, false, true}).data();
-    response.erase(response.begin(), response.begin() + 2);
-    response[0] = 0;
-    receive_settings(response);
-    CHECK(loaded.is_active());
-    CHECK(hud_style() == HudStyle::MODERN);
-    loaded.press_button(0);
-    CHECK(hud_style() == HudStyle::CLASSIC);
-    CHECK(settings_packets.size() == 2);
-    shown_options = nullptr;
-
-    set_hud_style(HudStyle::MODERN);
-    GameSettings::ready = false;
-    GameSettings::loading = false;
-    settings_packets.clear();
-    ProbeGameOptions unavailable;
-    for (int i = 0; i < 6; ++i) unavailable.send_key(KeyAction::TAB, true, false);
-    unavailable.send_key(KeyAction::RIGHT, true, false);
-    receive_settings({2});
-    unavailable.press_button(0);
-    CHECK(hud_style() == HudStyle::CLASSIC);
-    CHECK_FALSE(unavailable.is_active());
-    CHECK(settings_packets.size() == 1);
-    set_hud_style(HudStyle::MODERN);
-    GameSettings::ready = true;
-    GameSettings::loading = false;
 }
 
 TEST_CASE("Legacy quickslot handler preserves expanded saved slots")
@@ -988,114 +902,47 @@ TEST_CASE("Late legacy quickslot init cannot replace a newer acknowledged accoun
     CHECK_FALSE(keyboard.get_quickslots_needs_save());
 }
 
-TEST_CASE("Modern minimap pins expanded header and restores the saved Classic state")
+TEST_CASE("Minimap fills the layout minimap rect from its first frame and scales canvases to fit")
 {
     using namespace jrc;
     test_support::NxFile ui("UI.nx", nl::nx::ui);
     test_support::NxFile map("Map.nx", nl::nx::map);
     test_support::NxFile strings("String.nx", nl::nx::string);
-    Constants::set_viewsize(1067, 600);
-    Setting<MiniMapType>::get().save(0);
-    set_hud_style(HudStyle::CLASSIC);
-
-    StatsEntry entry{};
-    entry.name = "minimap";
-    CharStats stats(entry);
-    ProbeMiniMap minimap(stats);
-    minimap.set_location({123, 77});
-    minimap.classic_type = UIMiniMap::MIN;
-    minimap.type = UIMiniMap::MIN;
-    minimap.user_type = UIMiniMap::MAX;
-    minimap.min_dimensions = {140, 20};
-    minimap.normal_dimensions = {190, 120};
-    minimap.max_dimensions = {220, 180};
-    minimap.has_map = true;
-
-    set_hud_style(HudStyle::MODERN);
-    minimap.update_hud_layout();
-    CHECK(minimap.type == UIMiniMap::MAX);
-    CHECK(minimap.size().x() == UIHudLayout::RIGHT_PANEL_WIDTH);
-    CHECK(minimap.size().y() > 0);
-    CHECK(minimap.location() == Point<int16_t>(839, 8));
-    CHECK(minimap.get_bounds().r() <= Constants::viewwidth() - 8);
-    CHECK(minimap.get_bounds().b() <= Constants::viewheight() - 8);
-    Constants::set_viewsize(1920, 865);
-    minimap.update_hud_layout();
-    CHECK(minimap.location() == Point<int16_t>(1692, 8));
-    CHECK(minimap.buttons_inactive());
-    minimap.send_key(0, true, false);
-    CHECK(minimap.type == UIMiniMap::MAX);
-
-    set_hud_style(HudStyle::CLASSIC);
-    minimap.update_hud_layout();
-    CHECK(minimap.type == UIMiniMap::MIN);
-    CHECK(minimap.location() == Point<int16_t>(123, 77));
-
-    set_hud_style(HudStyle::MODERN);
-    minimap.update_hud_layout();
-    minimap.update_type_for_map(true, true);
-    CHECK(minimap.classic_type == UIMiniMap::MAX);
-    CHECK(minimap.type == UIMiniMap::MAX);
-    minimap.update_type_for_map(false, false);
-    minimap.has_map = false;
-    CHECK(minimap.classic_type == UIMiniMap::MIN);
-    CHECK(minimap.type == UIMiniMap::MAX);
-    set_hud_style(HudStyle::CLASSIC);
-    minimap.update_hud_layout();
-    CHECK(minimap.type == UIMiniMap::MIN);
-
-    set_hud_style(HudStyle::MODERN);
-}
-
-TEST_CASE("Modern minimap keeps a shared width and scales only oversized canvases")
-{
-    using namespace jrc;
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    test_support::NxFile map("Map.nx", nl::nx::map);
-    test_support::NxFile strings("String.nx", nl::nx::string);
-    Constants::set_viewsize(1067, 600);
-    Setting<MiniMapType>::get().save(0);
-    set_hud_style(HudStyle::CLASSIC);
+    Constants::set_viewport_metrics(1280, 720, 1);
+    Constants::set_usable_ui(0, 0, 1280, 720, false, false);
+    const auto area = UnifiedHudLayout::current().minimap;
 
     StatsEntry entry{};
     entry.name = "fixed minimap";
     CharStats stats(entry);
     ProbeMiniMap minimap(stats);
+    CHECK_FALSE(minimap.collapsed);
+    CHECK(minimap.location() == area.getlt());
+    CHECK(minimap.size().x() == area.width());
+    CHECK(minimap.size().y() > 0);
+    CHECK(minimap.size().y() <= area.height());
+    CHECK_FALSE(minimap.has_buttons());
 
     struct MapCase { int32_t id; const char* category; const char* name; };
     const MapCase cases[] = {
         {1000000, "Map0", "001000000.img"}, // Amherst
         {100000000, "Map1", "100000000.img"} // Henesys
     };
-    int16_t classic_widths[2]{};
-    int16_t earlier_canvas_width = 0;
     for (size_t i = 0; i < std::size(cases); ++i)
     {
         auto source = nl::nx::map["Map"][cases[i].category][cases[i].name];
         REQUIRE(source["miniMap"]["canvas"]);
         minimap.load_map_for_test(cases[i].id, source);
-        minimap.classic_type = UIMiniMap::MIN;
-        minimap.type = UIMiniMap::MIN;
-        minimap.update_dimensions();
         const int16_t source_width = minimap.canvas_width();
         const int16_t source_height = minimap.canvas_height();
         REQUIRE(source_width > 0);
         REQUIRE(source_height > 0);
-        if (i > 0) CHECK(source_width > earlier_canvas_width);
-        earlier_canvas_width = source_width;
-        classic_widths[i] = minimap.normal_width();
-
-        set_hud_style(HudStyle::MODERN);
-        minimap.update_hud_layout();
-        CHECK(minimap.size().x() == UIHudLayout::RIGHT_PANEL_WIDTH);
+        CHECK(minimap.size().x() == area.width());
+        CHECK(minimap.size().y() <= area.height());
         CHECK(minimap.canvas_scale() <= 1.0f);
         CHECK(minimap.canvas_scale() > 0.0f);
-        CHECK(minimap.region_text.width() <= UIHudLayout::RIGHT_PANEL_WIDTH - 58);
-        CHECK(minimap.town_text.width() <= UIHudLayout::RIGHT_PANEL_WIDTH - 58);
-        if (source_width > UIHudLayout::RIGHT_PANEL_WIDTH - 20)
-            CHECK(minimap.canvas_scale() < 1.0f);
-        else
-            CHECK(minimap.canvas_scale() == 1.0f);
+        CHECK(minimap.region_text.width() <= area.width() - 58);
+        CHECK(minimap.town_text.width() <= area.width() - 58);
 
         const auto canvas_id = source["miniMap"]["canvas"].get_bitmap().id();
         minimap.set_map_visible(false); // Draw the panel/canvas without stage markers.
@@ -1103,23 +950,20 @@ TEST_CASE("Modern minimap keeps a shared width and scales only oversized canvase
         minimap.draw(1.0f);
         const auto* canvas_draw = find_draw(canvas_id);
         REQUIRE(canvas_draw);
-        CHECK(canvas_draw->bounds.width() <= UIHudLayout::RIGHT_PANEL_WIDTH - 20);
+        CHECK(canvas_draw->bounds.width() <= area.width() - 20);
+        CHECK(area.contains(canvas_draw->bounds.getrb()));
         CHECK(std::abs(canvas_draw->bounds.width() - source_width * minimap.canvas_scale()) <= 1.0f);
         CHECK(std::abs(canvas_draw->bounds.height() - source_height * minimap.canvas_scale()) <= 1.0f);
-        test_support::snapshot(test_support::artifact(i == 0 ? "minimap-amherst-modern.ppm" : "minimap-henesys-modern.ppm"),
+        test_support::snapshot(test_support::artifact(i == 0 ? "minimap-amherst.ppm" : "minimap-henesys.ppm"),
             1067, 600);
         minimap.set_map_visible(true);
-
-        set_hud_style(HudStyle::CLASSIC);
-        minimap.update_hud_layout();
-        CHECK(minimap.normal_width() == classic_widths[i]);
-        CHECK(minimap.canvas_scale() == 1.0f);
     }
-    CHECK(classic_widths[0] != classic_widths[1]);
-    set_hud_style(HudStyle::MODERN);
+    minimap.send_key(0, true, false);
+    CHECK_FALSE(minimap.expanded);
+    Constants::set_viewsize(800, 600);
 }
 
-TEST_CASE("Quest Helper restores Classic controls and keeps quest links in Modern")
+TEST_CASE("Quest tracker fills the layout quest rect, keeps quest links, and collapses on short screens")
 {
     using namespace jrc;
     test_support::NxFile ui("UI.nx", nl::nx::ui);
@@ -1127,62 +971,40 @@ TEST_CASE("Quest Helper restores Classic controls and keeps quest links in Moder
     test_support::NxFile quests("Quest.nx", nl::nx::quest);
     test_support::NxFile strings("String.nx", nl::nx::string);
     test_support::NxFile npcs("Npc.nx", nl::nx::npc);
-    Constants::set_viewsize(800, 600);
-    Setting<MiniMapType>::get().save(0);
-    Setting<PosQUESTHELPER>::get().save({-1, -1});
-    set_hud_style(HudStyle::CLASSIC);
+    Constants::set_viewport_metrics(1280, 720, 1);
+    Constants::set_usable_ui(0, 0, 1280, 720, false, false);
+    const auto area = UnifiedHudLayout::current().quest;
 
     StatsEntry entry{};
     entry.name = "quest helper";
     CharStats stats(entry);
-    ProbeMiniMap minimap(stats);
-    minimap.max_dimensions = {220, 180};
-    minimap.has_map = true;
-    shown_minimap = &minimap;
-    set_hud_style(HudStyle::MODERN);
-    minimap.update_hud_layout();
-
     Inventory inventory;
     Questlog questlog;
     questlog.add_started(1021, "");
     ProbeQuestTracker tracker(inventory, questlog);
-    CHECK(tracker.size().x() == UIHudLayout::RIGHT_PANEL_WIDTH);
-    CHECK_FALSE(tracker.button_active(UIQuestTracker::BT_JOURNAL));
-    CHECK_FALSE(tracker.button_active(UIQuestTracker::BT_AUTO));
-    CHECK_FALSE(tracker.button_active(UIQuestTracker::BT_MIN));
-    CHECK_FALSE(tracker.button_active(UIQuestTracker::BT_MAX));
+    UIQuestLog journal(stats, inventory, questlog);
+    shown_journal = &journal;
+    journal.deactivate();
+    opened_quest = -1;
+
+    CHECK_FALSE(tracker.collapsed);
+    CHECK(tracker.location() == area.getlt());
+    CHECK(tracker.size().x() == area.width());
+    CHECK(tracker.size().y() <= area.height());
     REQUIRE_FALSE(tracker.tracked.empty());
     CHECK(tracker.button_active(UIQuestTracker::BT_QUEST0));
-    CHECK(tracker.location().y() == minimap.get_bounds().b() + 4);
+    CHECK_FALSE(tracker.button_active(UIQuestTracker::BT_QUEST0 + 1));
+    tracker.press(UIQuestTracker::BT_QUEST0);
+    CHECK(journal.is_active());
+    CHECK(opened_quest == 1021);
 
-    const Point<int16_t> saved_position = tracker.classic_position;
-    set_hud_style(HudStyle::CLASSIC);
+    touch_landscape();
     tracker.update();
-    CHECK(tracker.size().x() == 223);
-    CHECK(tracker.button_active(UIQuestTracker::BT_JOURNAL));
-    CHECK(tracker.button_active(UIQuestTracker::BT_AUTO));
-    tracker.press(UIQuestTracker::BT_MIN);
-    CHECK(tracker.minimized);
-
-    set_hud_style(HudStyle::MODERN);
-    tracker.update();
-    CHECK(tracker.size().x() == UIHudLayout::RIGHT_PANEL_WIDTH);
-    CHECK_FALSE(tracker.minimized);
-    CHECK_FALSE(tracker.button_active(UIQuestTracker::BT_JOURNAL));
-    CHECK_FALSE(tracker.button_active(UIQuestTracker::BT_AUTO));
-    CHECK_FALSE(tracker.button_active(UIQuestTracker::BT_MIN));
-    CHECK_FALSE(tracker.button_active(UIQuestTracker::BT_MAX));
-    CHECK(tracker.button_active(UIQuestTracker::BT_QUEST0));
-
-    set_hud_style(HudStyle::CLASSIC);
-    tracker.update();
-    CHECK(tracker.minimized);
-    CHECK(tracker.location() == saved_position);
-    CHECK(tracker.button_active(UIQuestTracker::BT_JOURNAL));
-    CHECK(tracker.button_active(UIQuestTracker::BT_AUTO));
+    CHECK(tracker.collapsed);
+    CHECK(tracker.location() == UnifiedHudLayout::current().quest.getlt());
     CHECK_FALSE(tracker.button_active(UIQuestTracker::BT_QUEST0));
-    shown_minimap = nullptr;
-    set_hud_style(HudStyle::MODERN);
+    shown_journal = nullptr;
+    Constants::set_viewsize(800, 600);
 }
 
 TEST_CASE("Touch map and quest popovers have independent tap bounds and destinations")
@@ -1194,12 +1016,9 @@ TEST_CASE("Touch map and quest popovers have independent tap bounds and destinat
     test_support::NxFile strings("String.nx", nl::nx::string);
     test_support::NxFile npcs("Npc.nx", nl::nx::npc);
     Constants::set_viewsize(800, 600);
-    Setting<MiniMapType>::get().save(UIMiniMap::MIN);
-    set_hud_style(HudStyle::CLASSIC);
     StatsEntry entry{};
     CharStats stats(entry);
     ProbeMiniMap minimap(stats);
-    minimap.set_location({123, 77});
     Inventory inventory;
     Questlog questlog;
     questlog.add_started(1021, "");
@@ -1213,8 +1032,10 @@ TEST_CASE("Touch map and quest popovers have independent tap bounds and destinat
     touch_landscape();
     minimap.update_screen(Constants::viewwidth(), Constants::viewheight());
     tracker.update_screen(Constants::viewwidth(), Constants::viewheight());
-    const auto layout = TouchHudLayout::current();
-    const auto map_body = midpoint(layout.map_panel);
+    const auto layout = UnifiedHudLayout::current();
+    REQUIRE(layout.minimap_collapsed);
+    REQUIRE(layout.quest_collapsed);
+    const auto map_body = midpoint(layout.minimap_panel);
     const auto quest_body = midpoint(layout.quest_panel);
     const auto tap = [](UIWindow& window, Point<int16_t> at) {
         ++press_id;
@@ -1224,7 +1045,7 @@ TEST_CASE("Touch map and quest popovers have independent tap bounds and destinat
     };
     CHECK_FALSE(minimap.is_in_range(map_body));
     CHECK_FALSE(tracker.is_in_range(quest_body));
-    CHECK(tap(minimap, midpoint(layout.map)));
+    CHECK(tap(minimap, midpoint(layout.minimap)));
     CHECK(minimap.is_in_range(map_body));
     CHECK_FALSE(tracker.is_in_range(quest_body));
     CHECK(tap(tracker, midpoint(layout.quest)));
@@ -1233,9 +1054,9 @@ TEST_CASE("Touch map and quest popovers have independent tap bounds and destinat
     CHECK(tap(tracker, quest_body));
     CHECK(opened_panels.empty());
     CHECK_FALSE(journal.is_active());
-    CHECK(tap(minimap, midpoint(minimap.touch_world_button())));
+    CHECK(tap(minimap, midpoint(minimap.world_button())));
     CHECK((opened_panels == std::vector<UIElement::Type>{UIElement::WORLDMAP}));
-    CHECK(tap(tracker, midpoint(tracker.touch_journal_button())));
+    CHECK(tap(tracker, midpoint(tracker.journal_button())));
     CHECK(journal.is_active());
     CHECK(opened_quest == 1021);
 
@@ -1245,13 +1066,12 @@ TEST_CASE("Touch map and quest popovers have independent tap bounds and destinat
     CHECK(tap(tracker, midpoint(layout.quest)));
     CHECK_FALSE(tracker.is_in_range(quest_body));
     CHECK(minimap.is_in_range(map_body));
-    CHECK(tap(minimap, midpoint(layout.map)));
+    CHECK(tap(minimap, midpoint(layout.minimap)));
     CHECK_FALSE(minimap.is_in_range(map_body));
 
     Constants::set_viewsize(800, 600);
     minimap.update_screen(800, 600);
-    CHECK(minimap.location() == Point<int16_t>(123, 77));
-    CHECK(minimap.type == UIMiniMap::MIN);
-    CHECK(Setting<MiniMapType>::get().load() == UIMiniMap::MIN);
+    CHECK_FALSE(minimap.collapsed);
+    CHECK(minimap.location() == UnifiedHudLayout::current().minimap.getlt());
     shown_journal = nullptr;
 }

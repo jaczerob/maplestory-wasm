@@ -85,6 +85,9 @@ namespace jrc
             CASHSHOP,
             CASHDIALOG,
             QUICKSLOTCONFIG,
+            PLAYERSTATUS,
+            HUDBUTTONS,
+            ACTIONBAR,
             NUM_TYPES
         };
 

@@ -113,6 +113,45 @@ Each slice lands and is checked in Chrome before the next starts.
 | 6 Panel shell | Shell, Menu grid, then Character, Inventory, Skills, Quests, World map, Party, Settings | Every action each window exposes works by mouse, keyboard, and touch. |
 | 7 Paired panels and dialogs | Shop, storage, NPC dialogue, notices | Buy, sell, store, retrieve, and complete conversations by mouse and touch. |
 
+## Parallel execution
+
+Work runs on the `unified-ui` branch. Slice 1 lands alone and fixes the file
+ownership below. Later slices run as separate agents in their own Git
+worktrees, at most three at a time, each building native tests with
+`--jobs 2`. The coordinator owns `UI.*`, `UIStateGame.*`, both CMake lists,
+`web/index.html`, and the style module, merges each wave, runs the only WASM
+build, deploys it locally, and checks it in Chrome. Agents send changes to
+coordinator-owned files as focused hunks.
+
+| Wave | Slices | Model |
+| --- | --- | --- |
+| 0 | 1 Foundation | Opus |
+| 1 | 2 Top HUD, 3 Touch controls, 4 Desktop action bar, 5 Chat, 6a Panel shell and Menu grid | Opus for 3 and 6a, Sonnet otherwise |
+| 2 | 6b one agent per migrated panel, 7 Shop/storage and NPC dialogue | Sonnet for panels, Opus for 7 |
+
+### Slice 1 contract
+
+Slice 1 moves code into these owners without restyling them. Wave 1
+restyles inside its own files.
+
+| Owner file | Contents after slice 1 | Wave owner |
+| --- | --- | --- |
+| `IO/Components/UnifiedHudLayout.h` | Pure layout: every rect named in this plan, from the usable rectangle, UI pixel scale, and input profile | Coordinator |
+| `IO/Components/UIStyle.*` | Palette, radii, generated anti-aliased textures: rounded panel, circle, ring, cooldown sweep | Coordinator |
+| `Graphics/RgbaTexture.h`, `GraphicsGL::draw_rgba` | Atlas upload and drawing of the style module's generated RGBA textures | Coordinator |
+| `IO/Components/QuickslotModel.*` | Icons, mappings, counts, cooldowns, usability, potion choice, and paging for saved quickslots | Coordinator |
+| `UITypes/UIPlayerStatus.*` | Portrait, name, level, HP, MP, EXP bar | 2 |
+| `UITypes/UIHudButtons.*` | Top-right icon buttons, menu anchors | 2 |
+| `UIMiniMap.*`, `UIQuestTracker.*`, `UIBuffList.*`, `UIStatusMessenger.*` | Placement from the unified layout, no style branches | 2 |
+| `UITypes/UITouchControls.*` | Movement, actions, touch quickslots, potion, page | 3 |
+| `UITypes/UIActionBar.*` | Desktop 12-cell quickslot bar | 4 |
+| `UIStatusBar.*`, `UIChatBar.*` | Chat, party, and message host only | 5 |
+| `UIHudMenus.*`, `UIQuickSlot.*`, `UIGameOptions.*` | Menu grid, quickslot editor, options without the HUD selector | 6a |
+
+Slice 1 is complete when Classic, Modern, compact, and touch branches are
+gone, desktop keyboard and mouse play still works, touch play still works,
+and native tests pass.
+
 ## Verification
 
 - Focused native tests per slice: positive and rejected input, cancellation,

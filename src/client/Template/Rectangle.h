@@ -80,6 +80,16 @@ namespace jrc
                 && Range<T>(lt.y(), rb.y()).overlaps(Range<T>(ar.lt.y(), ar.rb.y()));
         }
 
+        constexpr bool operator==(const Rectangle<T>& other) const
+        {
+            return lt == other.lt && rb == other.rb;
+        }
+
+        constexpr bool operator!=(const Rectangle<T>& other) const
+        {
+            return !(*this == other);
+        }
+
         constexpr bool straight() const
         {
             return lt == rb;

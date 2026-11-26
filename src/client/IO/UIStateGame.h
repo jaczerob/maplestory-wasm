@@ -68,9 +68,6 @@ namespace jrc
         UIElement* active_modal() override;
         bool touch_controls_pointer(int id, TouchPhase phase, Point<int16_t> pos) override;
         void cancel_touch_controls() override;
-        void begin_primary_touch(Point<int16_t> pos) override;
-        void validate_primary_touch(Point<int16_t> pos) override;
-        void clear_primary_touch() override;
         bool release_game_action(int32_t action) override;
         void send_action(KeyType::Id type, int32_t action, bool pressed) override;
 
@@ -100,6 +97,7 @@ namespace jrc
         bool touch_controls_visible = false;
         UIElement* touch_modal() const;
         bool allows_touch_controls();
+        UITouchControls& ensure_touch_controls();
         bool dispatch_touch_action(KeyAction::Id action, bool pressed);
         void route_key(KeyType::Id type, int32_t action, bool pressed, bool escape, bool keyboard_input);
         int16_t view_width;

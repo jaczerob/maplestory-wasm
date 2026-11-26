@@ -38,7 +38,10 @@
 #include "UITypes/UIQuestLog.h"
 #include "UITypes/UIQuestTracker.h"
 #include "UITypes/UIHudMenus.h"
-#include "Components/UIHudLayout.h"
+#include "UITypes/UIPlayerStatus.h"
+#include "UITypes/UIHudButtons.h"
+#include "UITypes/UIActionBar.h"
+#include "Components/UnifiedHudLayout.h"
 
 #include "../Constants.h"
 #include "../Character/Inventory/InventoryType.h"
@@ -72,6 +75,11 @@ namespace jrc
                 return Tooltip::NONE;
             }
         }
+
+        int32_t skill_cooldown(int32_t skill_id)
+        {
+            return Stage::get().get_player().cooldown_seconds(skill_id);
+        }
     }
 
     UIStateGame::UIStateGame(bool cash_shop) : cash_shop(cash_shop)
@@ -96,9 +104,10 @@ namespace jrc
         const Inventory& inventory = Stage::get().get_player().get_inventory();
 
         emplace<UIStatusMessenger>();
-        emplace<UIStatusbar>(stats, &look, &inventory, [](int32_t skill_id) {
-            return Stage::get().get_player().cooldown_seconds(skill_id);
-        });
+        emplace<UIStatusbar>();
+        emplace<UIPlayerStatus>(stats, &look);
+        emplace<UIHudButtons>();
+        emplace<UIActionBar>(UI::get().get_keyboard(), &inventory, skill_cooldown);
         emplace<UIMiniMap>(stats);
         emplace<UIBuffList>();
         emplace<UIQuestTracker>(
@@ -114,7 +123,7 @@ namespace jrc
     {
         const auto* modal = touch_modal();
         if (!modal && touch_controls_visible && touch_controls)
-            touch_controls->draw(TouchHudLayout::current(), Stage::get().can_talk_to_nearby_npc());
+            touch_controls->draw(UnifiedHudLayout::current(), Stage::get().can_talk_to_nearby_npc());
 
         for (const auto& type : elementorder)
         {
@@ -141,7 +150,7 @@ namespace jrc
     {
         if (allows_touch_controls())
         {
-            if (!touch_controls) touch_controls = std::make_unique<UITouchControls>();
+            ensure_touch_controls().update(UnifiedHudLayout::current());
             touch_controls_visible = true;
         }
         else
@@ -198,7 +207,7 @@ namespace jrc
             if (auto* modal = active(type)) return modal;
         }
         if (auto* statusbar = static_cast<UIStatusbar*>(active(UIElement::STATUSBAR));
-            statusbar && statusbar->is_touch_chat_open())
+            statusbar && statusbar->is_chat_open())
             return statusbar;
         return nullptr;
     }
@@ -227,12 +236,25 @@ namespace jrc
             cancel_touch_controls();
             return false;
         }
-        if (!touch_controls) touch_controls = std::make_unique<UITouchControls>();
-        if (phase == TouchPhase::Down && !touch_controls->captures_pointer(id) && get_front(pos)) return false;
-        return touch_controls->handle_pointer(id, phase, pos, TouchHudLayout::current(),
+        auto& controls = ensure_touch_controls();
+        if (phase == TouchPhase::Down && !controls.captures_pointer(id) && get_front(pos)) return false;
+        return controls.handle_pointer(id, phase, pos, UnifiedHudLayout::current(),
             Stage::get().can_talk_to_nearby_npc(), [this](KeyAction::Id action, bool pressed) {
                 return dispatch_touch_action(action, pressed);
+            }, [](KeyType::Id type, int32_t action, bool pressed) {
+                return UI::get().send_action(type, action, pressed);
             });
+    }
+
+    UITouchControls& UIStateGame::ensure_touch_controls()
+    {
+        if (!touch_controls)
+        {
+            touch_controls = std::make_unique<UITouchControls>(UI::get().get_keyboard(),
+                &Stage::get().get_player().get_inventory(), skill_cooldown);
+            touch_controls->update(UnifiedHudLayout::current());
+        }
+        return *touch_controls;
     }
 
     void UIStateGame::cancel_touch_controls()
@@ -242,29 +264,6 @@ namespace jrc
             touch_controls->release_all([this](KeyAction::Id action, bool pressed) {
                 return dispatch_touch_action(action, pressed);
             });
-    }
-
-    void UIStateGame::begin_primary_touch(Point<int16_t> pos)
-    {
-        if (!allows_touch_controls()) return;
-        if (auto* front = get_front(pos); front && front->get_type() == UIElement::STATUSBAR)
-            static_cast<UIStatusbar*>(front)->begin_touch_quickslot(pos);
-    }
-
-    void UIStateGame::validate_primary_touch(Point<int16_t> pos)
-    {
-        auto* statusbar = static_cast<UIStatusbar*>(get(UIElement::STATUSBAR));
-        if (!statusbar) return;
-        if (!allows_touch_controls() || get_front(pos) != statusbar)
-            statusbar->clear_touch_quickslot();
-        else
-            statusbar->validate_touch_quickslot(pos);
-    }
-
-    void UIStateGame::clear_primary_touch()
-    {
-        if (auto* statusbar = static_cast<UIStatusbar*>(get(UIElement::STATUSBAR)))
-            statusbar->clear_touch_quickslot();
     }
 
     bool UIStateGame::release_game_action(int32_t action)
@@ -281,7 +280,8 @@ namespace jrc
         {
             front->send_icon(icon, pos);
         }
-        else
+        else if (!touch_controls_visible || !touch_controls ||
+            !touch_controls->send_icon(icon, pos, UnifiedHudLayout::current()))
         {
             icon.drop_on_stage();
         }
@@ -342,7 +342,7 @@ namespace jrc
             if (pressed && escape)
             {
                 if (modal_type == UIElement::STATUSBAR)
-                    static_cast<UIStatusbar*>(modal)->dismiss_touch_chat();
+                    static_cast<UIStatusbar*>(modal)->dismiss_chat();
                 else if (modal_type == UIElement::WORLDMAP)
                     modal->deactivate();
                 else
@@ -361,8 +361,10 @@ namespace jrc
         }
         if (pressed && escape)
         {
-            if (auto statusbar = UI::get().get_element<UIStatusbar>())
-                emplace<UISystemMenu>(statusbar->system_menu_anchor());
+            if (auto statusbar = UI::get().get_element<UIStatusbar>(); statusbar && statusbar->is_chat_open())
+                statusbar->dismiss_chat();
+            else if (auto hud_buttons = UI::get().get_element<UIHudButtons>())
+                emplace<UISystemMenu>(hud_buttons->system_menu_anchor());
             else
                 emplace<UISystemMenu>();
             return;
@@ -393,13 +395,9 @@ namespace jrc
             {
                 switch (action)
                 {
-                case KeyAction::TOGGLEQS:
-                    if (auto statusbar = UI::get().get_element<UIStatusbar>())
-                        statusbar->toggle_quickslot();
-                    break;
                 case KeyAction::MAINMENU:
-                    if (auto statusbar = UI::get().get_element<UIStatusbar>())
-                        emplace<UIMainMenu>(statusbar->menu_anchor());
+                    if (auto hud_buttons = UI::get().get_element<UIHudButtons>())
+                        emplace<UIMainMenu>(hud_buttons->menu_anchor());
                     else
                         emplace<UIMainMenu>();
                     break;
@@ -530,13 +528,13 @@ namespace jrc
             {
                 const auto type = modal->get_type();
                 const bool chat = type == UIElement::STATUSBAR;
-                const bool outside = chat ? !TouchHudLayout::current().chat_tray.contains(pos) : !modal->is_in_range(pos);
+                const bool outside = chat ? !UnifiedHudLayout::current().chat_tray.contains(pos) : !modal->is_in_range(pos);
                 if (outside && cursor_captured != type &&
                     (chat || type == UIElement::MAINMENU || type == UIElement::SYSTEMMENU))
                 {
                     if (clicked)
                     {
-                        if (chat) static_cast<UIStatusbar*>(modal)->dismiss_touch_chat();
+                        if (chat) static_cast<UIStatusbar*>(modal)->dismiss_chat();
                         else modal->deactivate();
                         cursor_captured = UIElement::NONE;
                     }

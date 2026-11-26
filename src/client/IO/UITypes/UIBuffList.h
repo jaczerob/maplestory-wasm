@@ -58,7 +58,6 @@ namespace jrc
 
         void draw(float inter) const override;
         void update() override;
-        void update_screen(int16_t new_width, int16_t new_height) override;
         bool is_in_range(Point<int16_t> cursorposition) const override;
         CursorResult send_cursor(bool pressed, Point<int16_t> position) override;
 

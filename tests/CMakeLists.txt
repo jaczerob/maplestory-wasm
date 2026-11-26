@@ -109,8 +109,30 @@ client_test(recovery_packet_test unit)
 client_test(facing_protocol_test unit)
 client_test(viewport_test unit)
 client_test(input_queue_test unit)
-client_test(touch_controls_test unit)
-target_sources(touch_controls_test PRIVATE "${CLIENT}/IO/UITypes/UITouchControls.cpp")
+
+# Boundary replacements must be linked even when callers are extracted from
+# a later archive; otherwise ELF linkers can select the production backend.
+add_library(test_inventory_stub OBJECT support/inventory_stub.cpp)
+target_link_libraries(test_inventory_stub PUBLIC test_options)
+add_library(test_hud_doubles OBJECT support/hud_doubles.cpp)
+target_link_libraries(test_hud_doubles PUBLIC test_options)
+set(HUD_MODEL_SOURCES "${CLIENT}/IO/Components/QuickslotModel.cpp" "${CLIENT}/IO/Components/UIStyle.cpp"
+    "${CLIENT}/IO/Keyboard.cpp")
+client_test(unified_hud_layout_test unit)
+client_test(ui_style_test unit test_hud_doubles test_inventory_stub)
+target_sources(ui_style_test PRIVATE ${HUD_MODEL_SOURCES})
+client_test(quickslot_model_test unit test_hud_doubles test_inventory_stub)
+target_sources(quickslot_model_test PRIVATE ${HUD_MODEL_SOURCES})
+client_test(touch_controls_test unit test_hud_doubles test_inventory_stub)
+target_sources(touch_controls_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/IO/UITypes/UITouchControls.cpp")
+client_test(action_bar_test unit test_hud_doubles test_inventory_stub)
+target_sources(action_bar_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/IO/UITypes/UIActionBar.cpp"
+    "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/MapleButton.cpp" "${CLIENT}/IO/Components/Button.cpp")
+client_test(player_status_test unit test_hud_doubles test_inventory_stub)
+target_sources(player_status_test PRIVATE "${CLIENT}/IO/Keyboard.cpp" "${CLIENT}/IO/UITypes/UIPlayerStatus.cpp"
+    "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp" "${CLIENT}/IO/Components/Gauge.cpp"
+    "${CLIENT}/IO/Components/MapleFrame.cpp" "${CLIENT}/Character/ExpTable.cpp"
+    "${CLIENT}/Character/CharStats.cpp" "${CLIENT}/Character/MapleStat.cpp")
 client_test(render_spaces_test unit)
 client_test(text_density_test unit)
 client_test(camera_test unit)
@@ -178,10 +200,6 @@ if(TEST_ASSETS)
         "${CLIENT}/Util/Misc.cpp")
     target_link_libraries(test_asset_client PUBLIC test_core test_nx test_graphics_headers)
 
-    # Boundary replacements must be linked even when callers are extracted from
-    # a later archive; otherwise ELF linkers can select the production backend.
-    add_library(test_inventory_stub OBJECT support/inventory_stub.cpp)
-    target_link_libraries(test_inventory_stub PUBLIC test_options)
     add_library(test_texture_capture OBJECT support/texture_capture.cpp)
     target_link_libraries(test_texture_capture PUBLIC test_asset_support)
 
@@ -209,12 +227,6 @@ if(TEST_ASSETS)
     target_sources(quickslot_ui_test PRIVATE "${CLIENT}/IO/UITypes/UIQuickSlot.cpp" "${CLIENT}/IO/Keyboard.cpp")
     client_test(quickslot_binding_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(quickslot_binding_test PRIVATE "${CLIENT}/IO/UITypes/UIKeyConfig.cpp" "${CLIENT}/IO/Keyboard.cpp" "${CLIENT}/Data/SkillData.cpp")
-    client_test(quickslot_hud_test assets test_texture_capture test_inventory_stub test_asset_client test_asset_support)
-    target_sources(quickslot_hud_test PRIVATE
-        "${CLIENT}/IO/UITypes/UIStatusBar.cpp" "${CLIENT}/IO/Keyboard.cpp"
-        "${CLIENT}/IO/Components/Gauge.cpp" "${CLIENT}/Character/ExpTable.cpp"
-        "${CLIENT}/IO/Components/MapleFrame.cpp"
-        "${CLIENT}/Data/SkillData.cpp" "${CLIENT}/Graphics/Geometry.cpp")
     client_test(mob_foothold_assets_test assets test_asset_client test_asset_support)
     client_test(autobattle_test assets test_texture_capture test_asset_client test_asset_support)
     file(GLOB AUTOBATTLE_COMBAT_SOURCES "${CLIENT}/Gameplay/Combat/*.cpp")

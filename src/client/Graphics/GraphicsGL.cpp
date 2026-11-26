@@ -16,6 +16,7 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #include "GraphicsGL.h"
+#include "RgbaTexture.h"
 #include "DrawBounds.h"
 #include "FontGlyph.h"
 #include "RenderBatch.h"
@@ -416,6 +417,7 @@ namespace jrc
         yrange = Range<GLshort>();
 
         offsets.clear();
+        rgba_offsets.clear();
         leftovers.clear();
         rlid   = 1;
         wasted = 0;
@@ -436,30 +438,10 @@ namespace jrc
         getoffset(bmp);
     }
 
-    const GraphicsGL::Offset& GraphicsGL::getoffset(const nl::bitmap& bmp)
+    std::pair<GLshort, GLshort> GraphicsGL::allocate(GLshort w, GLshort h)
     {
-        size_t id = bmp.id();
-        auto offiter = offsets.find(id);
-        if (offiter != offsets.end())
-        {
-            return offiter->second;
-        }
-
         GLshort x = 0;
         GLshort y = 0;
-        GLshort w = bmp.width();
-        GLshort h = bmp.height();
-
-        if (w <= 0 || h <= 0)
-        {
-            return nulloffset;
-        }
-
-        if (!bmp.data())
-        {
-            return nulloffset;
-        }
-
         auto value = Leftover(x, y, w, h);
         size_t lid = leftovers.findnode(value, [](const Leftover& val, const Leftover& leaf){
             return val.width() <= leaf.width() && val.height() <= leaf.height();
@@ -558,6 +540,32 @@ namespace jrc
         Console::get().print("Used: " + std::to_string(usedpercent) + ", wasted: " + std::to_string(wastedpercent));
         */
 
+        return {x, y};
+    }
+
+    const GraphicsGL::Offset& GraphicsGL::getoffset(const nl::bitmap& bmp)
+    {
+        size_t id = bmp.id();
+        auto offiter = offsets.find(id);
+        if (offiter != offsets.end())
+        {
+            return offiter->second;
+        }
+
+        GLshort w = bmp.width();
+        GLshort h = bmp.height();
+
+        if (w <= 0 || h <= 0)
+        {
+            return nulloffset;
+        }
+
+        if (!bmp.data())
+        {
+            return nulloffset;
+        }
+
+        const auto [x, y] = allocate(w, h);
 #ifdef MS_PLATFORM_WASM
         // WebGL 2 does not support GL_BGRA, so we need to manually swap the channels
         // from BGRA (what the game uses) to RGBA (what WebGL expects).
@@ -630,6 +638,20 @@ namespace jrc
         offset.t += source.t();
         offset.b = offset.t + source.height();
         quads.emplace_back(rect.l(), rect.r(), rect.t(), rect.b(), offset, color, 0.0f);
+    }
+
+    void GraphicsGL::draw_rgba(size_t id, int16_t width, int16_t height, const uint8_t* pixels,
+        const Rectangle<int16_t>& rect, const Color& color)
+    {
+        if (locked || color.invisible() || !pixels || width <= 0 || height <= 0 || !rect.overlaps(screen())) return;
+        auto offset = rgba_offsets.find(id);
+        if (offset == rgba_offsets.end())
+        {
+            const auto [x, y] = allocate(width, height);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+            offset = rgba_offsets.emplace(id, Offset(x, y, width, height)).first;
+        }
+        quads.emplace_back(rect.l(), rect.r(), rect.t(), rect.b(), offset->second, color, 0.0f);
     }
 
 #endif
@@ -750,8 +772,10 @@ namespace jrc
                     }
                     else
                     {
-                        prev = add(text, prev, first, i);
-                        return add(text, prev, i, last);
+                        // Split after at least one glyph so a glyph wider than maxwidth cannot recurse forever.
+                        const size_t split = std::max(i, first + 1);
+                        prev = add(text, prev, first, split);
+                        return add(text, prev, split, last);
                     }
                 }
             }
@@ -1081,4 +1105,10 @@ namespace jrc
         }
     }
 #endif
+
+    void draw_rgba(size_t id, int16_t width, int16_t height, const uint8_t* pixels,
+        const Rectangle<int16_t>& rect, const Color& color)
+    {
+        GraphicsGL::get().draw_rgba(id, width, height, pixels, rect, color);
+    }
 }

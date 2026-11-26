@@ -31,6 +31,8 @@ namespace jrc
         MapleButton(nl::node src, int16_t x, int16_t y);
         MapleButton(nl::node src);
         void set_size(Point<int16_t> size);
+        // Scale the artwork into area, keeping its aspect; touch padding fills the rest.
+        void fit(const Rectangle<int16_t>& area);
 
         void draw(Point<int16_t> position) const;
         Rectangle<int16_t> bounds(Point<int16_t> parentpos) const;

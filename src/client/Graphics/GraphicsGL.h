@@ -39,6 +39,7 @@
 
 #include <array>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace jrc
@@ -71,6 +72,9 @@ namespace jrc
             const Color& color, Range<int16_t> vertical);
         void draw_region(const nl::bitmap& bmp, const Rectangle<int16_t>& rect,
             const Color& color, Rectangle<int16_t> source);
+        // Draw generated RGBA pixels, uploading them to the atlas under a stable id when missing.
+        void draw_rgba(size_t id, int16_t width, int16_t height, const uint8_t* pixels,
+            const Rectangle<int16_t>& rect, const Color& color);
 
         // Create a layout for the text with the parameters specified.
         Text::Layout createlayout(const std::string& text, Text::Font font,
@@ -124,6 +128,8 @@ namespace jrc
         };
         // Add a bitmap to the available resources.
         const Offset& getoffset(const nl::bitmap& bmp);
+        // Reserve atlas space and return its top-left corner.
+        std::pair<GLshort, GLshort> allocate(GLshort width, GLshort height);
 
         struct Leftover
         {
@@ -307,6 +313,7 @@ namespace jrc
         GLint uniform_fontregion;
 
         std::unordered_map<size_t, Offset> offsets;
+        std::unordered_map<size_t, Offset> rgba_offsets;
         Offset nulloffset;
 
         QuadTree<size_t, Leftover> leftovers;

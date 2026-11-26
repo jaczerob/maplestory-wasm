@@ -1,0 +1,56 @@
+//////////////////////////////////////////////////////////////////////////////
+// This file is part of the Journey MMORPG client                           //
+// Copyright © 2015-2016 Daniel Allendorf                                   //
+//                                                                          //
+// This program is free software: you can redistribute it and/or modify     //
+// it under the terms of the GNU Affero General Public License as           //
+// published by the Free Software Foundation, either version 3 of the       //
+// License, or (at your option) any later version.                          //
+//                                                                          //
+// This program is distributed in the hope that it will be useful,          //
+// but WITHOUT ANY WARRANTY; without even the implied warranty of           //
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the            //
+// GNU Affero General Public License for more details.                      //
+//                                                                          //
+// You should have received a copy of the GNU Affero General Public License //
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
+//////////////////////////////////////////////////////////////////////////////
+#pragma once
+#include "../../Graphics/Color.h"
+#include "../../Template/Rectangle.h"
+
+#include <cstdint>
+#include <vector>
+
+namespace jrc
+{
+    // Unified UI palette, radii, and code-drawn shapes backed by generated textures.
+    namespace UIStyle
+    {
+        // Translucent navy panels with gold borders and cyan accents.
+        inline constexpr Color PANEL{0x14233CD9u};
+        inline constexpr Color PANEL_BORDER{0xD8B25AFFu};
+        inline constexpr Color CELL{0x0B1628CCu};
+        inline constexpr Color ACCENT{0x4FD6F0FFu};
+        inline constexpr Color TEXT{0xFFFFFFFFu};
+        inline constexpr Color TEXT_MUTED{0xB8C2D0FFu};
+        inline constexpr Color COOLDOWN{0x000000A6u};
+
+        inline constexpr int16_t PANEL_RADIUS = 8;
+        inline constexpr int16_t CELL_RADIUS = 6;
+        inline constexpr int16_t BORDER = 1;
+
+        // Rounded rectangle filled with fill and outlined with border.
+        void draw_panel(const Rectangle<int16_t>& bounds, int16_t radius, const Color& fill, const Color& border);
+        // Circle centered in bounds.
+        void draw_circle(const Rectangle<int16_t>& bounds, const Color& color);
+        void draw_ring(const Rectangle<int16_t>& bounds, int16_t thickness, const Color& color);
+        // Clockwise sweep from twelve o'clock covering fraction (0..1) of the circle.
+        void draw_cooldown(const Rectangle<int16_t>& bounds, float fraction, const Color& color);
+
+        // Anti-aliased coverage masks (one byte per pixel) behind the drawn shapes.
+        std::vector<uint8_t> rounded_mask(int16_t width, int16_t height, int16_t radius, int16_t border);
+        std::vector<uint8_t> ring_mask(int16_t diameter, int16_t thickness);
+        std::vector<uint8_t> sweep_mask(int16_t diameter, float fraction);
+    }
+}

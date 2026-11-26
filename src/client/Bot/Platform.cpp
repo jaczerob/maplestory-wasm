@@ -46,6 +46,7 @@ namespace jrc
     void GraphicsGL::draw(const nl::bitmap&, const Rectangle<int16_t>&, const Color&, float) {}
     void GraphicsGL::draw_clipped(const nl::bitmap&, const Rectangle<int16_t>&, const Color&, Range<int16_t>) {}
     void GraphicsGL::draw_region(const nl::bitmap&, const Rectangle<int16_t>&, const Color&, Rectangle<int16_t>) {}
+    void GraphicsGL::draw_rgba(size_t, int16_t, int16_t, const uint8_t*, const Rectangle<int16_t>&, const Color&) {}
     void GraphicsGL::drawtext(const DrawArgument&, const std::string&, const Text::Layout&, Text::Font,
         Text::Color, Text::Background, const Range<int16_t>*) {}
     void GraphicsGL::drawrectangle(int16_t, int16_t, int16_t, int16_t, float, float, float, float) {}

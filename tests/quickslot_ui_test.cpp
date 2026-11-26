@@ -3,7 +3,6 @@
 #include <doctest/doctest.h>
 
 #include "client/IO/UI.h"
-#include "client/IO/HudStyle.h"
 #include "client/IO/UITypes/UIQuickSlot.h"
 #include "client/Graphics/GraphicsGL.h"
 #include "client/Graphics/Geometry.h"
@@ -29,7 +28,7 @@ namespace
 
         void select_slot(int slot)
         {
-            const int columns = jrc::hud_style() == jrc::HudStyle::MODERN ? 6 : 4;
+            constexpr int columns = 6;
             const int x = 64 + slot % columns * 35 + 15;
             const int y = 113 + slot / columns * 34 + 14;
             ++press_id;
@@ -43,7 +42,7 @@ namespace
         }
         jrc::Rectangle<int16_t> slot_bounds(int slot) const
         {
-            const int columns = jrc::hud_style() == jrc::HudStyle::MODERN ? 6 : 4;
+            constexpr int columns = 6;
             const auto top_left = position + jrc::Point<int16_t>(64 + slot % columns * 35, 113 + slot / columns * 34);
             return {top_left, top_left + jrc::Point<int16_t>(30, 28)};
         }
@@ -81,7 +80,6 @@ TEST_CASE("quick slot editor captures keys, swaps duplicates, and applies change
 {
     using namespace jrc;
     test_support::NxFile ui("UI.nx", nl::nx::ui);
-    set_hud_style(HudStyle::MODERN);
     Keyboard keyboard;
     ProbeQuickSlot editor(keyboard);
     packets.clear();
@@ -203,27 +201,6 @@ TEST_CASE("quick slot defaults preserve saved slots beyond the editor")
     editor.press_button(2);
     REQUIRE(keyboard.get_quickslots().size() == 24);
     CHECK(std::equal(keyboard.get_quickslots().begin() + 12, keyboard.get_quickslots().end(), custom.begin() + 12));
-}
-
-TEST_CASE("classic quick slot editor exposes eight slots and preserves the saved tail")
-{
-    using namespace jrc;
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    set_hud_style(HudStyle::CLASSIC);
-    Keyboard keyboard;
-    Keyboard::Quickslots custom(24, 30);
-    keyboard.set_quickslots(custom);
-    ProbeQuickSlot editor(keyboard);
-    rendered_text.clear();
-    editor.draw(0.0f);
-    CHECK(rendered_text.size() == 8);
-    editor.select_slot(7);
-    REQUIRE(editor.assign_key(GLFW_KEY_Q));
-    editor.press_button(2);
-    CHECK(keyboard.get_quickslots()[7] == 16);
-    CHECK(std::all_of(keyboard.get_quickslots().begin() + 8, keyboard.get_quickslots().end(),
-        [](uint8_t key) { return key == 30; }));
-    set_hud_style(HudStyle::MODERN);
 }
 
 TEST_CASE("quick slot aliases right modifiers and labels Scroll Lock")

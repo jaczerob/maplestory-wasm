@@ -18,11 +18,9 @@
 #include "UIBuffList.h"
 
 #include "../UI.h"
-#include "../Components/UIHudLayout.h"
+#include "../Components/UnifiedHudLayout.h"
 #include "UIMiniMap.h"
 #include "UIQuestTracker.h"
-#include "UIStatusBar.h"
-#include "../HudStyle.h"
 
 #include "../../Data/ItemData.h"
 #include "../../Data/SkillData.h"
@@ -81,39 +79,35 @@ namespace jrc
 
     UIBuffList::UIBuffList()
     {
-        update_screen(Constants::viewwidth(), Constants::viewheight());
         active = true;
     }
 
     void UIBuffList::draw(float alpha) const
     {
-        std::vector<Rectangle<int16_t>> reserved;
-        if (Constants::touch_first())
-        {
-            const auto layout = TouchHudLayout::current();
-            reserved = {layout.player, layout.quest, layout.map, layout.menu, layout.notifications,
-                layout.movement, layout.chat, layout.attack, layout.jump, layout.talk, layout.loot,
-                layout.potion, layout.page, layout.exp};
-            reserved.insert(reserved.end(), layout.quickslots.begin(), layout.quickslots.end());
-        }
-        else if (hud_style() == HudStyle::MODERN)
-            if (auto status = UI::get().get_element<UIStatusbar>()) reserved.push_back(status->player_panel_bounds());
+        // Fill rows from the buff row beneath the status panel, skipping other HUD rectangles.
+        const auto layout = UnifiedHudLayout::current();
+        std::vector<Rectangle<int16_t>> reserved{layout.status, layout.quest, layout.minimap, layout.chat,
+            layout.exp, layout.notifications, layout.joystick, layout.attack, layout.jump, layout.pickup,
+            layout.talk, layout.potion, layout.page, layout.action_prev, layout.action_next};
+        reserved.insert(reserved.end(), layout.icon_buttons.begin(), layout.icon_buttons.end());
+        reserved.insert(reserved.end(), layout.skills.begin(), layout.skills.begin() + layout.skill_count);
+        reserved.insert(reserved.end(), layout.action_cells.begin(), layout.action_cells.end());
         if (auto tracker = UI::get().get_element<UIQuestTracker>(); tracker && tracker->is_active())
             reserved.push_back(tracker->get_bounds());
         if (auto minimap = UI::get().get_element<UIMiniMap>(); minimap && minimap->is_active())
             reserved.push_back(minimap->get_bounds());
 
         const auto usable = Constants::usable_ui();
-        const auto right = usable.r() - 50;
-        const auto top = usable.t() + 40;
-        const int32_t columns = std::max(0, (usable.width() - 50) / 36 + 1);
+        const auto left = layout.buffs.l();
+        const auto top = layout.buffs.t();
+        const int32_t columns = std::max(0, (usable.r() - left - 32) / 36 + 1);
         const int32_t rows = std::max(0, (usable.b() - top - 32) / 36 + 1);
         size_t slot = 0;
         for (auto& icon : icons)
         {
             while (slot < static_cast<size_t>(columns * rows))
             {
-                int32_t x = right - static_cast<int32_t>(slot % columns) * 36;
+                int32_t x = left + static_cast<int32_t>(slot % columns) * 36;
                 int32_t y = top + static_cast<int32_t>(slot / columns) * 36;
                 ++slot;
                 Rectangle<int16_t> bounds(
@@ -147,24 +141,15 @@ namespace jrc
         }
     }
 
-    void UIBuffList::update_screen(int16_t, int16_t)
-    {
-        const auto usable = Constants::usable_ui();
-        position = {
-            static_cast<int16_t>(std::max<int>(usable.l(), usable.r() - 50)),
-            static_cast<int16_t>(usable.t() + 40)
-        };
-        dimension = { 32, 32 };
-    }
-
     UIElement::CursorResult UIBuffList::send_cursor(bool pressed, Point<int16_t> cursorposition)
     {
         return UIElement::send_cursor(pressed, cursorposition);
     }
 
-    bool UIBuffList::is_in_range(Point<int16_t> cursorposition) const
+    bool UIBuffList::is_in_range(Point<int16_t>) const
     {
-        return !Constants::touch_first() && UIElement::is_in_range(cursorposition);
+        // Buff icons never capture input, so clicks and taps reach the world.
+        return false;
     }
 
     void UIBuffList::add_buff(int32_t buffid, int32_t duration)

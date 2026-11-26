@@ -49,6 +49,23 @@ namespace jrc
         size = {std::max<int16_t>(0, target_size.x()), std::max<int16_t>(0, target_size.y())};
     }
 
+    void MapleButton::fit(const Rectangle<int16_t>& area)
+    {
+        set_position({});
+        set_size({});
+        const auto native = bounds({});
+        active = native.width() > 0 && native.height() > 0 && area.width() > 0 && area.height() > 0;
+        if (!active) return;
+        const float scale = std::min(static_cast<float>(area.width()) / native.width(),
+            static_cast<float>(area.height()) / native.height());
+        const Point<int16_t> padding{
+            static_cast<int16_t>((area.width() - static_cast<int>(native.width() * scale) + 1) / 2),
+            static_cast<int16_t>((area.height() - static_cast<int>(native.height() * scale) + 1) / 2)};
+        set_size(area.getrb() - area.getlt() - padding - padding);
+        set_touch_padding(padding);
+        set_position(area.getlt() + padding - native.getlt());
+    }
+
     void MapleButton::draw(Point<int16_t> parentpos) const
     {
         if (active)

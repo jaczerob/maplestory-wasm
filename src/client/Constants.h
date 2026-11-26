@@ -107,19 +107,6 @@ namespace jrc
             return static_cast<int16_t>(std::ceil(css_pixels * viewwidth() / csswidth()));
         }
 
-        inline int16_t touch_side_width()
-        {
-            return touch_first() ? std::min<int16_t>(ui_pixels(124), usable_ui().width() / 4) : 0;
-        }
-
-        inline Rectangle<int16_t> hud_area()
-        {
-            const auto& bounds = usable_ui();
-            const auto side = touch_side_width();
-            return {static_cast<int16_t>(bounds.l() + side), static_cast<int16_t>(bounds.r() - side),
-                bounds.t(), bounds.b()};
-        }
-
         inline std::pair<int16_t, int16_t> ui_pointer(double x, double y, bool backing_pixels)
         {
             if (!std::isfinite(x) || !std::isfinite(y)) return {};

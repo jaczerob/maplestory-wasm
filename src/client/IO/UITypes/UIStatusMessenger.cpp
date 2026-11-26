@@ -2,7 +2,7 @@
 
 #include "../UI.h"
 #include "../Components/MapleButton.h"
-#include "../Components/UIHudLayout.h"
+#include "../Components/UnifiedHudLayout.h"
 
 #include "../../Net/Packets/GameplayPackets.h"
 #include "../../Constants.h"
@@ -42,8 +42,6 @@ namespace jrc
     UIStatusMessenger::UIStatusMessenger()
         : UIWindow({INVITE_WIDTH, 22}),
           status_anchor(),
-          screen_width(Constants::viewwidth()),
-          screen_height(Constants::viewheight()),
           has_party_invite(false),
           pending_party_invite_id(-1),
           invite_background(INVITE_WIDTH, INVITE_HEIGHT, Geometry::BLACK, 0.82f),
@@ -95,10 +93,8 @@ namespace jrc
         }
     }
 
-    void UIStatusMessenger::update_screen(int16_t new_width, int16_t new_height)
+    void UIStatusMessenger::update_screen(int16_t, int16_t)
     {
-        screen_width = new_width;
-        screen_height = new_height;
         update_layout();
     }
 
@@ -246,51 +242,20 @@ namespace jrc
     {
         const auto& usable = Constants::usable_ui();
         dimension = {INVITE_WIDTH, INVITE_HEIGHT};
-        if (Constants::touch_first())
-        {
-            const auto space = TouchHudLayout::current().notifications;
-            const auto center = space.empty() ? usable.get_horizontal().center() : space.get_horizontal().center();
-            const auto top = space.empty() ? usable.t() : space.t();
-            set_default_position({static_cast<int16_t>(center - INVITE_WIDTH / 2), top});
-            return;
-        }
-
-        const int32_t invite_x = std::min<int>(screen_width, usable.r()) - INVITE_WIDTH - SCREEN_PADDING;
-        const int32_t invite_y = std::min<int>(screen_height, usable.b() + Constants::VIEWYOFFSET)
-            - STATUSBAR_HEIGHT - INVITE_HEIGHT - SCREEN_PADDING;
-
-        set_default_position(Point<int16_t>(
-            static_cast<int16_t>(std::max<int>(invite_x, usable.l() + SCREEN_PADDING)),
-            static_cast<int16_t>(std::max<int>(invite_y, usable.t() + SCREEN_PADDING))
-        ));
+        const auto space = UnifiedHudLayout::current().notifications;
+        const auto center = space.empty() ? usable.get_horizontal().center() : space.get_horizontal().center();
+        const auto top = space.empty() ? usable.t() : space.t();
+        set_default_position({static_cast<int16_t>(center - INVITE_WIDTH / 2), top});
     }
 
     void UIStatusMessenger::position_changed()
     {
         const auto& usable = Constants::usable_ui();
-        if (Constants::touch_first())
-        {
-            const auto space = TouchHudLayout::current().notifications;
-            const auto right = space.empty() ? usable.r() : space.r();
-            const auto bottom = space.empty() ? usable.b() : space.b();
-            status_anchor = {right, static_cast<int16_t>(has_party_invite ?
-                std::max<int>(usable.t() + 16, position.y() - 10) : bottom - 16)};
-            return;
-        }
-
-        int32_t status_x = std::max(
-            usable.l() + SCREEN_PADDING,
-            std::min<int>(screen_width, usable.r()) - SCREEN_PADDING
-        );
-        int32_t status_y = has_party_invite ?
-            static_cast<int32_t>(position.y()) - 10 :
-            std::min<int>(screen_height, usable.b() + Constants::VIEWYOFFSET) - 100;
-        status_y = std::max(status_y, usable.t() + SCREEN_PADDING + 16);
-
-        status_anchor = {
-            static_cast<int16_t>(status_x),
-            static_cast<int16_t>(status_y)
-        };
+        const auto space = UnifiedHudLayout::current().notifications;
+        const auto right = space.empty() ? usable.r() : space.r();
+        const auto bottom = space.empty() ? usable.b() : space.b();
+        status_anchor = {right, static_cast<int16_t>(has_party_invite ?
+            std::max<int>(usable.t() + 16, position.y() - 10) : bottom - 16)};
     }
 
     void UIStatusMessenger::draw_party_invite(float alpha) const

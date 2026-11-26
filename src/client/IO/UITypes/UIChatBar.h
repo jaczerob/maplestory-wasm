@@ -18,7 +18,6 @@
 #pragma once
 #include "../UIElement.h"
 
-#include "../Components/Slider.h"
 #include "../Components/Textfield.h"
 
 #include "../../Graphics/Geometry.h"
@@ -31,8 +30,9 @@
 
 namespace jrc
 {
-    struct TouchHudLayout;
+    struct UnifiedHudLayout;
 
+    // Chat preview launcher plus a tray with history, target selector, and composer.
     class UIChatbar : public UIElement
     {
     public:
@@ -72,14 +72,10 @@ namespace jrc
 
         void draw(float inter) const override;
         void update() override;
-        void set_position(Point<int16_t> pos);
-        // Width includes the panel and is anchored ten pixels left of position.x().
-        void set_width(int16_t width, bool compact = false);
-        bool is_editing() const;
-        void set_touch_layout(const TouchHudLayout& layout);
-        void clear_touch_layout();
-        bool is_touch_tray_open() const;
-        void dismiss_touch_tray();
+        // Place the launcher and tray; the draft, target, and history are kept.
+        void set_layout(const UnifiedHudLayout& layout);
+        bool is_tray_open() const;
+        void dismiss_tray();
 
         bool is_in_range(Point<int16_t> cursorpos) const override;
         bool remove_cursor(bool clicked, Point<int16_t> cursorpos) override;
@@ -111,15 +107,12 @@ namespace jrc
 
     private:
         void set_chat_open(bool open);
-        void draw_touch(float alpha) const;
         int32_t resolve_party_member_id(const std::string& token) const;
         bool handle_party_command(const std::string& message);
         void send_chat_message(const std::string& message);
         void send_targeted_message(const std::string& target, const std::string& message);
         void send_party_message(const std::string& message);
-        int16_t getchattop() const;
-        int16_t getchatleft() const;
-        int16_t visible_rows() const;
+        uint16_t row_width() const;
 
         enum Buttons : uint16_t
         {
@@ -129,21 +122,13 @@ namespace jrc
             BT_SEND
         };
 
-        static constexpr int16_t CHATYOFFSET = 65;
         static constexpr int16_t CHATROWHEIGHT = 16;
-        static constexpr int16_t MAXCHATROWS = 16;
-        static constexpr int16_t MINCHATROWS = 1;
-        static constexpr int16_t DEFAULT_CHAT_WIDTH = 502;
-        static constexpr int16_t MIN_CHAT_WIDTH = 108;
-        static constexpr size_t TOUCH_CHAT_LIMIT = 80;
+        static constexpr size_t CHAT_LIMIT = 80;
 
         Textfield chatfield;
-        Texture chatspace[2];
+        Texture launcher_art;
         Texture chattargets[NUM_TARGETS];
         Texture chatenter;
-        Texture chatcover;
-        Texture tapbar;
-        Texture tapbartop;
 
         bool chatopen;
         ChatTarget chattarget;
@@ -160,19 +145,13 @@ namespace jrc
         std::unordered_map<int16_t, Text::Color> rowcolors;
         ColorBox chatbox;
         int16_t chat_width = 0;
-        int16_t chatrows;
         int16_t rowpos;
         int16_t rowmax;
-        Slider slider;
-        bool dragchattop;
-        bool compact_layout = false;
-        bool touch_layout = false;
-        bool desktop_chat_open = true;
-        Rectangle<int16_t> touch_launcher;
-        Rectangle<int16_t> touch_tray;
-        Rectangle<int16_t> touch_field;
-        int16_t touch_footer_top = 0;
-        Text touch_launcher_label{Text::A12M, Text::CENTER, Text::WHITE, "Chat"};
+        Rectangle<int16_t> launcher;
+        Rectangle<int16_t> tray;
+        Rectangle<int16_t> field;
+        int16_t footer_top = 0;
+        Text launcher_label{Text::A12M, Text::CENTER, Text::WHITE, "Chat"};
         double scroll_remainder = 0;
     };
 }

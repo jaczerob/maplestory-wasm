@@ -2,7 +2,6 @@
 
 #include "../UI.h"
 #include "../Components/MapleButton.h"
-#include "../HudStyle.h"
 
 #include "../../Constants.h"
 #include "../../Graphics/Geometry.h"
@@ -37,6 +36,8 @@ namespace jrc
         constexpr int16_t BLUE_TILE_WIDTH = 4;
         constexpr int16_t OUTER_RAIL_WIDTH = 70;
         constexpr int16_t OUTER_RAIL_HEIGHT = 18;
+        constexpr int COLUMNS = 6;
+        constexpr size_t SLOTS = 12;
 
         uint8_t label_key(uint8_t key)
         {
@@ -65,16 +66,12 @@ namespace jrc
         nl::node src = nl::nx::ui["UIWindow.img"]["KeyConfig"];
         nl::node config = src["quickslotConfig"];
         background = Texture(config["backgrnd"]);
-        sprites.emplace_back(config["backgrnd"], DrawArgument(background.get_origin()));
-        dimension = background.get_dimensions();
-        if (hud_style() == HudStyle::MODERN)
-            dimension.set_x(static_cast<int16_t>(background.width() + 2 * SLOT_X_STEP));
+        dimension = {static_cast<int16_t>(background.width() + 2 * SLOT_X_STEP), background.height()};
 
         nl::node button_src = nl::nx::ui["UIWindow2.img"]["KeyConfig"];
-        const int16_t button_shift = hud_style() == HudStyle::MODERN ? SLOT_X_STEP : 0;
-        buttons[DEFAULT] = button_at(button_src["BtDefault"], {static_cast<int16_t>(10 + button_shift), 211});
-        buttons[OK] = button_at(button_src["BtOK"], {static_cast<int16_t>(156 + button_shift), 211});
-        buttons[CANCEL] = button_at(button_src["BtCancel"], {static_cast<int16_t>(206 + button_shift), 211});
+        buttons[DEFAULT] = button_at(button_src["BtDefault"], {static_cast<int16_t>(10 + SLOT_X_STEP), 211});
+        buttons[OK] = button_at(button_src["BtOK"], {static_cast<int16_t>(156 + SLOT_X_STEP), 211});
+        buttons[CANCEL] = button_at(button_src["BtCancel"], {static_cast<int16_t>(206 + SLOT_X_STEP), 211});
 
         for (int key = 1; key < 256; ++key)
         {
@@ -101,21 +98,13 @@ namespace jrc
 
     void UIQuickSlot::draw(float) const
     {
-        if (hud_style() == HudStyle::MODERN)
-        {
-            draw_modern_background();
-            draw_buttons(1.0f);
-        }
-        else
-        {
-            UIElement::draw(1.0f);
-        }
-        const int columns = hud_style() == HudStyle::MODERN ? 6 : 4;
-        for (size_t slot = 0; slot < visible_slot_count(); ++slot)
+        draw_background();
+        draw_buttons(1.0f);
+        for (size_t slot = 0; slot < SLOTS; ++slot)
         {
             Point<int16_t> slot_position = position + Point<int16_t>(
-                SLOT_X + static_cast<int16_t>(slot % columns) * SLOT_X_STEP,
-                SLOT_Y + static_cast<int16_t>(slot / columns) * SLOT_Y_STEP
+                SLOT_X + static_cast<int16_t>(slot % COLUMNS) * SLOT_X_STEP,
+                SLOT_Y + static_cast<int16_t>(slot / COLUMNS) * SLOT_Y_STEP
             );
 
             if (static_cast<int>(slot) == selected_slot)
@@ -131,7 +120,7 @@ namespace jrc
         }
     }
 
-    void UIQuickSlot::draw_modern_background() const
+    void UIQuickSlot::draw_background() const
     {
         const int16_t width = background.width();
         const int16_t height = background.height();
@@ -211,7 +200,7 @@ namespace jrc
         *key = label_key(*key);
 
         const uint8_t previous = staged_keys[selected_slot];
-        for (size_t slot = 0; slot < visible_slot_count(); ++slot)
+        for (size_t slot = 0; slot < SLOTS; ++slot)
         {
             if (slot != static_cast<size_t>(selected_slot) && staged_keys[slot] == *key)
             {
@@ -235,7 +224,7 @@ namespace jrc
         switch (buttonid)
         {
         case DEFAULT:
-            for (size_t slot = 0; slot < visible_slot_count(); ++slot)
+            for (size_t slot = 0; slot < SLOTS; ++slot)
                 staged_keys[slot] = Keyboard::DEFAULT_QUICKSLOTS[slot];
             selected_slot = -1;
             dirty = keyboard.get_quickslots_needs_save() || staged_keys != keyboard.get_quickslots();
@@ -278,12 +267,11 @@ namespace jrc
     int UIQuickSlot::slot_by_position(Point<int16_t> cursorpos) const
     {
         Point<int16_t> relative = cursorpos - position;
-        const int columns = hud_style() == HudStyle::MODERN ? 6 : 4;
-        for (int slot = 0; slot < static_cast<int>(visible_slot_count()); ++slot)
+        for (int slot = 0; slot < static_cast<int>(SLOTS); ++slot)
         {
             Point<int16_t> top_left(
-                SLOT_X + static_cast<int16_t>(slot % columns) * SLOT_X_STEP,
-                SLOT_Y + static_cast<int16_t>(slot / columns) * SLOT_Y_STEP
+                SLOT_X + static_cast<int16_t>(slot % COLUMNS) * SLOT_X_STEP,
+                SLOT_Y + static_cast<int16_t>(slot / COLUMNS) * SLOT_Y_STEP
             );
             if (Rectangle<int16_t>(top_left, top_left + Point<int16_t>(SLOT_WIDTH, SLOT_HEIGHT)).contains(relative))
             {
@@ -291,11 +279,6 @@ namespace jrc
             }
         }
         return -1;
-    }
-
-    size_t UIQuickSlot::visible_slot_count() const
-    {
-        return hud_style() == HudStyle::MODERN ? 12 : 8;
     }
 
     void UIQuickSlot::reset()
