@@ -226,3 +226,58 @@ TEST_CASE("Activation presses once, releases only actions, and binding accepts s
     CHECK((test_support::bound_quickslots == std::vector<std::pair<uint8_t, Keyboard::Mapping>>{
         {6, {KeyType::SKILL, SKILL}}, {7, {KeyType::ITEM, RED_POTION}}}));
 }
+
+TEST_CASE("Cooldown fraction is the remaining share of the longest cooldown seen for that skill")
+{
+    test_support::HudFixture hud;
+    Keyboard keyboard;
+    REQUIRE(keyboard.set_quickslots(slots(8)));
+    bind(keyboard, 0, KeyType::SKILL, SKILL);
+    bind(keyboard, 1, KeyType::SKILL, SKILL);
+    bind(keyboard, 2, KeyType::SKILL, SKILL + 1);
+    bind(keyboard, 3, KeyType::ACTION, KeyAction::JUMP);
+    int32_t remaining = 0;
+    QuickslotModel model(keyboard, nullptr, [&](int32_t skill) { return skill == SKILL ? remaining : 0; });
+
+    CHECK(model.cooldown_fraction(0) == 0.0f);
+    remaining = 10;
+    CHECK(model.cooldown_fraction(0) == 1.0f);
+    model.update();
+    remaining = 4;
+    CHECK(model.cooldown_fraction(0) == doctest::Approx(0.4f));
+    CHECK(model.cooldown_fraction(1) == doctest::Approx(0.4f));
+    model.update();
+    remaining = 12;
+    CHECK(model.cooldown_fraction(0) == 1.0f);
+
+    CHECK(model.cooldown_fraction(2) == 0.0f);
+    CHECK(model.cooldown_fraction(3) == 0.0f);
+    CHECK(model.cooldown_fraction(5) == 0.0f);
+    CHECK(model.cooldown_fraction(99) == 0.0f);
+
+    // A finished cooldown forgets its length, so the next one starts a full sweep.
+    remaining = 0;
+    model.update();
+    remaining = 3;
+    CHECK(model.cooldown_fraction(0) == 1.0f);
+}
+
+TEST_CASE("Pager reports the current page and page count")
+{
+    test_support::HudFixture hud;
+    Keyboard keyboard;
+    REQUIRE(keyboard.set_quickslots(slots(24)));
+    QuickslotModel model(keyboard, nullptr, {});
+    QuickslotPager pager;
+    pager.refresh(model, 12);
+    CHECK(pager.page() == 0);
+    CHECK(pager.page_count() == 2);
+    pager.step(model, 1);
+    CHECK(pager.page() == 1);
+
+    REQUIRE(keyboard.set_quickslots(slots(12)));
+    model.update();
+    pager.refresh(model, 12);
+    CHECK(pager.page() == 0);
+    CHECK(pager.page_count() == 1);
+}

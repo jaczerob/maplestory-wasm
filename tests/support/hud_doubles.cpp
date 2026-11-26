@@ -102,6 +102,13 @@ namespace jrc
         return true;
     }
 
+    void UI::show_skill(Tooltip::Parent, int32_t id, int32_t level, int32_t, int64_t)
+    {
+        test_support::tooltips.push_back("skill:" + std::to_string(id) + ":" + std::to_string(level));
+    }
+    void UI::show_item(Tooltip::Parent, int32_t id) { test_support::tooltips.push_back("item:" + std::to_string(id)); }
+    void UI::clear_tooltip(Tooltip::Parent) { test_support::tooltips.push_back("clear"); }
+
     void Sprite::draw(Point<int16_t>, float) const {}
     bool Sprite::update() { return false; }
 

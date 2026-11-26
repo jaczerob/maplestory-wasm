@@ -5,14 +5,53 @@
 
 #include "client/Character/Inventory/Inventory.h"
 #include "client/Constants.h"
+#include "client/IO/Components/UIStyle.h"
 #include "client/IO/Components/UnifiedHudLayout.h"
 #include "client/IO/UITypes/UIActionBar.h"
+
+#include <algorithm>
 
 using namespace jrc;
 
 namespace
 {
     constexpr int32_t SKILL = 1001004;
+    constexpr int32_t POTION = 2000000;
+    constexpr Color FLASH{0x4FD6F066u};
+
+    bool same(const Color& a, const Color& b)
+    {
+        return a.r() == b.r() && a.g() == b.g() && a.b() == b.b() && a.a() == b.a();
+    }
+
+    bool drawn(const Rectangle<int16_t>& bounds, const Color& color)
+    {
+        return std::any_of(test_support::rgba_draws.begin(), test_support::rgba_draws.end(), [&](const auto& draw) {
+            return draw.bounds == bounds && same(draw.color, color);
+        });
+    }
+
+    // Id of the generated mask drawn over bounds in color, or 0.
+    size_t mask_id(const Rectangle<int16_t>& bounds, const Color& color)
+    {
+        const auto& draws = test_support::rgba_draws;
+        const auto found = std::find_if(draws.begin(), draws.end(), [&](const auto& draw) {
+            return draw.bounds.contains(bounds.getlt()) && draw.bounds.contains(bounds.getrb()) &&
+                same(draw.color, color);
+        });
+        return found == draws.end() ? size_t{0} : found->id;
+    }
+
+    bool text_drawn(const std::string& value)
+    {
+        const auto& text = test_support::drawn_text;
+        return std::find(text.begin(), text.end(), value) != text.end();
+    }
+
+    void bind(Keyboard& keyboard, size_t slot, KeyType::Id type, int32_t action)
+    {
+        keyboard.assign(keyboard.get_quickslots()[slot], static_cast<uint8_t>(type), action);
+    }
 
     Point<int16_t> center(const Rectangle<int16_t>& rect)
     {
@@ -151,22 +190,229 @@ TEST_CASE("Dropping a skill or item on a cell binds that quickslot; other drops 
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }
 
-TEST_CASE("Action bar cells draw generated style panels and skip drawing when touch-first")
+TEST_CASE("Action bar draws a style panel per cell, key badges, and nothing when touch-first")
 {
     test_support::HudFixture hud;
     desktop();
     Keyboard keyboard;
+    REQUIRE(keyboard.set_quickslots(slots(12)));
     UIActionBar bar(keyboard, nullptr, {});
-    bar.draw(1.0f);
     const auto layout = UnifiedHudLayout::current();
-    REQUIRE(test_support::rgba_draws.size() == 2 * UnifiedHudLayout::ACTION_CELLS);
-    CHECK(test_support::rgba_draws[0].bounds == layout.action_cells[0]);
-    CHECK(test_support::rgba_draws[0].id == test_support::rgba_draws[2].id);
+    bar.draw(1.0f);
+    for (const auto& cell : layout.action_cells) CHECK(drawn(cell, UIStyle::CELL));
+    CHECK(text_drawn(Keyboard::display_name(2)));
+    CHECK_FALSE(drawn(layout.action_cells[0], UIStyle::BUTTON_HOVER));
 
     test_support::rgba_draws.clear();
+    test_support::drawn_text.clear();
     desktop(true);
     bar.update();
     bar.draw(1.0f);
     CHECK(test_support::rgba_draws.empty());
+    CHECK(test_support::drawn_text.empty());
+    Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
+}
+
+TEST_CASE("Action bar shows the page indicator only when there is more than one page")
+{
+    test_support::HudFixture hud;
+    desktop();
+    Keyboard keyboard;
+    for (const size_t count : {size_t{8}, size_t{12}})
+    {
+        REQUIRE(keyboard.set_quickslots(slots(count)));
+        UIActionBar bar(keyboard, nullptr, {});
+        test_support::drawn_text.clear();
+        bar.draw(1.0f);
+        CHECK_FALSE(text_drawn("1/1"));
+        CHECK_FALSE(text_drawn("1/2"));
+        CHECK_FALSE(bar.is_in_range(center(UnifiedHudLayout::current().action_prev)));
+    }
+
+    REQUIRE(keyboard.set_quickslots(slots(24)));
+    UIActionBar bar(keyboard, nullptr, {});
+    const auto layout = UnifiedHudLayout::current();
+    CHECK(bar.is_in_range(center(layout.action_prev)));
+    bar.draw(1.0f);
+    CHECK(text_drawn("1/2"));
+
+    test_support::cursor_press_id = 2;
+    bar.send_cursor(true, center(layout.action_next));
+    test_support::drawn_text.clear();
+    bar.draw(1.0f);
+    CHECK(text_drawn("2/2"));
+    CHECK_FALSE(text_drawn("1/2"));
+
+    desktop(true);
+    bar.update();
+    test_support::drawn_text.clear();
+    bar.draw(1.0f);
+    CHECK_FALSE(text_drawn("2/2"));
+    Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
+}
+
+TEST_CASE("Empty cells and unusable bindings do not activate")
+{
+    test_support::HudFixture hud;
+    test_support::InventoryFixture items;
+    desktop();
+    Keyboard keyboard;
+    REQUIRE(keyboard.set_quickslots(slots(12)));
+    bind(keyboard, 0, KeyType::ITEM, POTION);
+    bind(keyboard, 1, KeyType::SKILL, SKILL);
+    test_support::held_items = {{POTION, 0}};
+    Inventory inventory;
+    UIActionBar bar(keyboard, &inventory, {});
+    const auto layout = UnifiedHudLayout::current();
+
+    test_support::cursor_press_id = 2;
+    bar.send_cursor(true, center(layout.action_cells[0]));
+    test_support::cursor_press_id = 3;
+    bar.send_cursor(true, center(layout.action_cells[5]));
+    test_support::cursor_press_id = 4;
+    CHECK(bar.send_cursor(true, center(layout.action_cells[5])).handled);
+    CHECK(test_support::sent_actions.empty());
+
+    test_support::held_items[POTION] = 3;
+    test_support::cursor_press_id = 5;
+    bar.send_cursor(true, center(layout.action_cells[0]));
+    bar.send_cursor(true, center(layout.action_cells[0]));
+    CHECK((test_support::sent_actions == std::vector<test_support::SentAction>{{KeyType::ITEM, POTION, true}}));
+}
+
+TEST_CASE("Action bar draws counts, cooldown sweeps with seconds, and a dim look for unusable cells")
+{
+    test_support::HudFixture hud;
+    test_support::InventoryFixture items;
+    desktop();
+    Keyboard keyboard;
+    REQUIRE(keyboard.set_quickslots(slots(12)));
+    bind(keyboard, 0, KeyType::ITEM, POTION);
+    bind(keyboard, 1, KeyType::SKILL, SKILL);
+    test_support::held_items = {{POTION, 0}};
+    Inventory inventory;
+    int32_t cooldown = 0;
+    UIActionBar bar(keyboard, &inventory, [&](int32_t) { return cooldown; });
+    const auto layout = UnifiedHudLayout::current();
+    const auto& potion = layout.action_cells[0];
+    const auto& skill = layout.action_cells[1];
+    const auto draw = [&] {
+        test_support::rgba_draws.clear();
+        test_support::drawn_text.clear();
+        bar.draw(1.0f);
+    };
+
+    draw();
+    CHECK(text_drawn("0"));
+    CHECK(drawn(potion, UIStyle::COOLDOWN));
+    CHECK_FALSE(drawn(skill, UIStyle::COOLDOWN));
+    CHECK(mask_id(skill, UIStyle::COOLDOWN) == 0);
+
+    cooldown = 20;
+    bar.update();
+    draw();
+    const auto full = mask_id(skill, UIStyle::COOLDOWN);
+    CHECK(text_drawn("20"));
+    cooldown = 12;
+    bar.update();
+    draw();
+    const auto partial = mask_id(skill, UIStyle::COOLDOWN);
+    CHECK(text_drawn("12"));
+    CHECK(full != 0);
+    CHECK(partial != 0);
+    CHECK(partial != full);
+
+    cooldown = 0;
+    bar.update();
+    draw();
+    CHECK(mask_id(skill, UIStyle::COOLDOWN) == 0);
+    CHECK_FALSE(text_drawn("12"));
+
+    test_support::held_items[POTION] = 7;
+    draw();
+    CHECK(text_drawn("7"));
+    CHECK_FALSE(drawn(potion, UIStyle::COOLDOWN));
+}
+
+TEST_CASE("Hovering a cell highlights it and shows the binding tooltip; empty cells and leaving clear it")
+{
+    test_support::HudFixture hud;
+    desktop();
+    Keyboard keyboard;
+    REQUIRE(keyboard.set_quickslots(slots(12)));
+    bind(keyboard, 0, KeyType::SKILL, SKILL);
+    bind(keyboard, 1, KeyType::ITEM, POTION);
+    bind(keyboard, 2, KeyType::ACTION, KeyAction::JUMP);
+    Skillbook book;
+    book.set_skill(SKILL, 7, 20, 0);
+    UIActionBar bar(keyboard, nullptr, {}, &book);
+    const auto layout = UnifiedHudLayout::current();
+    using Tips = std::vector<std::string>;
+    const std::string skill_tip = "skill:" + std::to_string(SKILL) + ":7";
+
+    bar.send_cursor(false, center(layout.action_cells[0]));
+    bar.send_cursor(false, center(layout.action_cells[0]));
+    CHECK((test_support::tooltips == Tips{skill_tip}));
+    bar.draw(1.0f);
+    CHECK(drawn(layout.action_cells[0], UIStyle::BUTTON_HOVER));
+    CHECK_FALSE(drawn(layout.action_cells[1], UIStyle::BUTTON_HOVER));
+
+    test_support::tooltips.clear();
+    bar.send_cursor(false, center(layout.action_cells[1]));
+    CHECK((test_support::tooltips == Tips{"item:" + std::to_string(POTION)}));
+
+    test_support::tooltips.clear();
+    bar.send_cursor(false, center(layout.action_cells[2]));
+    CHECK((test_support::tooltips == Tips{"clear"}));
+
+    test_support::tooltips.clear();
+    bar.send_cursor(false, center(layout.action_cells[9]));
+    bar.send_cursor(false, {0, 0});
+    CHECK((test_support::tooltips == Tips{"clear", "clear"}));
+
+    test_support::tooltips.clear();
+    bar.send_cursor(false, center(layout.action_cells[0]));
+    bar.remove_cursor(false, {0, 0});
+    CHECK((test_support::tooltips == Tips{skill_tip, "clear"}));
+
+    desktop(true);
+    bar.update();
+    test_support::tooltips.clear();
+    bar.send_cursor(false, center(layout.action_cells[1]));
+    CHECK(test_support::tooltips.empty());
+    Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
+}
+
+TEST_CASE("A pressed hotkey flashes only its bound cell, briefly")
+{
+    test_support::HudFixture hud;
+    desktop();
+    Keyboard keyboard;
+    REQUIRE(keyboard.set_quickslots(slots(12)));
+    UIActionBar bar(keyboard, nullptr, {});
+    const auto layout = UnifiedHudLayout::current();
+    const auto flashing = [&](size_t cell) {
+        test_support::rgba_draws.clear();
+        bar.draw(1.0f);
+        return drawn(layout.action_cells[cell], FLASH);
+    };
+
+    CHECK_FALSE(flashing(0));
+    bar.flash(2);
+    CHECK(flashing(0));
+    CHECK_FALSE(flashing(1));
+
+    for (int tick = 0; tick < 100; ++tick) bar.update();
+    CHECK_FALSE(flashing(0));
+
+    bar.flash(250);
+    CHECK_FALSE(flashing(0));
+
+    desktop(true);
+    bar.update();
+    bar.flash(2);
+    desktop();
+    bar.update();
+    CHECK_FALSE(flashing(0));
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }

@@ -69,7 +69,8 @@ namespace jrc
             SKILLBOOK,
             SHOP,
             MINIMAP,
-            WORLDMAP
+            WORLDMAP,
+            ACTIONBAR
         };
 
         virtual ~Tooltip() = default;

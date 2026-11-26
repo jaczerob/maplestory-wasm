@@ -26,7 +26,7 @@ namespace jrc
         void release_all(const Dispatch& dispatch);
         bool captures_pointer(int id) const;
         bool holds(KeyAction::Id action) const;
-        // Refresh quickslot bindings, the potion slot, skill pages, and cooldown lengths.
+        // Refresh quickslot bindings, the potion slot, and skill pages.
         void update(const UnifiedHudLayout& layout);
         // Binds a dropped skill or item to the quickslot cell under pos.
         bool send_icon(const Icon& icon, Point<int16_t> pos, const UnifiedHudLayout& layout) const;
@@ -75,8 +75,6 @@ namespace jrc
         std::unordered_map<int, Capture> pointers;
         std::unordered_map<int, std::optional<Tap>> taps;
         std::optional<Stick> stick;
-        // Longest remaining cooldown seen per skill, the sweep's full turn.
-        std::unordered_map<int32_t, int32_t> cooldown_totals;
         QuickslotModel quickslots;
         QuickslotPager pages;
         int potion = NO_SLOT;

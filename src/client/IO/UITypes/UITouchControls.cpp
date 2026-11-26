@@ -217,15 +217,6 @@ namespace jrc
         quickslots.update();
         potion = present(layout.potion) ? quickslots.potion_slot() : NO_SLOT;
         pages.refresh(quickslots, layout.skill_count, potion);
-        for (size_t slot = 0; slot < quickslots.size(); ++slot)
-        {
-            const auto mapping = quickslots.mapping(slot);
-            if (mapping.type != KeyType::SKILL) continue;
-            if (const auto remaining = quickslots.cooldown(slot); remaining > 0)
-                cooldown_totals[mapping.action] = std::max(cooldown_totals[mapping.action], remaining);
-            else
-                cooldown_totals.erase(mapping.action);
-        }
     }
 
     bool UITouchControls::send_icon(const Icon& icon, Point<int16_t> pos, const UnifiedHudLayout& layout) const
@@ -332,9 +323,7 @@ namespace jrc
         }
         if (const auto cooldown = quickslots.cooldown(slot); cooldown > 0)
         {
-            const auto total = cooldown_totals.find(mapping.action);
-            const int32_t full = total == cooldown_totals.end() ? cooldown : std::max(total->second, cooldown);
-            UIStyle::draw_cooldown(bounds, static_cast<float>(cooldown) / full, UIStyle::COOLDOWN);
+            UIStyle::draw_cooldown(bounds, quickslots.cooldown_fraction(slot), UIStyle::COOLDOWN);
             Text seconds(Text::A12B, Text::CENTER, Text::WHITE, std::to_string(cooldown));
             seconds.draw(center(bounds) - Point<int16_t>(0, seconds.height() / 2));
         }

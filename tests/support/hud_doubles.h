@@ -26,6 +26,8 @@ namespace test_support
     inline std::vector<RgbaDraw> rgba_draws;
     inline std::vector<SentAction> sent_actions;
     inline std::vector<std::string> drawn_text;
+    // Tooltip requests as "skill:<id>:<level>", "item:<id>", or "clear".
+    inline std::vector<std::string> tooltips;
     inline std::vector<std::pair<uint8_t, jrc::Keyboard::Mapping>> bound_quickslots;
     inline std::set<int32_t> hp_potions;
     inline std::set<int32_t> mp_potions;
@@ -44,6 +46,7 @@ namespace test_support
             rgba_draws.clear();
             sent_actions.clear();
             drawn_text.clear();
+            tooltips.clear();
             bound_quickslots.clear();
             hp_potions.clear();
             mp_potions.clear();

@@ -71,6 +71,8 @@ namespace jrc
                 return Tooltip::MINIMAP;
             case UIElement::WORLDMAP:
                 return Tooltip::WORLDMAP;
+            case UIElement::ACTIONBAR:
+                return Tooltip::ACTIONBAR;
             default:
                 return Tooltip::NONE;
             }
@@ -107,7 +109,8 @@ namespace jrc
         emplace<UIStatusbar>();
         emplace<UIPlayerStatus>(stats, &look);
         emplace<UIHudButtons>();
-        emplace<UIActionBar>(UI::get().get_keyboard(), &inventory, skill_cooldown);
+        emplace<UIActionBar>(UI::get().get_keyboard(), &inventory, skill_cooldown,
+            &Stage::get().get_player().get_skills());
         emplace<UIMiniMap>(stats);
         emplace<UIBuffList>();
         emplace<UIQuestTracker>(

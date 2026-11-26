@@ -127,7 +127,8 @@ client_test(touch_controls_test unit test_hud_doubles test_inventory_stub)
 target_sources(touch_controls_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/IO/UITypes/UITouchControls.cpp")
 client_test(action_bar_test unit test_hud_doubles test_inventory_stub)
 target_sources(action_bar_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/IO/UITypes/UIActionBar.cpp"
-    "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/MapleButton.cpp" "${CLIENT}/IO/Components/Button.cpp")
+    "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/MapleButton.cpp" "${CLIENT}/IO/Components/Button.cpp"
+    "${CLIENT}/Character/SkillBook.cpp")
 client_test(player_status_test unit test_hud_doubles test_inventory_stub)
 target_sources(player_status_test PRIVATE "${CLIENT}/IO/Keyboard.cpp" "${CLIENT}/IO/UITypes/UIPlayerStatus.cpp"
     "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp"
