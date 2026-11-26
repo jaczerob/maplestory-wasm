@@ -17,107 +17,131 @@
 //////////////////////////////////////////////////////////////////////////////
 #include "UIEquipInventory.h"
 
-#include "../UI.h"
-#include "../Components/MapleButton.h"
-#include "../Components/TwoSpriteButton.h"
+#include "UIStatsInfo.h"
 
+#include "../UI.h"
+#include "../Components/UIStyle.h"
+
+#include "../../Constants.h"
+#include "../../Character/Look/CharLook.h"
 #include "../../Data/ItemData.h"
 #include "../../Gameplay/Stage.h"
 #include "../../Net/Packets/InventoryPackets.h"
 
-#include "nlnx/nx.hpp"
-
 namespace jrc
 {
-    UIEquipInventory::UIEquipInventory(const Inventory& invent) :
-        UIDragElement<PosEQINV>({0, 20}), inventory(invent)
+    namespace
     {
-        nl::node source = nl::nx::ui["UIWindow4.img"]["Equip"];
-        // This native compact frame fits the six equipment rows without the
-        // unused footer of the taller variant. Both share the same chrome.
-        Texture frame(source["Zero_Cash"]["backgrnd"]);
-        dimension = frame.get_dimensions();
-        sprites.emplace_back(source["Zero_Cash"]["backgrnd"]);
-        sprites.emplace_back(source["backgrnd2"]);
-        sprites.emplace_back(source["tabbar"]);
-        layouts[BT_EQUIP] = EquipInventoryLayout(source["Equip"], false);
-        layouts[BT_CASH] = EquipInventoryLayout(source["Cash"], true);
+        // CSS pixel metrics; Constants::ui_pixels scales them with the UI.
+        constexpr double CELL = 40;
+        constexpr double GAP = 4;
+        constexpr double TARGET = 44;
+        constexpr double CASH_WIDTH = 96;
+        constexpr double FOOTER_GAP = 8;
+        // Item icons are 32 UI pixels wide, so a slot never shrinks below this.
+        constexpr int16_t MIN_CELL = 36;
 
-        for (uint16_t tab : {BT_EQUIP, BT_CASH})
-            buttons[tab] = std::make_unique<TwoSpriteButton>(
-                source["Tab"]["disabled"][tab], source["Tab"]["enabled"][tab]);
-        buttons[BT_EQUIP]->set_state(Button::PRESSED);
-        buttons[BT_CLOSE] = std::make_unique<MapleButton>(nl::nx::ui["Basic.img"]["BtClose"], dimension.x() - 18, 6);
-        unavailable_tabs[0] = source["Tab"]["disabled"]["2"];
-        unavailable_tabs[1] = source["Tab"]["disabled"]["3"];
-
-        load_icons();
-        keep_on_screen();
+        int16_t px(double css) { return Constants::ui_pixels(css); }
     }
 
-    void UIEquipInventory::draw(float alpha) const
+    UIEquipInventory::UIEquipInventory(const Inventory& invent, const CharLook* char_look)
+        : UIPanel("Character", UIStatsinfo::TABS), inventory(invent), look(char_look)
     {
-        UIElement::draw(alpha);
-        for (const Texture& tab : unavailable_tabs)
-            tab.draw({position, 0.45f});
-        layouts[selected_tab].draw(position);
-        for (const auto& slot : layouts[selected_tab].get_slots())
-            if (slot.equip_slot != Equipslot::NONE && icons[slot.equip_slot])
-                icons[slot.equip_slot]->draw(position + slot.icon_position());
+        buttons[BT_CASH] = std::make_unique<PanelButton>(PanelButton::TAB, "Cash");
+        update_screen(Constants::viewwidth(), Constants::viewheight());
+    }
+
+    void UIEquipInventory::layout_content()
+    {
+        const auto area = content();
+        const int16_t target = px(TARGET);
+        const Rectangle<int16_t> footer(static_cast<int16_t>(area.r() - px(CASH_WIDTH)), area.r(),
+            static_cast<int16_t>(area.b() - target), area.b());
+        const Rectangle<int16_t> grid(area.l(), area.r(), area.t(),
+            static_cast<int16_t>(std::max<int>(area.t(), footer.t() - px(FOOTER_GAP))));
+        static_cast<PanelButton&>(*buttons.at(BT_CASH)).set_area({footer.getlt() - position, footer.getrb() - position});
+        layout = EquipInventoryLayout(grid, std::max(px(CELL), MIN_CELL), px(GAP), cash);
+
+        labels.clear();
+        for (const auto& slot : layout.get_slots())
+            labels.emplace_back(Text::A11M, Text::CENTER, Text::LIGHTGREY, slot.label);
+    }
+
+    void UIEquipInventory::draw_content(float alpha) const
+    {
+        if (const auto& preview = layout.get_preview(); !preview.empty())
+        {
+            UIStyle::draw_panel(preview, UIStyle::PANEL_RADIUS, UIStyle::CELL, UIStyle::PANEL_BORDER);
+            if (look)
+                look->draw({preview.get_horizontal().center(),
+                    static_cast<int16_t>(preview.b() - preview.height() / 6)}, false, Stance::STAND1, Expression::DEFAULT);
+        }
+
+        const auto& slots = layout.get_slots();
+        for (size_t i = 0; i < slots.size(); ++i)
+        {
+            const auto& slot = slots[i];
+            UIStyle::draw_panel(slot.bounds, UIStyle::CELL_RADIUS, UIStyle::CELL, UIStyle::PANEL_BORDER);
+            if (const auto& icon = icons[slot.equip_slot])
+                icon->draw(slot.icon_position());
+            else
+                labels[i].draw({slot.bounds.get_horizontal().center(),
+                    static_cast<int16_t>(slot.bounds.get_vertical().center() - labels[i].height() / 2)});
+        }
+    }
+
+    void UIEquipInventory::update()
+    {
+        UIPanel::update();
+        if (stale)
+        {
+            stale = false;
+            UI::get().cancel_drag();
+            load_icons();
+        }
     }
 
     Button::State UIEquipInventory::button_pressed(uint16_t id)
     {
-        if (id == BT_CLOSE)
+        if (id == BT_CASH)
         {
-            toggle_active();
-            return Button::NORMAL;
-        }
-        if (id == BT_EQUIP || id == BT_CASH)
-        {
-            if (id != selected_tab)
-            {
-                // Release the icon before replacing its owning slot objects.
-                UI::get().cancel_drag();
-                buttons[selected_tab]->set_state(Button::NORMAL);
-                selected_tab = id;
-                load_icons();
-            }
-            return Button::PRESSED;
+            // Release the icon before replacing its owning slot objects.
+            UI::get().cancel_drag();
+            cash = !cash;
+            static_cast<PanelButton&>(*buttons.at(BT_CASH)).set_selected(cash);
+            layout_content();
+            load_icons();
         }
         return Button::NORMAL;
+    }
+
+    void UIEquipInventory::tab_changed(size_t tab)
+    {
+        if (tab == 0) return;
+        UI::get().send_menu(KeyAction::CHARSTATS);
+        select_tab(0);
     }
 
     void UIEquipInventory::load_icons()
     {
         icons.clear();
-        for (const auto& slot : layouts[selected_tab].get_slots())
-        {
-            if (slot.equip_slot == Equipslot::NONE)
-                continue;
+        for (const auto& slot : layout.get_slots())
             if (int32_t item_id = inventory.get_item_id(InventoryType::EQUIPPED, slot.inventory_slot))
                 icons[slot.equip_slot] = std::make_unique<Icon>(
                     std::make_unique<EquipIcon>(slot.inventory_slot, inventory),
                     ItemData::get(item_id).get_icon(false), -1);
-        }
         clear_tooltip();
     }
 
     UIElement::CursorResult UIEquipInventory::send_window_cursor(bool pressed, Point<int16_t> cursorpos)
     {
-        const Point<int16_t> relative = cursorpos - position;
-        if (const auto* slot = layouts[selected_tab].slot_at(relative))
+        if (const auto* slot = layout.slot_at(cursorpos))
         {
-            if (slot->equip_slot == Equipslot::NONE)
-            {
-                UI::get().show_text(Tooltip::EQUIPINVENTORY, "This equipment slot is not available.");
-                return {Cursor::IDLE, true};
-            }
             if (auto* icon = icons[slot->equip_slot].get())
             {
                 if (pressed)
                 {
-                    icon->start_drag(relative - slot->icon_position());
+                    icon->start_drag(cursorpos - slot->icon_position());
                     UI::get().drag_icon(icon);
                     clear_tooltip();
                     return {Cursor::GRABBING, true};
@@ -126,56 +150,44 @@ namespace jrc
                 return {Cursor::CANGRAB, true};
             }
         }
-        for (const Texture& tab : unavailable_tabs)
-        {
-            Point<int16_t> top_left = Point<int16_t>() - tab.get_origin();
-            if (Rectangle<int16_t>(top_left, top_left + tab.get_dimensions()).contains(relative))
-            {
-                UI::get().show_text(Tooltip::EQUIPINVENTORY, "This equipment tab is not available yet.");
-                return {Cursor::IDLE, true};
-            }
-        }
         clear_tooltip();
-        return UIWindow::send_window_cursor(pressed, cursorpos);
+        return UIPanel::send_window_cursor(pressed, cursorpos);
     }
 
     void UIEquipInventory::doubleclick(Point<int16_t> cursorpos)
     {
-        if (const auto* slot = layouts[selected_tab].slot_at(cursorpos - position))
-            if (slot->equip_slot != Equipslot::NONE && icons[slot->equip_slot])
+        if (const auto* slot = layout.slot_at(cursorpos))
+            if (icons[slot->equip_slot])
                 if (int16_t freeslot = inventory.find_free_slot(InventoryType::EQUIP))
                     UnequipItemPacket(slot->inventory_slot, freeslot).dispatch();
     }
 
     void UIEquipInventory::send_icon(const Icon& icon, Point<int16_t> cursorpos)
     {
-        if (const auto* slot = layouts[selected_tab].slot_at(cursorpos - position))
-            if (slot->equip_slot != Equipslot::NONE)
-                icon.drop_on_equips(slot->equip_slot);
+        if (const auto* slot = layout.slot_at(cursorpos))
+            icon.drop_on_equips(slot->equip_slot);
     }
 
     void UIEquipInventory::toggle_active()
     {
         UI::get().cancel_drag();
         clear_tooltip();
-        UIElement::toggle_active();
+        UIPanel::toggle_active();
     }
 
-    void UIEquipInventory::send_key(int32_t, bool pressed, bool escape)
+    void UIEquipInventory::close()
     {
-        if (pressed && escape)
-            toggle_active();
+        UI::get().cancel_drag();
+        clear_tooltip();
+        UIPanel::close();
     }
 
     void UIEquipInventory::modify(int16_t, int8_t mode, int16_t)
     {
+        // Moves can replace both a normal and a cash slot in one response, so
+        // the committed inventory is read again on the next update.
         if (mode == Inventory::ADD || mode == Inventory::SWAP || mode == Inventory::REMOVE)
-        {
-            // Moves can replace both a normal and a cash slot in one response.
-            // Read the committed inventory so neither tab retains stale icons.
-            UI::get().cancel_drag();
-            load_icons();
-        }
+            stale = true;
     }
 
     void UIEquipInventory::clear_tooltip()

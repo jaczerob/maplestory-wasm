@@ -18,131 +18,151 @@
 #include "UIStatsInfo.h"
 
 #include "../UI.h"
-#include "../Components/MapleButton.h"
+#include "../Components/UIStyle.h"
 
 #include "../../Constants.h"
 #include "../../Net/Packets/PlayerPackets.h"
 
-#include "nlnx/nx.hpp"
-
 #include <algorithm>
-#include <cmath>
-
 
 namespace jrc
 {
-    UIStatsinfo::UIStatsinfo(const CharStats& st) :
-        UIDragElement<PosSTATS>(Point<int16_t>(212, 20)), stats(st)
+    namespace
     {
-        nl::node src    = nl::nx::ui["UIWindow4.img"]["Stat"]["main"];
-        nl::node detail = nl::nx::ui["UIWindow4.img"]["Stat"]["detail"];
+        // CSS pixel metrics; Constants::ui_pixels scales them with the UI.
+        constexpr double TARGET = 44;
+        constexpr double GAP = 4;
+        constexpr double PADDING = 8;
+        constexpr double BAR = 20;
+        constexpr double TWO_COLUMNS = 420;
+        constexpr size_t STATS_TAB = 1;
 
-        sprites.emplace_back(src["backgrnd"]);
-        sprites.emplace_back(src["backgrnd2"]);
-        sprites.emplace_back(src["backgrnd3"]);
-        textures_detail.emplace_back(detail["backgrnd"]);
-        textures_detail.emplace_back(detail["backgrnd2"]);
-        textures_detail.emplace_back(detail["backgrnd3"]);
+        int16_t px(double css) { return Constants::ui_pixels(css); }
+    }
 
-        abilities[RARE]      = detail["abilityTitle"]["rare"]["0"];
-        abilities[EPIC]      = detail["abilityTitle"]["epic"]["0"];
-        abilities[UNIQUE]    = detail["abilityTitle"]["unique"]["0"];
-        abilities[LEGENDARY] = detail["abilityTitle"]["legendary"]["0"];
-        abilities[NONE]      = detail["abilityTitle"]["normal"]["0"];
-
-        // Each canvas already encodes its row in its origin, including linked
-        // artwork. Additional offsets would move the controls out of the panel.
-        buttons[BT_HP]  = std::make_unique<MapleButton>(src["BtHpUp"]);
-        buttons[BT_MP]  = std::make_unique<MapleButton>(src["BtMpUp"]);
-        buttons[BT_STR] = std::make_unique<MapleButton>(src["BtStrUp"]);
-        buttons[BT_DEX] = std::make_unique<MapleButton>(src["BtDexUp"]);
-        buttons[BT_LUK] = std::make_unique<MapleButton>(src["BtLukUp"]);
-        buttons[BT_INT] = std::make_unique<MapleButton>(src["BtIntUp"]);
-
-        buttons[BT_DETAILOPEN]  = std::make_unique<MapleButton>(src["BtDetailOpen"]);
-        buttons[BT_DETAILCLOSE] = std::make_unique<MapleButton>(src["BtDetailClose"]);
-        buttons[BT_DETAILCLOSE]->set_active(false);
-        buttons[BT_CLOSE] = std::make_unique<MapleButton>(nl::nx::ui["Basic.img"]["BtClose"], 194, 6);
-
-        update_ap();
-
+    UIStatsinfo::UIStatsinfo(const CharStats& st) : UIPanel("Character", TABS), stats(st)
+    {
+        static constexpr const char* LABELS[NUMLABELS] = {
+            "Name", "Job", "Guild", "Fame", "Damage", "HP", "MP", "AP", "STR", "DEX", "INT", "LUK",
+            "Attack", "Crit rate", "Min crit", "Max crit", "Boss dmg", "Ignore DEF", "Resist", "Stance",
+            "W.DEF", "M.DEF", "Accuracy", "Avoid", "Speed", "Jump", "Honor"};
         for (size_t i = 0; i < NUMLABELS; ++i)
         {
-            statlabels[i] = Text(Text::A11M, Text::LEFT, Text::DARKGREY);
+            names[i] = Text(Text::A11M, Text::LEFT, Text::LIGHTGREY, LABELS[i]);
+            statlabels[i] = Text(Text::A11M, Text::RIGHT, Text::WHITE);
         }
-        statoffsets[NAME]      = Point<int16_t>( 73, 27 );
-        statoffsets[JOB]       = Point<int16_t>( 73, 45 );
-        statoffsets[GUILD]     = Point<int16_t>( 73, 63 );
-        statoffsets[FAME]      = Point<int16_t>( 73, 81 );
-        statoffsets[DAMAGE]    = Point<int16_t>( 73, 99 );
-        statoffsets[HP]        = Point<int16_t>( 73, 117);
-        statoffsets[MP]        = Point<int16_t>( 73, 135);
-        statoffsets[AP]        = Point<int16_t>( 70, 177);
-        statoffsets[STR]       = Point<int16_t>( 73, 204);
-        statoffsets[DEX]       = Point<int16_t>( 73, 222);
-        statoffsets[INT]       = Point<int16_t>( 73, 240);
-        statoffsets[LUK]       = Point<int16_t>( 73, 258);
-        statoffsets[ATTACK]    = Point<int16_t>( 73, 37 );
-        statoffsets[CRIT]      = Point<int16_t>( 73, 55 );
-        statoffsets[MINCRIT]   = Point<int16_t>( 73, 73 );
-        statoffsets[MAXCRIT]   = Point<int16_t>(168, 73 );
-        statoffsets[BDM]       = Point<int16_t>( 73, 91 );
-        statoffsets[IGNOREDEF] = Point<int16_t>(168, 91 );
-        statoffsets[RESIST]    = Point<int16_t>( 73, 109);
-        statoffsets[STANCE]    = Point<int16_t>(168, 109);
-        statoffsets[WDEF]      = Point<int16_t>( 73, 127);
-        statoffsets[MDEF]      = Point<int16_t>( 73, 145);
-        statoffsets[ACCURACY]  = Point<int16_t>( 73, 163);
-        statoffsets[AVOID]     = Point<int16_t>( 73, 199);
-        statoffsets[SPEED]     = Point<int16_t>( 73, 235);
-        statoffsets[JUMP]      = Point<int16_t>(168, 235);
-        statoffsets[HONOR]     = Point<int16_t>( 73, 353);
+        for (uint16_t id : {BT_HP, BT_MP, BT_STR, BT_DEX, BT_INT, BT_LUK})
+            buttons[id] = std::make_unique<PanelButton>(PanelButton::TAB, "+");
+        buttons[BT_DETAIL] = std::make_unique<PanelButton>(PanelButton::TAB, "Details");
 
+        update_ap();
         update_all_stats();
-        main_dimensions = Texture(src["backgrnd"]).get_dimensions();
-        detail_dimensions = textures_detail.front().get_dimensions();
         set_detail(false);
+        select_tab(STATS_TAB);
+        update_screen(Constants::viewwidth(), Constants::viewheight());
     }
 
-    void UIStatsinfo::draw(float alpha) const
+    void UIStatsinfo::set_detail(bool visible)
     {
-        UIElement::draw(alpha);
+        showdetail = visible;
+        static_cast<PanelButton&>(*buttons.at(BT_DETAIL)).set_selected(visible);
+        entries = {{NAME, -1}, {JOB, -1}, {AP, -1}, {FAME, -1}, {HP, BT_HP}, {MP, BT_MP}, {STR, BT_STR},
+            {DEX, BT_DEX}, {INT, BT_INT}, {LUK, BT_LUK}, {GUILD, -1}, {DAMAGE, -1}, {TOGGLE, BT_DETAIL}};
+        if (visible)
+            for (size_t stat = ATTACK; stat < NUMLABELS; ++stat)
+                entries.push_back({static_cast<StatLabel>(stat), -1});
+        layout_content();
+    }
 
-        const Point<int16_t> detail_pos = position + Point<int16_t>(main_dimensions.x() + 1, 0);
-        if (showdetail)
-        {
-            const DrawArgument art(detail_pos, detail_scale, detail_scale);
-            for (auto& texture : textures_detail)
-                texture.draw(art);
-            abilities[NONE].draw(art);
-        }
+    void UIStatsinfo::layout_content()
+    {
+        const auto area = content();
+        const int16_t target = px(TARGET), gap = px(GAP), pad = px(PADDING);
+        const size_t columns = area.width() >= px(TWO_COLUMNS) ? 2 : 1;
+        const int16_t list_right = static_cast<int16_t>(area.r() - px(BAR) - pad);
+        const int16_t width = static_cast<int16_t>((list_right - area.l() - (columns - 1) * pad) / columns);
+        const int16_t pitch = target + gap;
+        const size_t visible = std::max<int>(1, (area.height() + gap) / pitch);
 
-        size_t last = showdetail ? NUMLABELS : NUMNORMAL;
-        for (size_t i = 0; i < last; ++i)
-        {
-            Point<int16_t> labelpos = position + statoffsets[i];
-            if (i >= NUMNORMAL)
+        scroll.set_extent((entries.size() + columns - 1) / columns, visible);
+        scroll.set_area({static_cast<int16_t>(list_right + pad), area.r(), area.t(),
+            static_cast<int16_t>(area.t() + visible * pitch - gap)});
+
+        for (auto& entry : buttons)
+            entry.second->set_active(false);
+        placed.clear();
+        for (size_t row = 0; row < visible; ++row)
+            for (size_t column = 0; column < columns; ++column)
             {
-                labelpos = detail_pos + Point<int16_t>(
-                    static_cast<int16_t>(std::lround(statoffsets[i].x() * detail_scale)),
-                    static_cast<int16_t>(std::lround(statoffsets[i].y() * detail_scale)));
+                const size_t index = (scroll.first() + row) * columns + column;
+                if (index >= entries.size()) break;
+                const auto left = static_cast<int16_t>(area.l() + column * (width + pad));
+                const auto top = static_cast<int16_t>(area.t() + row * pitch);
+                const Rectangle<int16_t> cell(left, static_cast<int16_t>(left + width), top,
+                    static_cast<int16_t>(top + target));
+                placed.push_back({index, cell});
+
+                const int button = entries[index].button;
+                if (button < 0) continue;
+                const bool toggle = button == BT_DETAIL;
+                const Rectangle<int16_t> screen(toggle ? cell.l() : static_cast<int16_t>(cell.r() - target), cell.r(),
+                    top, static_cast<int16_t>(top + target));
+                auto& control = static_cast<PanelButton&>(*buttons.at(static_cast<uint16_t>(button)));
+                control.set_area({screen.getlt() - position, screen.getrb() - position});
+                control.set_active(true);
             }
-
-            statlabels[i].draw(labelpos);
-        }
     }
 
-    void UIStatsinfo::update_screen(int16_t, int16_t)
+    void UIStatsinfo::draw_content(float) const
     {
-        set_detail(showdetail);
-    }
-
-    void UIStatsinfo::send_key(int32_t, bool pressed, bool escape)
-    {
-        if (pressed && escape)
+        const int16_t pad = px(PADDING), target = px(TARGET);
+        scroll.draw();
+        for (const auto& item : placed)
         {
-            deactivate();
+            const Entry& entry = entries[item.entry];
+            const auto& cell = item.bounds;
+            UIStyle::draw_panel(cell, UIStyle::CELL_RADIUS, UIStyle::CELL, UIStyle::PANEL_BORDER);
+            if (entry.stat == TOGGLE) continue;
+
+            const auto middle = cell.get_vertical().center();
+            names[entry.stat].draw({static_cast<int16_t>(cell.l() + pad),
+                static_cast<int16_t>(middle - names[entry.stat].height() / 2)});
+            statlabels[entry.stat].draw({static_cast<int16_t>(cell.r() - pad - (entry.button >= 0 ? target : 0)),
+                static_cast<int16_t>(middle - statlabels[entry.stat].height() / 2)});
         }
+    }
+
+    void UIStatsinfo::tab_changed(size_t tab)
+    {
+        if (tab == STATS_TAB) return;
+        UI::get().send_menu(KeyAction::EQUIPS);
+        select_tab(STATS_TAB);
+    }
+
+    UIElement::CursorResult UIStatsinfo::send_window_cursor(bool down, Point<int16_t> cursorpos)
+    {
+        if (scroll.cursor(cursorpos, down))
+        {
+            layout_content();
+            return {down ? Cursor::CLICKING : Cursor::CANCLICK, true};
+        }
+        return UIPanel::send_window_cursor(down, cursorpos);
+    }
+
+    bool UIStatsinfo::remove_window_cursor(bool down, Point<int16_t> cursorpos)
+    {
+        if (scroll.cursor(cursorpos, down))
+        {
+            layout_content();
+            return down;
+        }
+        return UIPanel::remove_window_cursor(down, cursorpos);
+    }
+
+    void UIStatsinfo::send_scroll(double yoffset)
+    {
+        scroll.scroll_wheel(yoffset);
+        layout_content();
     }
 
     void UIStatsinfo::update_all_stats()
@@ -167,14 +187,7 @@ namespace jrc
         update_basevstotal(LUK, Maplestat::LUK, Equipstat::LUK);
 
         statlabels[DAMAGE].change_text(std::to_string(stats.get_mindamage()) + " ~ " + std::to_string(stats.get_maxdamage()));
-        if (stats.is_damage_buffed())
-        {
-            statlabels[DAMAGE].change_color(Text::RED);
-        }
-        else
-        {
-            statlabels[DAMAGE].change_color(Text::DARKGREY);
-        }
+        statlabels[DAMAGE].change_color(stats.is_damage_buffed() ? Text::RED : Text::WHITE);
 
         update_buffed(ATTACK, Equipstat::WATK);
         update_buffed(WDEF, Equipstat::WDEF);
@@ -214,14 +227,8 @@ namespace jrc
     {
         switch (id)
         {
-        case BT_DETAILOPEN:
-            set_detail(true);
-            break;
-        case BT_DETAILCLOSE:
-            set_detail(false);
-            break;
-        case BT_CLOSE:
-            deactivate();
+        case BT_DETAIL:
+            set_detail(!showdetail);
             break;
         case BT_HP:
             send_apup(Maplestat::MAXHP);
@@ -258,40 +265,15 @@ namespace jrc
 
     void UIStatsinfo::update_ap()
     {
-        bool nowap = stats.get_stat(Maplestat::AP) > 0;
-        Button::State newstate = nowap ? Button::NORMAL : Button::DISABLED;
-
+        const bool nowap = stats.get_stat(Maplestat::AP) > 0;
         // Beginner AP assignment is controlled by the server: when starter AP
         // is manual, Cosmic exposes spendable AP through the normal stat pool.
         // Keep the buttons available and let the current AP value decide
         // whether they are usable.
-        buttons[BT_HP ]->set_state(newstate);
-        buttons[BT_MP ]->set_state(newstate);
-        buttons[BT_STR]->set_state(newstate);
-        buttons[BT_DEX]->set_state(newstate);
-        buttons[BT_LUK]->set_state(newstate);
-        buttons[BT_INT]->set_state(newstate);
+        for (uint16_t id : {BT_HP, BT_MP, BT_STR, BT_DEX, BT_INT, BT_LUK})
+            buttons.at(id)->set_state(nowap ? Button::NORMAL : Button::DISABLED);
 
         hasap = nowap;
-    }
-
-    void UIStatsinfo::set_detail(bool visible)
-    {
-        showdetail = visible;
-        buttons[BT_DETAILOPEN]->set_active(!visible);
-        buttons[BT_DETAILCLOSE]->set_active(visible);
-        dimension = main_dimensions;
-        if (visible && detail_dimensions.x() > 0 && detail_dimensions.y() > 0)
-        {
-            const auto& usable = Constants::usable_ui();
-            const float width = std::max(1, usable.width() - main_dimensions.x() - 1);
-            const float height = std::max<int>(1, usable.height());
-            detail_scale = std::min({1.0f, width / detail_dimensions.x(), height / detail_dimensions.y()});
-            dimension = {static_cast<int16_t>(main_dimensions.x() + 1 + std::lround(detail_dimensions.x() * detail_scale)),
-                std::max(main_dimensions.y(), static_cast<int16_t>(std::lround(detail_dimensions.y() * detail_scale)))};
-        }
-        // The expanded panel must participate in input routing and screen clamping.
-        keep_on_screen();
     }
 
     void UIStatsinfo::update_simple(StatLabel label, Maplestat::Id stat)
@@ -327,7 +309,7 @@ namespace jrc
         int32_t total = stats.get_total(stat);
         int32_t delta = stats.get_buffdelta(stat);
 
-        statlabels[label].change_color(delta > 0 ? Text::RED : delta < 0 ? Text::BLUE : Text::DARKGREY);
+        statlabels[label].change_color(delta > 0 ? Text::RED : delta < 0 ? Text::BLUE : Text::WHITE);
         std::string stattext = std::to_string(total);
         if (delta)
         {

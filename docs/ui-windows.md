@@ -29,8 +29,8 @@ coordinate indicates that the window should use its initial layout anchor.
 
 In-game panels use `UIPanel` (`IO/Components/PanelShell.h`), a `UIWindow` with
 the unified style: a rounded navy body, title, optional tab strip, round close
-button, and a content rectangle. Menu, Game Options, and the Quick Slot editor
-use it; other windows adopt it in later slices.
+button, and a content rectangle. Menu, Game Options, the Quick Slot editor, and
+the Character and Inventory panels use it; other windows adopt it in later slices.
 
 - **Sizing:** full height of `UnifiedHudLayout::panel`, at most 640 CSS px wide,
   centered. Metrics are CSS pixels converted with `Constants::ui_pixels`, so the
@@ -78,7 +78,15 @@ while docked HUD elements do not.
 
 `./scripts/run_tests.sh -- -R panel_shell` covers the shell's sizing, close,
 tab, and one-panel rules without assets. The Menu, Game Options, and Quick
-Slot cases are in the asset suites `hud_menu` and `quickslot_ui`.
+Slot cases are in the asset suites `hud_menu` and `quickslot_ui`; the Character
+and Inventory panels are in `character_stats`, `equip_inventory`, and
+`item_inventory`.
+
+Character is two classes sharing one tab strip: `UIEquipInventory` (Equipment
+tab, opened by `EQUIPS`) and `UIStatsinfo` (Stats tab, opened by `CHARSTATS`).
+Selecting the other tab sends that menu action, which closes this half and opens
+the other. `PanelScroll` (`IO/Components/PanelScroll.h`) is the shared row
+scroll and bar for panels with long lists.
 
 The case also runs in the default suite and native-test CI. When the local
 toolchain is unavailable, use:

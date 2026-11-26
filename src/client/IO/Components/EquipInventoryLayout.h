@@ -1,34 +1,39 @@
 #pragma once
 #include "../../Character/Look/EquipSlot.h"
-#include "../../Graphics/Texture.h"
+#include "../../Template/Rectangle.h"
 
 #include <vector>
 
 namespace jrc
 {
-    // Artwork, hitboxes and inventory addresses share one slot definition.
+    // Equipment slots in side columns around a character preview. Hitboxes and
+    // inventory addresses share one slot definition; all rectangles are screen pixels.
     class EquipInventoryLayout
     {
     public:
         struct Slot
         {
             Equipslot::Id equip_slot;
+            // Address in the EQUIPPED inventory; cash items sit 100 above their normal slot.
             int16_t inventory_slot;
-            Texture background;
+            const char* label;
             Rectangle<int16_t> bounds;
 
+            // Top-left of a 32 px item icon centered in the slot.
             Point<int16_t> icon_position() const;
         };
 
         EquipInventoryLayout() = default;
-        EquipInventoryLayout(nl::node source, bool cash);
+        // Fills area with square slots of the given size; the middle remains for the preview.
+        EquipInventoryLayout(const Rectangle<int16_t>& area, int16_t cell, int16_t gap, bool cash);
 
-        void draw(Point<int16_t> position) const;
         const std::vector<Slot>& get_slots() const;
         const Slot* slot_at(Point<int16_t> position) const;
+        // Empty when the area leaves no room for a preview.
+        const Rectangle<int16_t>& get_preview() const;
 
     private:
-        Texture background;
         std::vector<Slot> slots;
+        Rectangle<int16_t> preview;
     };
 }

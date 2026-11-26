@@ -417,7 +417,8 @@ namespace jrc
                     break;
                 case KeyAction::EQUIPS:
                     emplace<UIEquipInventory>(
-                        Stage::get().get_player().get_inventory()
+                        Stage::get().get_player().get_inventory(),
+                        &Stage::get().get_player().get_look()
                     );
                     break;
                 case KeyAction::SKILLBOOK:

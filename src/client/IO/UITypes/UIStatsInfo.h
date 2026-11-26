@@ -16,36 +16,52 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #pragma once
-#include "../UIDragElement.h"
+#include "../Components/PanelScroll.h"
+#include "../Components/PanelShell.h"
 
 #include "../../Character/CharStats.h"
 #include "../../Graphics/Text.h"
 
+#include <array>
+#include <string>
+#include <vector>
+
 namespace jrc
 {
-    class UIStatsinfo : public UIDragElement<PosSTATS>
+    // Stats tab of the Character panel: stat rows, AP buttons, and a detail toggle.
+    // The Equipment tab hands over to UIEquipInventory.
+    class UIStatsinfo : public UIPanel
     {
     public:
         static constexpr Type TYPE = STATSINFO;
         static constexpr bool FOCUSED = false;
         static constexpr bool TOGGLED = true;
 
-        UIStatsinfo(const CharStats& stats);
+        // Tab labels shared by both halves of the Character panel.
+        static inline const std::vector<std::string> TABS{"Equipment", "Stats"};
 
-        void draw(float alpha) const override;
-        void update_screen(int16_t width, int16_t height) override;
-        void send_key(int32_t keycode, bool pressed, bool escape) override;
+        explicit UIStatsinfo(const CharStats& stats);
+
+        void send_scroll(double yoffset) override;
 
         void update_all_stats();
         void update_stat(Maplestat::Id stat);
 
     protected:
+        enum Buttons : uint16_t { BT_HP, BT_MP, BT_STR, BT_DEX, BT_INT, BT_LUK, BT_DETAIL };
+
+        void layout_content() override;
+        void draw_content(float alpha) const override;
+        void tab_changed(size_t tab) override;
         Button::State button_pressed(uint16_t buttonid) override;
+        CursorResult send_window_cursor(bool down, Point<int16_t> cursorpos) override;
+        bool remove_window_cursor(bool down, Point<int16_t> cursorpos) override;
+
+        bool detail_shown() const { return showdetail; }
+        size_t first_row() const { return scroll.first(); }
 
     private:
-        static const size_t NUMLABELS = 27;
-        static const size_t NUMNORMAL = 12;
-        static const size_t NUMDETAIL = 15;
+        static constexpr size_t NUMLABELS = 27;
         enum StatLabel
         {
             // Normal
@@ -55,7 +71,22 @@ namespace jrc
             ATTACK, CRIT, MINCRIT, MAXCRIT,
             BDM, IGNOREDEF, RESIST, STANCE,
             WDEF, MDEF, ACCURACY, AVOID,
-            SPEED, JUMP, HONOR
+            SPEED, JUMP, HONOR,
+            // The detail toggle cell has no value.
+            TOGGLE = NUMLABELS
+        };
+
+        // One grid cell: a stat with an optional button.
+        struct Entry
+        {
+            StatLabel stat;
+            int button;
+        };
+
+        struct Placed
+        {
+            size_t entry;
+            Rectangle<int16_t> bounds;
         };
 
         void update_ap();
@@ -65,43 +96,15 @@ namespace jrc
         void update_buffed(StatLabel label, Equipstat::Id stat);
         void send_apup(Maplestat::Id stat) const;
 
-        enum Buttons
-        {
-            BT_HP,
-            BT_MP,
-            BT_STR,
-            BT_DEX,
-            BT_INT,
-            BT_LUK,
-            BT_DETAILOPEN,
-            BT_DETAILCLOSE,
-            BT_CLOSE,
-            NUM_BUTTONS
-        };
-
         const CharStats& stats;
 
-        enum Ability
-        {
-            RARE,
-            EPIC,
-            UNIQUE,
-            LEGENDARY,
-            NONE,
-            NUM_ABILITIES
-        };
+        std::vector<Entry> entries;
+        std::vector<Placed> placed;
+        PanelScroll scroll;
+        bool showdetail = false;
+        bool hasap = false;
 
-        std::array<Texture, NUM_ABILITIES> abilities;
-
-        std::vector<Texture> textures_detail;
-        bool showdetail;
-        Point<int16_t> main_dimensions;
-        Point<int16_t> detail_dimensions;
-        float detail_scale = 1.0f;
-
-        bool hasap;
-
-        Text statlabels[NUMLABELS];
-        Point<int16_t> statoffsets[NUMLABELS];
+        std::array<Text, NUMLABELS> names;
+        std::array<Text, NUMLABELS> statlabels;
     };
 }
