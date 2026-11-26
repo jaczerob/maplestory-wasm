@@ -324,3 +324,14 @@ if(TEST_ASSETS)
     target_sources(quickslot_ui_test PRIVATE "${CLIENT}/IO/Components/PanelShell.cpp"
         "${CLIENT}/IO/Components/UIStyle.cpp")
 endif()
+
+# Visual polish: code-drawn glyphs for round HUD and menu buttons.
+set(UI_ICONS_SOURCE "${CLIENT}/IO/Components/UIIcons.cpp")
+client_test(ui_icons_test unit test_hud_doubles test_inventory_stub)
+target_sources(ui_icons_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/IO/Components/Button.cpp")
+foreach(name touch_controls_test action_bar_test hud_buttons_test)
+    target_sources(${name} PRIVATE ${UI_ICONS_SOURCE})
+endforeach()
+if(TEST_ASSETS)
+    target_sources(hud_menu_test PRIVATE ${UI_ICONS_SOURCE})
+endif()

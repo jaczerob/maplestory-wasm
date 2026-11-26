@@ -21,7 +21,6 @@ namespace jrc
 
     protected:
         Button::State button_pressed(uint16_t id) override;
-        void load_art() override;
         void layout_content() override;
     };
 }

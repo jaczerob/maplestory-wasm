@@ -2,8 +2,10 @@
 
 #include "client/Graphics/Color.h"
 #include "client/IO/Keyboard.h"
+#include "client/IO/Components/UIIcons.h"
 #include "client/Template/Rectangle.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <set>
 #include <string>
@@ -26,6 +28,8 @@ namespace test_support
     inline std::vector<RgbaDraw> rgba_draws;
     inline std::vector<SentAction> sent_actions;
     inline std::vector<std::string> drawn_text;
+    // Draw positions matching drawn_text, recorded by the hud_doubles Text.
+    inline std::vector<jrc::Point<int16_t>> text_positions;
     // Tooltip requests as "skill:<id>:<level>", "item:<id>", or "clear".
     inline std::vector<std::string> tooltips;
     inline std::vector<std::pair<uint8_t, jrc::Keyboard::Mapping>> bound_quickslots;
@@ -46,6 +50,7 @@ namespace test_support
             rgba_draws.clear();
             sent_actions.clear();
             drawn_text.clear();
+            text_positions.clear();
             tooltips.clear();
             bound_quickslots.clear();
             hp_potions.clear();
@@ -53,4 +58,17 @@ namespace test_support
             cursor_press_id = 1;
         }
     };
+
+    // True when rgba_draws holds glyph as UIIcons::draw_glyph(glyph, bounds) draws it. Links UIIcons.cpp.
+    inline bool drew_glyph(jrc::UIIcons::Glyph glyph, const jrc::Rectangle<int16_t>& bounds)
+    {
+        const auto before = rgba_draws;
+        jrc::UIIcons::draw_glyph(glyph, bounds);
+        if (rgba_draws.size() == before.size()) return false;
+        const auto expected = rgba_draws.back();
+        rgba_draws = before;
+        return std::any_of(before.begin(), before.end(), [&](const RgbaDraw& draw) {
+            return draw.id == expected.id && draw.bounds == expected.bounds;
+        });
+    }
 }

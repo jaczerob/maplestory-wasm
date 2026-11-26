@@ -17,6 +17,7 @@
 //////////////////////////////////////////////////////////////////////////////
 #pragma once
 #include "../UIDragElement.h"
+#include "../Components/UIIcons.h"
 
 #include "../../Character/CharStats.h"
 #include "../../Gameplay/Stage.h"
@@ -51,7 +52,7 @@ namespace jrc
         std::optional<Rectangle<int16_t>> draw_bounds() const override { return get_bounds(); }
 
     private:
-        // Header controls and map area inside a panel.
+        // Full-width name header, round controls over the map's top-right corner, and the map area.
         struct Parts
         {
             Rectangle<int16_t> name;
@@ -69,7 +70,7 @@ namespace jrc
         void update_static_markers();
         void update_hud_layout();
         void draw_launcher() const;
-        void draw_panel_contents(const Rectangle<int16_t>& panel, const Text& toggle_glyph, float alpha) const;
+        void draw_panel_contents(const Rectangle<int16_t>& panel, UIIcons::Glyph toggle_glyph, float alpha) const;
         void draw_map_markers(Point<int16_t> origin, float ratio, float alpha,
             const Rectangle<int16_t>& clip = {}) const;
         void press_launcher();
@@ -77,13 +78,14 @@ namespace jrc
         void show_marker_tooltip(Point<int16_t> cursorpos) const;
         Parts parts(const Rectangle<int16_t>& panel) const;
         Rectangle<int16_t> open_panel() const;
+        // Launcher square holding the expand glyph.
+        Rectangle<int16_t> expand_area() const;
         Rectangle<int16_t> canvas(const Rectangle<int16_t>& panel) const;
 
         int32_t mapid;
         bool has_map;
         int16_t scale;
         nl::node map_node;
-        nl::node minimap_node;
         nl::node marker_node;
         nl::node map_helper_node;
         Texture map_sprite;
@@ -105,9 +107,5 @@ namespace jrc
         Text title;
         Text collapsed_title;
         Text missing_map;
-        Text glyph_collapse;
-        Text glyph_expand;
-        Text glyph_close;
-        Texture world_button_art;
     };
 }

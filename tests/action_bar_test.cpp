@@ -251,6 +251,33 @@ TEST_CASE("Action bar shows the page indicator only when there is more than one 
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }
 
+TEST_CASE("Paging arrows are round chevron glyph buttons shown only with more than one page")
+{
+    using UIIcons::Glyph;
+    test_support::HudFixture hud;
+    desktop();
+    Keyboard keyboard;
+    REQUIRE(keyboard.set_quickslots(slots(24)));
+    UIActionBar bar(keyboard, nullptr, {});
+    const auto layout = UnifiedHudLayout::current();
+    bar.draw(1.0f);
+    CHECK(test_support::drew_glyph(Glyph::CHEVRON_LEFT, layout.action_prev));
+    CHECK(test_support::drew_glyph(Glyph::CHEVRON_RIGHT, layout.action_next));
+    CHECK_FALSE(test_support::drew_glyph(Glyph::CHEVRON_RIGHT, layout.action_prev));
+    CHECK(std::any_of(test_support::rgba_draws.begin(), test_support::rgba_draws.end(), [&](const auto& draw) {
+        return same(draw.color, UIStyle::PANEL) && layout.action_prev.contains(draw.bounds.getlt()) &&
+            layout.action_prev.contains(draw.bounds.getrb());
+    }));
+
+    REQUIRE(keyboard.set_quickslots(slots(12)));
+    bar.update();
+    test_support::rgba_draws.clear();
+    bar.draw(1.0f);
+    CHECK_FALSE(test_support::drew_glyph(Glyph::CHEVRON_LEFT, layout.action_prev));
+    CHECK_FALSE(test_support::drew_glyph(Glyph::CHEVRON_RIGHT, layout.action_next));
+    Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
+}
+
 TEST_CASE("Empty cells and unusable bindings do not activate")
 {
     test_support::HudFixture hud;

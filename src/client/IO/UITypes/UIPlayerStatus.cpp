@@ -30,9 +30,12 @@ namespace jrc
     namespace
     {
         constexpr int16_t PAD = 5;
+        constexpr int16_t MIN_PAD = 2;
         constexpr int16_t ROW = 16;
-        constexpr int16_t ROW_GAP = 2;
-        constexpr int16_t MIN_LABEL_BAR = 8;
+        constexpr int16_t MIN_ROW = 12;
+        constexpr int16_t ROW_GAP = 1;
+        constexpr int16_t MAX_BAR = 14;
+        constexpr int16_t MIN_LABEL_BAR = 10;
         constexpr int16_t PORTRAIT_RING = 2;
 
         float clamped_ratio(int64_t value, int64_t maximum)
@@ -40,9 +43,10 @@ namespace jrc
             return maximum > 0 ? std::clamp(static_cast<float>(value) / maximum, 0.0f, 1.0f) : 0.0f;
         }
 
-        int16_t centered(int16_t start, int16_t extent, int16_t size)
+        // Draw y that centers text's glyphs in extent; they sit about 25/32 of the layout height down.
+        int16_t text_top(int16_t start, int16_t extent, const Text& text)
         {
-            return static_cast<int16_t>(start + (extent - size) / 2);
+            return static_cast<int16_t>(start + extent / 2 - text.height() * 25 / 32);
         }
     }
 
@@ -65,8 +69,7 @@ namespace jrc
         if (bar.width() <= 0 || bar.height() <= 0) return;
         UIStyle::draw_bar(bar, fraction, fill);
         if (bar.height() < MIN_LABEL_BAR) return;
-        label.draw({static_cast<int16_t>(bar.get_horizontal().center()),
-            static_cast<int16_t>(centered(bar.t(), bar.height(), label.height()) - 1)});
+        label.draw({bar.get_horizontal().center(), text_top(bar.t(), bar.height(), label)});
     }
 
     void UIPlayerStatus::draw(float alpha) const
@@ -85,8 +88,7 @@ namespace jrc
         }
         namelabel.draw(name_pos);
         UIStyle::draw_panel(badge, UIStyle::CELL_RADIUS, UIStyle::CELL, UIStyle::ACCENT);
-        leveltext.draw({static_cast<int16_t>(badge.l() + PAD),
-            centered(badge.t(), badge.height(), leveltext.height())});
+        leveltext.draw({static_cast<int16_t>(badge.l() + PAD), text_top(badge.t(), badge.height(), leveltext)});
         draw_gauge(hp_area, hp_percent(), UIStyle::HP_FILL, hptext);
         draw_gauge(mp_area, mp_percent(), UIStyle::MP_FILL, mptext);
     }
@@ -130,24 +132,27 @@ namespace jrc
         portrait = badge = hp_area = mp_area = {};
         if (panel.empty()) return;
 
-        const auto diameter = static_cast<int16_t>(panel.height() - 2 * PAD);
+        // Short desktop panels tighten padding and the name row so the bars stay tall enough for labels.
+        const auto pad = std::clamp<int16_t>(panel.height() / 14, MIN_PAD, PAD);
+        const int inner = panel.height() - 2 * pad;
+        const auto bar = static_cast<int16_t>(std::clamp((inner - MIN_ROW - 2 * ROW_GAP) / 2, 4, int{MAX_BAR}));
+        const auto row = static_cast<int16_t>(std::clamp(inner - 2 * bar - 2 * ROW_GAP, int{MIN_ROW}, int{ROW}));
+        const auto diameter = static_cast<int16_t>(inner);
         const bool with_portrait = look && panel.width() >= 3 * panel.height();
         if (with_portrait)
-            portrait = {static_cast<int16_t>(panel.l() + PAD), static_cast<int16_t>(panel.l() + PAD + diameter),
-                static_cast<int16_t>(panel.t() + PAD), static_cast<int16_t>(panel.t() + PAD + diameter)};
-        const auto left = static_cast<int16_t>(with_portrait ? portrait.r() + PAD : panel.l() + PAD);
-        const auto right = static_cast<int16_t>(panel.r() - PAD);
-        const auto row_top = static_cast<int16_t>(panel.t() + PAD);
+            portrait = {static_cast<int16_t>(panel.l() + pad), static_cast<int16_t>(panel.l() + pad + diameter),
+                static_cast<int16_t>(panel.t() + pad), static_cast<int16_t>(panel.t() + pad + diameter)};
+        const auto left = static_cast<int16_t>(with_portrait ? portrait.r() + pad : panel.l() + pad);
+        const auto right = static_cast<int16_t>(panel.r() - pad);
+        const auto row_top = static_cast<int16_t>(panel.t() + pad);
 
         const auto badge_width = static_cast<int16_t>(std::min<int>(leveltext.width() + 2 * PAD, right - left));
-        badge = {static_cast<int16_t>(right - badge_width), right, row_top, static_cast<int16_t>(row_top + ROW)};
+        badge = {static_cast<int16_t>(right - badge_width), right, row_top, static_cast<int16_t>(row_top + row)};
         fit_text(leveltext, static_cast<int16_t>(std::max(1, badge_width - 2 * PAD)));
-        fit_text(namelabel, static_cast<int16_t>(std::max(0, badge.l() - PAD - left)));
-        name_pos = {left, centered(row_top, ROW, namelabel.height())};
+        fit_text(namelabel, static_cast<int16_t>(std::max(0, badge.l() - pad - left)));
+        name_pos = {left, text_top(row_top, row, namelabel)};
 
-        const auto space = panel.b() - PAD - (row_top + ROW + ROW_GAP);
-        const auto bar = static_cast<int16_t>(std::clamp((space - ROW_GAP) / 2, 4, 14));
-        const auto mp_top = static_cast<int16_t>(panel.b() - PAD - bar);
+        const auto mp_top = static_cast<int16_t>(panel.b() - pad - bar);
         const auto hp_top = static_cast<int16_t>(mp_top - ROW_GAP - bar);
         mp_area = {left, right, mp_top, static_cast<int16_t>(mp_top + bar)};
         hp_area = {left, right, hp_top, static_cast<int16_t>(hp_top + bar)};
@@ -161,9 +166,9 @@ namespace jrc
         namelabel.change_text(stats.get_name());
         std::string percent = std::to_string(100 * exp_percent());
         exptext.change_text(percent.substr(0, percent.find('.') + 3) + "%");
-        hptext.change_text(std::to_string(stats.get_stat(Maplestat::HP)) + "/" +
+        hptext.change_text(std::to_string(stats.get_stat(Maplestat::HP)) + " / " +
             std::to_string(stats.get_total(Equipstat::HP)));
-        mptext.change_text(std::to_string(stats.get_stat(Maplestat::MP)) + "/" +
+        mptext.change_text(std::to_string(stats.get_stat(Maplestat::MP)) + " / " +
             std::to_string(stats.get_total(Equipstat::MP)));
         leveltext.change_text("Lv. " + std::to_string(stats.get_stat(Maplestat::LEVEL)));
     }

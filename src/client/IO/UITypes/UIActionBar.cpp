@@ -18,12 +18,9 @@
 #include "UIActionBar.h"
 
 #include "../UI.h"
-#include "../Components/MapleButton.h"
-#include "../Components/UIStyle.h"
+#include "../Components/UIIcons.h"
 
 #include "../../Constants.h"
-
-#include "nlnx/nx.hpp"
 
 #include <algorithm>
 
@@ -41,22 +38,14 @@ namespace jrc
         {
             return {area.get_horizontal().center(), area.get_vertical().center()};
         }
-
-        // Round backdrop under a paging button.
-        void draw_round(const Rect& area)
-        {
-            UIStyle::draw_circle(area, UIStyle::PANEL);
-            UIStyle::draw_ring(area, UIStyle::BORDER, UIStyle::PANEL_BORDER);
-        }
     }
 
     UIActionBar::UIActionBar(const Keyboard& keyboard, const Inventory* inventory,
         QuickslotModel::Cooldown cooldown, const Skillbook* in_skills)
         : UIElement({}, {}), quickslots(keyboard, inventory, std::move(cooldown)), skills(in_skills)
     {
-        const nl::node paging = nl::nx::ui["UIWindow2.img"]["UtilDlgEx"];
-        buttons[BT_PREV] = std::make_unique<MapleButton>(paging["BtPrev"]);
-        buttons[BT_NEXT] = std::make_unique<MapleButton>(paging["BtNext"]);
+        buttons[BT_PREV] = std::make_unique<GlyphButton>(UIIcons::Glyph::CHEVRON_LEFT);
+        buttons[BT_NEXT] = std::make_unique<GlyphButton>(UIIcons::Glyph::CHEVRON_RIGHT);
         for (int key = 1; key < 256; ++key)
         {
             if (!Keyboard::is_bindable_key(static_cast<uint8_t>(key))) continue;
@@ -76,8 +65,6 @@ namespace jrc
         if (pages.paged())
         {
             const auto layout = UnifiedHudLayout::current();
-            draw_round(layout.action_prev);
-            draw_round(layout.action_next);
             Text indicator(Text::A11M, Text::CENTER, Text::WHITE,
                 std::to_string(pages.page() + 1) + "/" + std::to_string(pages.page_count()));
             indicator.draw({layout.action_next.get_horizontal().center(),
@@ -226,11 +213,11 @@ namespace jrc
         position = {};
         dimension = {Constants::viewwidth(), Constants::viewheight()};
         cells = layout.action_cells;
-        auto& prev = static_cast<MapleButton&>(*buttons.at(BT_PREV));
-        auto& next = static_cast<MapleButton&>(*buttons.at(BT_NEXT));
-        prev.fit(layout.action_prev);
-        next.fit(layout.action_next);
-        prev.set_active(pages.paged());
-        next.set_active(pages.paged());
+        for (const auto [id, area] : {std::pair{BT_PREV, layout.action_prev}, std::pair{BT_NEXT, layout.action_next}})
+        {
+            auto& button = static_cast<GlyphButton&>(*buttons.at(id));
+            button.place(area);
+            button.set_active(button.is_active() && pages.paged());
+        }
     }
 }

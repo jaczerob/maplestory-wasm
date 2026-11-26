@@ -9,6 +9,7 @@
 #include "client/IO/UITypes/UIPlayerStatus.h"
 
 #include <algorithm>
+#include <cstdlib>
 
 using namespace jrc;
 
@@ -46,7 +47,7 @@ TEST_CASE("Player status fills the layout status and EXP rects with readable val
     CHECK_FALSE(status.is_in_range({layout.exp.l(), layout.exp.t()}));
 
     status.draw(1.0f);
-    CHECK(std::count(test_support::drawn_text.begin(), test_support::drawn_text.end(), "100/100") == 2);
+    CHECK(std::count(test_support::drawn_text.begin(), test_support::drawn_text.end(), "100 / 100") == 2);
     CHECK(drawn("Lv. 10"));
     CHECK(drawn("Status"));
     CHECK(drawn("0.00%"));
@@ -59,7 +60,7 @@ TEST_CASE("Player status fills the layout status and EXP rects with readable val
     status.update();
     test_support::drawn_text.clear();
     status.draw(1.0f);
-    CHECK(std::count(test_support::drawn_text.begin(), test_support::drawn_text.end(), "0/0") == 2);
+    CHECK(std::count(test_support::drawn_text.begin(), test_support::drawn_text.end(), "0 / 0") == 2);
     CHECK(drawn("Lv. " + std::to_string(ExpTable::LEVELCAP)));
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }
@@ -149,8 +150,8 @@ TEST_CASE("HP, MP and EXP bars fill in proportion to their values")
     CHECK(hp[0].bounds.width() == fill_width(tracks[1], 0.5f));
     CHECK(mp[0].bounds.width() == fill_width(tracks[2], 0.25f));
     CHECK(exp[0].bounds.width() == fill_width(tracks[0], 0.5f));
-    CHECK(drawn("50/100"));
-    CHECK(drawn("25/100"));
+    CHECK(drawn("50 / 100"));
+    CHECK(drawn("25 / 100"));
     CHECK(drawn("50.00%"));
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }
@@ -213,6 +214,76 @@ TEST_CASE("The name and level row stays above the bars at 1280x800 and 568x320")
         CHECK(tracks[1].bounds.r() <= panel.r());
         CHECK(badge[0].bounds.r() <= panel.r());
     }
+    Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
+}
+
+TEST_CASE("HP and MP bars are tall enough for centered cur / max labels on desktop and touch")
+{
+    test_support::HudFixture hud;
+    CharStats stats = make_stats("Readable");
+    stats.set_stat(Maplestat::HP, 75);
+    UIPlayerStatus status(stats);
+    struct Screen { int16_t width; int16_t height; bool touch; };
+    for (const auto screen : {Screen{1280, 800, false}, Screen{1280, 720, false}, Screen{2560, 1440, false},
+         Screen{568, 320, true}})
+    {
+        CAPTURE(screen.width);
+        Constants::set_viewport_metrics(screen.width, screen.height, 1);
+        Constants::set_usable_ui(0, 0, screen.width, screen.height, screen.touch, false);
+        test_support::drawn_text.clear();
+        test_support::text_positions.clear();
+        const auto tracks = draw_bars(status);
+        REQUIRE(tracks.size() == 3);
+        const auto badge = draws_of(UIStyle::ACCENT);
+        REQUIRE(badge.size() == 1);
+        const auto panel = status.panel_bounds();
+
+        for (const auto& row : {std::pair{"75 / 100", tracks[1]}, std::pair{"100 / 100", tracks[2]}})
+        {
+            const std::string label = row.first;
+            CAPTURE(label);
+            const auto& bar = row.second.bounds;
+            CHECK(bar.height() >= 10);
+            CHECK(bar.t() > badge[0].bounds.b());
+            CHECK(bar.b() <= panel.b());
+            const auto found = std::find(test_support::drawn_text.begin(), test_support::drawn_text.end(), label);
+            REQUIRE(found != test_support::drawn_text.end());
+            const auto at = test_support::text_positions[found - test_support::drawn_text.begin()];
+            // The double's text is 12 px tall with glyphs centered 9 px below the draw point.
+            CHECK(at.x() == bar.get_horizontal().center());
+            CHECK(std::abs(at.y() + 9 - bar.get_vertical().center()) <= 1);
+        }
+        CHECK(tracks[1].bounds.b() <= tracks[2].bounds.t());
+
+        // The name sits in the badge's row, above the HP bar.
+        const auto name = std::find(test_support::drawn_text.begin(), test_support::drawn_text.end(), "Readable");
+        REQUIRE(name != test_support::drawn_text.end());
+        const auto name_center = test_support::text_positions[name - test_support::drawn_text.begin()].y() + 9;
+        CHECK(name_center >= badge[0].bounds.t());
+        CHECK(name_center <= badge[0].bounds.b());
+        CHECK(badge[0].bounds.t() >= panel.t());
+    }
+    Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
+}
+
+TEST_CASE("HP and MP labels show on desktop and hide with the panel when the layout has no room")
+{
+    test_support::HudFixture hud;
+    Constants::set_viewport_metrics(1280, 800, 1);
+    Constants::set_usable_ui(0, 0, 1280, 800, false, false);
+    CharStats stats = make_stats("Thin");
+    UIPlayerStatus status(stats);
+    status.update();
+    status.draw(1.0f);
+    CHECK(drawn("100 / 100"));
+
+    // A short status rect (software keyboard open) leaves no room; nothing but EXP draws.
+    Constants::set_viewport_metrics(568, 320, 2);
+    Constants::set_usable_ui(17, 5, 559, 134, true, false, true);
+    status.update();
+    test_support::drawn_text.clear();
+    status.draw(1.0f);
+    CHECK_FALSE(drawn("100 / 100"));
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }
 

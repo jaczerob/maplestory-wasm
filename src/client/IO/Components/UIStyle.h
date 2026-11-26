@@ -20,6 +20,7 @@
 #include "../../Template/Rectangle.h"
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace jrc
@@ -35,6 +36,7 @@ namespace jrc
         inline constexpr Color TEXT{0xFFFFFFFFu};
         inline constexpr Color TEXT_MUTED{0xB8C2D0FFu};
         inline constexpr Color COOLDOWN{0x000000A6u};
+        inline constexpr Color GLYPH{0xFFF6E2FFu};
 
         inline constexpr int16_t PANEL_RADIUS = 8;
         inline constexpr int16_t CELL_RADIUS = 6;
@@ -64,5 +66,11 @@ namespace jrc
         std::vector<uint8_t> rounded_mask(int16_t width, int16_t height, int16_t radius, int16_t border);
         std::vector<uint8_t> ring_mask(int16_t diameter, int16_t thickness);
         std::vector<uint8_t> sweep_mask(int16_t diameter, float fraction);
+        // Supersampled coverage of the pixel-space points where inside(x, y) holds.
+        std::vector<uint8_t> coverage_mask(int16_t width, int16_t height,
+            const std::function<bool(double, double)>& inside);
+        // Draws make()'s RGBA pixels (bounds' size), generated once per key and size, then cached.
+        void draw_generated(int key, const Rectangle<int16_t>& bounds, const Color& color,
+            const std::function<std::vector<uint8_t>()>& make);
     }
 }

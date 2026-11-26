@@ -5,8 +5,8 @@
 #include "UIQuickSlot.h"
 #include "../UI.h"
 
+#include "../Components/UIIcons.h"
 #include "../../Constants.h"
-#include "nlnx/nx.hpp"
 
 #include <algorithm>
 #include <array>
@@ -20,37 +20,52 @@ namespace jrc
             const char* label;
             // NOACTION entries open their window directly.
             KeyAction::Id action;
-            const char* icon;
+            UIIcons::Glyph glyph;
         };
 
         constexpr std::array<MenuEntry, UIMainMenu::ENTRY_COUNT> ENTRIES{{
-            {"Character", KeyAction::CHARSTATS, "UIWindow.img/KeyConfig/icon/2"},
-            {"Inventory", KeyAction::INVENTORY, "UIWindow.img/KeyConfig/icon/1"},
-            {"Equipment", KeyAction::EQUIPS, "UIWindow.img/KeyConfig/icon/0"},
-            {"Skills", KeyAction::SKILLBOOK, "UIWindow.img/KeyConfig/icon/3"},
-            {"Quests", KeyAction::QUESTLOG, "UIWindow.img/KeyConfig/icon/8"},
-            {"World Map", KeyAction::WORLDMAP, "UIWindow.img/KeyConfig/icon/5"},
-            {"Party", KeyAction::PARTY, "UIWindow.img/KeyConfig/icon/19"},
-            {"Key Config", KeyAction::KEYCONFIG, "UIWindow.img/KeyConfig/icon/9"},
-            {"Quick Slots", KeyAction::NOACTION, "UIWindow.img/KeyConfig/icon/15"},
-            {"Options", KeyAction::NOACTION, "StatusBar2.img/mainBar/BtSystem/normal/0"},
-            {"Cash Shop", KeyAction::CASHSHOP, "UIWindow.img/KeyConfig/icon/23"},
-            {"Trade", KeyAction::MTS, "StatusBar2.img/mainBar/BtMTS/normal/0"},
-            {"Quit", KeyAction::NOACTION, "StatusBar2.img/mainBar/System/BtGameQuit/normal/0"}
+            {"Character", KeyAction::CHARSTATS, UIIcons::Glyph::CHARACTER},
+            {"Inventory", KeyAction::INVENTORY, UIIcons::Glyph::INVENTORY},
+            {"Equipment", KeyAction::EQUIPS, UIIcons::Glyph::EQUIPMENT},
+            {"Skills", KeyAction::SKILLBOOK, UIIcons::Glyph::SKILLS},
+            {"Quests", KeyAction::QUESTLOG, UIIcons::Glyph::QUESTS},
+            {"World Map", KeyAction::WORLDMAP, UIIcons::Glyph::WORLD_MAP},
+            {"Party", KeyAction::PARTY, UIIcons::Glyph::PARTY},
+            {"Key Config", KeyAction::KEYCONFIG, UIIcons::Glyph::KEY_CONFIG},
+            {"Quick Slots", KeyAction::NOACTION, UIIcons::Glyph::QUICK_SLOTS},
+            {"Options", KeyAction::NOACTION, UIIcons::Glyph::OPTIONS},
+            {"Cash Shop", KeyAction::CASHSHOP, UIIcons::Glyph::CASH_SHOP},
+            {"Trade", KeyAction::MTS, UIIcons::Glyph::TRADE},
+            {"Quit", KeyAction::NOACTION, UIIcons::Glyph::QUIT}
         }};
+
+        // Round menu cell with a code-drawn glyph in its circle.
+        class MenuButton : public PanelButton
+        {
+        public:
+            MenuButton(const MenuEntry& entry) : PanelButton(ROUND, entry.label), glyph(entry.glyph) {}
+
+            void draw(Point<int16_t> parentpos) const override
+            {
+                PanelButton::draw(parentpos);
+                if (!active) return;
+                const auto box = bounds(parentpos);
+                const auto size = static_cast<int16_t>(std::min<int>(box.width(), box.height() - LABEL_HEIGHT));
+                const auto left = static_cast<int16_t>(box.l() + (box.width() - size) / 2);
+                UIIcons::draw_glyph(glyph, {left, static_cast<int16_t>(left + size), box.t(),
+                    static_cast<int16_t>(box.t() + size)});
+            }
+
+        private:
+            UIIcons::Glyph glyph;
+        };
     }
 
     UIMainMenu::UIMainMenu() : UIPanel("Menu")
     {
         for (uint16_t id = 0; id < ENTRY_COUNT; ++id)
-            buttons[id] = std::make_unique<PanelButton>(PanelButton::ROUND, ENTRIES[id].label);
+            buttons[id] = std::make_unique<MenuButton>(ENTRIES[id]);
         update_screen(Constants::viewwidth(), Constants::viewheight());
-    }
-
-    void UIMainMenu::load_art()
-    {
-        for (uint16_t id = 0; id < ENTRY_COUNT; ++id)
-            static_cast<PanelButton&>(*buttons.at(id)).set_icon(nl::nx::ui.resolve(ENTRIES[id].icon));
     }
 
     void UIMainMenu::layout_content()
