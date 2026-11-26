@@ -48,6 +48,15 @@ namespace jrc
             entry.icon.reset();
             entry.icon_loaded = false;
         }
+        for (const auto& entry : slots)
+        {
+            if (entry.mapping.type != KeyType::SKILL) continue;
+            const auto remaining = std::max(0, skill_cooldown ? skill_cooldown(entry.mapping.action) : 0);
+            if (remaining > 0)
+                cooldown_totals[entry.mapping.action] = std::max(cooldown_totals[entry.mapping.action], remaining);
+            else
+                cooldown_totals.erase(entry.mapping.action);
+        }
     }
 
     size_t QuickslotModel::size() const
@@ -103,6 +112,15 @@ namespace jrc
         const auto binding = mapping(slot);
         if (binding.type != KeyType::SKILL || !skill_cooldown) return 0;
         return std::max(0, skill_cooldown(binding.action));
+    }
+
+    float QuickslotModel::cooldown_fraction(size_t slot) const
+    {
+        const auto remaining = cooldown(slot);
+        if (remaining <= 0) return 0.0f;
+        const auto total = cooldown_totals.find(mapping(slot).action);
+        const auto full = total == cooldown_totals.end() ? remaining : std::max(total->second, remaining);
+        return static_cast<float>(remaining) / full;
     }
 
     bool QuickslotModel::usable(size_t slot) const
@@ -188,5 +206,15 @@ namespace jrc
     bool QuickslotPager::paged() const
     {
         return order.size() > page_size;
+    }
+
+    size_t QuickslotPager::page() const
+    {
+        return first / page_size;
+    }
+
+    size_t QuickslotPager::page_count() const
+    {
+        return std::max<size_t>(1, (order.size() + page_size - 1) / page_size);
     }
 }

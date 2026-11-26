@@ -20,13 +20,15 @@
 
 #include "../Components/QuickslotModel.h"
 #include "../Components/UnifiedHudLayout.h"
+#include "../../Character/SkillBook.h"
 #include "../../Graphics/Text.h"
 
 #include <map>
 
 namespace jrc
 {
-    // Desktop row of twelve quickslot cells with key labels and paging. Hidden when touch-first.
+    // Desktop row of twelve quickslot cells with key labels, cooldowns, tooltips, and paging.
+    // Hidden and inert when touch-first.
     class UIActionBar : public UIElement
     {
     public:
@@ -34,18 +36,23 @@ namespace jrc
         static constexpr bool FOCUSED = false;
         static constexpr bool TOGGLED = false;
 
-        UIActionBar(const Keyboard& keyboard, const Inventory* inventory, QuickslotModel::Cooldown cooldown);
+        // skills supplies levels for skill tooltips and may be null.
+        UIActionBar(const Keyboard& keyboard, const Inventory* inventory, QuickslotModel::Cooldown cooldown,
+            const Skillbook* skills = nullptr);
 
         void draw(float alpha) const override;
         void update() override;
         void update_screen(int16_t width, int16_t height) override;
         bool is_in_range(Point<int16_t> cursorpos) const override;
         CursorResult send_cursor(bool pressed, Point<int16_t> cursorpos) override;
+        bool remove_cursor(bool clicked, Point<int16_t> cursorpos) override;
         void send_icon(const Icon& icon, Point<int16_t> cursorpos) override;
         UIElement::Type get_type() const override;
 
         // Quickslot shown under cursorpos, or -1.
         int slot_at(Point<int16_t> cursorpos) const;
+        // Briefly highlights the cell bound to a pressed keyboard key.
+        void flash(uint8_t key);
 
     protected:
         Button::State button_pressed(uint16_t buttonid) override;
@@ -53,12 +60,21 @@ namespace jrc
     private:
         enum Buttons : uint16_t { BT_PREV, BT_NEXT };
 
+        static constexpr int NO_HOVER = -1;
+
         void update_layout();
+        // Moves the hover to slot and shows that binding's tooltip, or clears it.
+        void set_hover(int slot);
+        void draw_cell(const Rectangle<int16_t>& area, int slot) const;
 
         QuickslotModel quickslots;
+        const Skillbook* skills;
         QuickslotPager pages;
         std::array<Rectangle<int16_t>, UnifiedHudLayout::ACTION_CELLS> cells{};
         std::map<uint8_t, Text> key_labels;
         uint64_t last_press = 0;
+        int hover = NO_HOVER;
+        uint8_t flash_key = 0;
+        int flash_ticks = 0;
     };
 }

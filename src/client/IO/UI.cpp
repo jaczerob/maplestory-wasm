@@ -20,6 +20,7 @@
 
 #include "UIStateLogin.h"
 #include "UIStateGame.h"
+#include "UITypes/UIActionBar.h"
 #include "UITypes/UIQuickSlot.h"
 #include "UITypes/UINotice.h"
 #include "UITypes/UIWorldMap.h"
@@ -493,6 +494,9 @@ namespace jrc
                     mapping.type == KeyType::ACTION && mapping.action == KeyAction::NPCCHAT;
                 if (!repeat_npcchat)
                     state->send_key(mapping.type, mapping.action, pressed, escape);
+                if (pressed && !is_key_down[keycode])
+                    if (auto bar = get_element<UIActionBar>())
+                        if (const auto key = keyboard.get_maple_key(keycode)) bar->flash(*key);
             }
             else if (pressed && keycode == GLFW_KEY_P)
             {

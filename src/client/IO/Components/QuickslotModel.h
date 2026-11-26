@@ -23,6 +23,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <unordered_map>
 #include <vector>
 
 namespace jrc
@@ -38,7 +39,7 @@ namespace jrc
 
         QuickslotModel(const Keyboard& keyboard, const Inventory* inventory, Cooldown cooldown);
 
-        // Reload slots whose key or binding changed.
+        // Reload slots whose key or binding changed and track cooldown lengths.
         void update();
 
         size_t size() const;
@@ -50,6 +51,8 @@ namespace jrc
         int32_t count(size_t slot) const;
         // Remaining skill cooldown in seconds.
         int32_t cooldown(size_t slot) const;
+        // Remaining share (0..1] of the longest cooldown seen for the slot's skill, 0 when ready.
+        float cooldown_fraction(size_t slot) const;
         bool usable(size_t slot) const;
         // First HP potion slot, else first MP potion slot, else -1.
         int potion_slot() const;
@@ -71,6 +74,8 @@ namespace jrc
         const Inventory* inventory;
         Cooldown skill_cooldown;
         std::vector<Slot> slots;
+        // Longest remaining cooldown seen per skill, the sweep's full turn.
+        std::unordered_map<int32_t, int32_t> cooldown_totals;
     };
 
     // Fixed-size pages over quickslots that keep their first binding through rebinding.
@@ -84,6 +89,9 @@ namespace jrc
         // Move one page forward or back, wrapping around.
         void step(const QuickslotModel& model, int direction);
         bool paged() const;
+        // Zero-based current page and the number of pages.
+        size_t page() const;
+        size_t page_count() const;
 
     private:
         std::vector<int> order;

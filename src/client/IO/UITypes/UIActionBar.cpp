@@ -21,7 +21,7 @@
 #include "../Components/MapleButton.h"
 #include "../Components/UIStyle.h"
 
-#include "../../Graphics/Geometry.h"
+#include "../../Constants.h"
 
 #include "nlnx/nx.hpp"
 
@@ -29,8 +29,30 @@
 
 namespace jrc
 {
-    UIActionBar::UIActionBar(const Keyboard& keyboard, const Inventory* inventory, QuickslotModel::Cooldown cooldown)
-        : UIElement({}, {}), quickslots(keyboard, inventory, std::move(cooldown))
+    namespace
+    {
+        using Rect = Rectangle<int16_t>;
+
+        constexpr int FLASH_TICKS = 150 / Constants::TIMESTEP;
+        constexpr Color FLASH{0x4FD6F066u};
+        constexpr int16_t BADGE_HEIGHT = 12;
+
+        Point<int16_t> center(const Rect& area)
+        {
+            return {area.get_horizontal().center(), area.get_vertical().center()};
+        }
+
+        // Round backdrop under a paging button.
+        void draw_round(const Rect& area)
+        {
+            UIStyle::draw_circle(area, UIStyle::PANEL);
+            UIStyle::draw_ring(area, UIStyle::BORDER, UIStyle::PANEL_BORDER);
+        }
+    }
+
+    UIActionBar::UIActionBar(const Keyboard& keyboard, const Inventory* inventory,
+        QuickslotModel::Cooldown cooldown, const Skillbook* in_skills)
+        : UIElement({}, {}), quickslots(keyboard, inventory, std::move(cooldown)), skills(in_skills)
     {
         const nl::node paging = nl::nx::ui["UIWindow2.img"]["UtilDlgEx"];
         buttons[BT_PREV] = std::make_unique<MapleButton>(paging["BtPrev"]);
@@ -40,7 +62,7 @@ namespace jrc
             if (!Keyboard::is_bindable_key(static_cast<uint8_t>(key))) continue;
             const std::string name = Keyboard::display_name(static_cast<uint8_t>(key));
             if (!name.empty())
-                key_labels.emplace(static_cast<uint8_t>(key), Text(Text::A11M, Text::CENTER, Text::WHITE, name, 30));
+                key_labels.emplace(static_cast<uint8_t>(key), Text(Text::A11M, Text::CENTER, Text::WHITE, name));
         }
         update_layout();
     }
@@ -49,36 +71,64 @@ namespace jrc
     {
         if (Constants::touch_first()) return;
         for (size_t cell = 0; cell < cells.size(); ++cell)
-        {
-            const auto& area = cells[cell];
-            if (area.width() <= 0) continue;
-            UIStyle::draw_panel(area, UIStyle::CELL_RADIUS, UIStyle::CELL, UIStyle::PANEL_BORDER);
-            const int slot = pages.slot_at(cell);
-            if (slot < 0) continue;
+            if (cells[cell].width() > 0) draw_cell(cells[cell], pages.slot_at(cell));
 
-            const Point<int16_t> icon_position(static_cast<int16_t>(area.l() + (area.width() - 32) / 2),
-                static_cast<int16_t>(area.t() + (area.height() - 32) / 2));
-            if (const auto* icon = quickslots.icon(slot)) icon->draw(icon_position);
-            if (!quickslots.usable(slot) && quickslots.mapping(slot).type != KeyType::NONE)
-                ColorBox(area.width(), area.height(), Geometry::BLACK, 0.5f).draw(area.getlt());
-            if (auto label = key_labels.find(quickslots.key(slot)); label != key_labels.end())
-            {
-                ColorBox(area.width(), 14, Geometry::BLACK, 0.6f).draw(area.getlt());
-                label->second.draw({area.get_horizontal().center(), static_cast<int16_t>(area.t() + 12 - label->second.height())});
-            }
-            const auto cooldown = quickslots.cooldown(slot);
-            const auto value = cooldown > 0 ? cooldown : quickslots.count(slot);
-            if (value < 0) continue;
-            Text count(Text::A11M, Text::RIGHT, Text::WHITE, std::to_string(value));
-            count.draw({static_cast<int16_t>(area.r() - 2), static_cast<int16_t>(area.b() - count.height())});
+        if (pages.paged())
+        {
+            const auto layout = UnifiedHudLayout::current();
+            draw_round(layout.action_prev);
+            draw_round(layout.action_next);
+            Text indicator(Text::A11M, Text::CENTER, Text::WHITE,
+                std::to_string(pages.page() + 1) + "/" + std::to_string(pages.page_count()));
+            indicator.draw({layout.action_next.get_horizontal().center(),
+                static_cast<int16_t>(layout.action_next.t() - indicator.height())});
         }
         draw_buttons(alpha);
+    }
+
+    void UIActionBar::draw_cell(const Rect& area, int slot) const
+    {
+        const bool hovered = slot >= 0 && slot == hover;
+        UIStyle::draw_panel(area, UIStyle::CELL_RADIUS, hovered ? UIStyle::BUTTON_HOVER : UIStyle::CELL,
+            hovered ? UIStyle::ACCENT : UIStyle::PANEL_BORDER);
+        if (slot < 0) return;
+
+        const bool bound = quickslots.mapping(slot).type != KeyType::NONE;
+        const Point<int16_t> icon_position(static_cast<int16_t>(area.l() + (area.width() - 32) / 2),
+            static_cast<int16_t>(area.t() + (area.height() - 32) / 2));
+        if (const auto* icon = quickslots.icon(slot)) icon->draw(icon_position);
+
+        if (const auto remaining = quickslots.cooldown(slot); remaining > 0)
+        {
+            UIStyle::draw_cooldown(area, quickslots.cooldown_fraction(slot), UIStyle::COOLDOWN);
+            Text seconds(Text::A12B, Text::CENTER, Text::WHITE, std::to_string(remaining));
+            seconds.draw(center(area) - Point<int16_t>(0, seconds.height() / 2));
+        }
+        else if (bound && !quickslots.usable(slot))
+            UIStyle::draw_panel(area, UIStyle::CELL_RADIUS, UIStyle::COOLDOWN, Color());
+
+        if (flash_ticks > 0 && quickslots.key(slot) == flash_key)
+            UIStyle::draw_panel(area, UIStyle::CELL_RADIUS, FLASH, UIStyle::ACCENT);
+
+        if (const auto count = quickslots.count(slot); count >= 0)
+        {
+            Text label(Text::A11M, Text::RIGHT, Text::WHITE, std::to_string(count));
+            label.draw({static_cast<int16_t>(area.r() - 3), static_cast<int16_t>(area.b() - label.height() - 1)});
+        }
+        if (const auto name = key_labels.find(quickslots.key(slot)); name != key_labels.end())
+        {
+            const auto width = static_cast<int16_t>(name->second.width() + 4);
+            const Rect badge(area.l() + 2, area.l() + 2 + width, area.t() + 2, area.t() + 2 + BADGE_HEIGHT);
+            UIStyle::draw_panel(badge, 3, UIStyle::PANEL, Color());
+            name->second.draw({badge.get_horizontal().center(), badge.t()});
+        }
     }
 
     void UIActionBar::update()
     {
         UIElement::update();
         update_layout();
+        if (flash_ticks > 0) --flash_ticks;
     }
 
     void UIActionBar::update_screen(int16_t, int16_t)
@@ -98,8 +148,9 @@ namespace jrc
 
     UIElement::CursorResult UIActionBar::send_cursor(bool pressed, Point<int16_t> cursorpos)
     {
-        if (CursorResult result = UIElement::send_cursor(pressed, cursorpos)) return result;
         const int slot = slot_at(cursorpos);
+        set_hover(slot);
+        if (CursorResult result = UIElement::send_cursor(pressed, cursorpos)) return result;
         if (slot < 0) return {Cursor::IDLE, is_in_range(cursorpos)};
         const auto press = UI::get().get_cursor_press_id();
         if (pressed && press != last_press)
@@ -112,10 +163,23 @@ namespace jrc
         return {pressed ? Cursor::CLICKING : Cursor::CANCLICK, true};
     }
 
+    bool UIActionBar::remove_cursor(bool clicked, Point<int16_t> cursorpos)
+    {
+        set_hover(NO_HOVER);
+        return UIElement::remove_cursor(clicked, cursorpos);
+    }
+
     void UIActionBar::send_icon(const Icon& icon, Point<int16_t> cursorpos)
     {
-        if (const int slot = slot_at(cursorpos); slot >= 0)
-            quickslots.bind(slot, icon.get_key_mapping());
+        if (const int slot = slot_at(cursorpos); slot >= 0 && quickslots.bind(slot, icon.get_key_mapping()))
+            set_hover(NO_HOVER);
+    }
+
+    void UIActionBar::flash(uint8_t key)
+    {
+        if (Constants::touch_first()) return;
+        flash_key = key;
+        flash_ticks = FLASH_TICKS;
     }
 
     UIElement::Type UIActionBar::get_type() const
@@ -137,6 +201,23 @@ namespace jrc
         return Button::NORMAL;
     }
 
+    void UIActionBar::set_hover(int slot)
+    {
+        if (slot == hover) return;
+        hover = slot;
+        const auto binding = quickslots.mapping(slot);
+        if (slot >= 0 && binding.type == KeyType::SKILL && binding.action > 0)
+        {
+            const int32_t id = binding.action;
+            UI::get().show_skill(Tooltip::ACTIONBAR, id, skills ? skills->get_level(id) : 0,
+                skills ? skills->get_masterlevel(id) : 0, skills ? skills->get_expiration(id) : 0);
+        }
+        else if (slot >= 0 && binding.type == KeyType::ITEM && binding.action > 0)
+            UI::get().show_item(Tooltip::ACTIONBAR, binding.action);
+        else
+            UI::get().clear_tooltip(Tooltip::ACTIONBAR);
+    }
+
     void UIActionBar::update_layout()
     {
         const auto layout = UnifiedHudLayout::current();
@@ -149,7 +230,7 @@ namespace jrc
         auto& next = static_cast<MapleButton&>(*buttons.at(BT_NEXT));
         prev.fit(layout.action_prev);
         next.fit(layout.action_next);
-        prev.set_active(prev.is_active() && pages.paged());
-        next.set_active(next.is_active() && pages.paged());
+        prev.set_active(pages.paged());
+        next.set_active(pages.paged());
     }
 }
