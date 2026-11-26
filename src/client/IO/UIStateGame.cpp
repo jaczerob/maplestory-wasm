@@ -363,10 +363,8 @@ namespace jrc
         {
             if (auto statusbar = UI::get().get_element<UIStatusbar>(); statusbar && statusbar->is_chat_open())
                 statusbar->dismiss_chat();
-            else if (auto hud_buttons = UI::get().get_element<UIHudButtons>())
-                emplace<UISystemMenu>(hud_buttons->system_menu_anchor());
             else
-                emplace<UISystemMenu>();
+                emplace<UIMainMenu>();
             return;
         }
 
@@ -396,10 +394,7 @@ namespace jrc
                 switch (action)
                 {
                 case KeyAction::MAINMENU:
-                    if (auto hud_buttons = UI::get().get_element<UIHudButtons>())
-                        emplace<UIMainMenu>(hud_buttons->menu_anchor());
-                    else
-                        emplace<UIMainMenu>();
+                    emplace<UIMainMenu>();
                     break;
                 case KeyAction::CASHSHOP:
                     CashShop::get().enter();

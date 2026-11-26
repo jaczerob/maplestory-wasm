@@ -6,46 +6,51 @@
 #include "client/IO/UITypes/UIQuickSlot.h"
 #include "client/Graphics/GraphicsGL.h"
 #include "client/Graphics/Geometry.h"
+#include "client/Graphics/RgbaTexture.h"
 #include "client/Audio/Audio.h"
 #include "client/Net/OutPacket.h"
 #include "nlnx/nx.hpp"
 
 #include <GLFW/glfw3.h>
 #include <algorithm>
+#include <utility>
 #include <vector>
 
 namespace
 {
     std::vector<std::vector<int8_t>> packets;
-    std::vector<std::string> rendered_text;
-    std::vector<jrc::Rectangle<int16_t>> label_bounds;
+    std::vector<std::pair<std::string, jrc::Rectangle<int16_t>>> rendered_text;
+    std::vector<jrc::Rectangle<int16_t>> shapes;
     uint64_t press_id = 0;
+
+    jrc::Point<int16_t> center(const jrc::Rectangle<int16_t>& rect)
+    {
+        return {rect.get_horizontal().center(), rect.get_vertical().center()};
+    }
+
+    bool drawn(const std::string& text)
+    {
+        return std::any_of(rendered_text.begin(), rendered_text.end(), [&](const auto& entry) { return entry.first == text; });
+    }
 
     class ProbeQuickSlot : public jrc::UIQuickSlot
     {
     public:
         using UIQuickSlot::UIQuickSlot;
+        using UIQuickSlot::slot_bounds;
 
-        void select_slot(int slot)
+        bool click(jrc::Point<int16_t> at)
         {
-            constexpr int columns = 6;
-            const int x = 64 + slot % columns * 35 + 15;
-            const int y = 113 + slot / columns * 34 + 14;
             ++press_id;
-            send_window_cursor(true, position + jrc::Point<int16_t>(x, y));
+            const bool handled = send_cursor(true, at).handled;
+            send_cursor(false, at);
+            return handled;
         }
 
-        void press_button(uint16_t id) { button_pressed(id); }
-        jrc::Rectangle<int16_t> panel_bounds() const
-        {
-            return {position, position + dimension};
-        }
-        jrc::Rectangle<int16_t> slot_bounds(int slot) const
-        {
-            constexpr int columns = 6;
-            const auto top_left = position + jrc::Point<int16_t>(64 + slot % columns * 35, 113 + slot / columns * 34);
-            return {top_left, top_left + jrc::Point<int16_t>(30, 28)};
-        }
+        void select_slot(int slot) { click(center(slot_bounds(slot))); }
+        void press_button(uint16_t id) { click(center(buttons.at(id)->bounds(position))); }
+        jrc::Rectangle<int16_t> panel_bounds() const { return get_bounds(); }
+        jrc::Rectangle<int16_t> content_bounds() const { return content(); }
     };
 }
 
@@ -62,8 +67,11 @@ namespace jrc
     void GraphicsGL::drawtext(const DrawArgument& args, const std::string& text, const Text::Layout& layout, Text::Font,
         Text::Color, Text::Background, const Range<int16_t>*)
     {
-        rendered_text.push_back(text);
-        label_bounds.emplace_back(args.getpos(), args.getpos() + Point<int16_t>(0, layout.height()));
+        rendered_text.emplace_back(text, Rectangle<int16_t>(args.getpos(), args.getpos() + Point<int16_t>(0, layout.height())));
+    }
+    void draw_rgba(size_t, int16_t, int16_t, const uint8_t*, const Rectangle<int16_t>& rect, const Color&)
+    {
+        shapes.push_back(rect);
     }
     Cursor::Cursor() : state(IDLE), hide_counter(0) {}
     ScrollingNotice::ScrollingNotice() : active(false) {}
@@ -84,52 +92,31 @@ TEST_CASE("quick slot editor captures keys, swaps duplicates, and applies change
     ProbeQuickSlot editor(keyboard);
     packets.clear();
 
-    test_support::draws.clear();
+    editor.update();
     rendered_text.clear();
-    label_bounds.clear();
+    shapes.clear();
     editor.draw(0.1f);
-    CHECK(std::find(rendered_text.begin(), rendered_text.end(), "Shift") != rendered_text.end());
-    CHECK(std::find(rendered_text.begin(), rendered_text.end(), "PgUp") != rendered_text.end());
-    const auto background_id = nl::nx::ui["UIWindow.img"]["KeyConfig"]["quickslotConfig"]["backgrnd"].get_bitmap().id();
-    const auto background = nl::nx::ui["UIWindow.img"]["KeyConfig"]["quickslotConfig"]["backgrnd"].get_bitmap();
-    int16_t background_right = 0;
-    for (const auto& draw : test_support::draws)
-        if (draw.bitmap.id() == background_id)
-            background_right = std::max(background_right, draw.bounds.r());
-    REQUIRE(background_right > 0);
-    CHECK(background_right == editor.panel_bounds().r());
-    CHECK(editor.panel_bounds().width() == background.width() + 2 * 35);
-    CHECK(editor.slot_bounds(11).r() <= editor.panel_bounds().r());
-    CHECK(editor.panel_bounds().width() >= editor.slot_bounds(11).r() - editor.panel_bounds().l() + 12);
+    CHECK(drawn("Quick Slots"));
+    CHECK(drawn("Shift"));
+    CHECK(drawn("PgUp"));
+    for (const auto& label : {"Default", "Cancel", "OK"})
+        CHECK(drawn(label));
+    for (const auto& shape : shapes)
+    {
+        CHECK(editor.panel_bounds().contains(shape.getlt()));
+        CHECK(editor.panel_bounds().contains(shape.getrb()));
+    }
     for (int slot = 0; slot < 12; ++slot)
     {
+        CAPTURE(slot);
         const auto bounds = editor.slot_bounds(slot);
-        CHECK(std::any_of(test_support::draws.begin(), test_support::draws.end(), [&](const auto& draw) {
-            return draw.bitmap.id() == background_id && draw.bounds.contains(bounds.getlt()) &&
-                draw.bounds.contains(bounds.getrb());
+        CHECK(bounds.width() >= Constants::ui_pixels(44));
+        CHECK(bounds.height() >= Constants::ui_pixels(44));
+        CHECK(editor.content_bounds().contains(bounds.getlt()));
+        CHECK(editor.content_bounds().contains(bounds.getrb()));
+        CHECK(std::any_of(rendered_text.begin(), rendered_text.end(), [&](const auto& entry) {
+            return bounds.contains(entry.second.getlt()) && bounds.contains(entry.second.getrb());
         }));
-    }
-    for (const auto& draw : test_support::draws)
-        if (draw.bitmap.id() == background_id)
-        {
-            CHECK(draw.bounds.l() >= editor.panel_bounds().l());
-            CHECK(draw.bounds.r() <= editor.panel_bounds().r());
-            CHECK(draw.bounds.t() >= editor.panel_bounds().t());
-            CHECK(draw.bounds.b() <= editor.panel_bounds().b());
-        }
-    for (int slot = 0; slot < 12; ++slot)
-    {
-        const auto bounds = editor.slot_bounds(slot);
-        CHECK(bounds.l() >= editor.panel_bounds().l());
-        CHECK(bounds.r() <= editor.panel_bounds().r());
-        CHECK(bounds.t() >= editor.panel_bounds().t());
-        CHECK(bounds.b() <= editor.panel_bounds().b());
-    }
-    REQUIRE(label_bounds.size() == 12);
-    for (size_t slot = 0; slot < label_bounds.size(); ++slot)
-    {
-        CHECK(label_bounds[slot].t() >= editor.slot_bounds(slot).t());
-        CHECK(label_bounds[slot].b() <= editor.slot_bounds(slot).b());
     }
     test_support::snapshot(test_support::artifact("quickslot-editor.ppm"), 800, 600);
 
@@ -144,6 +131,7 @@ TEST_CASE("quick slot editor captures keys, swaps duplicates, and applies change
     editor.select_slot(1);
     CHECK(editor.assign_key(GLFW_KEY_Q));
     editor.press_button(2);
+    CHECK_FALSE(editor.is_active());
 
     CHECK(keyboard.get_quickslots()[0] == 82);
     CHECK(keyboard.get_quickslots()[1] == 16);
@@ -175,6 +163,7 @@ TEST_CASE("quick slot cancel discards staged keys and default applies only on OK
     cancelled.select_slot(0);
     REQUIRE(cancelled.assign_key(GLFW_KEY_W));
     cancelled.press_button(1);
+    CHECK_FALSE(cancelled.is_active());
     CHECK(keyboard.get_quickslots() == custom);
     CHECK(packets.empty());
 
@@ -182,9 +171,50 @@ TEST_CASE("quick slot cancel discards staged keys and default applies only on OK
     defaults.select_slot(0);
     REQUIRE(defaults.assign_key(GLFW_KEY_W));
     defaults.press_button(0);
+    CHECK(defaults.is_active());
+    CHECK(packets.empty());
     defaults.press_button(2);
     CHECK(keyboard.get_quickslots() == Keyboard::DEFAULT_QUICKSLOTS);
     CHECK(packets.size() == 1);
+}
+
+TEST_CASE("quick slot editor discards staged keys on Escape or X and ignores drops and empty clicks")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    Keyboard keyboard;
+    const auto saved = keyboard.get_quickslots();
+    packets.clear();
+
+    ProbeQuickSlot escaped(keyboard);
+    escaped.select_slot(0);
+    REQUIRE(escaped.assign_key(GLFW_KEY_W));
+    escaped.send_key(0, false, true);
+    CHECK(escaped.is_active());
+    escaped.send_key(0, true, true);
+    CHECK_FALSE(escaped.is_active());
+    escaped.press_button(2);
+    CHECK(keyboard.get_quickslots() == saved);
+
+    ProbeQuickSlot closed(keyboard);
+    closed.select_slot(3);
+    REQUIRE(closed.assign_key(GLFW_KEY_W));
+    const auto close_button = closed.panel_bounds().getlt() +
+        Point<int16_t>(static_cast<int16_t>(closed.panel_bounds().width() - Constants::ui_pixels(26)), Constants::ui_pixels(26));
+    CHECK(closed.click(close_button));
+    CHECK_FALSE(closed.is_active());
+    CHECK(keyboard.get_quickslots() == saved);
+
+    // Clicks between slots select nothing, and icon drops cannot bind keys here.
+    ProbeQuickSlot editor(keyboard);
+    const Point<int16_t> gap(static_cast<int16_t>(editor.slot_bounds(0).r() + 2), center(editor.slot_bounds(0)).y());
+    CHECK_FALSE(editor.click(gap));
+    CHECK_FALSE(editor.is_capturing());
+    CHECK_FALSE(editor.assign_key(GLFW_KEY_W));
+    editor.send_icon(Icon(), center(editor.slot_bounds(0)));
+    editor.press_button(2);
+    CHECK(packets.empty());
+    CHECK(keyboard.get_quickslots() == saved);
 }
 
 TEST_CASE("quick slot defaults preserve saved slots beyond the editor")
@@ -220,8 +250,9 @@ TEST_CASE("quick slot aliases right modifiers and labels Scroll Lock")
     ProbeQuickSlot scroll_lock(keyboard);
     rendered_text.clear();
     scroll_lock.draw(1.0f);
-    CHECK(std::find(rendered_text.begin(), rendered_text.end(), "ScrLk") != rendered_text.end());
+    CHECK(drawn("ScrLk"));
     test_support::draws.clear();
+    scroll_lock.update();
     scroll_lock.draw(1.0f);
     test_support::snapshot(test_support::artifact("quickslot-scrolllock.ppm"), 800, 600);
 }
