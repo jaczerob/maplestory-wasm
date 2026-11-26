@@ -18,8 +18,6 @@
 #pragma once
 #include "../UIElement.h"
 
-#include "../Components/IconCover.h"
-
 #include "../../Constants.h"
 #include "../../Graphics/Texture.h"
 
@@ -27,20 +25,23 @@
 
 namespace jrc
 {
+    // A buff's icon in a size x size square, shaded from the bottom as its time runs out; it blinks near the end.
     class BuffIcon
     {
     public:
         BuffIcon(int32_t buff, int32_t dur);
 
-        void draw(Point<int16_t> position, float alpha) const;
+        void draw(const Rectangle<int16_t>& bounds, float alpha) const;
+        // Loads the icon on first call; true once the buff has expired.
         bool update();
 
     private:
         static const uint16_t FLASH_TIME = 3'000;
 
         Texture icon;
-        IconCover cover;
+        bool loaded = false;
         int32_t buffid;
+        int32_t total;
         int32_t duration;
         Linear<float> opacity;
         float opcstep;

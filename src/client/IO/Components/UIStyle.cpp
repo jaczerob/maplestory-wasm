@@ -34,7 +34,7 @@ namespace jrc
         constexpr size_t MAX_CACHED = 256;
         constexpr double TURN = 6.28318530717958647692;
 
-        enum Shape { CORNER, OUTLINE, RING, SWEEP, CUSTOM };
+        enum Shape { CORNER, OUTLINE, RING, SWEEP, FADE, CUSTOM };
 
         struct Generated
         {
@@ -113,6 +113,9 @@ namespace jrc
                 case SWEEP:
                     mask = UIStyle::sweep_mask(width, static_cast<float>(a) / SWEEP_STEPS);
                     break;
+                case FADE:
+                    mask = UIStyle::fade_mask(width, height, a, b);
+                    break;
                 default:
                     break;
                 }
@@ -183,6 +186,18 @@ namespace jrc
         });
     }
 
+    std::vector<uint8_t> UIStyle::fade_mask(int16_t width, int16_t height, int left, int right)
+    {
+        std::vector<uint8_t> mask(static_cast<size_t>(std::max<int16_t>(width, 0)) * std::max<int16_t>(height, 0));
+        for (size_t i = 0; i < mask.size(); ++i)
+        {
+            const double t = (i % width + 0.5) * 100 / width;
+            const double alpha = std::min({1.0, left > 0 ? t / left : 1.0, right > 0 ? (100 - t) / right : 1.0});
+            mask[i] = static_cast<uint8_t>(std::lround(std::max(alpha, 0.0) * 255));
+        }
+        return mask;
+    }
+
     Color UIStyle::shade(const Color& color, float amount)
     {
         const float target = amount > 0 ? 1.0f : 0.0f, t = std::min(std::abs(amount), 1.0f);
@@ -234,6 +249,13 @@ namespace jrc
         const int steps = static_cast<int>(std::lround(std::clamp(fraction, 0.0f, 1.0f) * SWEEP_STEPS));
         if (square.width() <= 0 || steps == 0) return;
         draw(generated(SWEEP, square.width(), square.width(), steps, 0), square, color);
+    }
+
+    void UIStyle::draw_fade(const Rectangle<int16_t>& bounds, const Color& color, int left, int right)
+    {
+        if (bounds.width() <= 0 || bounds.height() <= 0) return;
+        draw(generated(FADE, bounds.width(), bounds.height(), std::clamp(left, 0, 100), std::clamp(right, 0, 100)),
+            bounds, color);
     }
 
     void UIStyle::draw_bar(const Rectangle<int16_t>& bounds, int16_t radius, float fraction, const Color& fill)

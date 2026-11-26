@@ -22,12 +22,42 @@
 #include "../../Data/SkillData.h"
 #include "../UITypes/UIKeyConfig.h"
 
-#include "nlnx/nx.hpp"
-
 #include <algorithm>
 
 namespace jrc
 {
+    std::optional<UIIcons::Glyph> binding_glyph(Keyboard::Mapping mapping)
+    {
+        using Glyph = UIIcons::Glyph;
+        if (mapping.type == KeyType::FACE) return Glyph::FACE;
+        if (mapping.type != KeyType::ACTION && mapping.type != KeyType::MENU) return std::nullopt;
+        switch (mapping.action)
+        {
+        case KeyAction::ATTACK: return Glyph::SWORD;
+        case KeyAction::JUMP: return Glyph::JUMP;
+        case KeyAction::PICKUP: return Glyph::PICKUP;
+        case KeyAction::SIT: return Glyph::SIT;
+        case KeyAction::NPCCHAT: case KeyAction::MESSAGE: case KeyAction::CHATALL: case KeyAction::WHISPER:
+        case KeyAction::CHATPT: case KeyAction::CHATBUDDY: case KeyAction::CHATWINDOW: case KeyAction::CHATGUILD:
+        case KeyAction::CHATSPOUSE: case KeyAction::CHATALLIANCE: case KeyAction::CHATSQUAD:
+            return Glyph::TALK;
+        case KeyAction::EQUIPS: return Glyph::EQUIPMENT;
+        case KeyAction::INVENTORY: return Glyph::INVENTORY;
+        case KeyAction::CHARSTATS: return Glyph::CHARACTER;
+        case KeyAction::SKILLBOOK: return Glyph::SKILLS;
+        case KeyAction::WORLDMAP: case KeyAction::MINIMAP: return Glyph::WORLD_MAP;
+        case KeyAction::QUESTLOG: return Glyph::QUESTS;
+        case KeyAction::KEYCONFIG: return Glyph::KEY_CONFIG;
+        case KeyAction::TOGGLEQS: return Glyph::QUICK_SLOTS;
+        case KeyAction::BUDDYLIST: case KeyAction::PARTY: case KeyAction::GUILD: case KeyAction::PARTYSEARCH:
+        case KeyAction::FAMILY:
+            return Glyph::PARTY;
+        case KeyAction::CASHSHOP: return Glyph::CASH_SHOP;
+        case KeyAction::MTS: return Glyph::TRADE;
+        default: return Glyph::MENU;
+        }
+    }
+
     QuickslotModel::QuickslotModel(const Keyboard& in_keyboard, const Inventory* in_inventory, Cooldown cooldown)
         : keyboard(in_keyboard), inventory(in_inventory), skill_cooldown(std::move(cooldown))
     {
@@ -88,12 +118,6 @@ namespace jrc
         else if (mapping.type == KeyType::ITEM && mapping.action > 0)
         {
             if (const auto& item = ItemData::get(mapping.action)) texture = item.get_icon(false);
-        }
-        else if ((mapping.type == KeyType::MENU || mapping.type == KeyType::ACTION || mapping.type == KeyType::FACE) &&
-            mapping.action >= 0 && mapping.action <= 106)
-        {
-            if (nl::node art = nl::nx::ui["UIWindow.img"]["KeyConfig"]["icon"][std::to_string(mapping.action)])
-                texture = Texture(art);
         }
         if (texture.is_valid())
             entry.icon = std::make_unique<Icon>(std::make_unique<Icon::NullType>(), texture, -1);

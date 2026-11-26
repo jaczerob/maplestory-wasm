@@ -19,8 +19,10 @@ namespace jrc
     namespace
     {
         constexpr int16_t PAD = 8;
-        constexpr int16_t TOAST_PAD_X = 10;
-        constexpr int16_t TOAST_PAD_Y = 4;
+        // Toast band padding in CSS px; the outer FADE percent of each end fades out.
+        constexpr double TOAST_PAD_X = 48;
+        constexpr double TOAST_PAD_Y = 6;
+        constexpr int FADE = 30;
         constexpr int16_t GAP = 4;
         constexpr int16_t TITLE_HEIGHT = 18;
         constexpr int16_t MESSAGE_HEIGHT = 14;
@@ -33,8 +35,8 @@ namespace jrc
         }
     }
 
-    StatusInfo::StatusInfo(const std::string& str, Text::Color color)
-        : full(str), text(Text::A12M, Text::LEFT, color, str)
+    StatusInfo::StatusInfo(const std::string& str, Text::Color)
+        : full(str), text(Text::A12M, Text::LEFT, Text::WHITE, str)
     {
         opacity.set(1.0f);
     }
@@ -44,17 +46,17 @@ namespace jrc
         if (max_width == fitted) return;
         fitted = max_width;
         text.change_text(full);
-        fit_text(text, static_cast<int16_t>(max_width - 2 * TOAST_PAD_X));
+        fit_text(text, static_cast<int16_t>(max_width - 2 * Constants::ui_pixels(TOAST_PAD_X)));
     }
 
     int16_t StatusInfo::width() const
     {
-        return static_cast<int16_t>(text.width() + 2 * TOAST_PAD_X);
+        return static_cast<int16_t>(text.width() + 2 * Constants::ui_pixels(TOAST_PAD_X));
     }
 
     int16_t StatusInfo::height() const
     {
-        return static_cast<int16_t>(text.height() + 2 * TOAST_PAD_Y);
+        return static_cast<int16_t>(text.height() + 2 * Constants::ui_pixels(TOAST_PAD_Y));
     }
 
     void StatusInfo::draw(Point<int16_t> position, float alpha) const
@@ -62,7 +64,7 @@ namespace jrc
         if (text.empty()) return;
         const float interopc = opacity.get(alpha);
         const Rectangle<int16_t> band(position, position + Point<int16_t>(width(), height()));
-        UIStyle::draw_rounded(band, UIStyle::SLOT_RADIUS, faded(UIStyle::HUD_FILL, interopc));
+        UIStyle::draw_fade(band, faded(UIStyle::HUD_FILL, interopc), FADE, FADE);
         draw_text_in(text, band, Text::CENTER, faded(Color::WHITE, interopc));
     }
 

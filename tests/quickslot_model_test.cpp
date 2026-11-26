@@ -83,6 +83,8 @@ TEST_CASE("Quickslot model reports counts, cooldowns, and usability from current
     CHECK(model.mapping(8) == Keyboard::Mapping(KeyType::SKILL, SKILL));
     CHECK(model.icon(8) != nullptr);
     CHECK(model.icon(9) == nullptr);
+    // Actions, menus, and emotes have no KeyConfig art; they draw our glyphs instead.
+    for (size_t slot : {5, 6, 7}) CHECK(model.icon(slot) == nullptr);
 
     QuickslotModel without_inventory(keyboard, nullptr, {});
     CHECK(without_inventory.count(0) == 0);
@@ -280,4 +282,22 @@ TEST_CASE("Pager reports the current page and page count")
     pager.refresh(model, 12);
     CHECK(pager.page() == 0);
     CHECK(pager.page_count() == 1);
+}
+
+TEST_CASE("Action, menu, and emote bindings map to our glyphs; skills, items, and empty keys to none")
+{
+    using Glyph = UIIcons::Glyph;
+    CHECK(binding_glyph({KeyType::ACTION, KeyAction::ATTACK}) == Glyph::SWORD);
+    CHECK(binding_glyph({KeyType::ACTION, KeyAction::JUMP}) == Glyph::JUMP);
+    CHECK(binding_glyph({KeyType::ACTION, KeyAction::PICKUP}) == Glyph::PICKUP);
+    CHECK(binding_glyph({KeyType::ACTION, KeyAction::NPCCHAT}) == Glyph::TALK);
+    CHECK(binding_glyph({KeyType::ACTION, KeyAction::SIT}) == Glyph::SIT);
+    CHECK(binding_glyph({KeyType::MENU, KeyAction::INVENTORY}) == Glyph::INVENTORY);
+    CHECK(binding_glyph({KeyType::MENU, KeyAction::SKILLBOOK}) == Glyph::SKILLS);
+    CHECK(binding_glyph({KeyType::MENU, KeyAction::CHATALL}) == Glyph::TALK);
+    CHECK(binding_glyph({KeyType::MENU, KeyAction::GMSMEDALS}) == Glyph::MENU);
+    CHECK(binding_glyph({KeyType::FACE, 103}) == Glyph::FACE);
+    CHECK_FALSE(binding_glyph({KeyType::SKILL, SKILL}).has_value());
+    CHECK_FALSE(binding_glyph({KeyType::ITEM, RED_POTION}).has_value());
+    CHECK_FALSE(binding_glyph({}).has_value());
 }

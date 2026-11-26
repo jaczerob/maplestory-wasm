@@ -170,3 +170,53 @@ TEST_CASE("Palette tokens match the spec and shading keeps alpha")
     CHECK(UIStyle::shade(UIStyle::ORANGE, 5.0f).r() == doctest::Approx(1.0f));
     CHECK(UIStyle::shade(UIStyle::ORANGE, -5.0f).g() == doctest::Approx(0.0f));
 }
+
+TEST_CASE("Fade masks are opaque in the middle and ramp to transparent over each end's share")
+{
+    const auto alpha = [](const std::vector<uint8_t>& mask, int16_t width, int x, int y) {
+        return mask[static_cast<size_t>(y) * width + x];
+    };
+    const auto both = UIStyle::fade_mask(100, 4, 30, 30);
+    REQUIRE(both.size() == 400);
+    CHECK(alpha(both, 100, 50, 2) == 255);
+    CHECK(alpha(both, 100, 0, 0) < 10);
+    CHECK(alpha(both, 100, 99, 3) < 10);
+    CHECK(alpha(both, 100, 15, 1) > 100);
+    CHECK(alpha(both, 100, 15, 1) < 160);
+    // Every row is the same and the ramp only rises toward the middle.
+    for (int x = 0; x < 100; ++x) CHECK(alpha(both, 100, x, 0) == alpha(both, 100, x, 3));
+    for (int x = 1; x <= 50; ++x) CHECK(alpha(both, 100, x, 0) >= alpha(both, 100, x - 1, 0));
+
+    const auto right = UIStyle::fade_mask(40, 2, 0, 100);
+    CHECK(alpha(right, 40, 0, 0) > 245);
+    CHECK(alpha(right, 40, 39, 0) < 10);
+    for (int x = 1; x < 40; ++x) CHECK(alpha(right, 40, x, 1) < alpha(right, 40, x - 1, 1));
+
+    const auto solid = UIStyle::fade_mask(8, 2, 0, 0);
+    CHECK(std::all_of(solid.begin(), solid.end(), [](uint8_t value) { return value == 255; }));
+    CHECK(UIStyle::fade_mask(0, 4, 30, 30).empty());
+    CHECK(UIStyle::fade_mask(10, 0, 30, 30).empty());
+}
+
+TEST_CASE("A fade draws one generated texture over its bounds and nothing when empty or invisible")
+{
+    test_support::HudFixture hud;
+    UIStyle::draw_fade({10, 110, 20, 40}, UIStyle::HUD_FILL, 30, 30);
+    REQUIRE(test_support::rgba_draws.size() == 1);
+    const auto first = test_support::rgba_draws.front();
+    CHECK(first.id != 0);
+    CHECK(first.bounds == Rectangle<int16_t>(10, 110, 20, 40));
+    CHECK(first.width == 100);
+    CHECK(first.height == 20);
+    // The same size and fades reuse the cached texture; other fades get their own.
+    UIStyle::draw_fade({200, 300, 20, 40}, UIStyle::HUD_FILL, 30, 30);
+    UIStyle::draw_fade({10, 110, 20, 40}, UIStyle::HUD_FILL, 0, 100);
+    REQUIRE(test_support::rgba_draws.size() == 3);
+    CHECK(test_support::rgba_draws[1].id == first.id);
+    CHECK(test_support::rgba_draws[2].id != first.id);
+
+    test_support::rgba_draws.clear();
+    UIStyle::draw_fade({}, UIStyle::HUD_FILL, 30, 30);
+    UIStyle::draw_fade({10, 110, 20, 40}, Color(), 30, 30);
+    CHECK(test_support::rgba_draws.empty());
+}

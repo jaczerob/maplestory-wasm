@@ -219,23 +219,21 @@ namespace jrc
             cluster_top = action_top;
         }
 
-        // Chat beside the joystick or on the left of the bar, up to the auto-battle button. Without room it
-        // rises above them: on touch over the auto-battle, page, and potion buttons, so the left column keeps
-        // its height; on desktop above the bar.
+        // Chat beside the joystick or on the left of the bar, up to the auto-battle button. Without room for
+        // its glyph and a line of text it rises above them: on touch over the auto-battle, page, and potion
+        // buttons, so the left column keeps its height; on desktop above the bar.
         const int chat_left = touch ? layout.joystick.r() + gap : left;
         const int chat_right = std::min(chat_left + chat_width, action_left - gap);
-        if (chat_right - chat_left >= (touch ? target : px(160)))
+        if (chat_right - chat_left >= px(160))
             layout.chat = rect(chat_left, action_bottom - chat_height, chat_right, action_bottom);
-        else if (touch)
-        {
-            const int chat_bottom = std::min(layout.page.t(), layout.autobattle.t()) - gap;
-            layout.chat = rect(chat_left, chat_bottom - chat_height, std::min<int>(chat_left + chat_width, layout.potion.r()),
-                chat_bottom);
-        }
         else
         {
-            layout.chat = rect(left, action_top - gap - chat_height, std::min(right, left + chat_width), action_top - gap);
-            left_limit = std::min<int>(left_limit, layout.chat.t());
+            const int chat_bottom = touch ? std::min(layout.page.t(), layout.autobattle.t()) - gap : action_top - gap;
+            const int chat_right_limit = touch ? layout.potion.r() : right;
+            layout.chat = rect(chat_left, chat_bottom - chat_height, std::min(chat_left + chat_width, chat_right_limit),
+                chat_bottom);
+            // The quest column may end a small gap above the raised chat.
+            left_limit = std::min<int>(left_limit, layout.chat.t() + gap - small_gap);
         }
         // The open tray keeps the full chat width from the left edge and grows up from the bar's bottom.
         layout.chat_tray = rect(left, std::max(top, layout.chat.b() - px(200)), left + std::min(width, chat_width),
@@ -257,19 +255,18 @@ namespace jrc
             std::min(bottom, at.party_top + menu_height));
 
         // Top left: badge, then the name and bars, which leave the map name some room in the compact row.
+        // Two gaps keep the bar values clear of the map name.
         layout.badge = rect(left, top, left + px(44), top + px(52));
         const int bars_left = layout.badge.r() + gap;
-        const int bars_limit = compact ? layout.minimap_button.l() - small_gap - px(60) - gap : icons_left - gap;
+        const int bars_limit = compact ? layout.minimap_button.l() - small_gap - px(60) - 2 * gap : icons_left - gap;
         const int bars_right = bars_left + std::clamp(bars_limit - bars_left, target, px(180));
         const int hp_top = top + px(26), mp_top = hp_top + px(8) + px(6);
         layout.name = rect(bars_left, top, bars_right, top + px(20));
         layout.hp_bar = rect(bars_left, hp_top, bars_right, hp_top + px(8));
         layout.mp_bar = rect(bars_left, mp_top, bars_right, mp_top + px(6));
         layout.status = rect(left, top, bars_right, layout.badge.b());
-        // Buff icons are 32 px artwork until the HUD restyle draws them at 24 CSS px.
-        layout.buffs = rect(left, layout.status.b() + small_gap, layout.status.r(),
-            layout.status.b() + small_gap + std::max(px(24), 32));
-        layout.map_name = rect(std::max(layout.status.r() + gap, layout.minimap_button.l() - small_gap - px(200)),
+        layout.buffs = rect(left, layout.status.b() + small_gap, layout.status.r(), layout.status.b() + small_gap + px(24));
+        layout.map_name = rect(std::max(layout.status.r() + 2 * gap, layout.minimap_button.l() - small_gap - px(200)),
             at.row_top, layout.minimap_button.l() - small_gap, at.row_top + button);
         layout.map_row = rect(layout.map_name.empty() ? layout.minimap_button.l() : layout.map_name.l(), at.row_top,
             at.row_right, at.row_top + button);

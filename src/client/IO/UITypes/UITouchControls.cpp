@@ -21,8 +21,7 @@ namespace jrc
 
         // The other axis must lead the held one by this percentage to switch direction.
         constexpr int HYSTERESIS = 125;
-        constexpr Color IDLE_PANEL{0x1B202A66u};
-        constexpr Color EMPTY_CELL{0x1B202A66u};
+        constexpr Color THUMB{0xFFFFFFE6u};
 
         bool present(const Rect& area)
         {
@@ -68,17 +67,6 @@ namespace jrc
         bool releases(KeyAction::Id action)
         {
             return action != KeyAction::NPCCHAT;
-        }
-
-        UIIcons::Glyph action_glyph(KeyAction::Id action)
-        {
-            switch (action)
-            {
-            case KeyAction::ATTACK: return UIIcons::Glyph::SWORD;
-            case KeyAction::JUMP: return UIIcons::Glyph::JUMP;
-            case KeyAction::PICKUP: return UIIcons::Glyph::PICKUP;
-            default: return UIIcons::Glyph::TALK;
-            }
         }
 
         // Round HUD_FILL button; pressed buttons shrink and darken.
@@ -274,8 +262,8 @@ namespace jrc
         if (present(layout.joystick)) draw_joystick(layout.joystick);
         for (const auto& [area, action] : buttons(layout, can_talk))
             if (present(area))
-                UIIcons::draw_glyph(action_glyph(action), draw_button(area, pressed(area), UIStyle::HUD_FILL), Color::WHITE,
-                    true);
+                UIIcons::draw_glyph(*binding_glyph({KeyType::ACTION, action}),
+                    draw_button(area, pressed(area), UIStyle::HUD_FILL), Color::WHITE, true);
 
         for (size_t cell = 0; cell < layout.skill_count; ++cell)
             draw_quickslot(layout.skills[cell], pages.slot_at(cell));
@@ -291,24 +279,26 @@ namespace jrc
         const auto knob = stick ? stick->knob : base;
         const bool moving = stick && pointers.at(stick->id).action != KeyAction::NOACTION;
         const auto ring = around(base, travel(zone));
-        UIStyle::draw_circle(ring, stick ? UIStyle::HUD_FILL : IDLE_PANEL);
+        UIStyle::draw_circle(ring, UIStyle::HUD_FILL);
         const auto thumb = around(knob, zone.width() / 6);
-        UIStyle::draw_circle(thumb, moving ? UIStyle::shade(UIStyle::HUD_BUTTON, 0.2f) : UIStyle::HUD_BUTTON);
+        UIStyle::draw_circle(thumb, moving ? Color(Color::WHITE) : THUMB);
     }
 
     void UITouchControls::draw_quickslot(const Rect& cell, int slot) const
     {
         const auto mapping = quickslots.mapping(slot);
         const bool assigned = slot >= 0 && mapping.type != KeyType::NONE;
-        const auto bounds = draw_button(cell, pressed(cell), assigned ? UIStyle::HUD_FILL : EMPTY_CELL);
-        if (!assigned) return;
-
-        if (const auto* icon = quickslots.icon(slot))
+        const auto bounds = draw_button(cell, pressed(cell), UIStyle::HUD_FILL);
+        const auto* icon = assigned ? quickslots.icon(slot) : nullptr;
+        if (icon)
         {
             const int16_t size = std::min(bounds.width(), bounds.height());
             const auto padding = static_cast<int16_t>(std::max(0, (size - 32) / 2));
             icon->draw_scaled(bounds.getlt() + Point<int16_t>(padding, padding), std::min(1.0f, size / 32.0f));
         }
+        else
+            UIIcons::draw_glyph(binding_glyph(mapping).value_or(UIIcons::Glyph::PLUS), bounds, Color::WHITE, true);
+        if (!assigned) return;
         if (const auto cooldown = quickslots.cooldown(slot); cooldown > 0)
         {
             UIStyle::draw_cooldown(bounds, quickslots.cooldown_fraction(slot), UIStyle::TRACK);

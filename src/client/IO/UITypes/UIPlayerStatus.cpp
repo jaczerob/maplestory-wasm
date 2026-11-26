@@ -34,6 +34,8 @@ namespace jrc
         constexpr int BADGE_KEY = 0x42414447;
         constexpr int BADGE_EDGE_KEY = 0x42414445;
         constexpr int16_t BAR_RADIUS = 3;
+        // Black at 55 % behind the EXP label, fading out to the right.
+        constexpr Color LABEL_STRIP{0x0000008Cu};
 
         float clamped_ratio(int64_t value, int64_t maximum)
         {
@@ -88,6 +90,7 @@ namespace jrc
     void UIPlayerStatus::draw(float) const
     {
         UIStyle::draw_bar(exp_area, 0, exp_percent(), UIStyle::EXP);
+        UIStyle::draw_fade(exp_strip, LABEL_STRIP, 0, 100);
         draw_text_in(exptext, exp_label_area, Text::LEFT, UIStyle::EXP_TEXT, true);
         if (panel.empty()) return;
 
@@ -143,6 +146,7 @@ namespace jrc
         position = {};
         dimension = {Constants::viewwidth(), Constants::viewheight()};
         exp_area = layout.exp;
+        exp_strip = layout.exp_label;
         exp_label_area = make_rect(layout.exp_label.l() + Constants::ui_pixels(8), layout.exp_label.r(),
             layout.exp_label.t(), layout.exp_label.b());
         fit_text(exptext, exp_label_area.width());

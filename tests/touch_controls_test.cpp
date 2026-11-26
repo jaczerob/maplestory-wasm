@@ -49,8 +49,8 @@ namespace
     }
 
     // Joystick knob colours, and the darker fill of a pressed button.
-    const Color KNOB = UIStyle::HUD_BUTTON;
-    const Color MOVING = UIStyle::shade(UIStyle::HUD_BUTTON, 0.2f);
+    const Color KNOB{0xFFFFFFE6u};
+    const Color MOVING = Color::WHITE;
     const Color PRESSED = UIStyle::shade(UIStyle::HUD_FILL, -0.10f);
 
     bool drawn(const Rectangle<int16_t>& bounds, const Color& color)
@@ -514,4 +514,30 @@ TEST_CASE("Action buttons and the page button draw their glyphs; hidden Talk and
     single.draw(true);
     CHECK_FALSE(test_support::drew_glyph(Glyph::CHEVRON_RIGHT, single.layout.page));
     CHECK(test_support::drew_glyph(Glyph::SWORD, single.layout.attack));
+}
+
+TEST_CASE("Skill arc cells draw action bindings as glyphs and empty cells as a plus, all on HUD_FILL circles")
+{
+    using UIIcons::Glyph;
+    Touch fixture(12);
+    const auto& layout = fixture.layout;
+    fixture.draw();
+    // Pages skip the potion slot: cell 0 is the skill, cell 1 the Jump action, the rest are empty.
+    CHECK_FALSE(test_support::drew_glyph(Glyph::PLUS, layout.skills[0]));
+    CHECK(test_support::drew_glyph(Glyph::JUMP, layout.skills[1]));
+    CHECK_FALSE(test_support::drew_glyph(Glyph::PLUS, layout.skills[1]));
+    for (size_t cell = 2; cell < layout.skill_count; ++cell)
+    {
+        CAPTURE(cell);
+        CHECK(test_support::drew_glyph(Glyph::PLUS, layout.skills[cell]));
+        CHECK(drawn(layout.skills[cell], UIStyle::HUD_FILL));
+    }
+    // The joystick base is a HUD_FILL disc with a white thumb at rest.
+    CHECK(drawn_inside(layout.joystick, UIStyle::HUD_FILL));
+    CHECK(drawn_inside(layout.joystick, KNOB));
+
+    Touch empty;
+    empty.draw();
+    CHECK(test_support::drew_glyph(Glyph::PLUS, empty.layout.potion));
+    CHECK(drawn(empty.layout.potion, UIStyle::HUD_FILL));
 }

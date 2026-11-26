@@ -34,6 +34,9 @@ namespace jrc
 
         constexpr int FLASH_TICKS = 150 / Constants::TIMESTEP;
         constexpr Color FLASH{0xEE754666u};
+        constexpr Color IDLE_DOT{0xFFFFFF80u};
+        // Page dot diameter and gap, CSS px.
+        constexpr double DOT = 6;
     }
 
     UIActionBar::UIActionBar(const Keyboard& keyboard, const Inventory* inventory,
@@ -57,29 +60,41 @@ namespace jrc
         if (Constants::touch_first()) return;
         for (size_t cell = 0; cell < cells.size(); ++cell)
             if (cells[cell].width() > 0) draw_cell(cells[cell], pages.slot_at(cell));
-
-        if (pages.paged())
-        {
-            const auto layout = UnifiedHudLayout::current();
-            Text indicator(Text::A11M, Text::CENTER, Text::WHITE,
-                std::to_string(pages.page() + 1) + "/" + std::to_string(pages.page_count()));
-            draw_text_in(indicator, {layout.action_next.l(), layout.action_next.r(),
-                static_cast<int16_t>(layout.action_next.t() - 16), layout.action_next.t()}, Text::CENTER, Color::WHITE, true);
-        }
+        if (pages.paged()) draw_page_dots();
         draw_buttons(alpha);
+    }
+
+    void UIActionBar::draw_page_dots() const
+    {
+        // Centred under the cells, between the bar and the EXP line.
+        const auto size = Constants::ui_pixels(DOT), gap = Constants::ui_pixels(DOT);
+        const auto count = static_cast<int>(pages.page_count());
+        int left = (cells.front().l() + cells.back().r() - count * size - (count - 1) * gap) / 2;
+        const auto top = static_cast<int16_t>(cells.front().b() + Constants::ui_pixels(3));
+        for (int page = 0; page < count; ++page, left += size + gap)
+            UIStyle::draw_circle({static_cast<int16_t>(left), static_cast<int16_t>(left + size), top,
+                static_cast<int16_t>(top + size)}, static_cast<size_t>(page) == pages.page() ? UIStyle::ORANGE : IDLE_DOT);
     }
 
     void UIActionBar::draw_cell(const Rect& area, int slot) const
     {
+        const auto mapping = quickslots.mapping(slot);
+        const auto* icon = slot >= 0 ? quickslots.icon(slot) : nullptr;
+        const auto glyph = binding_glyph(mapping);
         const bool hovered = slot >= 0 && slot == hover;
-        UIStyle::draw_rounded(area, UIStyle::CARD_RADIUS,
-            hovered ? UIStyle::shade(UIStyle::HUD_FILL, 0.06f) : UIStyle::HUD_FILL);
+        // Skill and item cells show their icon alone until hovered; actions and empty cells sit on HUD_FILL.
+        if (!icon || hovered)
+            UIStyle::draw_rounded(area, UIStyle::CARD_RADIUS,
+                hovered ? UIStyle::shade(UIStyle::HUD_FILL, 0.06f) : UIStyle::HUD_FILL);
+        if (icon)
+        {
+            const auto size = std::min(area.width(), area.height());
+            const auto padding = static_cast<int16_t>(std::max(0, (size - 32) / 2));
+            icon->draw_scaled(area.getlt() + Point<int16_t>(padding, padding), std::min(1.0f, size / 32.0f));
+        }
+        else
+            UIIcons::draw_glyph(glyph.value_or(UIIcons::Glyph::PLUS), area, Color::WHITE, true);
         if (slot < 0) return;
-
-        const bool bound = quickslots.mapping(slot).type != KeyType::NONE;
-        const Point<int16_t> icon_position(static_cast<int16_t>(area.l() + (area.width() - 32) / 2),
-            static_cast<int16_t>(area.t() + (area.height() - 32) / 2));
-        if (const auto* icon = quickslots.icon(slot)) icon->draw(icon_position);
 
         if (const auto remaining = quickslots.cooldown(slot); remaining > 0)
         {
@@ -87,7 +102,7 @@ namespace jrc
             Text seconds(Text::A12B, Text::CENTER, Text::WHITE, std::to_string(remaining));
             draw_text_in(seconds, area, Text::CENTER, Color::WHITE, true);
         }
-        else if (bound && !quickslots.usable(slot))
+        else if (mapping.type != KeyType::NONE && !quickslots.usable(slot))
             UIStyle::draw_rounded(area, UIStyle::CARD_RADIUS, UIStyle::TRACK);
 
         if (flash_ticks > 0 && quickslots.key(slot) == flash_key)

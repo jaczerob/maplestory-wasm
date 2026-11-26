@@ -18,6 +18,7 @@
 #include "UIBuffList.h"
 
 #include "../UI.h"
+#include "../Components/UIStyle.h"
 #include "../Components/UnifiedHudLayout.h"
 #include "UIMiniMap.h"
 #include "UIQuestTracker.h"
@@ -32,34 +33,31 @@
 
 namespace jrc
 {
-    BuffIcon::BuffIcon(int32_t buff, int32_t dur)
-        : cover(IconCover::BUFF, dur - FLASH_TIME) {
-
-        buffid = buff;
-        duration = dur;
+    BuffIcon::BuffIcon(int32_t buff, int32_t dur) : buffid(buff), total(dur), duration(dur), opcstep(-0.05f)
+    {
         opacity.set(1.0f);
-        opcstep = -0.05f;
-
-        if (buffid >= 0)
-        {
-            nl::node src = SkillData::source(buffid);
-            icon = src["icon"];
-        }
-        else
-        {
-            icon = ItemData::get(-buffid)
-                .get_icon(true);
-        }
     }
 
-    void BuffIcon::draw(Point<int16_t> position, float alpha) const
+    void BuffIcon::draw(const Rectangle<int16_t>& bounds, float alpha) const
     {
-        icon.draw({position + icon.get_origin(), opacity.get(alpha)});
-        cover.draw(position + Point<int16_t>(1, 1), alpha);
+        icon.draw(DrawArgument(bounds.getlt() + icon.get_origin(), bounds.getlt() + icon.get_origin(),
+            bounds.getrb() - bounds.getlt(), 1.0f, 1.0f, opacity.get(alpha), 0.0f));
+        // The elapsed share shades the icon from the bottom, full by the final blinking seconds.
+        const float elapsed = total > FLASH_TIME ?
+            std::clamp(1.0f - static_cast<float>(duration - FLASH_TIME) / (total - FLASH_TIME), 0.0f, 1.0f) : 1.0f;
+        const auto shade = static_cast<int16_t>(bounds.height() * elapsed);
+        if (shade > 0)
+            UIStyle::draw_rounded({bounds.l(), bounds.r(), static_cast<int16_t>(bounds.b() - shade), bounds.b()}, 0,
+                UIStyle::TRACK);
     }
 
     bool BuffIcon::update()
     {
+        if (!loaded)
+        {
+            loaded = true;
+            icon = buffid >= 0 ? Texture(SkillData::source(buffid)["icon"]) : ItemData::get(-buffid).get_icon(true);
+        }
         if (duration <= FLASH_TIME)
         {
             opacity += opcstep;
@@ -69,8 +67,6 @@ namespace jrc
             if (fadedout || fadedin)
                 opcstep = -opcstep;
         }
-
-        cover.update();
 
         duration -= Constants::TIMESTEP;
         return duration < Constants::TIMESTEP;
@@ -101,25 +97,27 @@ namespace jrc
         const auto usable = Constants::usable_ui();
         const auto left = layout.buffs.l();
         const auto top = layout.buffs.t();
-        const int32_t columns = std::max(0, (usable.r() - left - 32) / 36 + 1);
-        const int32_t rows = std::max(0, (usable.b() - top - 32) / 36 + 1);
+        const int32_t size = layout.buffs.height(), step = size + Constants::ui_pixels(4);
+        if (size <= 0) return;
+        const int32_t columns = std::max(0, (usable.r() - left - size) / step + 1);
+        const int32_t rows = std::max(0, (usable.b() - top - size) / step + 1);
         size_t slot = 0;
         for (auto& icon : icons)
         {
             while (slot < static_cast<size_t>(columns * rows))
             {
-                int32_t x = left + static_cast<int32_t>(slot % columns) * 36;
-                int32_t y = top + static_cast<int32_t>(slot / columns) * 36;
+                int32_t x = left + static_cast<int32_t>(slot % columns) * step;
+                int32_t y = top + static_cast<int32_t>(slot / columns) * step;
                 ++slot;
                 Rectangle<int16_t> bounds(
-                    static_cast<int16_t>(x), static_cast<int16_t>(x + 32),
-                    static_cast<int16_t>(y), static_cast<int16_t>(y + 32));
+                    static_cast<int16_t>(x), static_cast<int16_t>(x + size),
+                    static_cast<int16_t>(y), static_cast<int16_t>(y + size));
                 if (usable.contains(bounds.getlt()) && usable.contains(bounds.getrb()) &&
                     std::none_of(reserved.begin(), reserved.end(), [&bounds](const auto& area) {
                         return !area.empty() && bounds.overlaps(area);
                 }))
                 {
-                    icon.second.draw(bounds.getlt(), alpha);
+                    icon.second.draw(bounds, alpha);
                     break;
                 }
             }

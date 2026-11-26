@@ -107,7 +107,7 @@ namespace
         CHECK(layout.hp_bar.b() < layout.mp_bar.t());
         CHECK(layout.name.l() > layout.badge.r());
         CHECK(layout.buffs.t() > layout.badge.b());
-        CHECK(layout.buffs.height() == std::max<int>(px(24), 32));
+        CHECK(layout.buffs.height() == px(24));
         CHECK(layout.quest.width() <= px(260));
 
         // Map row (name, minimap toggle, world map) under the icon row and right-aligned, or, compact,
@@ -121,7 +121,8 @@ namespace
         }
         CHECK(layout.minimap_button.r() < layout.worldmap_button.l());
         CHECK(layout.map_name.r() < layout.minimap_button.l());
-        CHECK(layout.map_name.l() > layout.status.r());
+        // Two 8 px gaps keep the bar values clear of the map name.
+        CHECK(layout.map_name.l() >= layout.status.r() + 2 * px(8));
         // Party button under the map row, its menu column to its left.
         CHECK(layout.party_button.t() > layout.map_row.b());
         CHECK(layout.party_button.r() == layout.worldmap_button.r());
@@ -141,6 +142,8 @@ namespace
         CHECK(layout.chat_tray.l() == Constants::usable_ui().l() + px(8));
         CHECK(layout.chat_tray.width() == std::min<int>(px(360), Constants::usable_ui().width() - 2 * px(8)));
         CHECK(layout.chat.width() <= px(360));
+        // Room for the open glyph's square and a line of text, never a lone square.
+        CHECK(layout.chat.width() >= 3 * layout.chat.height());
         if (layout.touch)
         {
             CHECK(layout.autobattle.r() < layout.potion.l());
