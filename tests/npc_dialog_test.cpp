@@ -182,7 +182,13 @@ TEST_CASE("NPC dialogue band fits 568x320, 1280x720, and 1920x1080 with its part
             CHECK(layout.dialog.b() == size.area.b());
             CHECK(layout.dialog.l() == size.area.l());
             CHECK(layout.dialog.r() == size.area.r());
-            CHECK(layout.dialog.height() == std::max(size.area.height() * 34 / 100, px(120)));
+            // Sized to the content, capped at 60%; the fade sits above a solid region holding every part.
+            CHECK(layout.dialog.height() <= size.area.height() * 6 / 10 + 1);
+            CHECK(layout.solid.b() == layout.dialog.b());
+            CHECK(layout.solid.t() - layout.dialog.t() == px(32));
+            CHECK(layout.text.t() == layout.solid.t() + px(12));
+            CHECK(layout.end.t() >= layout.solid.t());
+            if (content <= 40) CHECK(layout.max_scroll == 0);
             CHECK(layout.footer.height() >= px(size.touch ? 44 : 36));
             CHECK(layout.end.height() >= px(size.touch ? 44 : 28));
             CHECK(layout.text.width() >= px(40));
@@ -215,6 +221,13 @@ TEST_CASE("NPC dialogue band fits 568x320, 1280x720, and 1920x1080 with its part
     CHECK(no_speaker.text.l() == 15);
     // A narrow area keeps no column it cannot fit a plate into.
     CHECK(Layout::compute({0, 300, 0, 400}, 1.25, true, 20, true).portrait.width() == 0);
-    // A short area gives the band all of it.
-    CHECK(Layout::compute({0, 710, 0, 100}, 1.25, true, 200, true).dialog.height() == 100);
+    // Longer pages make a taller band up to the cap; a short area gives the band all of it, losing the fade first.
+    const Rect tall{0, 710, 0, 400};
+    CHECK(Layout::compute(tall, 1.25, true, 100, true).dialog.height() >
+        Layout::compute(tall, 1.25, true, 20, true).dialog.height());
+    CHECK(Layout::compute(tall, 1.25, true, 5000, true).dialog.height() ==
+        Layout::compute(tall, 1.25, true, 9000, true).dialog.height());
+    const auto cramped = Layout::compute({0, 710, 0, 100}, 1.25, true, 200, true);
+    CHECK(cramped.dialog.height() == 100);
+    CHECK(cramped.solid.t() == cramped.dialog.t());
 }

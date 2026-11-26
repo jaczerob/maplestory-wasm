@@ -95,6 +95,7 @@ namespace jrc
 
     protected:
         Button::State button_pressed(uint16_t buttonid) override;
+        const NpcDialogLayout& dialog_layout() const { return layout; }
 
     private:
         enum class DialogueMode

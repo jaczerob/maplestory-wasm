@@ -100,8 +100,9 @@ ids; names and icons load in the next `update()`. A tap selects; on desktop a se
 or a right click acts as before. Closing either panel sends its leave packet.
 
 NPC dialogue (`UINpcTalk`) and notices (`UINotice`) are `UIWindow`s, not shell panels. NPC
-dialogue is a full-width band over the bottom 34% of `Constants::usable_ui()` (at least 120
-CSS px, `NpcDialogLayout::compute`) that fades in to `HUD_STRONG`: the NPC sprite stands on
+dialogue is a full-width band across the bottom of `Constants::usable_ui()`, sized to its
+content up to 60% of the height (`NpcDialogLayout::compute`), with a short fade above a solid
+`HUD_STRONG` region that holds every part: the NPC sprite stands on
 a centred name plate in a left column, text and `#L` choice rows scroll beside it, the
 affirmative button (Next, OK, Yes, Accept) is primary at the bottom right with Prev, No, or
 Decline secondary on its left, and End Chat is a chip at the top right. Packets store the

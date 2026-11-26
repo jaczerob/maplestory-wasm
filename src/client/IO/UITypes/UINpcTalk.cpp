@@ -348,9 +348,9 @@ namespace jrc
 
     void UINpcTalk::draw(float inter) const
     {
-        // The band bleeds to the canvas edges and fades in from transparent over its upper half.
+        // The band bleeds to the canvas edges: a fade from transparent above the solid region behind the content.
         const auto screen = Constants::screen_ui();
-        const int16_t top = layout.dialog.t(), fade = static_cast<int16_t>(layout.dialog.height() / 2);
+        const int16_t top = layout.dialog.t(), fade = static_cast<int16_t>(layout.solid.t() - top);
         const int16_t step = std::max<int16_t>(1, Constants::ui_pixels(FADE_STEP));
         const Color strong = UIStyle::HUD_STRONG;
         for (int16_t y = 0; y < fade; y += step)
@@ -360,7 +360,7 @@ namespace jrc
                 static_cast<int16_t>(std::min<int>(top + y + step, top + fade))}, 0,
                 Color(strong.r(), strong.g(), strong.b(), alpha));
         }
-        UIStyle::draw_rounded({screen.l(), screen.r(), static_cast<int16_t>(top + fade), screen.b()}, 0, strong);
+        UIStyle::draw_rounded({screen.l(), screen.r(), layout.solid.t(), screen.b()}, 0, strong);
 
         if (layout.name.width() > 0)
         {
