@@ -85,14 +85,14 @@ namespace
         return handled;
     }
 
-    // Draws the panel and checks that everything it painted stays inside it.
+    // Draws the panel and checks that everything it painted stays on the canvas (windows bleed to its edges).
     template <class Panel>
     void check_contained(const Panel& panel)
     {
         rendered_text.clear();
         shapes.clear();
         panel.draw(0.0f);
-        const auto bounds = panel.get_bounds();
+        const auto bounds = Constants::screen_ui();
         CHECK_FALSE(shapes.empty());
         for (const auto& shape : shapes)
         {
@@ -107,24 +107,37 @@ namespace
     {
     public:
         using UISkillbook::UISkillbook;
-        using UISkillbook::ASSIGN;
-        using UISkillbook::SPUP0;
-        using UISkillbook::first_visible;
-        using UISkillbook::icon_rect;
-        using UISkillbook::max_offset;
-        using UISkillbook::row_rect;
+        using UISkillbook::CELLS;
+        using UISkillbook::EQUIP0;
+        using UISkillbook::LEVEL0;
+        using UISkillbook::TAB_ACTIVE;
+        using UISkillbook::TAB_PASSIVE;
+        using UISkillbook::cell_bounds;
+        using UISkillbook::icon_bounds;
+        using UISkillbook::show_passive;
+        using UISkillbook::showing_passive;
         using UISkillbook::skill_count;
         using UISkillbook::skill_id;
-        using UISkillbook::track_rect;
-        using UISkillbook::visible_count;
+        using UISkillbook::skill_list;
+        using UISkillbook::unbind_bounds;
+        using UIPanel::body;
         using UIPanel::content;
         using UIPanel::select_tab;
         using UIPanel::selected_tab;
+        using UIPanel::tab_bounds;
 
         Point<int16_t> button_center(uint16_t id) const { return center(buttons.at(id)->bounds(position)); }
         bool button_shown(uint16_t id) const { return buttons.at(id)->is_visible(); }
+        Button::State button_state(uint16_t id) const { return buttons.at(id)->get_state(); }
         Rectangle<int16_t> button_area(uint16_t id) const { return buttons.at(id)->bounds(position); }
-        bool click_plus(size_t slot) { return click(*this, button_center(SPUP0 + slot)); }
+        Rectangle<int16_t> row(size_t index) const { return skill_list().row_bounds(index); }
+        // A point on a card's text, clear of its icon well and buttons.
+        Point<int16_t> text(size_t index) const
+        {
+            const auto card = row(index);
+            return {static_cast<int16_t>(card.l() + card.height() + 4), card.get_vertical().center()};
+        }
+        bool level_up(size_t index) { return click(*this, button_center(LEVEL0 + index)); }
         void press(uint16_t id) { click(*this, button_center(id)); }
     };
 
@@ -135,10 +148,10 @@ namespace
             book.set_skill(id, level, master, 0);
     }
 
-    // First visible slot whose skill can be used from the quickslots.
+    // First visible card whose skill can be used from the quickslots.
     size_t usable_slot(const SkillsProbe& panel)
     {
-        for (size_t slot = 0; slot < panel.visible_count() && slot < panel.skill_count(); ++slot)
+        for (size_t slot = 0; slot < panel.skill_list().visible() && slot < panel.skill_count(); ++slot)
             if (!SkillData::get(panel.skill_id(slot)).is_passive())
                 return slot;
         FAIL("no usable skill in the first visible rows");
@@ -249,7 +262,7 @@ namespace jrc
     void ColorBox::draw(const DrawArgument&) const {}
 }
 
-TEST_CASE("skills panel shows tabs up to the job tier and keeps locked tabs inert")
+TEST_CASE("skills window shows tiers up to the job tier and keeps locked tiers inert")
 {
     Assets assets;
     viewport(1280, 720, false);
@@ -274,13 +287,19 @@ TEST_CASE("skills panel shows tabs up to the job tier and keeps locked tabs iner
     CHECK(panel.selected_tab() == 1);
     CHECK(panel.skill_id(0) / 10000 == 100);
 
+    // Tapping a locked tier changes nothing.
+    const auto locked = panel.tab_bounds(4);
+    REQUIRE(locked.width() > 0);
+    click(panel, center(locked));
+    CHECK(panel.selected_tab() == 1);
+
     panel.select_tab(0);
     panel.update();
     CHECK(panel.selected_tab() == 0);
     CHECK(panel.skill_id(0) / 10000 == 0);
 }
 
-TEST_CASE("skills panel builds rows only on update and shows level, max, and SP in the header")
+TEST_CASE("skill cards show level and max level, Active and Passive split the skills, and Skill Points show")
 {
     Assets assets;
     viewport(1280, 720, false);
@@ -296,30 +315,44 @@ TEST_CASE("skills panel builds rows only on update and shows level, max, and SP 
     REQUIRE(panel.skill_count() > 0);
     rendered_text.clear();
     panel.draw(0.0f);
-    CHECK(drawn("Skills"));
-    CHECK(drawn("SP: 7"));
-    CHECK(drawn("2/5"));
-    for (const auto& label : {"Beginner", "1st", "2nd", "3rd", "4th"})
-        CHECK(drawn(label));
+    for (const auto& label : {"Skills", "Skill Points 7", "Lv. 2", "Max Lv. 5", "Active", "Passive", "Equip",
+             "Level Up", "Beginner", "1st", "2nd", "3rd", "4th"})
+        CHECK_MESSAGE(drawn(label), label);
     CHECK(drawn(SkillData::get(panel.skill_id(0)).get_name()));
+
+    const size_t active = panel.skill_count();
+    for (size_t i = 0; i < active; ++i)
+        CHECK_FALSE(SkillData::get(panel.skill_id(i)).is_passive());
+    CHECK_FALSE(panel.showing_passive());
+    panel.press(SkillsProbe::TAB_PASSIVE);
+    CHECK(panel.showing_passive());
+    panel.update();
+    REQUIRE(panel.skill_count() > 0);
+    for (size_t i = 0; i < panel.skill_count(); ++i)
+        CHECK(SkillData::get(panel.skill_id(i)).is_passive());
+    rendered_text.clear();
+    panel.draw(0.0f);
+    // Each tab counts its skills.
+    CHECK(drawn(std::to_string(active)));
+    CHECK(drawn(std::to_string(panel.skill_count())));
 
     // Beginner skills are paid from level-based SP, not the stat.
     panel.select_tab(0);
     panel.update();
     rendered_text.clear();
     panel.draw(0.0f);
-    CHECK(drawn("SP: 6"));
-    CHECK_FALSE(drawn("SP: 7"));
+    CHECK(drawn("Skill Points 6"));
+    CHECK_FALSE(drawn("Skill Points 7"));
 
     book.set_skill(1000, 2, 3, 0);
     panel.update_skills(1000);
     panel.update_stat(Maplestat::LEVEL, 30);
     rendered_text.clear();
     panel.draw(0.0f);
-    CHECK(drawn("SP: 4"));
+    CHECK(drawn("Skill Points 4"));
 }
 
-TEST_CASE("plus button spends SP once and is inert with no SP or at max level")
+TEST_CASE("Level Up spends SP once, is disabled without SP, and shows a disabled Max at the cap")
 {
     Assets assets;
     viewport(1280, 720, false);
@@ -330,40 +363,42 @@ TEST_CASE("plus button spends SP once and is inert with no SP or at max level")
     panel.update();
     REQUIRE(panel.skill_count() > 1);
     const auto id = panel.skill_id(0);
-    REQUIRE(panel.button_shown(SkillsProbe::SPUP0));
+    REQUIRE(panel.button_shown(SkillsProbe::LEVEL0));
 
     // No SP.
-    CHECK(panel.click_plus(0));
+    CHECK(panel.button_state(SkillsProbe::LEVEL0) == Button::DISABLED);
+    panel.level_up(0);
     CHECK(packets.empty());
     CHECK(disables == 0);
+    CHECK(panel.button_state(SkillsProbe::LEVEL0) == Button::DISABLED);
 
     // SP available.
     panel.update_stat(Maplestat::SP, 3);
     panel.update();
-    CHECK(panel.click_plus(0));
+    CHECK(panel.button_state(SkillsProbe::LEVEL0) != Button::DISABLED);
+    CHECK(panel.level_up(0));
     REQUIRE(packets.size() == 1);
     CHECK(packet_int(packets[0], 4) == id);
     CHECK(disables == 1);
 
-    // At the skill's master level.
+    // At the skill's master level: a disabled Max.
     book.set_skill(id, 5, 5, 0);
     panel.update_skills(id);
     panel.update();
-    CHECK(panel.click_plus(0));
+    CHECK(panel.button_state(SkillsProbe::LEVEL0) == Button::DISABLED);
+    rendered_text.clear();
+    panel.draw(0.0f);
+    CHECK(drawn("Max"));
+    panel.level_up(0);
     CHECK(packets.size() == 1);
 
-    // The next row is still raisable.
-    CHECK(panel.click_plus(1));
+    // The next card is still raisable.
+    CHECK(panel.level_up(1));
     REQUIRE(packets.size() == 2);
     CHECK(packet_int(packets[1], 4) == panel.skill_id(1));
-
-    // Clicks past the last row hit nothing.
-    const auto below = panel.row_rect(panel.skill_count()).getlt();
-    CHECK_FALSE(click(panel, below + Point<int16_t>(4, 4)));
-    CHECK(packets.size() == 2);
 }
 
-TEST_CASE("plus button falls back to the data master level")
+TEST_CASE("Level Up falls back to the data master level")
 {
     Assets assets;
     viewport(1280, 720, false);
@@ -381,17 +416,17 @@ TEST_CASE("plus button falls back to the data master level")
     book.set_skill(id, master, 0, 0);
     panel.update_skills(id);
     panel.update();
-    CHECK(panel.click_plus(0));
+    panel.level_up(0);
     CHECK(packets.empty());
 
     book.set_skill(id, master - 1, 0, 0);
     panel.update_skills(id);
     panel.update();
-    CHECK(panel.click_plus(0));
+    CHECK(panel.level_up(0));
     CHECK(packets.size() == 1);
 }
 
-TEST_CASE("assign binds a selected skill to the next free quickslot")
+TEST_CASE("Equip binds an active skill to the first free quickslot and keeps an existing binding")
 {
     Assets assets;
     viewport(1280, 720, false);
@@ -406,88 +441,125 @@ TEST_CASE("assign binds a selected skill to the next free quickslot")
     const auto id = panel.skill_id(slot);
     const auto keys = keyboard.get_quickslots();
 
-    // Assign appears only for a selected, usable skill.
-    CHECK_FALSE(panel.button_shown(SkillsProbe::ASSIGN));
-    const auto row = panel.row_rect(slot);
-    REQUIRE(click(panel, Point<int16_t>(static_cast<int16_t>(row.l() + row.width() / 2), center(row).y())));
-    REQUIRE(panel.button_shown(SkillsProbe::ASSIGN));
-    CHECK(panel.button_area(SkillsProbe::ASSIGN).height() >= Constants::ui_pixels(44));
-
-    panel.press(SkillsProbe::ASSIGN);
+    REQUIRE(panel.button_shown(SkillsProbe::EQUIP0 + slot));
+    CHECK(panel.button_area(SkillsProbe::EQUIP0 + slot).height() >= Constants::ui_pixels(36));
+    panel.press(SkillsProbe::EQUIP0 + slot);
     REQUIRE(packets.size() == 1);
     CHECK(keyboard.get_maple_mapping(keys[0]) == Keyboard::Mapping{ KeyType::SKILL, id });
     rendered_text.clear();
     panel.draw(0.0f);
-    CHECK(drawn("Assigned to " + Keyboard::display_name(keys[0])));
+    CHECK(drawn("Equipped on " + Keyboard::display_name(keys[0])));
 
     // Pressing again keeps the existing slot and sends nothing.
-    panel.press(SkillsProbe::ASSIGN);
+    panel.press(SkillsProbe::EQUIP0 + slot);
     CHECK(packets.size() == 1);
     rendered_text.clear();
     panel.draw(0.0f);
     CHECK(drawn("Already on " + Keyboard::display_name(keys[0])));
 
     // Another skill takes the next free key.
-    size_t other = slot + 1;
-    while (other < panel.skill_count() && SkillData::get(panel.skill_id(other)).is_passive())
-        ++other;
-    REQUIRE(other < panel.visible_count());
-    click(panel, center(panel.row_rect(other)));
-    panel.press(SkillsProbe::ASSIGN);
+    const size_t other = slot + 1;
+    REQUIRE(other < panel.skill_count());
+    panel.press(SkillsProbe::EQUIP0 + other);
     CHECK(packets.size() == 2);
     CHECK(keyboard.get_maple_mapping(keys[1]) == Keyboard::Mapping{ KeyType::SKILL, panel.skill_id(other) });
     CHECK(keyboard.get_maple_mapping(keys[0]) == Keyboard::Mapping{ KeyType::SKILL, id });
 }
 
-TEST_CASE("assign with no free quickslot changes nothing and says so")
+TEST_CASE("Equip refuses when no quickslot is free and is unavailable for passive and unlearned skills")
 {
     Assets assets;
     viewport(1280, 720, false);
     const auto stats = make_stats(100, 30, 0);
     Skillbook book;
-    learn(book, 100, 3, 5);
     SkillsProbe panel(stats, book);
     Keyboard& keyboard = UI::get().get_keyboard();
+    panel.update();
+    REQUIRE(panel.skill_count() > 0);
+
+    // Unlearned: disabled.
+    CHECK(panel.button_state(SkillsProbe::EQUIP0) == Button::DISABLED);
+    panel.press(SkillsProbe::EQUIP0);
+    CHECK(packets.empty());
+
+    // Learned, but every quickslot is taken.
+    learn(book, 100, 3, 5);
+    panel.update_skills(0);
+    panel.update();
     const Keyboard::Mapping taken{ KeyType::ITEM, 2000000 };
     for (uint8_t key : keyboard.get_quickslots())
         keyboard.assign(key, taken.type, taken.action);
-    panel.update();
-    const auto slot = usable_slot(panel);
-    click(panel, center(panel.row_rect(slot)));
-    panel.press(SkillsProbe::ASSIGN);
-
+    panel.press(SkillsProbe::EQUIP0 + usable_slot(panel));
     CHECK(packets.empty());
     for (uint8_t key : keyboard.get_quickslots())
         CHECK(keyboard.get_maple_mapping(key) == taken);
     rendered_text.clear();
     panel.draw(0.0f);
     CHECK(drawn("No free quickslot"));
+
+    // Passive skills have no Equip button.
+    panel.show_passive(true);
+    panel.update();
+    REQUIRE(panel.skill_count() > 0);
+    for (size_t slot = 0; slot < panel.skill_count() && slot < panel.skill_list().visible(); ++slot)
+    {
+        CHECK_FALSE(panel.button_shown(SkillsProbe::EQUIP0 + slot));
+        CHECK(panel.button_shown(SkillsProbe::LEVEL0 + slot));
+    }
+    CHECK(packets.empty());
 }
 
-TEST_CASE("assign is unavailable for passive and unlearned skills")
+TEST_CASE("Quickslot cells show their keys, a cell's unbind badge clears it, and a dropped skill binds")
 {
     Assets assets;
     viewport(1280, 720, false);
     const auto stats = make_stats(100, 30, 0);
     Skillbook book;
+    learn(book, 100, 3, 5);
+    Keyboard& keyboard = UI::get().get_keyboard();
+    clear_quickslot_bindings(keyboard);
+    const auto keys = keyboard.get_quickslots();
     SkillsProbe panel(stats, book);
     panel.update();
-    REQUIRE(panel.skill_count() > 0);
-
-    // Unlearned: selecting shows no Assign button.
-    click(panel, center(panel.row_rect(0)));
-    CHECK_FALSE(panel.button_shown(SkillsProbe::ASSIGN));
-
-    // Learned passive skills are not usable either.
-    learn(book, 100, 3, 5);
-    panel.update_skills(0);
+    const auto id = panel.skill_id(usable_slot(panel));
+    keyboard.assign(keys[0], KeyType::SKILL, id);
     panel.update();
-    for (size_t slot = 0; slot < panel.skill_count(); ++slot)
+
+    for (size_t cell = 0; cell < SkillsProbe::CELLS; ++cell)
     {
-        click(panel, center(panel.row_rect(slot)));
-        CHECK(panel.button_shown(SkillsProbe::ASSIGN) == !SkillData::get(panel.skill_id(slot)).is_passive());
+        CAPTURE(cell);
+        REQUIRE(panel.cell_bounds(cell).width() > 0);
+        for (size_t other = cell + 1; other < SkillsProbe::CELLS; ++other)
+            CHECK_FALSE(panel.cell_bounds(cell).overlaps(panel.cell_bounds(other)));
     }
-    CHECK(packets.empty());
+    CHECK(panel.cell_bounds(SkillsProbe::CELLS).width() == 0);
+    rendered_text.clear();
+    panel.draw(0.0f);
+    for (size_t cell = 0; cell < SkillsProbe::CELLS; ++cell)
+        CHECK(drawn(Keyboard::display_name(keys[cell])));
+
+    // Only bound cells have a badge.
+    REQUIRE(panel.unbind_bounds(0).width() > 0);
+    CHECK(panel.unbind_bounds(1).width() == 0);
+    CHECK(click(panel, center(panel.unbind_bounds(0))));
+    REQUIRE(packets.size() == 1);
+    CHECK(keyboard.get_maple_mapping(keys[0]).type == KeyType::NONE);
+    panel.update();
+    CHECK(panel.unbind_bounds(0).width() == 0);
+    // Tapping an empty cell changes nothing.
+    click(panel, center(panel.cell_bounds(1)));
+    CHECK(packets.size() == 1);
+
+    // A skill dragged from its card onto a cell binds to that cell's key.
+    ++press_id;
+    panel.send_cursor(true, center(panel.icon_bounds(usable_slot(panel))));
+    REQUIRE(dragged != nullptr);
+    panel.send_icon(*dragged, center(panel.cell_bounds(2)));
+    CHECK(keyboard.get_maple_mapping(keys[2]).type == KeyType::SKILL);
+    CHECK(packets.size() == 2);
+    // A drop outside the cells binds nothing.
+    panel.send_icon(*dragged, panel.body().getlt());
+    CHECK(packets.size() == 2);
 }
 
 TEST_CASE("dragging a usable skill icon carries its key mapping and drops on the key config")
@@ -502,16 +574,16 @@ TEST_CASE("dragging a usable skill icon carries its key mapping and drops on the
     const auto slot = usable_slot(panel);
 
     ++press_id;
-    CHECK(panel.send_cursor(true, center(panel.icon_rect(slot))).handled);
+    CHECK(panel.send_cursor(true, center(panel.icon_bounds(slot))).handled);
     REQUIRE(dragged != nullptr);
     CHECK(dragged->get_key_mapping() == Keyboard::Mapping{ KeyType::SKILL, panel.skill_id(slot) });
 
     // A held press keeps the first drag instead of restarting it.
     Icon* first = dragged;
     dragged = nullptr;
-    panel.send_cursor(true, center(panel.icon_rect(slot)));
+    panel.send_cursor(true, center(panel.icon_bounds(slot)));
     CHECK(dragged == nullptr);
-    panel.send_cursor(false, center(panel.icon_rect(slot)));
+    panel.send_cursor(false, center(panel.icon_bounds(slot)));
 
     Inventory inventory;
     KeyConfigProbe config(inventory, book);
@@ -536,43 +608,41 @@ TEST_CASE("passive and unlearned skills cannot be dragged")
     REQUIRE(panel.skill_count() > 0);
 
     ++press_id;
-    CHECK(panel.send_cursor(true, center(panel.icon_rect(0))).handled);
+    CHECK(panel.send_cursor(true, center(panel.icon_bounds(0))).handled);
     CHECK(dragged == nullptr);
 
     learn(book, 100, 3, 5);
-    panel.update_skills(0);
+    panel.show_passive(true);
     panel.update();
-    for (size_t slot = 0; slot < panel.skill_count(); ++slot)
+    REQUIRE(panel.skill_count() > 0);
+    for (size_t slot = 0; slot < panel.skill_count() && slot < panel.skill_list().visible(); ++slot)
     {
-        if (!SkillData::get(panel.skill_id(slot)).is_passive())
-            continue;
         ++press_id;
-        panel.send_cursor(true, center(panel.icon_rect(slot)));
+        panel.send_cursor(true, center(panel.icon_bounds(slot)));
         CHECK(dragged == nullptr);
     }
 }
 
-TEST_CASE("hovering or tapping a skill row shows its tooltip and leaving clears it")
+TEST_CASE("hovering or tapping a skill card shows its tooltip and leaving clears it")
 {
     Assets assets;
     viewport(568, 320, true);
-    const auto stats = make_stats(100, 30, 0);
+    const auto stats = make_stats(110, 30, 0);
     Skillbook book;
-    learn(book, 100, 3, 5);
+    learn(book, 110, 3, 5);
     SkillsProbe panel(stats, book);
     panel.update();
-    REQUIRE(panel.skill_count() > 0);
+    REQUIRE(panel.skill_count() > 1);
 
     tooltips.clear();
-    panel.send_cursor(false, center(panel.row_rect(0)));
+    panel.send_cursor(false, panel.text(0));
     CHECK(tooltips.back() == "skill:" + std::to_string(panel.skill_id(0)) + ":3");
 
-    // A tap on a different row switches to that skill.
-    REQUIRE(panel.skill_count() > 1);
-    click(panel, center(panel.row_rect(1)));
+    // A tap on a different card switches to that skill.
+    click(panel, panel.text(1));
     CHECK(std::find(tooltips.begin(), tooltips.end(), "skill:" + std::to_string(panel.skill_id(1)) + ":3") != tooltips.end());
 
-    // The header is not a row.
+    // The header is not a card.
     tooltips.clear();
     panel.send_cursor(false, panel.get_bounds().getlt() + Point<int16_t>(20, 20));
     CHECK(tooltips.back() == "clear");
@@ -587,111 +657,95 @@ TEST_CASE("double clicking a learned skill activates it and ignores empty space"
     SkillsProbe panel(stats, book);
     panel.update();
     tooltips.clear();
-    panel.doubleclick(center(panel.row_rect(0)));
+    panel.doubleclick(panel.text(0));
     CHECK(tooltips.empty());
 
     learn(book, 100, 1, 5);
-    panel.doubleclick(center(panel.row_rect(0)));
+    panel.doubleclick(panel.text(0));
     CHECK(tooltips == std::vector<std::string>{ "action:" + std::to_string(panel.skill_id(0)) + ":down" });
     panel.doubleclick(panel.get_bounds().getlt());
     CHECK(tooltips.size() == 1);
 }
 
-TEST_CASE("skill list scrolls within bounds by wheel and scrollbar on a small screen")
+TEST_CASE("skill cards scroll within bounds and their buttons follow the visible cards")
 {
     Assets assets;
     viewport(568, 320, true);
-    const auto stats = make_stats(100, 30, 0);
+    const auto stats = make_stats(110, 30, 3);
     Skillbook book;
+    learn(book, 110, 1, 5);
     SkillsProbe panel(stats, book);
     panel.update();
-    REQUIRE(panel.max_offset() > 0);
-    REQUIRE(panel.visible_count() >= 2);
-    CHECK(panel.track_rect().width() >= Constants::ui_pixels(44));
-    const auto last = panel.max_offset();
+    const auto& list = panel.skill_list();
+    REQUIRE(panel.skill_count() > list.visible());
+    const size_t last = panel.skill_count() - list.visible();
 
     panel.send_scroll(1);
-    CHECK(panel.first_visible() == 0);
+    CHECK(list.first() == 0);
     panel.send_scroll(-1);
-    CHECK(panel.first_visible() == 1);
+    CHECK(list.first() == 1);
     for (size_t i = 0; i < panel.skill_count() + 3; ++i)
         panel.send_scroll(-1);
-    CHECK(panel.first_visible() == last);
+    CHECK(list.first() == last);
+
+    // The first button row now acts on the first visible card.
+    CHECK(panel.level_up(0));
+    REQUIRE(packets.size() == 1);
+    CHECK(packet_int(packets[0], 4) == panel.skill_id(last));
     for (size_t i = 0; i < panel.skill_count() + 3; ++i)
         panel.send_scroll(1);
-    CHECK(panel.first_visible() == 0);
-
-    // Dragging the track jumps to its ends and holds there beyond them.
-    const auto track = panel.track_rect();
-    ++press_id;
-    panel.send_cursor(true, Point<int16_t>(track.get_horizontal().center(), track.b() - 1));
-    CHECK(panel.first_visible() == last);
-    panel.send_cursor(true, Point<int16_t>(track.get_horizontal().center(), static_cast<int16_t>(track.t() - 20)));
-    CHECK(panel.first_visible() == 0);
-    panel.send_cursor(false, Point<int16_t>(track.get_horizontal().center(), track.b()));
-    CHECK(panel.first_visible() == last);
-    // The drag ended on release; later moves do not scroll.
-    panel.send_cursor(false, Point<int16_t>(track.get_horizontal().center(), track.t()));
-    CHECK(panel.first_visible() == last);
-
-    // Scrolled rows keep working: the first visible row is the one clicked.
-    panel.update();
-    const auto id = panel.skill_id(panel.first_visible());
-    tooltips.clear();
-    panel.send_cursor(false, center(panel.row_rect(0)));
-    CHECK(tooltips.back() == "skill:" + std::to_string(id) + ":0");
+    CHECK(list.first() == 0);
 }
 
-TEST_CASE("skill list has no scrollbar and ignores scrolling when everything fits")
-{
-    Assets assets;
-    viewport(1280, 720, false);
-    const auto stats = make_stats(100, 30, 0);
-    Skillbook book;
-    SkillsProbe panel(stats, book);
-    panel.update();
-    REQUIRE(panel.skill_count() > 0);
-    REQUIRE(panel.max_offset() == 0);
-    CHECK(panel.track_rect().width() == 0);
-    panel.send_scroll(-1);
-    CHECK(panel.first_visible() == 0);
-}
-
-TEST_CASE("skills panel fits the 568x320 touch and 1280x720 desktop screens")
+TEST_CASE("skills window fits the 568x320 touch, 1280x720 and 1920x1080 screens")
 {
     Assets assets;
     const auto stats = make_stats(110, 30, 4);
     Skillbook book;
     learn(book, 110, 1, 5);
-    for (const auto& screen : {std::tuple<double, double, bool>{568, 320, true}, {1280, 720, false}})
+    for (const auto& screen : {std::tuple<double, double, bool>{568, 320, true}, {1280, 720, false}, {1920, 1080, false}})
     {
         const auto width = std::get<0>(screen);
         const auto height = std::get<1>(screen);
         const auto touch = std::get<2>(screen);
         CAPTURE(width);
         viewport(width, height, touch);
+        UI::get().get_keyboard().assign(UI::get().get_keyboard().get_quickslots()[0], KeyType::SKILL, 1101004);
         SkillsProbe panel(stats, book);
         panel.update();
         REQUIRE(panel.skill_count() > 0);
         check_contained(panel);
 
-        const auto content = panel.content();
-        for (size_t slot = 0; slot < panel.visible_count() && slot < panel.skill_count(); ++slot)
+        const auto body = panel.body();
+        const auto middle = static_cast<int16_t>(body.l() + body.width() * 38 / 100);
+        for (size_t cell = 0; cell < SkillsProbe::CELLS; ++cell)
         {
-            const auto row = panel.row_rect(slot);
-            CHECK(content.contains(row.getlt()));
-            CHECK(content.contains(row.getrb()));
-            CHECK(row.height() >= Constants::ui_pixels(44));
-            CHECK(panel.icon_rect(slot).width() >= Constants::ui_pixels(44));
-            // Each row's text stays inside the row.
+            const auto box = panel.cell_bounds(cell);
+            CHECK(box.l() >= body.l());
+            CHECK(box.r() <= middle);
+            CHECK(box.t() >= body.t());
+            CHECK(box.b() <= body.b());
+            CHECK(box.width() >= Constants::ui_pixels(40));
+        }
+        CHECK(panel.unbind_bounds(0).width() >= Constants::ui_pixels(touch ? 44 : 24));
+
+        for (size_t slot = 0; slot < panel.skill_list().visible() && slot < panel.skill_count(); ++slot)
+        {
+            const auto card = panel.row(slot);
+            CHECK(card.l() >= middle);
+            CHECK(card.r() <= body.r());
+            for (uint16_t id : {static_cast<uint16_t>(SkillsProbe::LEVEL0 + slot), static_cast<uint16_t>(SkillsProbe::EQUIP0 + slot)})
+            {
+                if (!panel.button_shown(id)) continue;
+                const auto button = panel.button_area(id);
+                CHECK(button.height() >= Constants::ui_pixels(touch ? 44 : 36));
+                CHECK(card.contains(button.getlt()));
+                CHECK(card.contains(button.getrb()));
+            }
+            // Each card's text stays inside the card.
             for (const auto& text : rendered_text)
-                if (row.contains(text.second.getlt()))
-                    CHECK(text.second.getlt().x() < row.r());
-            const auto plus = panel.button_area(SkillsProbe::SPUP0 + slot);
-            CHECK(plus.width() >= Constants::ui_pixels(44));
-            CHECK(plus.height() >= Constants::ui_pixels(44));
-            CHECK(row.contains(plus.getlt()));
-            CHECK(row.contains(plus.getrb()));
+                if (card.contains(text.second.getlt()))
+                    CHECK(text.second.getlt().x() < card.r());
         }
     }
 }

@@ -1,7 +1,5 @@
 #include "EquipInventoryLayout.h"
 
-#include <algorithm>
-
 namespace jrc
 {
     namespace
@@ -13,6 +11,7 @@ namespace jrc
         };
 
         constexpr size_t PER_SIDE = 9;
+        static_assert(EquipInventoryLayout::COLUMNS * EquipInventoryLayout::ROWS >= PER_SIDE);
         constexpr Entry LEFT[PER_SIDE] = {
             {Equipslot::CAP, "Cap"}, {Equipslot::FACEACC, "Face"}, {Equipslot::EYEACC, "Eye"},
             {Equipslot::EARRINGS, "Ear"}, {Equipslot::TOP, "Top"}, {Equipslot::PANTS, "Pants"},
@@ -31,10 +30,7 @@ namespace jrc
     EquipInventoryLayout::EquipInventoryLayout(const Rectangle<int16_t>& area, int16_t cell, int16_t gap, bool cash)
     {
         const int pitch = cell + gap;
-        const int rows = std::max(1, (area.height() + gap) / pitch);
-        const int columns = (static_cast<int>(PER_SIDE) + rows - 1) / rows;
-        const int used_rows = static_cast<int>(std::min<size_t>(PER_SIDE, rows));
-        const int top = area.t() + (area.height() - (used_rows * pitch - gap)) / 2;
+        const int top = area.t() + (area.height() - (ROWS * pitch - gap)) / 2;
         const int16_t offset = cash ? 100 : 0;
 
         for (int side = 0; side < 2; ++side)
@@ -42,17 +38,17 @@ namespace jrc
             const Entry* entries = side ? RIGHT : LEFT;
             for (int i = 0; i < static_cast<int>(PER_SIDE); ++i)
             {
-                const int column = i / rows;
+                const int column = i / ROWS;
                 const int x = side ? area.r() - cell - column * pitch : area.l() + column * pitch;
-                const int y = top + (i % rows) * pitch;
+                const int y = top + (i % ROWS) * pitch;
                 slots.push_back({entries[i].id, static_cast<int16_t>(entries[i].id + offset), entries[i].label,
                     {static_cast<int16_t>(x), static_cast<int16_t>(x + cell), static_cast<int16_t>(y),
                         static_cast<int16_t>(y + cell)}});
             }
         }
 
-        const auto left = static_cast<int16_t>(area.l() + (columns - 1) * pitch + cell + gap);
-        const auto right = static_cast<int16_t>(area.r() - (columns - 1) * pitch - cell - gap);
+        const auto left = static_cast<int16_t>(area.l() + COLUMNS * pitch);
+        const auto right = static_cast<int16_t>(area.r() - COLUMNS * pitch);
         if (right - left >= cell)
             preview = {left, right, area.t(), area.b()};
     }

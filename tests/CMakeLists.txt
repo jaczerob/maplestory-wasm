@@ -342,12 +342,14 @@ if(TEST_ASSETS)
     target_link_libraries(test_panel_doubles PUBLIC test_asset_support test_graphics_headers)
     set(PANEL_SHELL_SOURCES "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/UIStyle.cpp"
         "${CLIENT}/IO/Components/ActionButton.cpp" "${CLIENT}/Graphics/Geometry.cpp")
-    foreach(name character_stats equip_inventory item_inventory)
+    foreach(name character_stats item_inventory)
         client_test(${name}_test assets test_core test_panel_doubles test_texture_capture test_asset_client test_asset_support)
         target_sources(${name}_test PRIVATE ${PANEL_SHELL_SOURCES})
     endforeach()
-    target_sources(equip_inventory_test PRIVATE "${CLIENT}/IO/UITypes/UIEquipInventory.cpp")
+    target_sources(character_stats_test PRIVATE "${CLIENT}/IO/Components/PanelControls.cpp")
     target_sources(item_inventory_test PRIVATE "${CLIENT}/IO/UITypes/UIItemInventory.cpp"
+        "${CLIENT}/IO/UITypes/UIEquipInventory.cpp" "${CLIENT}/IO/Components/ItemCard.cpp"
+        "${CLIENT}/IO/Components/PanelControls.cpp"
         "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp")
 endif()
 
@@ -360,13 +362,15 @@ if(TEST_ASSETS)
         "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/UIStyle.cpp"
         "${CLIENT}/IO/Components/ActionButton.cpp"
         "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/Keyboard.cpp"
-        "${CLIENT}/Data/SkillData.cpp" "${CLIENT}/Data/JobData.cpp" "${CLIENT}/Character/SkillBook.cpp")
+        "${CLIENT}/Data/SkillData.cpp" "${CLIENT}/Data/JobData.cpp" "${CLIENT}/Character/SkillBook.cpp"
+        "${CLIENT}/IO/Components/PanelList.cpp" "${CLIENT}/IO/Components/PanelControls.cpp"
+        "${CLIENT}/IO/Components/QuickslotModel.cpp")
 endif()
 
 # Slice 7: shop, storage, NPC dialogue, and notices. The shell's close button is a UIIcons glyph.
 target_sources(panel_shell_test PRIVATE ${UI_ICONS_SOURCE})
 if(TEST_ASSETS)
-    foreach(name quickslot_ui_test character_stats_test equip_inventory_test item_inventory_test skill_key_panels_test)
+    foreach(name quickslot_ui_test character_stats_test item_inventory_test skill_key_panels_test)
         target_sources(${name} PRIVATE ${UI_ICONS_SOURCE})
     endforeach()
     set(SLICE7_STYLE_SOURCES "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/UIStyle.cpp"

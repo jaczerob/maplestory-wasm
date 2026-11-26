@@ -6,7 +6,7 @@
 
 namespace jrc
 {
-    // Equipment slots in side columns around a character preview. Hitboxes and
+    // Equipment slots in two columns on each side of a character preview. Hitboxes and
     // inventory addresses share one slot definition; all rectangles are screen pixels.
     class EquipInventoryLayout
     {
@@ -23,8 +23,11 @@ namespace jrc
             Point<int16_t> icon_position() const;
         };
 
+        // Slot columns per side and rows per column.
+        static constexpr int COLUMNS = 2, ROWS = 5;
+
         EquipInventoryLayout() = default;
-        // Fills area with square slots of the given size; the middle remains for the preview.
+        // Square slots of the given size, rows centred vertically in area; the middle remains for the preview.
         EquipInventoryLayout(const Rectangle<int16_t>& area, int16_t cell, int16_t gap, bool cash);
 
         const std::vector<Slot>& get_slots() const;

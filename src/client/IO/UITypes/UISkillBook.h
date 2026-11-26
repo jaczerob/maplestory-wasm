@@ -17,21 +17,24 @@
 //////////////////////////////////////////////////////////////////////////////
 #pragma once
 #include "../Components/Icon.h"
+#include "../Components/PanelList.h"
 #include "../Components/PanelShell.h"
+#include "../Components/QuickslotModel.h"
 
 #include "../../Character/CharStats.h"
 #include "../../Character/Job.h"
 #include "../../Character/SkillBook.h"
 #include "../../Graphics/Text.h"
 
+#include <array>
 #include <memory>
-#include <string>
 #include <vector>
 
 namespace jrc
 {
-    // Skill book: one tab per job tier and a scrollable list of skills.
-    // Drag an icon to a binding, or select a skill and press Assign. "+" spends SP.
+    // Skills window: job tiers in the navigation (unreached tiers locked), the first twelve quickslot cells with
+    // their keys and Skill Points in the middle, and Active and Passive skill cards with Equip and Level Up on the
+    // right. Spec: docs/mobile-ui/unified-ui.md#windows.
     class UISkillbook : public UIPanel
     {
     public:
@@ -43,6 +46,7 @@ namespace jrc
 
         void update() override;
         void doubleclick(Point<int16_t> cursorpos) override;
+        void send_icon(const Icon& icon, Point<int16_t> cursorpos) override;
         void send_scroll(double yoffset) override;
 
         // Packet entry points: they only mark data stale; assets load in update().
@@ -50,10 +54,13 @@ namespace jrc
         void update_skills(int32_t skill_id);
 
     protected:
-        // Spend-SP buttons for the visible rows, then Assign.
+        // Level Up and Equip buttons for the visible cards, then the Active and Passive tabs.
         static constexpr uint16_t MAX_ROWS = 16;
-        static constexpr uint16_t SPUP0 = 0;
-        static constexpr uint16_t ASSIGN = MAX_ROWS;
+        static constexpr uint16_t LEVEL0 = 0;
+        static constexpr uint16_t EQUIP0 = MAX_ROWS;
+        static constexpr uint16_t TAB_ACTIVE = 2 * MAX_ROWS;
+        static constexpr uint16_t TAB_PASSIVE = TAB_ACTIVE + 1;
+        static constexpr size_t CELLS = 12;
 
         void close() override;
         void layout_content() override;
@@ -65,14 +72,14 @@ namespace jrc
 
         size_t skill_count() const { return rows.size(); }
         int32_t skill_id(size_t index) const { return rows.at(index).id; }
-        size_t first_visible() const { return offset; }
-        size_t visible_count() const;
-        size_t max_offset() const;
-        // Screen rectangles of the list row and its icon in a visible slot.
-        Rectangle<int16_t> row_rect(size_t slot) const;
-        Rectangle<int16_t> icon_rect(size_t slot) const;
-        // Scrollbar track; empty while the list fits.
-        Rectangle<int16_t> track_rect() const { return track; }
+        bool showing_passive() const { return passive; }
+        void show_passive(bool passive);
+        const PanelList& skill_list() const { return list; }
+        // Screen rectangles of a quickslot cell and its unbind badge's target; empty when out of range or unbound.
+        Rectangle<int16_t> cell_bounds(size_t cell) const;
+        Rectangle<int16_t> unbind_bounds(size_t cell) const;
+        // The icon well of a visible card, which starts a drag.
+        Rectangle<int16_t> icon_bounds(size_t index) const;
 
     private:
         struct Row
@@ -82,18 +89,10 @@ namespace jrc
             int32_t id;
             bool passive;
             int32_t data_masterlevel;
-            std::string full_name;
-            std::string full_desc;
-            Text name;
-            Text level;
-            Text desc;
-            Texture normal;
-            Texture disabled;
             std::unique_ptr<Icon> drag_icon;
         };
 
         void refresh();
-        void layout_list();
         void sync_buttons();
         void change_job(uint16_t id);
         void change_sp(int16_t value);
@@ -101,40 +100,34 @@ namespace jrc
         int16_t get_beginner_sp() const;
         int16_t get_available_sp() const;
 
+        int32_t max_level(const Row& row) const;
         bool usable(const Row& row) const;
         bool can_raise(const Row& row) const;
         void send_spup(size_t index);
-        void assign_selected();
-        void select(const Row& row);
+        void equip(size_t index);
         void show_skill(int32_t skill_id);
         void clear_tooltip();
 
-        bool scrollable() const;
-        void scroll_to(size_t new_offset);
-        void scroll_to_cursor(int16_t y);
-        int row_at(Point<int16_t> cursor) const;
-        Rectangle<int16_t> thumb_rect() const;
-        const Row* selected_row() const;
-
         const CharStats& stats;
         const Skillbook& skillbook;
+        QuickslotModel quickslots;
 
         Job job;
         int16_t sp = 0;
         int16_t beginner_sp = 0;
 
         std::vector<Row> rows;
+        PanelList list;
+        std::array<Rectangle<int16_t>, CELLS> cells;
+        std::array<Text, CELLS> keys;
+        Rectangle<int16_t> sp_chip;
+        Rectangle<int16_t> right;
+        Rectangle<int16_t> strip;
         Text sp_label;
         Text message;
-        Rectangle<int16_t> list;
-        Rectangle<int16_t> track;
-        int16_t text_left = 0;
-        int16_t text_width = 0;
-        size_t offset = 0;
         size_t shown_tab = 0;
-        int32_t selected_id = 0;
         uint64_t drag_press = 0;
+        bool passive = false;
         bool stale = true;
-        bool scrolling = false;
     };
 }
