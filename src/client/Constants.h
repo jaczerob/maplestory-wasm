@@ -93,6 +93,12 @@ namespace jrc
         inline double uiscale() { return runtime_ui_scale; }
         inline double worldscale() { return runtime_world_scale; }
         inline const Rectangle<int16_t>& usable_ui() { return runtime_usable_ui; }
+        // The whole canvas in UI pixels; UI y = 0 sits VIEWYOFFSET below the canvas top.
+        inline Rectangle<int16_t> screen_ui()
+        {
+            return {0, runtime_view_width, static_cast<int16_t>(-VIEWYOFFSET),
+                static_cast<int16_t>(runtime_view_height - VIEWYOFFSET)};
+        }
         inline uint32_t viewport_revision() { return runtime_viewport_revision; }
         inline bool touch_first() { return runtime_touch_first; }
         inline bool portrait_blocked() { return runtime_portrait_blocked; }

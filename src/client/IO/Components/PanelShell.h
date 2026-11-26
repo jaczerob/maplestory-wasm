@@ -183,7 +183,7 @@ namespace jrc
         // body_height is clamped so the card fits usable.
         static DialogFrame compute(const Rectangle<int16_t>& usable, double ui_per_css, int16_t body_height,
             bool touch);
-        // Backdrop over screen, card, header, and title. Owners draw Close and the buttons.
+        // Backdrop over screen (pass Constants::screen_ui()), card, header, and title. Owners draw Close and the buttons.
         void draw(const Rectangle<int16_t>& screen, const Text& title) const;
         // Centres primary, with secondary (optional) on its left, in the footer, at areas relative to parent.
         void place_buttons(PanelButton& primary, PanelButton* secondary, Point<int16_t> parent) const;

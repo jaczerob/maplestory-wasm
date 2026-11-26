@@ -353,8 +353,10 @@ namespace jrc
 
     void UIPanel::draw(float alpha) const
     {
-        UIStyle::draw_rounded(get_bounds(), 0, UIStyle::BODY);
-        UIStyle::draw_rounded(frame.header, 0, UIStyle::HEADER);
+        // Bleed the body and header to the canvas edges outside the usable rect.
+        const auto screen = Constants::screen_ui();
+        UIStyle::draw_rounded(screen, 0, UIStyle::BODY);
+        UIStyle::draw_rounded(make_rect(screen.l(), screen.r(), screen.t(), frame.header.b()), 0, UIStyle::HEADER);
         draw_text_in(title, frame.title, Text::LEFT);
         UIStyle::draw_rounded(frame.nav, 0, UIStyle::NAV);
         UIStyle::draw_rounded(frame.tabs, 0, UIStyle::CARD);
