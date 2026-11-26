@@ -21,7 +21,7 @@
 
 #include "../UI.h"
 #include "../Components/TextFit.h"
-#include "../Components/UIStyle.h"
+#include "../Components/UIIcons.h"
 #include "../Components/UnifiedHudLayout.h"
 
 #include "../../Gameplay/MapleMap/Npc.h"
@@ -67,6 +67,21 @@ namespace jrc
         {
             return static_cast<int16_t>(start + (extent - size) / 2);
         }
+
+        // Header height; also the size of the round controls.
+        int header_height(const Rectangle<int16_t>& panel)
+        {
+            return std::min<int>(panel.height(), std::max<int>(Constants::ui_pixels(28), 22));
+        }
+
+        // Round control with a glyph.
+        void draw_control(const Rectangle<int16_t>& area, UIIcons::Glyph glyph)
+        {
+            if (area.empty()) return;
+            UIStyle::draw_circle(area, UIStyle::CELL);
+            UIStyle::draw_ring(area, UIStyle::BORDER, UIStyle::PANEL_BORDER);
+            UIIcons::draw_glyph(glyph, area);
+        }
     }
 
     UIMiniMap::UIMiniMap(const CharStats& stats)
@@ -76,10 +91,7 @@ namespace jrc
           scale(1),
           stats(stats),
           title(Text::A12B, Text::LEFT, Text::WHITE),
-          collapsed_title(Text::A12B, Text::LEFT, Text::WHITE),
-          glyph_collapse(Text::A13B, Text::LEFT, Text::WHITE, "-"),
-          glyph_expand(Text::A13B, Text::LEFT, Text::WHITE, "+"),
-          glyph_close(Text::A13B, Text::LEFT, Text::WHITE, "x")
+          collapsed_title(Text::A12B, Text::LEFT, Text::WHITE)
     {
         // Map entry constructs this inside packet handling, where an asset read must not suspend
         // (WASM Asyncify). Artwork and the map load in the first update(); until then hold the layout rect.
@@ -90,12 +102,10 @@ namespace jrc
     {
         assets_loaded = true;
         nl::node ui_window = nl::nx::ui["UIWindow2.img"];
-        minimap_node = ui_window["MiniMap"];
         map_helper_node = nl::nx::map["MapHelper.img"];
         marker_node = Setting<MiniMapDefaultHelpers>::get().load() && ui_window["MiniMapSimpleMode"] ?
             ui_window["MiniMapSimpleMode"]["DefaultHelper"] :
             map_helper_node["minimap"];
-        world_button_art = minimap_node["BtMap"]["normal"]["0"];
         player_marker = Animation(marker_node["user"]);
     }
 
@@ -103,16 +113,25 @@ namespace jrc
     {
         Parts result;
         if (panel.empty()) return result;
-        const int target = Constants::ui_pixels(44);
-        const int header = std::min<int>(panel.height(), std::max<int>(Constants::ui_pixels(28), 22));
-        const int cell = std::min(target, panel.width() / 4);
-        result.toggle = make_rect(panel.r() - cell, panel.r(), panel.t(), panel.t() + header);
-        const bool has_world = panel.width() >= 3 * target;
-        if (has_world) result.world = make_rect(panel.r() - 2 * cell, panel.r() - cell, panel.t(), panel.t() + header);
-        const int controls = has_world ? 2 * cell : cell;
-        result.name = make_rect(panel.l() + PAD, panel.r() - controls - PAD, panel.t(), panel.t() + header);
+        const int header = header_height(panel);
+        result.name = make_rect(panel.l() + PAD, panel.r() - PAD, panel.t(), panel.t() + header);
         result.canvas_box = make_rect(panel.l() + PAD, panel.r() - PAD, panel.t() + header + PAD / 2, panel.b() - PAD);
+
+        // The name keeps the whole header; small round controls float over the canvas's top-right corner.
+        const int size = std::min(header, panel.width() / 4);
+        const int right = panel.r() - PAD - CELL_INSET;
+        const int top = (result.canvas_box.empty() ? panel.t() : result.canvas_box.t()) + CELL_INSET;
+        result.toggle = make_rect(right - size, right, top, top + size);
+        if (panel.width() >= 3 * Constants::ui_pixels(44))
+            result.world = make_rect(right - 2 * size - CELL_INSET, right - size - CELL_INSET, top, top + size);
         return result;
+    }
+
+    Rectangle<int16_t> UIMiniMap::expand_area() const
+    {
+        const int size = header_height(area);
+        const int top = centered(area.t(), area.height(), size);
+        return make_rect(area.r() - PAD - size, area.r() - PAD, top, top + size);
     }
 
     Rectangle<int16_t> UIMiniMap::open_panel() const
@@ -135,11 +154,11 @@ namespace jrc
         if (area.empty()) return;
         if (!collapsed)
         {
-            draw_panel_contents(area, glyph_collapse, alpha);
+            draw_panel_contents(area, UIIcons::Glyph::MINUS, alpha);
             return;
         }
         draw_launcher();
-        if (expanded && !popover.empty()) draw_panel_contents(popover, glyph_close, alpha);
+        if (expanded && !popover.empty()) draw_panel_contents(popover, UIIcons::Glyph::CLOSE, alpha);
     }
 
     void UIMiniMap::draw_launcher() const
@@ -147,43 +166,30 @@ namespace jrc
         UIStyle::draw_panel(area, UIStyle::PANEL_RADIUS, UIStyle::PANEL, UIStyle::PANEL_BORDER);
         collapsed_title.draw({static_cast<int16_t>(area.l() + PAD),
             centered(area.t(), area.height(), collapsed_title.height())});
-        glyph_expand.draw({static_cast<int16_t>(area.r() - PAD - glyph_expand.width()),
-            centered(area.t(), area.height(), glyph_expand.height())});
+        UIIcons::draw_glyph(UIIcons::Glyph::PLUS, expand_area());
     }
 
-    void UIMiniMap::draw_panel_contents(const Rectangle<int16_t>& panel, const Text& toggle_glyph, float alpha) const
+    void UIMiniMap::draw_panel_contents(const Rectangle<int16_t>& panel, UIIcons::Glyph toggle_glyph, float alpha) const
     {
         UIStyle::draw_panel(panel, UIStyle::PANEL_RADIUS, UIStyle::PANEL, UIStyle::PANEL_BORDER);
         const auto part = parts(panel);
-        title.draw({part.name.l(), centered(part.toggle.t(), part.toggle.height(), title.height())});
+        title.draw({part.name.l(), centered(part.name.t(), part.name.height(), title.height())});
 
-        const auto button = [](const Rectangle<int16_t>& cell) {
-            const auto face = inset(cell, CELL_INSET);
-            UIStyle::draw_panel(face, UIStyle::CELL_RADIUS, UIStyle::CELL, UIStyle::ACCENT);
-            return face;
-        };
-        const auto toggle = button(part.toggle);
-        toggle_glyph.draw({static_cast<int16_t>(toggle.get_horizontal().center() - toggle_glyph.width() / 2),
-            centered(toggle.t(), toggle.height(), toggle_glyph.height())});
-        if (!part.world.empty())
+        if (!part.canvas_box.empty())
         {
-            const auto world = button(part.world);
-            const Point<int16_t> icon(world.get_horizontal().center() - world_button_art.width() / 2,
-                world.get_vertical().center() - world_button_art.height() / 2);
-            world_button_art.draw(DrawArgument(icon + world_button_art.get_origin()).with_clip(world));
+            UIStyle::draw_panel(part.canvas_box, UIStyle::CELL_RADIUS, UIStyle::CELL, Color());
+            const auto map = canvas(panel);
+            if (!map.empty())
+            {
+                draw_in(map_sprite, map);
+                if (has_map) draw_map_markers(map.getlt(), map_sprite_scale, alpha, map);
+            }
+            else if (!has_map)
+                missing_map.draw({static_cast<int16_t>(part.canvas_box.l() + PAD),
+                    static_cast<int16_t>(part.canvas_box.t() + PAD)});
         }
-
-        if (part.canvas_box.empty()) return;
-        UIStyle::draw_panel(part.canvas_box, UIStyle::CELL_RADIUS, UIStyle::CELL, Color());
-        const auto map = canvas(panel);
-        if (map.empty())
-        {
-            if (!has_map) missing_map.draw({static_cast<int16_t>(part.canvas_box.l() + PAD),
-                static_cast<int16_t>(part.canvas_box.t() + PAD)});
-            return;
-        }
-        draw_in(map_sprite, map);
-        if (has_map) draw_map_markers(map.getlt(), map_sprite_scale, alpha, map);
+        draw_control(part.world, UIIcons::Glyph::WORLD_MAP);
+        draw_control(part.toggle, toggle_glyph);
     }
 
     Rectangle<int16_t> UIMiniMap::get_bounds() const
@@ -374,7 +380,7 @@ namespace jrc
         title.change_text(text);
         fit_text(title, parts(open_panel()).name.width());
         collapsed_title.change_text(text);
-        fit_text(collapsed_title, area.width() - 3 * PAD - glyph_expand.width());
+        fit_text(collapsed_title, expand_area().l() - area.l() - 2 * PAD);
 
         const auto box = parts(open_panel()).canvas_box;
         missing_map = box.width() - 2 * PAD >= MIN_TEXT_WIDTH ?

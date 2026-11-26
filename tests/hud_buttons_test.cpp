@@ -91,6 +91,27 @@ TEST_CASE("Icon buttons are round targets of at least 44 CSS px that dispatch th
     }
 }
 
+TEST_CASE("Each icon button draws its own glyph inside its circle")
+{
+    using UIIcons::Glyph;
+    Fixture fixture;
+    const Glyph expected[] = {Glyph::MENU, Glyph::INVENTORY, Glyph::QUESTS, Glyph::CASH_SHOP};
+    for (const bool touch : {false, true})
+    {
+        screen(touch ? 568 : 1280, touch ? 320 : 800, touch);
+        UIHudButtons buttons;
+        const auto layout = UnifiedHudLayout::current();
+        test_support::rgba_draws.clear();
+        buttons.draw(1.0f);
+        for (size_t i = 0; i < layout.icon_buttons.size(); ++i)
+        {
+            CAPTURE(i);
+            CHECK(test_support::drew_glyph(expected[i], layout.icon_buttons[i]));
+            CHECK_FALSE(test_support::drew_glyph(expected[(i + 1) % 4], layout.icon_buttons[i]));
+        }
+    }
+}
+
 TEST_CASE("A held press dispatches once and presses outside every button dispatch nothing")
 {
     Fixture fixture;

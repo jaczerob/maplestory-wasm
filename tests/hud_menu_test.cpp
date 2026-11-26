@@ -341,18 +341,30 @@ TEST_CASE("Menu panel shows every action as a 44 px target inside the shell at e
                 CHECK_FALSE(bounds.overlaps(menu.button_bounds(other)));
         }
 
-        // Icons load on the first update, never in the constructor.
+        // Entries draw code-drawn glyphs in their circles, not the old keycap bitmaps.
         const auto stats_icon = nl::nx::ui["UIWindow.img"]["KeyConfig"]["icon"]["2"].get_bitmap().id();
-        test_support::draws.clear();
-        menu.draw(1.0f);
-        CHECK_FALSE(find_draw(stats_icon));
         menu.update();
         test_support::draws.clear();
+        test_support::rgba_draws.clear();
         menu.draw(1.0f);
-        const auto* icon = find_draw(stats_icon);
-        REQUIRE(icon);
-        CHECK(menu.button_bounds(UIMainMenu::CHARACTER).contains(icon->bounds.getlt()));
-        CHECK(menu.button_bounds(UIMainMenu::CHARACTER).contains(icon->bounds.getrb()));
+        CHECK_FALSE(find_draw(stats_icon));
+        const UIIcons::Glyph glyphs[] = {UIIcons::Glyph::CHARACTER, UIIcons::Glyph::INVENTORY,
+            UIIcons::Glyph::EQUIPMENT, UIIcons::Glyph::SKILLS, UIIcons::Glyph::QUESTS, UIIcons::Glyph::WORLD_MAP,
+            UIIcons::Glyph::PARTY, UIIcons::Glyph::KEY_CONFIG, UIIcons::Glyph::QUICK_SLOTS,
+            UIIcons::Glyph::OPTIONS, UIIcons::Glyph::CASH_SHOP, UIIcons::Glyph::TRADE, UIIcons::Glyph::QUIT};
+        static_assert(std::size(glyphs) == UIMainMenu::ENTRY_COUNT);
+        for (uint16_t id = 0; id < UIMainMenu::ENTRY_COUNT; ++id)
+        {
+            CAPTURE(id);
+            const auto bounds = menu.button_bounds(id);
+            const auto size = static_cast<int16_t>(std::min<int>(bounds.width(), bounds.height() -
+                PanelButton::LABEL_HEIGHT));
+            const auto left = static_cast<int16_t>(bounds.l() + (bounds.width() - size) / 2);
+            const Rectangle<int16_t> circle{left, static_cast<int16_t>(left + size), bounds.t(),
+                static_cast<int16_t>(bounds.t() + size)};
+            CHECK(test_support::drew_glyph(glyphs[id], circle));
+            CHECK_FALSE(test_support::drew_glyph(glyphs[(id + 1) % UIMainMenu::ENTRY_COUNT], circle));
+        }
         if (size.capture)
             test_support::snapshot(test_support::artifact(size.capture), Constants::viewwidth(), Constants::viewheight());
     }
@@ -1058,6 +1070,64 @@ TEST_CASE("A panel tap outside its controls is claimed without opening anything"
     CHECK(opened_panels.empty());
     CHECK_FALSE(minimap.collapsed);
     CHECK_FALSE(tap(minimap, {0, 0}));
+    Constants::set_viewsize(800, 600);
+}
+
+TEST_CASE("The minimap name gets the full header width and the controls float over the map as glyph buttons")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    test_support::NxFile map("Map.nx", nl::nx::map);
+    StatsEntry entry{};
+    CharStats stats(entry);
+    ProbeMiniMap minimap(stats);
+    // Bold 12 px Arial averages under 7 px per character.
+    constexpr int GLYPH_WIDTH = 7;
+    for (const auto size : {std::pair<int16_t, int16_t>{1280, 800}, {1280, 720}, {2560, 1440}})
+    {
+        CAPTURE(size.first);
+        Constants::set_viewport_metrics(size.first, size.second, 1);
+        Constants::set_usable_ui(0, 0, size.first, size.second, false, false);
+        minimap.update_screen(size.first, size.second);
+        REQUIRE_FALSE(minimap.collapsed);
+        const auto panel = minimap.area;
+        const auto part = minimap.parts(panel);
+        CHECK(part.name.l() == panel.l() + 6);
+        CHECK(part.name.r() == panel.r() - 6);
+        CHECK(part.name.width() >= GLYPH_WIDTH * static_cast<int>(std::string("Dangerous Forest").size()));
+        CHECK(part.name.width() < GLYPH_WIDTH * 40);
+        for (const auto& control : {part.world, part.toggle})
+        {
+            REQUIRE_FALSE(control.empty());
+            CHECK_FALSE(control.overlaps(part.name));
+            CHECK(inside(part.canvas_box, control));
+            CHECK(control.width() == control.height());
+        }
+        CHECK_FALSE(part.world.overlaps(part.toggle));
+
+        test_support::rgba_draws.clear();
+        minimap.draw(1.0f);
+        CHECK(test_support::drew_glyph(UIIcons::Glyph::WORLD_MAP, part.world));
+        CHECK(test_support::drew_glyph(UIIcons::Glyph::MINUS, part.toggle));
+        CHECK_FALSE(test_support::drew_glyph(UIIcons::Glyph::CLOSE, part.toggle));
+    }
+
+    // Collapsed, the launcher shows the expand glyph; a forced popover closes with the close glyph.
+    CHECK(tap(minimap, midpoint(minimap.parts(minimap.area).toggle)));
+    REQUIRE(minimap.collapsed);
+    test_support::rgba_draws.clear();
+    minimap.draw(1.0f);
+    CHECK(test_support::drew_glyph(UIIcons::Glyph::PLUS, minimap.expand_area()));
+    CHECK(minimap.expand_area().l() > minimap.area.l() + minimap.area.width() / 2);
+
+    touch_landscape();
+    minimap.update_screen(Constants::viewwidth(), Constants::viewheight());
+    REQUIRE(minimap.forced);
+    CHECK(tap(minimap, midpoint(minimap.area)));
+    REQUIRE(minimap.expanded);
+    test_support::rgba_draws.clear();
+    minimap.draw(1.0f);
+    CHECK(test_support::drew_glyph(UIIcons::Glyph::CLOSE, minimap.parts(minimap.popover).toggle));
     Constants::set_viewsize(800, 600);
 }
 

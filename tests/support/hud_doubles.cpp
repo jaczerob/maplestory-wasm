@@ -55,7 +55,11 @@ namespace jrc
         uint16_t maxwidth, bool formatted)
         : Text(font, alignment, color, NONE, value, maxwidth, formatted) {}
     Text::Text() : Text(A11M, LEFT, BLACK) {}
-    void Text::draw(const DrawArgument&) const { test_support::drawn_text.push_back(text); }
+    void Text::draw(const DrawArgument& args) const
+    {
+        test_support::drawn_text.push_back(text);
+        test_support::text_positions.push_back(args.getpos());
+    }
     void Text::draw_clipped(const DrawArgument& args, Range<int16_t>) const { draw(args); }
     void Text::change_text(const std::string& value) { text = value; }
     bool Text::empty() const { return text.empty(); }

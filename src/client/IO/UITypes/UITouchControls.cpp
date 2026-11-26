@@ -1,11 +1,9 @@
 #include "UITouchControls.h"
 
+#include "../Components/UIIcons.h"
 #include "../Components/UIStyle.h"
 #include "../Components/UnifiedHudLayout.h"
 #include "../../Graphics/Text.h"
-#include "../../Graphics/Texture.h"
-
-#include "nlnx/nx.hpp"
 
 #include <algorithm>
 #include <array>
@@ -71,12 +69,15 @@ namespace jrc
             return action != KeyAction::NPCCHAT;
         }
 
-        const Texture& action_icon(KeyAction::Id action)
+        UIIcons::Glyph action_glyph(KeyAction::Id action)
         {
-            static std::unordered_map<int32_t, Texture> icons;
-            const auto [icon, added] = icons.try_emplace(action);
-            if (added) icon->second = Texture(nl::nx::ui["UIWindow.img"]["KeyConfig"]["icon"][std::to_string(action)]);
-            return icon->second;
+            switch (action)
+            {
+            case KeyAction::ATTACK: return UIIcons::Glyph::SWORD;
+            case KeyAction::JUMP: return UIIcons::Glyph::JUMP;
+            case KeyAction::PICKUP: return UIIcons::Glyph::PICKUP;
+            default: return UIIcons::Glyph::TALK;
+            }
         }
 
         // Round button with a gold border; pressed buttons shrink and turn the border cyan.
@@ -88,15 +89,6 @@ namespace jrc
             UIStyle::draw_ring(bounds, pressed ? 2 * UIStyle::BORDER : UIStyle::BORDER,
                 pressed ? UIStyle::ACCENT : UIStyle::PANEL_BORDER);
             return bounds;
-        }
-
-        // Draw texture centered in area at percent of its shorter side.
-        void draw_centered(const Texture& texture, const Rect& area, int percent)
-        {
-            const int16_t size = std::min(area.width(), area.height()) * percent / 100;
-            const auto anchor = area.getlt() +
-                Point<int16_t>((area.width() - size) / 2, (area.height() - size) / 2) + texture.get_origin();
-            texture.draw({anchor, anchor, {size, size}, 1.0f, 1.0f, 1.0f, 0.0f});
         }
     }
 
@@ -282,16 +274,13 @@ namespace jrc
         if (!Constants::touch_first() || Constants::portrait_blocked()) return;
         if (present(layout.joystick)) draw_joystick(layout.joystick);
         for (const auto& [area, action] : buttons(layout, can_talk))
-            if (present(area)) draw_centered(action_icon(action), draw_button(area, pressed(area), UIStyle::PANEL), 60);
+            if (present(area)) UIIcons::draw_glyph(action_glyph(action), draw_button(area, pressed(area), UIStyle::PANEL));
 
         for (size_t cell = 0; cell < layout.skill_count; ++cell)
             draw_quickslot(layout.skills[cell], pages.slot_at(cell));
         if (present(layout.potion)) draw_quickslot(layout.potion, potion);
         if (pages.paged() && present(layout.page))
-        {
-            static const Texture page_art = nl::nx::ui["UIWindow2.img"]["UtilDlgEx"]["BtNext"]["normal"]["0"];
-            draw_centered(page_art, draw_button(layout.page, pressed(layout.page), UIStyle::PANEL), 60);
-        }
+            UIIcons::draw_glyph(UIIcons::Glyph::CHEVRON_RIGHT, draw_button(layout.page, pressed(layout.page), UIStyle::PANEL));
     }
 
     void UITouchControls::draw_joystick(const Rect& zone) const

@@ -34,7 +34,7 @@ namespace jrc
         constexpr size_t MAX_CACHED = 256;
         constexpr double TURN = 6.28318530717958647692;
 
-        enum Shape { FILL, OUTLINE, RING, SWEEP };
+        enum Shape { FILL, OUTLINE, RING, SWEEP, CUSTOM };
 
         struct Generated
         {
@@ -68,31 +68,40 @@ namespace jrc
             return x >= 0 && y >= 0 && x <= width && y <= height && dx * dx + dy * dy <= radius * radius;
         }
 
-        const Generated& generated(Shape shape, int16_t width, int16_t height, int a, int b)
+        // Texture for key, built by make on first use. The cache resets when full.
+        const Generated& cached(const std::array<int, 5>& key, const std::function<std::vector<uint8_t>()>& make)
         {
             static std::map<std::array<int, 5>, Generated> cache;
             static size_t next_id = 1;
-            const std::array<int, 5> key{shape, width, height, a, b};
             if (auto found = cache.find(key); found != cache.end()) return found->second;
             if (cache.size() >= MAX_CACHED) cache.clear();
+            return cache.emplace(key, Generated{next_id++, static_cast<int16_t>(key[1]),
+                static_cast<int16_t>(key[2]), make()}).first->second;
+        }
 
-            std::vector<uint8_t> mask;
-            switch (shape)
-            {
-            case FILL:
-            case OUTLINE:
-                mask = UIStyle::rounded_mask(width, height, static_cast<int16_t>(a), static_cast<int16_t>(b));
-                break;
-            case RING:
-                mask = UIStyle::ring_mask(width, static_cast<int16_t>(a));
-                break;
-            case SWEEP:
-                mask = UIStyle::sweep_mask(width, static_cast<float>(a) / SWEEP_STEPS);
-                break;
-            }
-            std::vector<uint8_t> rgba(mask.size() * 4, 255);
-            for (size_t i = 0; i < mask.size(); ++i) rgba[i * 4 + 3] = mask[i];
-            return cache.emplace(key, Generated{next_id++, width, height, std::move(rgba)}).first->second;
+        const Generated& generated(Shape shape, int16_t width, int16_t height, int a, int b)
+        {
+            return cached({shape, width, height, a, b}, [=]() {
+                std::vector<uint8_t> mask;
+                switch (shape)
+                {
+                case FILL:
+                case OUTLINE:
+                    mask = UIStyle::rounded_mask(width, height, static_cast<int16_t>(a), static_cast<int16_t>(b));
+                    break;
+                case RING:
+                    mask = UIStyle::ring_mask(width, static_cast<int16_t>(a));
+                    break;
+                case SWEEP:
+                    mask = UIStyle::sweep_mask(width, static_cast<float>(a) / SWEEP_STEPS);
+                    break;
+                default:
+                    break;
+                }
+                std::vector<uint8_t> rgba(mask.size() * 4, 255);
+                for (size_t i = 0; i < mask.size(); ++i) rgba[i * 4 + 3] = mask[i];
+                return rgba;
+            });
         }
 
         void draw(const Generated& texture, const Rectangle<int16_t>& bounds, const Color& color)
@@ -120,6 +129,19 @@ namespace jrc
             return border <= 0 || !in_rounded(x - border, y - border, width - 2.0 * border,
                 height - 2.0 * border, std::max(0.0, r - border));
         });
+    }
+
+    std::vector<uint8_t> UIStyle::coverage_mask(int16_t width, int16_t height,
+        const std::function<bool(double, double)>& inside)
+    {
+        return coverage(width, height, inside);
+    }
+
+    void UIStyle::draw_generated(int key, const Rectangle<int16_t>& bounds, const Color& color,
+        const std::function<std::vector<uint8_t>()>& make)
+    {
+        if (bounds.width() <= 0 || bounds.height() <= 0 || color.invisible()) return;
+        draw(cached({CUSTOM, bounds.width(), bounds.height(), key, 0}, make), bounds, color);
     }
 
     std::vector<uint8_t> UIStyle::ring_mask(int16_t diameter, int16_t thickness)

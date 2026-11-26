@@ -1,0 +1,265 @@
+//////////////////////////////////////////////////////////////////////////////
+// This file is part of the Journey MMORPG client                           //
+// Copyright © 2015-2016 Daniel Allendorf                                   //
+//                                                                          //
+// This program is free software: you can redistribute it and/or modify     //
+// it under the terms of the GNU Affero General Public License as           //
+// published by the Free Software Foundation, either version 3 of the       //
+// License, or (at your option) any later version.                          //
+//                                                                          //
+// This program is distributed in the hope that it will be useful,          //
+// but WITHOUT ANY WARRANTY; without even the implied warranty of           //
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the            //
+// GNU Affero General Public License for more details.                      //
+//                                                                          //
+// You should have received a copy of the GNU Affero General Public License //
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
+//////////////////////////////////////////////////////////////////////////////
+#include "UIIcons.h"
+
+#include <algorithm>
+#include <cmath>
+#include <initializer_list>
+
+namespace jrc
+{
+    namespace
+    {
+        using UIIcons::Glyph;
+
+        constexpr double PI = 3.14159265358979323846;
+        constexpr double SHADOW_ALPHA = 0.55;
+        constexpr double SHADOW_RGB[] = {10, 18, 34};
+
+        // Shapes use unit coordinates: x right, y down, the glyph square spans 0..1.
+        struct P { double x, y; };
+
+        double length(double x, double y) { return std::hypot(x, y); }
+
+        bool disc(P p, P c, double r) { return length(p.x - c.x, p.y - c.y) <= r; }
+
+        bool ring(P p, P c, double r, double thickness)
+        {
+            const double d = length(p.x - c.x, p.y - c.y);
+            return d <= r && d >= r - thickness;
+        }
+
+        bool ellipse(P p, P c, double rx, double ry)
+        {
+            const double x = (p.x - c.x) / rx, y = (p.y - c.y) / ry;
+            return x * x + y * y <= 1;
+        }
+
+        // Within r of segment ab.
+        bool capsule(P p, P a, P b, double r)
+        {
+            const double dx = b.x - a.x, dy = b.y - a.y;
+            const double t = std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy), 0.0, 1.0);
+            return length(p.x - a.x - t * dx, p.y - a.y - t * dy) <= r;
+        }
+
+        bool box(P p, double l, double t, double r, double b, double radius = 0)
+        {
+            const double dx = std::max({l + radius - p.x, p.x - (r - radius), 0.0});
+            const double dy = std::max({t + radius - p.y, p.y - (b - radius), 0.0});
+            return p.x >= l && p.x <= r && p.y >= t && p.y <= b && dx * dx + dy * dy <= radius * radius;
+        }
+
+        // Even-odd fill of the closed polygon.
+        bool polygon(P p, std::initializer_list<P> points)
+        {
+            bool in = false;
+            P last = *(points.end() - 1);
+            for (const P& next : points)
+            {
+                if ((next.y > p.y) != (last.y > p.y) &&
+                    p.x < (last.x - next.x) * (p.y - next.y) / (last.y - next.y) + next.x)
+                    in = !in;
+                last = next;
+            }
+            return in;
+        }
+
+        bool person(P p, P head, double head_r, P body, double rx, double ry, double grow = 0)
+        {
+            return disc(p, head, head_r + grow) || (p.y <= 0.88 + grow && ellipse(p, body, rx + grow, ry + grow));
+        }
+
+        bool star(P p)
+        {
+            // Point-in-star: the inner pentagon or any of the five tips.
+            const P c{0.5, 0.54};
+            const auto at = [&](int k, double r) {
+                const double angle = -PI / 2 + k * PI / 5;
+                return P{c.x + r * std::cos(angle), c.y + r * std::sin(angle)};
+            };
+            for (int k = 0; k < 10; k += 2)
+                if (polygon(p, {at(k - 1, 0.18), at(k, 0.43), at(k + 1, 0.18), c})) return true;
+            return false;
+        }
+
+        bool gear(P p)
+        {
+            const double dx = p.x - 0.5, dy = p.y - 0.5, d = length(dx, dy);
+            if (d < 0.13) return false;
+            if (d <= 0.31) return true;
+            const double step = PI / 4;
+            const double angle = std::round(std::atan2(dy, dx) / step) * step;
+            const double along = dx * std::cos(angle) + dy * std::sin(angle);
+            const double across = -dx * std::sin(angle) + dy * std::cos(angle);
+            return along <= 0.43 && std::abs(across) <= 0.075;
+        }
+
+        bool inside(Glyph glyph, P p)
+        {
+            switch (glyph)
+            {
+            case Glyph::SWORD:
+                return polygon(p, {{0.285, 0.645}, {0.355, 0.715}, {0.815, 0.255}, {0.86, 0.14}, {0.745, 0.185}}) ||
+                    capsule(p, {0.20, 0.60}, {0.40, 0.80}, 0.05) || capsule(p, {0.30, 0.70}, {0.19, 0.81}, 0.04) ||
+                    disc(p, {0.165, 0.835}, 0.06);
+            case Glyph::JUMP:
+                return polygon(p, {{0.5, 0.12}, {0.86, 0.50}, {0.14, 0.50}}) || box(p, 0.37, 0.48, 0.63, 0.88, 0.05);
+            case Glyph::PICKUP:
+                return box(p, 0.27, 0.46, 0.745, 0.90, 0.14) || capsule(p, {0.32, 0.52}, {0.32, 0.22}, 0.05) ||
+                    capsule(p, {0.445, 0.50}, {0.445, 0.14}, 0.05) || capsule(p, {0.57, 0.50}, {0.57, 0.18}, 0.05) ||
+                    capsule(p, {0.695, 0.54}, {0.695, 0.29}, 0.05) || capsule(p, {0.30, 0.70}, {0.15, 0.50}, 0.055);
+            case Glyph::TALK:
+                return (ellipse(p, {0.5, 0.44}, 0.40, 0.31) || polygon(p, {{0.26, 0.62}, {0.44, 0.70}, {0.18, 0.88}})) &&
+                    !disc(p, {0.32, 0.44}, 0.06) && !disc(p, {0.5, 0.44}, 0.06) && !disc(p, {0.68, 0.44}, 0.06);
+            case Glyph::CHEVRON_LEFT:
+                return capsule(p, {0.62, 0.18}, {0.34, 0.5}, 0.085) || capsule(p, {0.34, 0.5}, {0.62, 0.82}, 0.085);
+            case Glyph::CHEVRON_RIGHT:
+                return inside(Glyph::CHEVRON_LEFT, {1 - p.x, p.y});
+            case Glyph::CHARACTER:
+                return person(p, {0.5, 0.31}, 0.17, {0.5, 0.92}, 0.33, 0.36);
+            case Glyph::INVENTORY:
+                return (box(p, 0.18, 0.34, 0.82, 0.88, 0.12) && !box(p, 0.18, 0.50, 0.82, 0.535) &&
+                    !box(p, 0.45, 0.56, 0.55, 0.65, 0.02)) || (p.y <= 0.36 && ring(p, {0.5, 0.36}, 0.20, 0.065));
+            case Glyph::EQUIPMENT:
+                return polygon(p, {{0.36, 0.14}, {0.5, 0.24}, {0.64, 0.14}, {0.90, 0.30}, {0.80, 0.50}, {0.70, 0.44},
+                    {0.70, 0.88}, {0.30, 0.88}, {0.30, 0.44}, {0.20, 0.50}, {0.10, 0.30}});
+            case Glyph::SKILLS:
+                return star(p);
+            case Glyph::QUESTS:
+                return box(p, 0.38, 0.12, 0.62, 0.30, 0.10) ||
+                    polygon(p, {{0.38, 0.22}, {0.62, 0.22}, {0.555, 0.64}, {0.445, 0.64}}) || disc(p, {0.5, 0.80}, 0.085);
+            case Glyph::WORLD_MAP:
+                return ring(p, {0.5, 0.5}, 0.40, 0.07) || (disc(p, {0.5, 0.5}, 0.40) &&
+                    ((ellipse(p, {0.5, 0.5}, 0.18, 0.40) && !ellipse(p, {0.5, 0.5}, 0.12, 0.34)) ||
+                    capsule(p, {0.1, 0.5}, {0.9, 0.5}, 0.03) || capsule(p, {0.1, 0.31}, {0.9, 0.31}, 0.025) ||
+                    capsule(p, {0.1, 0.69}, {0.9, 0.69}, 0.025)));
+            case Glyph::PARTY:
+                return person(p, {0.38, 0.36}, 0.14, {0.38, 0.92}, 0.27, 0.33) ||
+                    (person(p, {0.67, 0.28}, 0.12, {0.67, 0.80}, 0.22, 0.28) &&
+                    !person(p, {0.38, 0.36}, 0.14, {0.38, 0.92}, 0.27, 0.33, 0.045));
+            case Glyph::KEY_CONFIG:
+            {
+                if (!box(p, 0.08, 0.24, 0.92, 0.76, 0.08) || box(p, 0.28, 0.62, 0.72, 0.69)) return false;
+                for (const double top : {0.32, 0.47})
+                    for (int key = 0; key < 4; ++key)
+                        if (box(p, 0.16 + key * 0.185, top, 0.30 + key * 0.185, top + 0.10)) return false;
+                return true;
+            }
+            case Glyph::QUICK_SLOTS:
+                return box(p, 0.14, 0.14, 0.47, 0.47, 0.07) || box(p, 0.53, 0.14, 0.86, 0.47, 0.07) ||
+                    box(p, 0.14, 0.53, 0.47, 0.86, 0.07) || box(p, 0.53, 0.53, 0.86, 0.86, 0.07);
+            case Glyph::OPTIONS:
+                return gear(p);
+            case Glyph::CASH_SHOP:
+                return ((box(p, 0.12, 0.32, 0.88, 0.47, 0.03) || box(p, 0.18, 0.50, 0.82, 0.88, 0.04)) &&
+                    !box(p, 0.415, 0, 0.445, 1) && !box(p, 0.555, 0, 0.585, 1)) ||
+                    (p.y <= 0.32 && (ring(p, {0.39, 0.23}, 0.10, 0.045) || ring(p, {0.61, 0.23}, 0.10, 0.045)));
+            case Glyph::TRADE:
+                return capsule(p, {0.16, 0.35}, {0.66, 0.35}, 0.05) || polygon(p, {{0.62, 0.20}, {0.86, 0.35}, {0.62, 0.50}}) ||
+                    capsule(p, {0.34, 0.67}, {0.84, 0.67}, 0.05) || polygon(p, {{0.38, 0.52}, {0.14, 0.67}, {0.38, 0.82}});
+            case Glyph::QUIT:
+                return capsule(p, {0.5, 0.12}, {0.5, 0.48}, 0.055) || (ring(p, {0.5, 0.54}, 0.34, 0.085) &&
+                    std::abs(std::atan2(p.x - 0.5, 0.54 - p.y)) > 0.6);
+            case Glyph::MENU:
+                return capsule(p, {0.2, 0.28}, {0.8, 0.28}, 0.06) || capsule(p, {0.2, 0.5}, {0.8, 0.5}, 0.06) ||
+                    capsule(p, {0.2, 0.72}, {0.8, 0.72}, 0.06);
+            case Glyph::PLUS:
+                return capsule(p, {0.2, 0.5}, {0.8, 0.5}, 0.075) || capsule(p, {0.5, 0.2}, {0.5, 0.8}, 0.075);
+            case Glyph::MINUS:
+                return capsule(p, {0.2, 0.5}, {0.8, 0.5}, 0.075);
+            case Glyph::CLOSE:
+                return capsule(p, {0.24, 0.24}, {0.76, 0.76}, 0.075) || capsule(p, {0.76, 0.24}, {0.24, 0.76}, 0.075);
+            case Glyph::COUNT:
+                break;
+            }
+            return false;
+        }
+    }
+
+    std::vector<uint8_t> UIIcons::glyph_mask(Glyph glyph, int16_t size)
+    {
+        const double unit = std::max<int16_t>(size, 1);
+        return UIStyle::coverage_mask(size, size, [=](double x, double y) { return inside(glyph, {x / unit, y / unit}); });
+    }
+
+    std::vector<uint8_t> UIIcons::glyph_rgba(Glyph glyph, int16_t size)
+    {
+        const auto mask = glyph_mask(glyph, size);
+        const int offset = std::max(1, size / 16);
+        std::vector<uint8_t> rgba(mask.size() * 4, 0);
+        for (int y = 0; y < size; ++y)
+            for (int x = 0; x < size; ++x)
+            {
+                const size_t i = static_cast<size_t>(y) * size + x;
+                const double front = mask[i] / 255.0;
+                const double shadow = x >= offset && y >= offset ?
+                    SHADOW_ALPHA * mask[i - static_cast<size_t>(offset) * size - offset] / 255.0 : 0.0;
+                const double behind = shadow * (1 - front);
+                const double alpha = front + behind;
+                if (alpha <= 0) continue;
+                for (int c = 0; c < 3; ++c)
+                    rgba[i * 4 + c] = static_cast<uint8_t>(std::lround((255 * front + SHADOW_RGB[c] * behind) / alpha));
+                rgba[i * 4 + 3] = static_cast<uint8_t>(std::lround(255 * alpha));
+            }
+        return rgba;
+    }
+
+    Rectangle<int16_t> UIIcons::glyph_bounds(const Rectangle<int16_t>& bounds)
+    {
+        const auto size = static_cast<int16_t>(std::max(0, std::min(bounds.width(), bounds.height()) * PERCENT / 100));
+        const auto left = static_cast<int16_t>(bounds.l() + (bounds.width() - size) / 2);
+        const auto top = static_cast<int16_t>(bounds.t() + (bounds.height() - size) / 2);
+        return {left, static_cast<int16_t>(left + size), top, static_cast<int16_t>(top + size)};
+    }
+
+    void UIIcons::draw_glyph(Glyph glyph, const Rectangle<int16_t>& bounds, const Color& color)
+    {
+        const auto square = glyph_bounds(bounds);
+        UIStyle::draw_generated(static_cast<int>(glyph), square, color,
+            [glyph, size = square.width()]() { return glyph_rgba(glyph, size); });
+    }
+
+    GlyphButton::GlyphButton(UIIcons::Glyph icon) : glyph(icon)
+    {
+        state = NORMAL;
+        active = false;
+    }
+
+    void GlyphButton::draw(Point<int16_t> parentpos) const
+    {
+        if (!active) return;
+        const auto circle = bounds(parentpos);
+        const bool idle = state != MOUSEOVER && state != PRESSED;
+        UIStyle::draw_circle(circle, state == PRESSED ? UIStyle::BUTTON_PRESSED :
+            state == MOUSEOVER ? UIStyle::BUTTON_HOVER : UIStyle::PANEL);
+        UIStyle::draw_ring(circle, UIStyle::BORDER, idle ? UIStyle::PANEL_BORDER : UIStyle::ACCENT);
+        UIIcons::draw_glyph(glyph, circle);
+    }
+
+    Rectangle<int16_t> GlyphButton::bounds(Point<int16_t> parentpos) const
+    {
+        return {area.getlt() + parentpos, area.getrb() + parentpos};
+    }
+
+    void GlyphButton::place(const Rectangle<int16_t>& new_area)
+    {
+        area = new_area;
+        active = area.width() > 0 && area.height() > 0;
+    }
+}

@@ -487,3 +487,25 @@ TEST_CASE("Dropping a skill on a touch quickslot binds it and drops elsewhere ar
     CHECK((test_support::bound_quickslots == std::vector<std::pair<uint8_t, Keyboard::Mapping>>{
         {4, {KeyType::SKILL, SKILL + 2}}}));
 }
+
+TEST_CASE("Action buttons and the page button draw their glyphs; hidden Talk and single pages draw none")
+{
+    using UIIcons::Glyph;
+    Touch paged(24);
+    const auto& layout = paged.layout;
+    paged.draw(true);
+    CHECK(test_support::drew_glyph(Glyph::SWORD, layout.attack));
+    CHECK(test_support::drew_glyph(Glyph::JUMP, layout.jump));
+    CHECK(test_support::drew_glyph(Glyph::PICKUP, layout.pickup));
+    CHECK(test_support::drew_glyph(Glyph::TALK, layout.talk));
+    CHECK(test_support::drew_glyph(Glyph::CHEVRON_RIGHT, layout.page));
+    CHECK_FALSE(test_support::drew_glyph(Glyph::JUMP, layout.attack));
+
+    paged.draw(false);
+    CHECK_FALSE(test_support::drew_glyph(Glyph::TALK, layout.talk));
+
+    Touch single(4);
+    single.draw(true);
+    CHECK_FALSE(test_support::drew_glyph(Glyph::CHEVRON_RIGHT, single.layout.page));
+    CHECK(test_support::drew_glyph(Glyph::SWORD, single.layout.attack));
+}
