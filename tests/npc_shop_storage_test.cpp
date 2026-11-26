@@ -1,162 +1,763 @@
 #include "support/assets.h"
+#include "support/panel_doubles.h"
 #include <doctest/doctest.h>
 
-#include "client/Audio/Audio.h"
 #include "client/Constants.h"
-#include "client/Graphics/GraphicsGL.h"
+#include "client/Data/ItemData.h"
 #include "client/IO/UI.h"
+#include "client/IO/Components/PanelShell.h"
 #include "client/IO/UITypes/UINotice.h"
 #include "client/IO/UITypes/UIShop.h"
 #include "client/IO/UITypes/UIStorage.h"
 #include "client/Net/Packets/NpcInteractionPackets.h"
 #include "nlnx/nx.hpp"
 
+#include <string>
+#include <vector>
+
 namespace
 {
     using namespace jrc;
+    using namespace test_support;
 
-    class TransactionState : public UIStateNull
+    constexpr int32_t RED_POTION = 2000000, SINGLE_POTION = 2000001, STARS = 2070000, TOP = 1040002;
+    constexpr int16_t STACK = 50;
+
+    struct Assets
     {
-        Iterator pre_add(UIElement::Type type, bool, bool) override { return elements.find(type); }
-        UIElement* get(UIElement::Type type) override { return elements[type].get(); }
-
-        EnumMap<UIElement::Type, std::unique_ptr<UIElement>, UIElement::NUM_TYPES> elements;
+        NxFile ui{"UI.nx", nl::nx::ui};
+        NxFile character{"Character.nx", nl::nx::character};
+        NxFile strings{"String.nx", nl::nx::string};
+        NxFile item{"Item.nx", nl::nx::item};
     };
 
-    uint64_t press_id = 0;
-    std::vector<std::vector<int8_t>> packets;
-    Textfield* quantity = nullptr;
+    void viewport(double width, double height, bool touch)
+    {
+        Constants::set_viewport_metrics(width, height, 1);
+        Constants::set_usable_ui(0, 0, width, height, touch, false);
+        reset_doubles();
+        UI::get().remove_textfield();
+    }
 
-    template<class Window>
-    class WindowProbe : public Window
+    void stock(Inventory& inventory)
+    {
+        for (auto type : {InventoryType::EQUIP, InventoryType::USE, InventoryType::SETUP, InventoryType::ETC,
+                 InventoryType::CASH})
+            inventory.set_slotmax(type, 24);
+        inventory.add_item(InventoryType::EQUIP, 3, TOP, false, -1, 1, "", 0);
+        inventory.add_item(InventoryType::USE, 1, RED_POTION, false, -1, STACK, "", 0);
+        inventory.add_item(InventoryType::USE, 2, SINGLE_POTION, false, -1, 1, "", 0);
+        inventory.add_item(InventoryType::USE, 5, STARS, false, -1, 100, "", 0);
+        inventory.set_meso(1000);
+    }
+
+    Point<int16_t> center(const Rectangle<int16_t>& area)
+    {
+        return {area.get_horizontal().center(), area.get_vertical().center()};
+    }
+
+    void tap(UIElement& element, Point<int16_t> at)
+    {
+        ++press_id;
+        element.send_cursor(true, at);
+        element.send_cursor(false, at);
+    }
+
+    // Reads a window's protected buttons through a member pointer, without changing its type.
+    struct Controls : UIElement
+    {
+        static Rectangle<int16_t> bounds(const UIElement& element, uint16_t id)
+        {
+            const auto buttons = &Controls::buttons;
+            const auto position = &Controls::position;
+            return (element.*buttons).at(id)->bounds(element.*position);
+        }
+
+        static const Button& button(const UIElement& element, uint16_t id)
+        {
+            const auto buttons = &Controls::buttons;
+            return *(element.*buttons).at(id);
+        }
+
+        static void press(UIElement& element, uint16_t id)
+        {
+            tap(element, center(bounds(element, id)));
+        }
+    };
+
+    // Another shell panel, to check that opening a shop or storage closes it.
+    struct OtherPanel : UIPanel
+    {
+        OtherPanel() : UIPanel("Other") { update_screen(Constants::viewwidth(), Constants::viewheight()); }
+        int closes = 0;
+
+    protected:
+        void close() override
+        {
+            ++closes;
+            UIPanel::close();
+        }
+    };
+
+    class Shop : public UIShop
     {
     public:
-        using Window::Window;
+        using UIShop::BUY;
+        using UIShop::RECHARGE;
+        using UIShop::SELL;
+        using UIShop::TAB0;
+        using UIShop::change_tab;
+        using UIShop::content;
+        using UIShop::merchant;
+        using UIShop::owned;
+        using UIShop::sell_tab;
 
-        void click(Point<int16_t> local)
-        {
-            ++press_id;
-            this->send_cursor(true, this->position + local);
-            this->send_cursor(false, this->position + local);
-        }
+        Shop(const CharLook& look, const Inventory& inventory) : UIShop(look, inventory) {}
 
-        void click_action(uint16_t action)
-        {
-            const auto& button = this->buttons.at(action);
-            const auto art = button->bounds({});
-            const auto touch = button->touch_bounds({});
-            const auto point = Point<int16_t>(art.l() + art.width() / 2, touch.t() + 2);
-            REQUIRE(touch.contains(point));
-            CHECK_FALSE(art.contains(point));
-            click(point);
-        }
-
-        Rectangle<int16_t> target(uint16_t action) const
-        {
-            return this->buttons.at(action)->touch_bounds({});
-        }
+        Rectangle<int16_t> action(uint16_t id) const { return buttons.at(id)->bounds(position); }
+        const Button& control(uint16_t id) const { return *buttons.at(id); }
+        void select_row(PanelList& list, size_t index) { tap(*this, center(list.row_bounds(index))); }
+        void press(uint16_t id) { tap(*this, center(action(id))); }
     };
 
-    void set_compact_viewport()
+    class Storage : public UIStorage
     {
-        Constants::set_viewport_metrics(568, 320, 1);
-        Constants::set_usable_ui(14, 0, 554, 320, true, false);
-        packets.clear();
+    public:
+        using UIStorage::STORE;
+        using UIStorage::STORE_MESOS;
+        using UIStorage::SORT;
+        using UIStorage::TAKE;
+        using UIStorage::TAKE_MESOS;
+        using UIStorage::carried;
+        using UIStorage::current_tab;
+        using UIStorage::select_tab;
+        using UIStorage::stored;
+
+        explicit Storage(const Inventory& inventory) : UIStorage(inventory) {}
+
+        Rectangle<int16_t> action(uint16_t id) const { return buttons.at(id)->bounds(position); }
+        const Button& control(uint16_t id) const { return *buttons.at(id); }
+        void select_row(PanelList& list, size_t index) { tap(*this, center(list.row_bounds(index))); }
+        void press(uint16_t id) { tap(*this, center(action(id))); }
+    };
+
+    std::vector<int8_t> leave_shop() { return NpcShopActionPacket().data(); }
+
+    void check_inside(const Rectangle<int16_t>& outer, const Rectangle<int16_t>& inner)
+    {
+        CHECK(outer.contains(inner.getlt()));
+        CHECK(outer.contains(inner.getrb()));
     }
 }
 
-namespace jrc
+TEST_CASE("Shop packets open and fill the shop without loading art until the next update")
 {
-    GraphicsGL::GraphicsGL() : locked(false) {}
-    Text::Layout GraphicsGL::createlayout(const std::string&, Text::Font,
-        Text::Alignment, int16_t, bool) { return {}; }
-    void GraphicsGL::drawtext(const DrawArgument&, const std::string&, const Text::Layout&,
-        Text::Font, Text::Color, Text::Background, const Range<int16_t>*) {}
-    UI::UI() : state(std::make_unique<TransactionState>()), cursor_press_id(0), enabled(true), quitted(false) {}
-    uint64_t UI::get_cursor_press_id() const { return press_id; }
-    void UI::clear_tooltip(Tooltip::Parent) {}
-    void UI::show_item(Tooltip::Parent, int32_t) {}
-    void UI::show_equip(Tooltip::Parent, int16_t) {}
-    void UI::focus_textfield(Textfield* field) { quantity = field; }
-    void UI::blur_textfield(Textfield* field) { if (quantity == field) quantity = nullptr; }
-    void UI::remove_textfield() { quantity = nullptr; }
-    Keyboard::Keyboard() {}
-    Cursor::Cursor() : state(IDLE), hide_counter(0) {}
-    ScrollingNotice::ScrollingNotice() : active(false) {}
-    Sound::Sound(Name) : id(0) {}
-    void Sound::play() const {}
-    void OutPacket::dispatch() { packets.push_back(data()); }
+    Assets assets;
+    viewport(1280, 720, false);
+    const CharLook look;
+    Inventory inventory;
+    stock(inventory);
+    // The game builds the shop hidden at map entry; a panel opened later stays open until a shop opens.
+    Shop shop(look, inventory);
+    CHECK_FALSE(shop.is_active());
+    OtherPanel other;
+    CHECK(other.is_active());
+
+    shop.reset(9010000);
+    shop.add_item(RED_POTION, 50, 0, 0, 100);
+    shop.add_rechargable(STARS, 500, 0, 0, 1, 800);
+    CHECK(shop.is_active());
+    CHECK_FALSE(other.is_active());
+    CHECK(other.closes == 1);
+    CHECK(shop.merchant.size() == 0);
+
+    shop.update();
+    REQUIRE(shop.merchant.size() == 2);
+    rendered_text.clear();
+    shop.draw(1.0f);
+    CHECK(drawn("Merchant"));
+    CHECK(drawn(ItemData::get(RED_POTION).get_name()));
+    CHECK(drawn("50 mesos"));
+    CHECK(drawn("1,000 mesos"));
+    CHECK(drawn(ItemData::get(TOP).get_name()));
+    CHECK(packets.empty());
+}
+
+TEST_CASE("Shop views sit side by side with 44 px targets at 568x320 and 1280x720")
+{
+    Assets assets;
+    const CharLook look;
+    Inventory inventory;
+    stock(inventory);
+    for (const auto& size : {Point<int16_t>(568, 320), Point<int16_t>(1280, 720)})
+    {
+        CAPTURE(size.x());
+        viewport(size.x(), size.y(), size.x() == 568);
+        Shop shop(look, inventory);
+        shop.reset(0);
+        for (int i = 0; i < 12; ++i)
+            shop.add_item(RED_POTION, 50, 0, 0, 100);
+        shop.update();
+        const auto bounds = shop.get_bounds();
+        const int16_t target = Constants::ui_pixels(44);
+        const auto merchant_row = shop.merchant.row_bounds(0);
+        const auto owned_row = shop.owned.row_bounds(0);
+        CHECK(merchant_row.r() < owned_row.l());
+        CHECK(merchant_row.t() == owned_row.t());
+        CHECK(merchant_row.height() >= target);
+        CHECK(merchant_row.width() >= Constants::ui_pixels(160));
+        CHECK(shop.merchant.visible() >= 2);
+        CHECK(shop.merchant.visible() < 12);
+        check_inside(bounds, merchant_row);
+        check_inside(bounds, shop.merchant.row_bounds(shop.merchant.visible() - 1));
+        for (uint16_t id : {Shop::BUY, Shop::SELL})
+        {
+            const auto area = shop.action(id);
+            CHECK(area.height() >= target);
+            CHECK(area.width() >= target);
+            check_inside(bounds, area);
+        }
+        for (uint16_t tab = 0; tab < 5; ++tab)
+        {
+            const auto area = shop.action(Shop::TAB0 + tab);
+            CHECK(area.height() >= target);
+            CHECK(area.width() >= target);
+            CHECK(area.b() <= owned_row.t());
+            if (tab > 0) CHECK(area.l() > shop.action(Shop::TAB0 + tab - 1).r());
+        }
+        CHECK_FALSE(shop.action(Shop::BUY).overlaps(shop.action(Shop::SELL)));
+    }
+}
+
+TEST_CASE("Shop stacks its views when the panel is too narrow for two")
+{
+    Assets assets;
+    Constants::set_viewport_metrics(400, 480, 1);
+    Constants::set_usable_ui(0, 0, 400, 480, true, false);
+    const CharLook look;
+    Inventory inventory;
+    stock(inventory);
+    Shop shop(look, inventory);
+    shop.reset(0);
+    shop.add_item(RED_POTION, 50, 0, 0, 100);
+    shop.update();
+    const auto merchant_row = shop.merchant.row_bounds(0);
+    shop.change_tab(InventoryType::USE);
+    shop.update();
+    const auto owned_row = shop.owned.row_bounds(0);
+    CHECK(merchant_row.b() < owned_row.t());
+    CHECK(merchant_row.l() == owned_row.l());
+    CHECK_FALSE(shop.action(Shop::BUY).overlaps(shop.action(Shop::TAB0)));
 }
 
 TEST_CASE("Touch shop requires Buy after selection and rejects out of range quantities")
 {
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    test_support::NxFile item("Item.nx", nl::nx::item);
-    test_support::NxFile strings("String.nx", nl::nx::string);
-    set_compact_viewport();
+    Assets assets;
+    viewport(568, 320, true);
     const CharLook look;
-    const Inventory inventory;
-    WindowProbe<UIShop> shop(look, inventory);
+    Inventory inventory;
+    stock(inventory);
+    Shop shop(look, inventory);
     shop.reset(0);
-    shop.update_screen(Constants::viewwidth(), Constants::viewheight());
-    shop.add_item(2000000, 10, 0, 0, 5);
+    shop.add_item(RED_POTION, 10, 0, 0, 5);
+    shop.update();
 
-    constexpr uint16_t BUY_ACTION = 0;
-    CHECK_FALSE(shop.target(0).overlaps(shop.target(2)));
-    CHECK_FALSE(shop.target(1).overlaps(shop.target(6)));
-    CHECK_FALSE(shop.target(1).overlaps(shop.target(7)));
-    shop.click({50, 130});
-    shop.click({50, 130});
+    // Buy without a selection is disabled and opens nothing.
+    CHECK(shop.control(Shop::BUY).get_state() == Button::DISABLED);
+    shop.press(Shop::BUY);
+    CHECK_FALSE(UI::get().get_element<UIEnterNumber>());
+
+    shop.select_row(shop.merchant, 0);
+    shop.select_row(shop.merchant, 0);
+    CHECK(shop.merchant.selected() == 0);
     CHECK_FALSE(UI::get().get_element<UIEnterNumber>());
     CHECK(packets.empty());
 
-    shop.click_action(BUY_ACTION);
+    shop.press(Shop::BUY);
     auto dialog = UI::get().get_element<UIEnterNumber>();
     REQUIRE(dialog);
-    REQUIRE(quantity);
-    quantity->change_text("6");
-    dialog->send_key(KeyAction::RETURN, true, false);
+    REQUIRE(focused_field);
+    for (const std::string value : {"6", "0", "abc"})
+    {
+        focused_field->change_text(value);
+        dialog->send_key(KeyAction::RETURN, true, false);
+        CHECK(dialog->is_active());
+    }
     CHECK(packets.empty());
-    CHECK(dialog->is_active());
     dialog->send_key(0, true, true);
+    CHECK_FALSE(dialog->is_active());
     CHECK(packets.empty());
 
-    shop.click_action(BUY_ACTION);
+    shop.press(Shop::BUY);
     dialog = UI::get().get_element<UIEnterNumber>();
     REQUIRE(dialog);
-    REQUIRE(quantity);
-    quantity->change_text("5");
+    REQUIRE(focused_field);
+    focused_field->change_text("5");
     dialog->send_key(KeyAction::RETURN, true, false);
     CHECK_FALSE(dialog->is_active());
     REQUIRE(packets.size() == 1);
-    CHECK(packets.front() == NpcShopActionPacket(0, 2000000, 5, true).data());
-    Constants::set_viewsize(800, 600);
+    CHECK(packets.front() == NpcShopActionPacket(0, RED_POTION, 5, true).data());
 }
 
-TEST_CASE("Touch storage selection and scrolling preserve the selected item until explicit Get")
+TEST_CASE("Shop single items confirm with Yes or No and buy exactly once")
 {
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    set_compact_viewport();
-    const Inventory inventory;
-    WindowProbe<UIStorage> storage(inventory);
-    storage.open(0, 8, 0);
-    storage.set_items_for_tab(InventoryType::EQUIP, std::vector<UIStorage::ItemEntry>(6, {1002000, 1}));
-    storage.update_screen(Constants::viewwidth(), Constants::viewheight());
-    CHECK_FALSE(storage.target(19).overlaps(storage.target(9)));
-    CHECK_FALSE(storage.target(19).overlaps(storage.target(13)));
+    Assets assets;
+    viewport(1280, 720, false);
+    const CharLook look;
+    Inventory inventory;
+    stock(inventory);
+    Shop shop(look, inventory);
+    shop.reset(0);
+    shop.add_item(RED_POTION, 10, 0, 0, 5);
+    shop.add_item(TOP, 900, 0, 0, 1);
+    shop.add_item(SINGLE_POTION, 900, 0, 0, 0);
+    shop.update();
 
-    storage.click({40, 105});
-    storage.send_scroll(-1);
-    storage.click({40, 105});
-    storage.click({40, 105});
+    // Unbuyable stock opens no prompt.
+    shop.select_row(shop.merchant, 2);
+    shop.press(Shop::BUY);
+    CHECK_FALSE(UI::get().get_element<UIYesNo>());
+
+    shop.select_row(shop.merchant, 1);
+    shop.press(Shop::BUY);
+    auto confirm = UI::get().get_element<UIYesNo>();
+    REQUIRE(confirm);
+    Controls::press(*confirm, 1);
+    CHECK_FALSE(confirm->is_active());
     CHECK(packets.empty());
-    Constants::set_usable_ui(22, 0, 540, 320, true, false);
-    storage.update_screen(Constants::viewwidth(), Constants::viewheight());
 
-    constexpr uint16_t GET_ACTION = 0;
-    storage.click_action(GET_ACTION);
-    storage.click_action(GET_ACTION);
+    shop.press(Shop::BUY);
+    confirm = UI::get().get_element<UIYesNo>();
+    REQUIRE(confirm);
+    Controls::press(*confirm, 0);
+    CHECK_FALSE(confirm->is_active());
     REQUIRE(packets.size() == 1);
-    CHECK(packets.front() == StorageActionPacket(InventoryType::EQUIP, 1).data());
-    Constants::set_viewsize(800, 600);
+    CHECK(packets.front() == NpcShopActionPacket(1, TOP, 1, true).data());
+}
+
+TEST_CASE("Desktop shop buys on a second click and sells on right click")
+{
+    Assets assets;
+    viewport(1280, 720, false);
+    const CharLook look;
+    Inventory inventory;
+    stock(inventory);
+    Shop shop(look, inventory);
+    shop.reset(0);
+    shop.add_item(TOP, 900, 0, 0, 1);
+    shop.update();
+
+    shop.select_row(shop.merchant, 0);
+    CHECK_FALSE(UI::get().get_element<UIYesNo>());
+    shop.select_row(shop.merchant, 0);
+    REQUIRE(UI::get().get_element<UIYesNo>());
+    UI::get().get_element<UIYesNo>()->send_key(KeyAction::RETURN, true, false);
+    REQUIRE(packets.size() == 1);
+
+    // Right click on the Equip tab item sells it after a confirmation.
+    packets.clear();
+    shop.rightclick(center(shop.owned.row_bounds(0)));
+    auto confirm = UI::get().get_element<UIYesNo>();
+    REQUIRE(confirm);
+    confirm->send_key(KeyAction::RETURN, true, false);
+    REQUIRE(packets.size() == 1);
+    CHECK(packets.front() == NpcShopActionPacket(3, TOP, 1, false).data());
+
+    // Hovering shows the stock tooltip and an equipment tooltip by inventory slot.
+    tooltips.clear();
+    shop.send_cursor(false, center(shop.merchant.row_bounds(0)));
+    shop.send_cursor(false, center(shop.owned.row_bounds(0)));
+    CHECK((tooltips == std::vector<std::string>{"item:" + std::to_string(TOP), "equip:3"}));
+}
+
+TEST_CASE("Shop sells stacks by quantity, single items by confirmation, and switches tabs")
+{
+    Assets assets;
+    viewport(568, 320, true);
+    const CharLook look;
+    Inventory inventory;
+    stock(inventory);
+    Shop shop(look, inventory);
+    shop.reset(0);
+    shop.update();
+    CHECK(shop.sell_tab() == InventoryType::EQUIP);
+    CHECK(shop.owned.size() == 1);
+
+    shop.press(Shop::TAB0 + 1);
+    shop.update();
+    CHECK(shop.sell_tab() == InventoryType::USE);
+    REQUIRE(shop.owned.size() == 3);
+    CHECK(shop.control(Shop::SELL).get_state() == Button::DISABLED);
+    shop.press(Shop::SELL);
+    CHECK_FALSE(UI::get().get_element<UIEnterNumber>());
+
+    shop.select_row(shop.owned, 0);
+    shop.press(Shop::SELL);
+    auto amount = UI::get().get_element<UIEnterNumber>();
+    REQUIRE(amount);
+    REQUIRE(focused_field);
+    focused_field->change_text(std::to_string(STACK + 1));
+    amount->send_key(KeyAction::RETURN, true, false);
+    CHECK(packets.empty());
+    focused_field->change_text("20");
+    amount->send_key(KeyAction::RETURN, true, false);
+    REQUIRE(packets.size() == 1);
+    CHECK(packets.back() == NpcShopActionPacket(1, RED_POTION, 20, false).data());
+
+    shop.select_row(shop.owned, 1);
+    shop.press(Shop::SELL);
+    auto confirm = UI::get().get_element<UIYesNo>();
+    REQUIRE(confirm);
+    confirm->send_key(0, true, true);
+    CHECK(packets.size() == 1);
+    shop.press(Shop::SELL);
+    UI::get().get_element<UIYesNo>()->send_key(KeyAction::RETURN, true, false);
+    REQUIRE(packets.size() == 2);
+    CHECK(packets.back() == NpcShopActionPacket(2, SINGLE_POTION, 1, false).data());
+
+    // An inventory change on the shown tab refreshes the list and clears the selection.
+    inventory.modify(InventoryType::USE, 2, Inventory::REMOVE, 0, Inventory::MOVE_INTERNAL);
+    shop.modify(InventoryType::USE);
+    shop.update();
+    CHECK(shop.owned.size() == 2);
+    CHECK(shop.owned.selected() == -1);
+}
+
+TEST_CASE("Recharge appears only for stars and bullets on the Use tab and sends one request")
+{
+    Assets assets;
+    viewport(1280, 720, false);
+    const CharLook look;
+    Inventory inventory;
+    stock(inventory);
+    Shop shop(look, inventory);
+    shop.reset(0);
+    shop.update();
+    CHECK_FALSE(shop.control(Shop::RECHARGE).is_active());
+
+    shop.press(Shop::TAB0 + 1);
+    shop.update();
+    shop.select_row(shop.owned, 0);
+    CHECK_FALSE(shop.control(Shop::RECHARGE).is_active());
+    shop.select_row(shop.owned, 2);
+    REQUIRE(shop.control(Shop::RECHARGE).is_active());
+    CHECK_FALSE(shop.action(Shop::RECHARGE).overlaps(shop.action(Shop::SELL)));
+    shop.press(Shop::RECHARGE);
+    REQUIRE(packets.size() == 1);
+    CHECK(packets.front() == NpcShopActionPacket(5).data());
+    CHECK_FALSE(UI::get().get_element<UIEnterNumber>());
+}
+
+TEST_CASE("Shop leaves once through the close button, Escape, or another panel opening")
+{
+    Assets assets;
+    viewport(1280, 720, false);
+    const CharLook look;
+    Inventory inventory;
+    stock(inventory);
+    Shop shop(look, inventory);
+
+    shop.reset(0);
+    shop.update();
+    shop.send_key(0, true, true);
+    CHECK_FALSE(shop.is_active());
+    REQUIRE(packets.size() == 1);
+    CHECK(packets.back() == leave_shop());
+    shop.send_key(0, true, true);
+    CHECK(packets.size() == 1);
+
+    shop.reset(0);
+    const auto bounds = shop.get_bounds();
+    tap(shop, {static_cast<int16_t>(bounds.r() - Constants::ui_pixels(24)),
+        static_cast<int16_t>(bounds.t() + Constants::ui_pixels(24))});
+    CHECK_FALSE(shop.is_active());
+    REQUIRE(packets.size() == 2);
+    CHECK(packets.back() == leave_shop());
+
+    shop.reset(0);
+    OtherPanel other;
+    CHECK_FALSE(shop.is_active());
+    REQUIRE(packets.size() == 3);
+    CHECK(packets.back() == leave_shop());
+}
+
+TEST_CASE("Storage takes and stores the selected item and moves mesos within limits")
+{
+    Assets assets;
+    viewport(568, 320, true);
+    Inventory inventory;
+    stock(inventory);
+    Storage storage(inventory);
+    CHECK_FALSE(storage.is_active());
+    OtherPanel other;
+    storage.open(9030000, 4, 0);
+    CHECK(storage.is_active());
+    CHECK(other.closes == 1);
+    EnumMap<InventoryType::Id, std::vector<UIStorage::ItemEntry>> items;
+    items[InventoryType::EQUIP] = {{TOP, 1}, {TOP, 1}};
+    items[InventoryType::USE] = {{RED_POTION, 30}};
+    storage.set_items_for_all(items);
+    storage.update();
+    REQUIRE(storage.stored.size() == 2);
+    REQUIRE(storage.carried.size() == 1);
+
+    // Take and Store need a selection; empty storage mesos disable Take Mesos.
+    for (uint16_t id : {Storage::TAKE, Storage::STORE, Storage::TAKE_MESOS})
+    {
+        CHECK(storage.control(id).get_state() == Button::DISABLED);
+        storage.press(id);
+    }
+    CHECK(packets.empty());
+    CHECK_FALSE(UI::get().get_element<UIEnterNumber>());
+
+    storage.select_row(storage.stored, 1);
+    storage.press(Storage::TAKE);
+    storage.press(Storage::TAKE);
+    REQUIRE(packets.size() == 1);
+    CHECK(packets.back() == StorageActionPacket(InventoryType::EQUIP, 1).data());
+
+    storage.select_row(storage.carried, 0);
+    CHECK(storage.stored.selected() == -1);
+    storage.press(Storage::STORE);
+    REQUIRE(packets.size() == 2);
+    CHECK(packets.back() == StorageActionPacket(3, TOP, 1).data());
+
+    // Stacks ask for a quantity.
+    storage.select_tab(1);
+    storage.update();
+    CHECK(storage.current_tab() == InventoryType::USE);
+    CHECK(storage.stored.size() == 1);
+    REQUIRE(storage.carried.size() == 3);
+    storage.select_row(storage.carried, 0);
+    storage.press(Storage::STORE);
+    auto amount = UI::get().get_element<UIEnterNumber>();
+    REQUIRE(amount);
+    REQUIRE(focused_field);
+    focused_field->change_text(std::to_string(STACK + 1));
+    amount->send_key(KeyAction::RETURN, true, false);
+    CHECK(packets.size() == 2);
+    focused_field->change_text("7");
+    amount->send_key(KeyAction::RETURN, true, false);
+    REQUIRE(packets.size() == 3);
+    CHECK(packets.back() == StorageActionPacket(1, RED_POTION, 7).data());
+
+    // Mesos: store up to the carried amount, sent as a negative change.
+    storage.press(Storage::STORE_MESOS);
+    amount = UI::get().get_element<UIEnterNumber>();
+    REQUIRE(amount);
+    focused_field->change_text("1001");
+    amount->send_key(KeyAction::RETURN, true, false);
+    CHECK(packets.size() == 3);
+    focused_field->change_text("400");
+    amount->send_key(KeyAction::RETURN, true, false);
+    REQUIRE(packets.size() == 4);
+    CHECK(packets.back() == StorageActionPacket(-400).data());
+
+    storage.set_meso(250);
+    storage.update();
+    storage.press(Storage::TAKE_MESOS);
+    amount = UI::get().get_element<UIEnterNumber>();
+    REQUIRE(amount);
+    focused_field->change_text("250");
+    amount->send_key(KeyAction::RETURN, true, false);
+    REQUIRE(packets.size() == 5);
+    CHECK(packets.back() == StorageActionPacket(250).data());
+
+    storage.press(Storage::SORT);
+    REQUIRE(packets.size() == 6);
+    CHECK(packets.back() == StorageActionPacket::sort().data());
+}
+
+TEST_CASE("Storage without carried mesos offers no deposit and shows its slot use")
+{
+    Assets assets;
+    viewport(1280, 720, false);
+    Inventory inventory;
+    stock(inventory);
+    inventory.set_meso(0);
+    Storage storage(inventory);
+    storage.open(0, 2, 5);
+    storage.set_items_for_tab(InventoryType::EQUIP, {{TOP, 1}, {TOP, 1}});
+    storage.update();
+    CHECK(storage.control(Storage::STORE_MESOS).get_state() == Button::DISABLED);
+    storage.press(Storage::STORE_MESOS);
+    CHECK_FALSE(UI::get().get_element<UIEnterNumber>());
+    rendered_text.clear();
+    storage.draw(1.0f);
+    CHECK(drawn("Storage  2/2   5 mesos"));
+    CHECK(drawn("Inventory   0 mesos"));
+
+    // Full storage is the server's to reject: Store still sends one request.
+    storage.select_row(storage.carried, 0);
+    storage.press(Storage::STORE);
+    REQUIRE(packets.size() == 1);
+    CHECK(packets.back() == StorageActionPacket(3, TOP, 1).data());
+
+    // Desktop: a second click takes the item, right click stores.
+    storage.select_row(storage.stored, 0);
+    storage.select_row(storage.stored, 0);
+    REQUIRE(packets.size() == 2);
+    CHECK(packets.back() == StorageActionPacket(InventoryType::EQUIP, 0).data());
+    storage.rightclick(center(storage.carried.row_bounds(0)));
+    REQUIRE(packets.size() == 3);
+    CHECK(packets.back() == StorageActionPacket(3, TOP, 1).data());
+}
+
+TEST_CASE("Storage scrolling keeps the selection and its layout fits both sizes")
+{
+    Assets assets;
+    Inventory inventory;
+    stock(inventory);
+    for (const auto& size : {Point<int16_t>(568, 320), Point<int16_t>(1280, 720)})
+    {
+        CAPTURE(size.x());
+        viewport(size.x(), size.y(), true);
+        Storage storage(inventory);
+        storage.open(0, 24, 0);
+        storage.set_items_for_tab(InventoryType::EQUIP, std::vector<UIStorage::ItemEntry>(20, {TOP, 1}));
+        storage.update();
+        const auto bounds = storage.get_bounds();
+        const int16_t target = Constants::ui_pixels(44);
+        for (uint16_t id : {Storage::TAKE, Storage::SORT, Storage::TAKE_MESOS, Storage::STORE, Storage::STORE_MESOS})
+        {
+            CHECK(storage.action(id).height() >= target);
+            check_inside(bounds, storage.action(id));
+        }
+        CHECK(storage.stored.row_bounds(0).r() < storage.carried.row_bounds(0).l());
+        CHECK(storage.stored.visible() >= 2);
+        storage.select_row(storage.stored, 1);
+        storage.send_cursor(false, center(storage.stored.row_bounds(0)));
+        storage.send_scroll(-1);
+        CHECK(storage.stored.first() == 1);
+        CHECK(storage.stored.selected() == 1);
+        storage.press(Storage::TAKE);
+        REQUIRE(packets.size() == 1);
+        CHECK(packets.back() == StorageActionPacket(InventoryType::EQUIP, 1).data());
+        // Touch clears the selection after a request.
+        CHECK(storage.stored.selected() == -1);
+    }
+}
+
+TEST_CASE("Storage leaves once through Escape or the close button")
+{
+    Assets assets;
+    viewport(1280, 720, false);
+    Inventory inventory;
+    stock(inventory);
+    Storage storage(inventory);
+    storage.open(0, 4, 0);
+    storage.update();
+    storage.send_key(0, true, true);
+    CHECK_FALSE(storage.is_active());
+    REQUIRE(packets.size() == 1);
+    CHECK(packets.back() == StorageActionPacket::leave().data());
+
+    storage.open(0, 4, 0);
+    const auto bounds = storage.get_bounds();
+    tap(storage, {static_cast<int16_t>(bounds.r() - Constants::ui_pixels(24)),
+        static_cast<int16_t>(bounds.t() + Constants::ui_pixels(24))});
+    CHECK_FALSE(storage.is_active());
+    REQUIRE(packets.size() == 2);
+    CHECK(packets.back() == StorageActionPacket::leave().data());
+}
+
+TEST_CASE("Yes/No and OK notices call back exactly once per choice")
+{
+    Assets assets;
+    viewport(1280, 720, false);
+    std::vector<bool> answers;
+    UIYesNo yes_click("Proceed?", [&](bool yes) { answers.push_back(yes); });
+    // A second event in the same press must not answer again.
+    ++press_id;
+    const auto yes_center = center(Controls::bounds(yes_click, 0));
+    yes_click.send_cursor(true, yes_center);
+    yes_click.send_cursor(true, yes_center);
+    yes_click.send_cursor(false, yes_center);
+    UIYesNo no_click("Proceed?", [&](bool yes) { answers.push_back(yes); });
+    Controls::press(no_click, 1);
+    UIYesNo enter("Proceed?", [&](bool yes) { answers.push_back(yes); });
+    enter.send_key(KeyAction::RETURN, false, false);
+    enter.send_key(KeyAction::RETURN, true, false);
+    UIYesNo escape("Proceed?", [&](bool yes) { answers.push_back(yes); });
+    escape.send_key(0, true, true);
+    UIYesNo other_key("Proceed?", [&](bool yes) { answers.push_back(yes); });
+    other_key.send_key(KeyAction::UP, true, false);
+    CHECK(other_key.is_active());
+    CHECK((answers == std::vector<bool>{true, false, true, false}));
+    CHECK_FALSE(yes_click.is_active());
+    CHECK_FALSE(no_click.is_active());
+
+    int oks = 0;
+    UIOk button("Done.", [&] { ++oks; });
+    Controls::press(button, 0);
+    UIOk key("Done.", [&] { ++oks; });
+    key.send_key(KeyAction::RETURN, true, false);
+    UIOk escaped("Done.", [&] { ++oks; });
+    escaped.send_key(0, true, true);
+    CHECK(oks == 3);
+    CHECK_FALSE(button.is_active());
+}
+
+TEST_CASE("Number notice accepts values within bounds and cancels without calling back")
+{
+    Assets assets;
+    viewport(568, 320, true);
+    std::vector<int32_t> values;
+    UIEnterNumber cancel("How many?", [&](int32_t value) { values.push_back(value); }, 1, 10, 3);
+    REQUIRE(focused_field);
+    CHECK(focused_field->get_text() == "3");
+    Controls::press(cancel, 1);
+    CHECK_FALSE(cancel.is_active());
+    CHECK(focused_field == nullptr);
+
+    UIEnterNumber invalid_ok("How many?", [&](int32_t value) { values.push_back(value); }, 1, 10, 3);
+    focused_field->change_text("11");
+    Controls::press(invalid_ok, 0);
+    CHECK_FALSE(invalid_ok.is_active());
+
+    UIEnterNumber accept("How many?", [&](int32_t value) { values.push_back(value); }, -5, 10, 0);
+    CHECK(focused_field->get_browser_input() == Textfield::BrowserInput::Text);
+    focused_field->change_text("-5");
+    Controls::press(accept, 0);
+    CHECK_FALSE(accept.is_active());
+    CHECK((values == std::vector<int32_t>{-5}));
+}
+
+TEST_CASE("Notices are small centered modals with 44 px buttons at 568x320 and 1280x720")
+{
+    Assets assets;
+    for (const auto& size : {Point<int16_t>(568, 320), Point<int16_t>(1280, 720)})
+    {
+        CAPTURE(size.x());
+        viewport(size.x(), size.y(), size.x() == 568);
+        UIYesNo question("A fairly long question that needs to wrap onto more than one line here?", [](bool) {});
+        UIEnterNumber number("How many?", [](int32_t) {}, 1, 5, 1);
+        const int16_t target = Constants::ui_pixels(44);
+        for (const UIElement* notice : {static_cast<const UIElement*>(&question), static_cast<const UIElement*>(&number)})
+        {
+            const auto bounds = static_cast<const UIWindow*>(notice)->get_bounds();
+            CHECK(bounds.width() <= Constants::ui_pixels(320));
+            const auto usable = Constants::usable_ui();
+            CHECK(std::abs((bounds.l() + bounds.r()) - (usable.l() + usable.r())) <= 1);
+            CHECK(std::abs((bounds.t() + bounds.b()) - (usable.t() + usable.b())) <= 1);
+            const auto right = Controls::bounds(*notice, 0), left = Controls::bounds(*notice, 1);
+            CHECK(right.height() >= target);
+            CHECK(left.width() >= target);
+            CHECK(left.r() < right.l());
+            check_inside(bounds, left);
+            check_inside(bounds, right);
+        }
+
+        // The whole field row focuses the number field.
+        Controls::press(number, 1);
+        UIEnterNumber again("How many?", [](int32_t) {}, 1, 5, 1);
+        const auto field = focused_field;
+        REQUIRE(field);
+        field->set_state(Textfield::NORMAL);
+        CHECK(field->get_state() == Textfield::NORMAL);
+        const auto box = again.get_bounds();
+        tap(again, {static_cast<int16_t>(box.l() + Constants::ui_pixels(20)),
+            static_cast<int16_t>(Controls::bounds(again, 0).t() - Constants::ui_pixels(20))});
+        CHECK(field->get_state() == Textfield::FOCUSED);
+    }
 }

@@ -16,20 +16,22 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #pragma once
-#include "../UIWindow.h"
+#include "../Components/PanelList.h"
+#include "../Components/PanelShell.h"
 
 #include "../../Character/Inventory/Inventory.h"
 #include "../../Character/Inventory/InventoryType.h"
 #include "../../Graphics/Text.h"
-#include "../../Graphics/Texture.h"
 #include "../../Template/EnumMap.h"
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
 namespace jrc
 {
-    class UIStorage : public UIWindow
+    // NPC storage: stored items with Take beside the player's items with Store; one tab strip for both.
+    class UIStorage : public UIPanel
     {
     public:
         struct ItemEntry
@@ -44,18 +46,12 @@ namespace jrc
 
         explicit UIStorage(const Inventory& inventory);
 
-        void draw(float alpha) const override;
         void update() override;
-        void update_screen(int16_t width, int16_t height) override;
-
-        bool remove_window_cursor(bool clicked, Point<int16_t> cursorpos) override;
-        CursorResult send_window_cursor(bool clicked, Point<int16_t> cursorpos) override;
         void send_scroll(double yoffset) override;
         void rightclick(Point<int16_t> cursorpos) override;
-        void send_key(int32_t keycode, bool pressed, bool escape) override;
 
+        // Packet handlers: these open and fill storage without reading NX data.
         void open(int32_t npcid, uint8_t slots, int32_t meso);
-        void close();
         void set_items_for_all(const EnumMap<InventoryType::Id, std::vector<ItemEntry>>& items);
         void set_items_for_tab(InventoryType::Id type, const std::vector<ItemEntry>& items);
         void set_slots(uint8_t value);
@@ -63,72 +59,44 @@ namespace jrc
         void modify(InventoryType::Id type);
 
     protected:
+        enum Buttons : uint16_t { TAKE, SORT, TAKE_MESOS, STORE, STORE_MESOS };
+
+        // Closes and tells the server the storage was left.
+        void close() override;
+        void layout_content() override;
+        void draw_content(float alpha) const override;
+        void tab_changed(size_t tab) override;
         Button::State button_pressed(uint16_t buttonid) override;
+        CursorResult send_window_cursor(bool pressed, Point<int16_t> cursorpos) override;
+        bool remove_window_cursor(bool down, Point<int16_t> cursorpos) override;
+
+        InventoryType::Id current_tab() const { return ITEM_TABS[selected_tab()]; }
+        PanelList stored;
+        PanelList carried;
 
     private:
-        struct InventoryEntry
-        {
-            int32_t itemid = 0;
-            int32_t count = 0;
-            int16_t slot = 0;
-        };
-
         void clear_tooltip();
-        void show_item(int16_t visible_slot, bool storage_side);
+        void show_item(int index, bool storage_side);
         void refresh_inventory_tab();
-        void clamp_offsets();
-        void change_tab(InventoryType::Id type);
+        void refresh_actions();
 
         void request_take_selected();
         void request_store_selected();
-        void request_sort();
         void request_meso_change(bool store_to_storage);
-        void close_with_packet();
-
-        int16_t slot_by_position(int16_t y) const;
-        uint16_t button_by_tab(InventoryType::Id type) const;
 
         const Inventory& inventory;
         EnumMap<InventoryType::Id, std::vector<ItemEntry>> storage_items;
-        std::vector<InventoryEntry> inventory_items;
+        std::vector<InventoryItem> carried_items;
 
-        Texture selection;
-        Texture disabled_slot;
-        Texture meso_icon;
-        Text storage_mesolabel;
-        Text player_mesolabel;
+        Text storage_label;
+        Text inventory_label;
+        // Storage and inventory views.
+        std::array<Rectangle<int16_t>, 2> views;
+        Point<int16_t> last_cursor;
+        uint64_t row_press = 0;
+        bool stale = true;
 
-        InventoryType::Id tab;
-        int16_t storage_offset;
-        int16_t inventory_offset;
-        int16_t storage_selection;
-        int16_t inventory_selection;
-        Point<int16_t> last_cursor_pos;
-
-        int32_t storage_meso;
-        uint8_t slots;
-        int32_t npcid;
-
-        enum Buttons : int16_t
-        {
-            GET = 0,
-            PUT = 1,
-            SORT = 2,
-            IN_COIN = 3,
-            OUT_COIN = 4,
-            EXIT = 5,
-            FULL = 6,
-            SMALL = 7,
-            SLOT_EX = 8,
-            TAB_EQUIP = 9,
-            TAB_USE = 10,
-            TAB_ETC = 11,
-            TAB_SETUP = 12,
-            TAB_CASH = 13,
-            STORAGE_ROW0 = 14,
-            STORAGE_ROW4 = 18,
-            INVENTORY_ROW0 = 19,
-            INVENTORY_ROW4 = 23
-        };
+        int32_t storage_meso = 0;
+        uint8_t slots = 0;
     };
 }

@@ -1,4 +1,5 @@
 #include "support/assets.h"
+#include "support/hud_doubles.h"
 #include <doctest/doctest.h>
 #include "client/Graphics/Text.h"
 #include "client/Graphics/GraphicsGL.h"
@@ -7,6 +8,7 @@
 #include "client/IO/KeyAction.h"
 #include "client/IO/Cursor.h"
 #include "client/IO/Components/ScrollingNotice.h"
+#include "client/IO/Components/UnifiedHudLayout.h"
 #include "client/IO/UITypes/UINpcTalk.h"
 #include "client/Audio/Audio.h"
 #include "client/Gameplay/Physics/Physics.h"
@@ -15,6 +17,7 @@
 #include "client/Gameplay/MapleMap/Npc.h"
 #include "client/Gameplay/QuestDelivery.h"
 #include "client/Net/OutPacket.h"
+#include "client/Net/Packets/NpcInteractionPackets.h"
 #include "client/Constants.h"
 #include "nlnx/nx.hpp"
 
@@ -32,17 +35,63 @@ namespace
     struct TextDraw { std::string text; jrc::Point<int16_t> position; int16_t clip_top; int16_t clip_bottom; jrc::Text::Color color; };
     std::vector<TextDraw> text_draws;
 
+    enum ButtonId : uint16_t { OK, NEXT, PREV, END, YES, NO };
+
     class Dialog : public jrc::UINpcTalk
     {
     public:
-        void select_next() { button_pressed(1); } // Next button.
         jrc::Rectangle<int16_t> button_bounds(uint16_t id) const { return buttons.at(id)->bounds(position); }
+        bool shown(uint16_t id) const { return buttons.at(id)->is_active(); }
+        jrc::Rectangle<int16_t> bounds() const { return get_bounds(); }
         jrc::Point<int16_t> field_point() const
         {
-            const auto confirm = button_bounds(0);
+            const auto confirm = button_bounds(ButtonId::OK);
             return {static_cast<int16_t>(position.x() + dimension.x() / 2),
                 static_cast<int16_t>(confirm.t() + confirm.height() / 2)};
         }
+
+        // One press: a new press ID, down, then release at the same point.
+        void tap(jrc::Point<int16_t> at)
+        {
+            ++cursor_press;
+            send_cursor(true, at);
+            send_cursor(false, at);
+        }
+
+        void press(uint16_t id)
+        {
+            const auto area = button_bounds(id);
+            tap({area.get_horizontal().center(), area.get_vertical().center()});
+        }
+
+        void key(int32_t action)
+        {
+            send_key(action, true, false);
+            send_key(action, false, false);
+        }
+
+        void resize(int16_t width, int16_t height, bool touch = false)
+        {
+            jrc::Constants::set_viewport_metrics(width, height, 1);
+            jrc::Constants::set_usable_ui(0, 0, width, height, touch, false);
+            update_screen(width, height);
+            update();
+        }
+    };
+
+    std::vector<int8_t> packet(const jrc::OutPacket& out) { return out.data(); }
+
+    const TextDraw* find_text(const std::string& text)
+    {
+        auto found = std::find_if(text_draws.begin(), text_draws.end(), [&](const TextDraw& draw) { return draw.text == text; });
+        return found == text_draws.end() ? nullptr : &*found;
+    }
+
+    struct Assets
+    {
+        test_support::NxFile ui{"UI.nx", nl::nx::ui};
+        test_support::NxFile npc{"Npc.nx", nl::nx::npc};
+        test_support::NxFile strings{"String.nx", nl::nx::string};
     };
 }
 
@@ -59,9 +108,13 @@ namespace jrc
         : Text(f, a, c, NONE, value, width, format) {}
     int16_t Text::width() const { return static_cast<int16_t>(text.size() * 6); }
     int16_t Text::height() const { return text.empty() ? 0 : 16; }
+    bool Text::empty() const { return text.empty(); }
     uint16_t Text::advance(size_t index) const { return static_cast<uint16_t>(std::min(index, text.size()) * 6); }
     const std::string& Text::get_text() const { return text; }
-    void Text::draw(const DrawArgument&) const {}
+    void Text::draw(const DrawArgument& args) const
+    {
+        text_draws.push_back({text, args.getpos(), -32768, 32767, color});
+    }
     void Text::change_text(const std::string& value) { text = value; }
     void Text::change_color(Color value) { color = value; }
     void Text::draw_clipped(const DrawArgument& args, Range<int16_t> clip) const
@@ -93,92 +146,90 @@ namespace jrc
 
 TEST_CASE("NPC chat confirms the highlighted menu option once per press")
 {
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    test_support::NxFile npc("Npc.nx", nl::nx::npc);
-    test_support::NxFile strings("String.nx", nl::nx::string);
+    Assets assets;
+    jrc::Constants::set_viewsize(800, 600);
     selected_options.clear();
 
     Dialog talk;
     talk.show_menu(2000, {"First", "Second"}, [](size_t option) { selected_options.push_back(option); }, "Choose");
-    talk.select_next();
+    talk.update();
+    talk.send_key(jrc::KeyAction::DOWN, true, false);
     talk.send_key(jrc::KeyAction::NPCCHAT, true, false);
     talk.send_key(jrc::KeyAction::NPCCHAT, true, false);
     CHECK(selected_options == std::vector<size_t>{1});
 
     talk.send_key(jrc::KeyAction::NPCCHAT, false, false);
     talk.show_menu(2000, {"Again"}, [](size_t option) { selected_options.push_back(option + 2); }, "Choose");
-    talk.send_key(jrc::KeyAction::NPCCHAT, true, false);
+    talk.update();
+    talk.send_key(jrc::KeyAction::RETURN, true, false);
     CHECK(selected_options == std::vector<size_t>{1, 2});
 }
 
-TEST_CASE("NPC chat ignores empty and inactive menu selections")
+TEST_CASE("NPC chat ignores empty, unexpanded, and inactive menu selections")
 {
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    test_support::NxFile npc("Npc.nx", nl::nx::npc);
-    test_support::NxFile strings("String.nx", nl::nx::string);
+    Assets assets;
+    jrc::Constants::set_viewsize(800, 600);
     selected_options.clear();
 
-    jrc::UINpcTalk talk;
+    Dialog talk;
+    talk.show_menu(2000, {"Only"}, [](size_t option) { selected_options.push_back(option); }, "Choose");
+    // The options are known only after the next update expands the page.
+    talk.send_key(jrc::KeyAction::NPCCHAT, true, false);
+    CHECK(selected_options.empty());
+    CHECK(talk.is_active());
+
     talk.show_menu(2000, {}, [](size_t option) { selected_options.push_back(option); }, "Choose");
+    talk.update();
+    CHECK(talk.shown(OK));
     talk.send_key(jrc::KeyAction::NPCCHAT, true, false);
     CHECK(selected_options.empty());
 
     talk.send_key(jrc::KeyAction::NPCCHAT, false, false);
     talk.send_key(0, true, true);
-    talk.send_key(jrc::KeyAction::NPCCHAT, false, false);
+    CHECK_FALSE(talk.is_active());
     talk.send_key(jrc::KeyAction::NPCCHAT, true, false);
     CHECK(selected_options.empty());
+    CHECK(sent_packets.empty());
 }
 
 TEST_CASE("NPC menu resize preserves selection and clamps scrolling to the new layout")
 {
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    test_support::NxFile npc("Npc.nx", nl::nx::npc);
-    test_support::NxFile strings("String.nx", nl::nx::string);
+    Assets assets;
     using namespace jrc;
 
-    Constants::set_viewsize(800, 600);
     selected_options.clear();
     Dialog talk;
     std::vector<std::string> options;
     for (int i = 0; i < 23; ++i)
         options.push_back(i == 22 ? "LastChoice" : "Choice" + std::to_string(i));
     talk.show_menu(2000, options, [](size_t option) { selected_options.push_back(option); }, "Choose");
-    talk.select_next();
+    talk.resize(800, 600);
+    talk.key(KeyAction::DOWN);
     talk.send_scroll(-1000);
 
-    Constants::set_viewsize(800, 280);
-    talk.update_screen(800, 280);
-    talk.send_scroll(-1000);
-    text_draws.clear();
-    talk.draw(1.0f);
-    auto last_choice = std::find_if(text_draws.begin(), text_draws.end(), [](const TextDraw& draw) {
-        return draw.text == "LastChoice";
-    });
-    REQUIRE(last_choice != text_draws.end());
-    CHECK(last_choice->position.y() >= last_choice->clip_top);
-    CHECK(last_choice->position.y() + 16 <= last_choice->clip_bottom);
+    for (const auto& size : {Point<int16_t>(800, 280), Point<int16_t>(800, 600)})
+    {
+        CAPTURE(size.y());
+        talk.resize(size.x(), size.y());
+        talk.send_scroll(-1000);
+        text_draws.clear();
+        talk.draw(1.0f);
+        const auto* last = find_text("LastChoice");
+        REQUIRE(last);
+        CHECK(last->position.y() >= last->clip_top);
+        CHECK(last->position.y() + 16 <= last->clip_bottom);
+        CHECK(talk.bounds().b() <= UnifiedHudLayout::current().panel.b());
+    }
 
-    Constants::set_viewsize(800, 600);
-    talk.update_screen(800, 600);
-    text_draws.clear();
-    talk.draw(1.0f);
-    last_choice = std::find_if(text_draws.begin(), text_draws.end(), [](const TextDraw& draw) {
-        return draw.text == "LastChoice";
-    });
-    REQUIRE(last_choice != text_draws.end());
-    CHECK(last_choice->position.y() >= last_choice->clip_top);
-    CHECK(last_choice->position.y() + 16 <= last_choice->clip_bottom);
-
+    // Arrow keys move the highlight and scroll it back into view.
     talk.send_scroll(1000);
+    talk.key(KeyAction::UP);
+    talk.key(KeyAction::DOWN);
     text_draws.clear();
     talk.draw(1.0f);
-    const auto selected = std::find_if(text_draws.begin(), text_draws.end(), [](const TextDraw& draw) {
-        return draw.text == "Choice1";
-    });
-    REQUIRE(selected != text_draws.end());
-    CHECK(selected->color == Text::MEDIUMBLUE);
-
+    const auto* selected = find_text("Choice1");
+    REQUIRE(selected);
+    CHECK(selected->position.y() >= selected->clip_top);
     talk.send_key(KeyAction::NPCCHAT, true, false);
     CHECK(selected_options == std::vector<size_t>{1});
     talk.send_key(KeyAction::NPCCHAT, false, false);
@@ -186,32 +237,18 @@ TEST_CASE("NPC menu resize preserves selection and clamps scrolling to the new l
     sent_packets.clear();
     talk.change_text(2000, 0, 0x0100, true, 0, "Next page");
     talk.makeactive();
-    Constants::set_viewsize(800, 280);
-    talk.update_screen(800, 280);
-    bool next_visible = false;
-    for (int16_t y = 0; y < 280 && !next_visible; y += 2)
-    {
-        for (int16_t x = 400; x < 800; x += 2)
-        {
-            if (talk.send_cursor(false, {x, y}).state == Cursor::CANCLICK)
-            {
-                next_visible = true;
-                break;
-            }
-        }
-    }
-    CHECK(next_visible);
-    talk.send_key(KeyAction::NPCCHAT, true, false);
+    talk.resize(800, 280);
+    CHECK(talk.shown(NEXT));
+    CHECK(Constants::usable_ui().contains(talk.button_bounds(NEXT).getrb()));
+    talk.press(NEXT);
     REQUIRE(sent_packets.size() == 1);
-    CHECK(sent_packets.back().back() == 1);
+    CHECK(sent_packets.back() == packet(NpcTalkMorePacket(0, 1)));
     Constants::set_viewsize(800, 600);
 }
 
 TEST_CASE("NPC chat advances text, accepts a yes prompt, and completes client quest pages")
 {
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    test_support::NxFile npc_file("Npc.nx", nl::nx::npc);
-    test_support::NxFile strings("String.nx", nl::nx::string);
+    Assets assets;
     test_support::NxFile quest_file("Quest.nx", nl::nx::quest);
     sent_packets.clear();
 
@@ -239,11 +276,229 @@ TEST_CASE("NPC chat advances text, accepts a yes prompt, and completes client qu
     CHECK(sent_packets.size() == 3);
 }
 
+TEST_CASE("Each NPC dialog type shows its buttons and answers once per press")
+{
+    Assets assets;
+    using namespace jrc;
+    Constants::set_viewport_metrics(1280, 720, 1);
+    Constants::set_usable_ui(0, 0, 1280, 720, false, false);
+    struct Page
+    {
+        int8_t type;
+        int16_t style;
+        bool flags;
+        std::vector<uint16_t> buttons;
+        uint16_t pressed;
+        std::vector<int8_t> response;
+    };
+    const std::vector<Page> pages = {
+        {0, 0x0100, true, {NEXT, END}, NEXT, packet(NpcTalkMorePacket(0, 1))},
+        {0, 0x0101, true, {NEXT, PREV, END}, PREV, packet(NpcTalkMorePacket(0, 0))},
+        {0, 0x0001, true, {OK, PREV, END}, OK, packet(NpcTalkMorePacket(0, 1))},
+        {0, 0, false, {OK, END}, OK, packet(NpcTalkMorePacket(0, 1))},
+        {1, 0, false, {YES, NO, END}, YES, packet(NpcTalkMorePacket(1, 1))},
+        {1, 0, false, {YES, NO, END}, NO, packet(NpcTalkMorePacket(1, 0))},
+        {12, 0, false, {YES, NO, END}, YES, packet(NpcTalkMorePacket(12, 1))},
+        {12, 0, false, {YES, NO, END}, END, packet(NpcTalkMorePacket::close(12))},
+        {7, 0, false, {OK, END}, OK, packet(NpcTalkMorePacket(7, 1))},
+    };
+    for (const auto& page : pages)
+    {
+        CAPTURE(static_cast<int>(page.type));
+        CAPTURE(page.pressed);
+        sent_packets.clear();
+        Dialog talk;
+        talk.makeactive();
+        talk.change_text(2000, page.type, page.style, page.flags, 0, "Hello");
+        talk.update();
+        for (uint16_t id : {OK, NEXT, PREV, END, YES, NO})
+        {
+            const bool expected = std::find(page.buttons.begin(), page.buttons.end(), id) != page.buttons.end();
+            CHECK(talk.shown(id) == expected);
+            if (!expected) continue;
+            const auto area = talk.button_bounds(id);
+            CHECK(area.height() >= Constants::ui_pixels(44));
+            CHECK(talk.bounds().contains(area.getlt()));
+            CHECK(talk.bounds().contains(area.getrb()));
+        }
+        // Two down events in one press answer once.
+        const auto area = talk.button_bounds(page.pressed);
+        const Point<int16_t> at(area.get_horizontal().center(), area.get_vertical().center());
+        ++cursor_press;
+        talk.send_cursor(true, at);
+        talk.send_cursor(true, at);
+        talk.send_cursor(false, at);
+        REQUIRE(sent_packets.size() == 1);
+        CHECK(sent_packets.front() == page.response);
+        CHECK_FALSE(talk.is_active());
+    }
+
+    Dialog accept;
+    accept.makeactive();
+    accept.change_text(2000, 12, 0, false, 0, "Take the quest?");
+    accept.update();
+    text_draws.clear();
+    accept.draw(1.0f);
+    CHECK(find_text("Accept"));
+    CHECK(find_text("Decline"));
+    CHECK(find_text("End Chat"));
+}
+
+TEST_CASE("NPC #L options are tappable rows and keyboard choices")
+{
+    Assets assets;
+    using namespace jrc;
+    Constants::set_viewport_metrics(568, 320, 1);
+    Constants::set_usable_ui(0, 0, 568, 320, true, false);
+    sent_packets.clear();
+    Dialog talk;
+    talk.makeactive();
+    talk.change_text(2000, 4, 0, false, 0, "Where to?#b\r\n#L3#Sleepywood#l\r\n#L7#Amherst#l");
+    CHECK(talk.wants_key(KeyAction::DOWN));
+    talk.update();
+    CHECK_FALSE(talk.shown(OK));
+    CHECK(talk.shown(END));
+    text_draws.clear();
+    talk.draw(1.0f);
+    const auto* first = find_text("Sleepywood");
+    const auto* second = find_text("Amherst");
+    REQUIRE(first);
+    REQUIRE(second);
+    CHECK(second->position.y() - first->position.y() >= Constants::ui_pixels(44));
+    CHECK(first->color == Text::WHITE);
+
+    // Hovering or pressing outside the rows chooses nothing.
+    talk.tap({static_cast<int16_t>(talk.bounds().l() + 2), static_cast<int16_t>(talk.bounds().t() + 2)});
+    CHECK(sent_packets.empty());
+    talk.tap({static_cast<int16_t>(second->position.x() + 4), static_cast<int16_t>(second->position.y() + 4)});
+    REQUIRE(sent_packets.size() == 1);
+    CHECK(sent_packets.back() == packet(NpcTalkMorePacket::selection(4, 7)));
+    CHECK_FALSE(talk.is_active());
+    CHECK_FALSE(talk.wants_key(KeyAction::RETURN));
+
+    talk.makeactive();
+    talk.change_text(2000, 5, 0, false, 0, "Again?\r\n#L3#Sleepywood#l\r\n#L7#Amherst#l");
+    talk.update();
+    talk.key(KeyAction::DOWN);
+    talk.key(KeyAction::DOWN);
+    talk.key(KeyAction::UP);
+    talk.key(KeyAction::RETURN);
+    REQUIRE(sent_packets.size() == 2);
+    CHECK(sent_packets.back() == packet(NpcTalkMorePacket::selection(5, 7)));
+
+    // Text pages take Enter but not the arrow keys.
+    talk.makeactive();
+    talk.change_text(2000, 0, 0, false, 0, "Plain");
+    CHECK(talk.wants_key(KeyAction::RETURN));
+    CHECK_FALSE(talk.wants_key(KeyAction::UP));
+    CHECK_FALSE(talk.wants_key(KeyAction::LEFT));
+}
+
+TEST_CASE("Long NPC text scrolls to its last line by wheel and by the bar")
+{
+    Assets assets;
+    using namespace jrc;
+    Constants::set_viewport_metrics(1280, 720, 1);
+    Constants::set_usable_ui(0, 0, 1280, 720, false, false);
+    std::string text;
+    for (int i = 0; i < 60; ++i)
+        text += "Line" + std::to_string(i) + "\r\n";
+    text += "TheEnd";
+    Dialog talk;
+    talk.makeactive();
+    talk.change_text(2000, 0, 0, false, 0, text);
+    talk.update();
+    CHECK(talk.bounds().height() <= UnifiedHudLayout::current().panel.height() * 6 / 10);
+
+    const auto visible = [&](const std::string& line) {
+        text_draws.clear();
+        talk.draw(1.0f);
+        const auto* found = find_text(line);
+        return found && found->position.y() >= found->clip_top && found->position.y() + 16 <= found->clip_bottom;
+    };
+    CHECK(visible("Line0"));
+    CHECK_FALSE(visible("TheEnd"));
+    for (int i = 0; i < 100; ++i)
+        talk.send_scroll(-1);
+    CHECK(visible("TheEnd"));
+    talk.send_scroll(1000);
+    CHECK(visible("Line0"));
+
+    // Dragging the bar to its bottom reaches the end as well.
+    const auto bounds = talk.bounds();
+    const Point<int16_t> top(static_cast<int16_t>(bounds.r() - Constants::ui_pixels(18)),
+        static_cast<int16_t>(bounds.t() + Constants::ui_pixels(14)));
+    // Past the bar's end clamps to the last line; releasing there presses nothing.
+    const Point<int16_t> bottom(top.x(), static_cast<int16_t>(talk.button_bounds(OK).t() + Constants::ui_pixels(10)));
+    sent_packets.clear();
+    ++cursor_press;
+    talk.send_cursor(true, top);
+    talk.send_cursor(true, bottom);
+    talk.send_cursor(false, bottom);
+    CHECK(visible("TheEnd"));
+    CHECK(sent_packets.empty());
+    CHECK(talk.is_active());
+}
+
+TEST_CASE("Escape ends a server chat once and only closes client menus")
+{
+    Assets assets;
+    sent_packets.clear();
+    Dialog talk;
+    talk.makeactive();
+    talk.change_text(2000, 0, 0x0100, true, 0, "Bye?");
+    talk.send_key(0, true, true);
+    CHECK_FALSE(talk.is_active());
+    REQUIRE(sent_packets.size() == 1);
+    CHECK(sent_packets.back() == packet(jrc::NpcTalkMorePacket::close(0)));
+
+    talk.show_menu(2000, {"Option"}, [](size_t) {}, "Menu");
+    talk.send_key(0, true, true);
+    CHECK_FALSE(talk.is_active());
+    CHECK(sent_packets.size() == 1);
+}
+
+TEST_CASE("NPC dialog sits across the bottom with a portrait at 568x320 and 1280x720")
+{
+    Assets assets;
+    using namespace jrc;
+    for (const auto& size : {Point<int16_t>(568, 320), Point<int16_t>(1280, 720)})
+    {
+        CAPTURE(size.x());
+        Dialog talk;
+        talk.makeactive();
+        talk.change_text(2000, 0, 0x0100, true, 0, "Hello there");
+        talk.resize(size.x(), size.y(), size.x() == 568);
+        const auto panel = UnifiedHudLayout::current().panel;
+        const auto bounds = talk.bounds();
+        CHECK(bounds.b() == panel.b());
+        CHECK(bounds.t() > panel.t());
+        CHECK(bounds.height() <= panel.height() * 6 / 10 + 1);
+        CHECK(bounds.width() <= Constants::ui_pixels(760));
+        CHECK(std::abs((bounds.l() - panel.l()) - (panel.r() - bounds.r())) <= 1);
+
+        text_draws.clear();
+        test_support::rgba_draws.clear();
+        talk.draw(1.0f);
+        const auto* hello = find_text("Hello");
+        REQUIRE(hello);
+        // The portrait column pushes the text right of the dialog edge.
+        CHECK(hello->position.x() > bounds.l() + Constants::ui_pixels(80));
+        const auto* name = find_text(nl::nx::string["Npc.img"]["2000"]["name"].get_string());
+        REQUIRE(name);
+        CHECK(name->position.x() < hello->position.x());
+        CHECK_FALSE(test_support::rgba_draws.empty());
+        for (const auto& draw : test_support::rgba_draws)
+        {
+            CHECK(bounds.contains(draw.bounds.getlt()));
+            CHECK(bounds.contains(draw.bounds.getrb()));
+        }
+    }
+}
+
 TEST_CASE("Short landscape NPC input retains its editor and footer across resize")
 {
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    test_support::NxFile npc("Npc.nx", nl::nx::npc);
-    test_support::NxFile strings("String.nx", nl::nx::string);
+    Assets assets;
     using namespace jrc;
 
     Constants::set_viewport_metrics(568, 320, 1);
@@ -252,6 +507,7 @@ TEST_CASE("Short landscape NPC input retains its editor and footer across resize
     focused_editor = nullptr;
     Dialog talk;
     talk.show_input_prompt(2000, 0, "What should I call you?");
+    talk.update();
     ++cursor_press;
     REQUIRE(talk.send_cursor(true, talk.field_point()).handled);
     REQUIRE(focused_editor != nullptr);
@@ -261,9 +517,11 @@ TEST_CASE("Short landscape NPC input retains its editor and footer across resize
     talk.update_screen(Constants::viewwidth(), Constants::viewheight());
     talk.update();
     CHECK(Constants::usable_ui().contains(focused_editor->get_bounds().getrb()));
-    CHECK(Constants::usable_ui().contains(talk.button_bounds(3).getrb()));
-    CHECK(Constants::usable_ui().contains(talk.button_bounds(0).getrb()));
-    CHECK(talk.button_bounds(0).height() >= Constants::ui_pixels(44));
+    CHECK(Constants::usable_ui().contains(talk.button_bounds(END).getrb()));
+    CHECK(Constants::usable_ui().contains(talk.button_bounds(OK).getrb()));
+    CHECK(talk.button_bounds(OK).height() >= Constants::ui_pixels(44));
+    CHECK_FALSE(talk.button_bounds(END).overlaps(focused_editor->get_bounds()));
+    CHECK_FALSE(talk.button_bounds(OK).overlaps(focused_editor->get_bounds()));
     focused_editor->send_key(KeyType::ACTION, KeyAction::RETURN, true);
     REQUIRE(sent_packets.size() == 1);
     CHECK((sent_packets[0] == std::vector<int8_t>{60, 0, 2, 1, 4, 0, 'H', 'e', 'r', 'o'}));
@@ -278,9 +536,7 @@ TEST_CASE("Short landscape NPC input retains its editor and footer across resize
 
 TEST_CASE("NPC number input rejects invalid values and sends an accepted signed result")
 {
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    test_support::NxFile npc("Npc.nx", nl::nx::npc);
-    test_support::NxFile strings("String.nx", nl::nx::string);
+    Assets assets;
     using namespace jrc;
 
     Constants::set_viewsize(800, 600);
@@ -288,6 +544,7 @@ TEST_CASE("NPC number input rejects invalid values and sends an accepted signed 
     focused_editor = nullptr;
     Dialog talk;
     talk.show_input_prompt(2000, 0, "Pick a number", UINpcTalk::NumberPrompt{0, -3, 4});
+    talk.update();
     ++cursor_press;
     REQUIRE(talk.send_cursor(true, talk.field_point()).handled);
     REQUIRE(focused_editor != nullptr);
@@ -296,6 +553,10 @@ TEST_CASE("NPC number input rejects invalid values and sends an accepted signed 
     CHECK(talk.is_active());
     CHECK(sent_packets.empty());
     CHECK(focused_editor->get_text() == "5");
+    talk.update();
+    text_draws.clear();
+    talk.draw(1.0f);
+    CHECK(find_text("-3"));
     focused_editor->apply_browser_edit("-2", 2);
     focused_editor->send_key(KeyType::ACTION, KeyAction::RETURN, true);
     REQUIRE(sent_packets.size() == 1);

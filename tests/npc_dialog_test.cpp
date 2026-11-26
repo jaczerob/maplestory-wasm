@@ -136,18 +136,16 @@ TEST_CASE("NPC rich text preserves content and dialog navigation")
     draw(unsupported);
     REQUIRE_MESSAGE((drawn_text() == "Caf?"), "Unsupported UTF-8 must not index outside the ASCII font atlas");
 
-    const auto art = nl::nx::ui["UIWindow2.img"]["UtilDlgEx"];
-    const int16_t top = art["t"].get_bitmap().height();
-    const int16_t tile = art["c"].get_bitmap().height();
-    const int16_t bottom = art["s"].get_bitmap().height();
-    const auto short_page = Layout::measure(roger.height(), top, tile, bottom, 600);
-    REQUIRE_MESSAGE((short_page.text_top == top + Layout::PADDING), "First line must start below the frame and clipping boundary");
-    const auto long_page = Layout::measure(long_word.height(), top, tile, bottom, 600);
-    REQUIRE_MESSAGE((long_page.text_top == short_page.text_top), "Long pages must keep their first line reachable at scroll zero");
-    REQUIRE_MESSAGE((long_page.tiles * tile + top + bottom <= 560), "Dialog growth must leave screen margins");
-    REQUIRE_MESSAGE((long_page.max_scroll + long_page.visible_height == long_word.height()), "Scrolling must reach the final line exactly");
-    draw(roger, short_page.text_top, {short_page.text_top, static_cast<int16_t>(short_page.text_top + short_page.visible_height)});
-    REQUIRE_MESSAGE((!labels.empty() && labels.front().position.y() == short_page.text_top), "Initial text must not be positioned above its viewport");
+    const jrc::Rectangle<int16_t> area(8, 1272, 8, 712);
+    const auto short_page = Layout::compute(area, 1.0, true, roger.height());
+    REQUIRE_MESSAGE((short_page.text.t() > short_page.dialog.t()), "First line must start below the dialog edge");
+    const auto long_page = Layout::compute(area, 1.0, true, long_word.height());
+    REQUIRE_MESSAGE((long_page.text.t() - long_page.dialog.t() == short_page.text.t() - short_page.dialog.t()),
+        "Long pages must keep their first line reachable at scroll zero");
+    REQUIRE_MESSAGE((long_page.dialog.height() <= area.height() * 6 / 10), "Dialog growth must leave the playfield visible");
+    REQUIRE_MESSAGE((long_page.max_scroll + long_page.text.height() == long_word.height()), "Scrolling must reach the final line exactly");
+    draw(roger, short_page.text.t(), {short_page.text.t(), short_page.text.b()});
+    REQUIRE_MESSAGE((!labels.empty() && labels.front().position.y() == short_page.text.t()), "Initial text must not be positioned above its viewport");
     draw(equivalent_icons, -8, {0, 16});
     REQUIRE_MESSAGE((!images.empty() && images.front().clip.first() == 0 && images.front().clip.second() == 16),
         "Inline images must receive the same clipping viewport as the text");
@@ -164,4 +162,52 @@ TEST_CASE("NPC rich text preserves content and dialog navigation")
     REQUIRE_MESSAGE((!only.prev && !only.next && only.ok), "Single pages must offer OK");
     const auto legacy = Layout::navigation(0x0101, false);
     REQUIRE_MESSAGE((legacy.ok && !legacy.prev && !legacy.next), "Absent navigation flags must not expose stale buttons");
+}
+
+TEST_CASE("Bottom NPC dialog layout fits 568x320 and 1280x720 and drops the portrait when short")
+{
+    using Layout = jrc::NpcDialogLayout;
+    using Rect = jrc::Rectangle<int16_t>;
+    // UI-pixel panel areas and scales for a 568x320 phone (0.8 UI scale) and a 1280x720 desktop (1.2).
+    const struct { Rect area; double scale; } sizes[] = {{{8, 702, 8, 392}, 1.25}, {{8, 1059, 8, 592}, 1.0 / 1.2}};
+    for (const auto& size : sizes)
+    {
+        CAPTURE(size.scale);
+        const auto px = [&](double css) { return static_cast<int>(std::ceil(css * size.scale)); };
+        for (const int32_t content : {0, 40, 5000})
+        {
+            CAPTURE(content);
+            const auto layout = Layout::compute(size.area, size.scale, true, content);
+            CHECK(layout.dialog.b() == size.area.b());
+            CHECK(layout.dialog.t() > size.area.t());
+            CHECK(layout.dialog.height() <= size.area.height() * 6 / 10);
+            CHECK(layout.dialog.width() <= px(760));
+            CHECK(layout.footer.height() >= px(44));
+            CHECK(layout.text.width() >= px(40));
+            CHECK(layout.portrait.width() >= px(40));
+            CHECK(layout.portrait.width() == layout.portrait.height());
+            CHECK(layout.name.t() > layout.portrait.b());
+            CHECK(layout.text.l() > layout.portrait.r());
+            CHECK(layout.bar.l() > layout.text.r());
+            CHECK(layout.footer.t() > layout.text.b());
+            CHECK(layout.footer.t() > layout.name.b());
+            for (const auto& part : {layout.portrait, layout.name, layout.text, layout.bar, layout.footer})
+            {
+                CHECK(layout.dialog.contains(part.getlt()));
+                CHECK(layout.dialog.contains(part.getrb()));
+            }
+            CHECK(layout.max_scroll == std::max<int32_t>(0, content - layout.text.height()));
+        }
+    }
+
+    // Short or narrow areas keep the footer and text but hide the portrait.
+    const auto short_area = Layout::compute({8, 702, 8, 100}, 1.25, true, 200);
+    CHECK(short_area.portrait.width() == 0);
+    CHECK(short_area.footer.height() >= 55);
+    CHECK(short_area.text.l() == short_area.dialog.l() + 15);
+    const auto narrow = Layout::compute({8, 400, 8, 392}, 1.25, true, 20);
+    CHECK(narrow.portrait.width() == 0);
+    const auto no_speaker = Layout::compute({8, 702, 8, 392}, 1.25, false, 20);
+    CHECK(no_speaker.portrait.width() == 0);
+    CHECK(no_speaker.text.width() > Layout::compute({8, 702, 8, 392}, 1.25, true, 20).text.width());
 }

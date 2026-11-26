@@ -16,18 +16,20 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #pragma once
-#include "../UIWindow.h"
-
-#include "../Components/Slider.h"
+#include "../Components/PanelList.h"
+#include "../Components/PanelShell.h"
 
 #include "../../Character/Inventory/Inventory.h"
 #include "../../Character/Look/CharLook.h"
 #include "../../Graphics/Text.h"
-#include "../../Graphics/Texture.h"
+
+#include <array>
+#include <vector>
 
 namespace jrc
 {
-    class UIShop : public UIWindow
+    // NPC shop: the merchant's stock with Buy beside the player's inventory tabs with Sell and Recharge.
+    class UIShop : public UIPanel
     {
     public:
         static constexpr Type TYPE = SHOP;
@@ -36,16 +38,11 @@ namespace jrc
 
         UIShop(const CharLook& charlook, const Inventory& inventory);
 
-        void draw(float alpha) const override;
         void update() override;
-        void update_screen(int16_t width, int16_t height) override;
-
-        bool remove_window_cursor(bool clicked, Point<int16_t> cursorpos) override;
-        CursorResult send_window_cursor(bool clicked, Point<int16_t> position) override;
         void send_scroll(double yoffset) override;
         void rightclick(Point<int16_t> cursorpos) override;
-        void send_key(int32_t keycode, bool pressed, bool escape) override;
 
+        // Packet handlers: these open and fill the shop without reading NX data.
         void reset(int32_t npcid);
         void add_item(int32_t id, int32_t price,
             int32_t pitch, int32_t time, int16_t buyable);
@@ -60,127 +57,47 @@ namespace jrc
 #endif
 
     protected:
+        enum Buttons : uint16_t { BUY, SELL, RECHARGE, TAB0 };
+
+        void close() override;
+        void layout_content() override;
+        void draw_content(float alpha) const override;
         Button::State button_pressed(uint16_t buttonid) override;
+        CursorResult send_window_cursor(bool pressed, Point<int16_t> cursorpos) override;
+        bool remove_window_cursor(bool down, Point<int16_t> cursorpos) override;
+
+        InventoryType::Id sell_tab() const { return tab; }
+        void change_tab(InventoryType::Id tab);
+        PanelList merchant;
+        PanelList owned;
 
     private:
-        void clear_tooltip();
-        void show_item(int16_t slot, bool sale);
-        void changeselltab(InventoryType::Id tab);
-        void update_recharge_buttons();
-        int16_t slot_by_position(int16_t y);
-        uint16_t tabbyinventory(InventoryType::Id type);
-
-        enum Buttons : int16_t
+        struct Offer
         {
-            BUY_ITEM = 0,
-            SELL_ITEM = 1,
-            EXIT = 2,
-            EQUIP = 3,
-            USE = 4,
-            ETC = 5,
-            SETUP = 6,
-            CASH = 7,
-            RECHARGE0 = 8,
-            RECHARGE4 = 12,
-            BUY0 = 13,
-            BUY4 = 17,
-            SELL0 = 18,
-            SELL4 = 22
-        };
-
-        const CharLook& charlook;
-        const Inventory& inventory;
-
-        Texture npc;
-        Texture selection;
-        Texture impossible;
-        Texture meso;
-        Text mesolabel;
-
-        Slider buyslider;
-        Slider sellslider;
-
-        class BuyItem
-        {
-        public:
-            BuyItem(Texture cur, int32_t i, int32_t p, int32_t pt, int32_t t, int16_t cp, int16_t b);
-
-            void draw(Point<int16_t> position) const;
-
-            int32_t get_id() const;
-            int16_t get_buyable() const;
-
-        private:
-            Texture icon;
-            Texture currency;
             int32_t id;
             int32_t price;
-            int32_t pitch;
-            int32_t time;
-            int16_t chargeprice;
             int16_t buyable;
-            Text namelabel;
-            Text pricelabel;
         };
 
-        class SellItem
-        {
-        public:
-            SellItem(int32_t item_id, int32_t count, int16_t slot, bool showcount, Texture cur);
+        void buy() const;
+        void sell() const;
+        void recharge() const;
+        bool can_recharge() const;
+        void refresh_actions();
+        void show_item(int index, bool merchant_side);
+        void clear_tooltip();
 
-            void draw(Point<int16_t> position) const;
-
-            int32_t get_id() const;
-            int16_t get_slot() const;
-            int32_t get_sellable() const;
-            bool is_rechargable() const;
-
-        private:
-            Texture icon;
-            Texture currency;
-            int32_t id;
-            int16_t slot;
-            int32_t sellable;
-            bool rechargable;
-            bool showcount;
-            Text namelabel;
-            Text pricelabel;
-        };
-
-        struct BuyState
-        {
-            std::vector<BuyItem> items;
-            int16_t offset;
-            int16_t lastslot;
-            int16_t selection;
-
-            void reset();
-            void draw(Point<int16_t> position, const Texture& selected) const;
-            void show_item(int16_t slot);
-            void add(BuyItem item);
-            void buy() const;
-            void select(int16_t selected);
-        };
-        BuyState buystate;
-
-        struct SellState
-        {
-            std::vector<SellItem> items;
-            int16_t offset;
-            InventoryType::Id tab;
-            int16_t lastslot;
-            int16_t selection;
-
-            void reset();
-            void change_tab(const Inventory& inventory, InventoryType::Id type, Texture meso);
-            void draw(Point<int16_t> position, const Texture& selected) const;
-            void show_item(int16_t slot);
-            bool can_recharge_at(int16_t visibleslot) const;
-            void recharge_at(int16_t visibleslot) const;
-            void sell() const;
-            void select(int16_t selected);
-        };
-        SellState sellstate;
-        Point<int16_t> last_cursor_pos;
+        const Inventory& inventory;
+        std::vector<Offer> offers;
+        std::vector<InventoryItem> items;
+        InventoryType::Id tab = InventoryType::EQUIP;
+        Text mesolabel;
+        Text merchant_title;
+        // Merchant and inventory views, and the merchant footer holding mesos and Buy.
+        std::array<Rectangle<int16_t>, 2> views;
+        Rectangle<int16_t> footer;
+        Point<int16_t> last_cursor;
+        uint64_t row_press = 0;
+        bool stale = true;
     };
 }

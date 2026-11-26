@@ -17,7 +17,9 @@
 //////////////////////////////////////////////////////////////////////////////
 #pragma once
 #include "../UIWindow.h"
+#include "../Components/NpcDialogLayout.h"
 #include "../Components/NpcText.h"
+#include "../Components/PanelScroll.h"
 #include "../Components/Textfield.h"
 
 #include "../../Data/QuestData.h"
@@ -32,6 +34,8 @@
 
 namespace jrc
 {
+    // Bottom NPC dialog: portrait and name plate, scrolling text, tappable #L rows, and pill buttons.
+    // Packets only store the page; art, macros, and layout load on the next update().
     class UINpcTalk : public UIWindow
     {
     public:
@@ -46,10 +50,13 @@ namespace jrc
         void draw(float inter) const override;
         void update() override;
         void update_screen(int16_t width, int16_t height) override;
-        bool is_in_range(Point<int16_t> cursorpos) const override;
+        // Enter confirms; Up and Down move through #L options.
         void send_key(int32_t keycode, bool pressed, bool escape) override;
+        // Keys the open dialog takes from gameplay.
+        bool wants_key(int32_t keycode) const;
         void send_scroll(double yoffset) override;
         CursorResult send_window_cursor(bool clicked, Point<int16_t> cursorpos) override;
+        bool remove_window_cursor(bool clicked, Point<int16_t> cursorpos) override;
 
         void change_text(
             int32_t npcid,
@@ -127,9 +134,10 @@ namespace jrc
             const std::string& text,
             bool input = false
         );
-        void update_layout();
+        // Loads the speaker art, expands macros and #L options, and lays the dialog out.
+        void refresh();
         void rebuild_text();
-        void place_dialogue();
+        void place_buttons();
         bool submit_input();
         void close_server_dialogue();
         void show_quest_line();
@@ -137,18 +145,21 @@ namespace jrc
         void submit_quest(int16_t selection = -1);
         void finish_quest_dialogue();
         Button::State quest_button_pressed(uint16_t buttonid);
+        void confirm();
         void cycle_selection(int32_t direction);
+        // Scrolls the content so option index is fully visible.
+        void reveal(int32_t index);
 
         void parse_selections(const std::string& text, std::string& rendered_text);
         static std::string replace_macros(const std::string& source);
         static DialogueMode resolve_dialogue_mode(int8_t msgtype, bool has_navigation_flags);
-        void refresh_selection_styles();
-        int32_t get_selection_text_height() const;
-        int32_t get_dialogue_content_height() const;
-        int16_t get_dialogue_text_y() const;
-        int32_t get_options_start_y() const;
-        int32_t get_option_at(Point<int16_t> relative) const;
+        int32_t content_height() const;
+        // Option top relative to the content top.
+        int32_t option_top(size_t index) const;
         int32_t option_height(size_t index) const;
+        int32_t option_at(Point<int16_t> cursorpos) const;
+        // Screen rectangle of the input row, between End Chat and the right-hand buttons.
+        Rectangle<int16_t> input_row() const;
 
         enum Buttons
         {
@@ -160,39 +171,33 @@ namespace jrc
             NO
         };
 
-        Texture top;
-        Texture fill;
-        Texture bottom;
-        Texture nametag;
-        Texture input_art;
-
         NpcText text;
         Textfield input;
         std::optional<NumberPrompt> number_prompt;
         std::string input_error;
         Texture speaker;
         Text name;
-        int16_t height;
-        int16_t vtile;
-        int16_t footer_height = 0;
-        int16_t text_padding = 16;
-        int16_t text_left = 156;
-        int16_t text_width = 320;
-        int16_t option_min_height = 0;
-        bool show_speaker = true;
+        std::string speaker_name;
+        NpcDialogLayout layout;
+        // Scroll position in content pixels.
+        PanelScroll scroll;
+        int16_t text_width = 0;
         DialogueMode dialogue_mode;
-        bool slider;
 
         int8_t type;
-        bool end_confirms_dialogue;
+        int32_t speaker_id = 0;
+        bool npc_speaks = false;
+        // Raw page text; expanded when false, and laid out when stale, on the next update.
+        std::string source;
+        bool expanded = true;
+        bool stale = true;
+        bool reveal_end = false;
         std::string prompttext;
         std::vector<std::string> selection_texts;
         std::vector<NpcText> selection_labels;
         std::vector<int32_t> selections;
         int32_t selected;
         int32_t hovered_selection;
-        int32_t scroll_offset;
-        int32_t max_scroll;
         std::unique_ptr<QuestDialogue> quest;
         std::function<void(size_t)> menu_selection;
     };

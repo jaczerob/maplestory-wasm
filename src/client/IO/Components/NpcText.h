@@ -11,6 +11,7 @@ namespace jrc
     {
     public:
         NpcText() = default;
+        // White default text targets dark panels: blue and violet markup use lighter tones.
         NpcText(const std::string& source, int16_t max_width, Text::Color color = Text::DARKGREY);
         void draw_clipped(Point<int32_t> position, Range<int16_t> vertical) const;
         void change_color(Text::Color color);

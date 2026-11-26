@@ -16,22 +16,27 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #pragma once
+#include "UIIcons.h"
+
 #include "../UIWindow.h"
 
 #include "../../Graphics/Text.h"
 #include "../../Graphics/Texture.h"
 
+#include <array>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace jrc
 {
-    // Code-drawn button: a round icon cell with its label below, or a rounded tab.
+    // Code-drawn button. ROUND: icon cell with the label below. CIRCLE: label inside the circle.
+    // TAB: rounded rectangle. PILL: fully rounded ends.
     class PanelButton : public Button
     {
     public:
-        enum Shape { ROUND, TAB };
+        enum Shape { ROUND, TAB, CIRCLE, PILL };
         static constexpr int16_t LABEL_HEIGHT = 16;
 
         explicit PanelButton(Shape shape, const std::string& label = {});
@@ -41,13 +46,26 @@ namespace jrc
         // Area relative to the parent window.
         void set_area(const Rectangle<int16_t>& area);
         void set_icon(const Texture& icon);
+        // Code-drawn icon; replaces the texture icon.
+        void set_glyph(UIIcons::Glyph glyph);
+        void set_label(const std::string& text);
         void set_selected(bool selected);
+        // Disables, or restores a disabled button to NORMAL, keeping hover and press states.
+        void set_enabled(bool enabled);
         int16_t label_width() const;
+        // Width fitting the label with padding; at least a 44 CSS px target.
+        int16_t natural_width() const;
+
+        // Places buttons right to left in a parent-relative row, sized to their labels and
+        // shrunk evenly to fit; fill splits the row evenly. Returns the left edge used.
+        static int16_t place_row(const std::vector<PanelButton*>& row, const Rectangle<int16_t>& area,
+            bool fill = false);
 
     private:
         Shape shape;
         Text label;
         Texture icon;
+        std::optional<UIIcons::Glyph> glyph;
         Rectangle<int16_t> area;
         bool selected = false;
     };
@@ -72,8 +90,19 @@ namespace jrc
         virtual void close();
         // Screen rectangle below the title and tabs.
         Rectangle<int16_t> content() const;
+        // Content split into two views: side by side, or stacked when either would be narrower than min_width.
+        std::array<Rectangle<int16_t>, 2> paired_content(int16_t min_width) const;
         size_t selected_tab() const;
         void select_tab(size_t tab);
+        // Screen rectangle of a tab; empty when hidden or out of range.
+        Rectangle<int16_t> tab_bounds(size_t tab) const;
+        // Hidden tabs leave the strip and the rest reflow; disabled tabs show but ignore presses.
+        void set_tab_visible(size_t tab, bool visible);
+        void set_tab_enabled(size_t tab, bool enabled);
+        // Places the PanelButton buttons[id] at a screen rectangle.
+        void place_button(uint16_t id, const Rectangle<int16_t>& screen);
+        // Activates the panel and closes the open one.
+        void open();
 
         // Reads NX art once, from the first update on the main loop.
         virtual void load_art() {}
@@ -88,6 +117,7 @@ namespace jrc
 
     private:
         void claim();
+        PanelButton* tab_button(size_t tab) const;
 
         Text title;
         // The close button, then one button per tab.
