@@ -162,13 +162,16 @@ namespace jrc
     {
         const Color color = state == DISABLED ? UIStyle::DISABLED : selected ? UIStyle::ORANGE :
             state == MOUSEOVER || state == PRESSED ? UIStyle::TEXT : UIStyle::TEXT_MUTED;
-        draw_text_in(label, box, Text::CENTER, color);
+        // The label and its count caption are centred together, the caption right after the label.
+        const int spacing = caption.empty() ? 0 : px(GAP) / 2;
+        const int left = box.l() + (box.width() - label.width() - spacing - caption.width()) / 2;
+        draw_text_in(label, make_rect(left, box.r(), box.t(), box.b()), Text::LEFT, color);
+        if (!caption.empty())
+            draw_text_in(caption, make_rect(left + label.width() + spacing, box.r(), box.t(), box.b()), Text::LEFT,
+                UIStyle::TEXT_MUTED);
         if (selected)
             UIStyle::draw_rounded(make_rect(box.l() + px(UNDERLINE_INSET), box.r() - px(UNDERLINE_INSET),
                 box.b() - px(UNDERLINE), box.b()), 1, UIStyle::ORANGE);
-        if (!caption.empty())
-            draw_text_in(caption, make_rect(box.l(), box.r() - px(UNDERLINE_INSET),
-                box.b() - px(UNDERLINE) - LABEL_HEIGHT, box.b() - px(UNDERLINE)), Text::RIGHT, UIStyle::TEXT_MUTED);
     }
 
     void PanelButton::draw_nav(const Rect& box) const

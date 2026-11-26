@@ -352,7 +352,7 @@ TEST_CASE("The grid has five columns in the right pane and scrolls within its ro
             if (box.empty()) continue;
             CAPTURE(slot);
             CHECK(box.width() >= 36);
-            CHECK(box.width() <= std::max<int>(36, Constants::ui_pixels(80)));
+            CHECK(box.width() <= std::max<int>(36, Constants::ui_pixels(100)));
             CHECK(box.l() >= panel.split());
             CHECK(inside(body, box));
             CHECK(panel.slot_at(panel.center(slot)) == slot);
@@ -1188,6 +1188,14 @@ TEST_CASE("Equipped slots, preview, and Cash stay inside the left pane at every 
         const auto left = Rectangle<int16_t>(body.l(), panel.split(), body.t(), body.b());
         CHECK_FALSE(slots.get_preview().empty());
         CHECK(inside(left, slots.get_preview()));
+        // One compact block centred in the pane: the slot columns start at the preview's top and the preview is
+        // two slot pitches wide.
+        const auto& first = slots.get_slots().front().bounds;
+        const auto& last = slots.get_slots()[9].bounds;
+        const int pitch = slots.get_slots()[1].bounds.t() - first.t();
+        CHECK(first.t() == slots.get_preview().t());
+        CHECK(slots.get_preview().width() == 2 * pitch - (pitch - first.width()));
+        CHECK(std::abs((first.l() - left.l()) - (left.r() - last.r())) <= 1);
         for (const auto& slot : slots.get_slots())
         {
             CHECK(slot.bounds.width() >= 36);

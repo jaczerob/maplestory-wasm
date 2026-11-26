@@ -713,6 +713,8 @@ TEST_CASE("Round buttons, toggles, underline tabs, and navigation rows draw thei
     draw_alone(tab);
     CHECK((test_support::drawn_text == std::vector<std::string>{"Use", "12"}));
     CHECK(extent_of(UIStyle::ORANGE).width() == 0);
+    // The count follows the label rather than the tab's far edge.
+    CHECK(test_support::text_positions[1].x() >= test_support::text_positions[0].x());
     CHECK(test_support::text_positions[1].x() + 12 <= 120);
     tab.set_selected(true);
     draw_alone(tab);

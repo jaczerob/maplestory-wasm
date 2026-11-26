@@ -319,6 +319,9 @@ TEST_CASE("skill cards show level and max level, Active and Passive split the sk
              "Level Up", "Beginner", "1st", "2nd", "3rd", "4th"})
         CHECK_MESSAGE(drawn(label), label);
     CHECK(drawn(SkillData::get(panel.skill_id(0)).get_name()));
+    // Descriptions are one line without the master level, which the card already shows.
+    for (const auto& text : rendered_text)
+        CHECK(text.first.rfind("[Master Level", 0) != 0);
 
     const size_t active = panel.skill_count();
     for (size_t i = 0; i < active; ++i)
@@ -715,9 +718,13 @@ TEST_CASE("skills window fits the 568x320 touch, 1280x720 and 1920x1080 screens"
         panel.update();
         REQUIRE(panel.skill_count() > 0);
         check_contained(panel);
+        // Card names fit untruncated beside the buttons, even on a phone.
+        CHECK(drawn(SkillData::get(panel.skill_id(0)).get_name()));
+        // Key chips show on desktop only.
+        CHECK(drawn(Keyboard::display_name(UI::get().get_keyboard().get_quickslots()[1])) == !touch);
 
         const auto body = panel.body();
-        const auto middle = static_cast<int16_t>(body.l() + body.width() * 38 / 100);
+        const auto middle = static_cast<int16_t>(body.l() + body.width() * 34 / 100);
         for (size_t cell = 0; cell < SkillsProbe::CELLS; ++cell)
         {
             const auto box = panel.cell_bounds(cell);
@@ -725,7 +732,7 @@ TEST_CASE("skills window fits the 568x320 touch, 1280x720 and 1920x1080 screens"
             CHECK(box.r() <= middle);
             CHECK(box.t() >= body.t());
             CHECK(box.b() <= body.b());
-            CHECK(box.width() >= Constants::ui_pixels(40));
+            CHECK(box.width() >= 36);
         }
         CHECK(panel.unbind_bounds(0).width() >= Constants::ui_pixels(touch ? 44 : 24));
 
@@ -733,6 +740,8 @@ TEST_CASE("skills window fits the 568x320 touch, 1280x720 and 1920x1080 screens"
         {
             const auto card = panel.row(slot);
             CHECK(card.l() >= middle);
+            // The buttons leave the text more than half of the card.
+            CHECK(panel.skill_list().action_bounds(slot).width() < card.width() / 2);
             CHECK(card.r() <= body.r());
             for (uint16_t id : {static_cast<uint16_t>(SkillsProbe::LEVEL0 + slot), static_cast<uint16_t>(SkillsProbe::EQUIP0 + slot)})
             {

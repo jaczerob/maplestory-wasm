@@ -49,13 +49,16 @@ namespace jrc
         constexpr double PAD = 12;
         constexpr double GAP = 8;
         constexpr double EQUIP_GAP = 4;
-        // Slots grow past the 52 px spec size to fill the panes, as in the reference, up to this.
-        constexpr double MAX_CELL = 80;
+        // Slots grow past the 52 px spec size to fill the panes, as in the reference, up to these.
+        constexpr double MAX_EQUIP_CELL = 80;
+        constexpr double MAX_CELL = 100;
         constexpr double TARGET = 44;
         constexpr double STRIP = 40;
         constexpr double BAR = 12;
         constexpr double CHIP = 28;
-        constexpr double PREVIEW = 72;
+        // Preview width in slot pitches; a standing character is about this far from its feet to its head.
+        constexpr int PREVIEW_PITCHES = 2;
+        constexpr double FIGURE = 64;
         constexpr double LINE = 18;
         constexpr double POPUP_MARGIN = 12;
         // A press this close to where the popup opened, right after it, is the second click of a double click.
@@ -142,14 +145,20 @@ namespace jrc
         const int pad = px(PAD), target = px(TARGET);
         gap = px(GAP);
 
-        // Left: five rows of equipment slots, two columns on each side of a preview at least PREVIEW wide.
-        const auto equip_area = make_rect(left.l() + pad, left.r() - pad, left.t() + pad, left.b() - pad);
-        const int equip_gap = px(EQUIP_GAP), columns = 2 * EquipInventoryLayout::COLUMNS;
-        const int by_height = (equip_area.height() - (EquipInventoryLayout::ROWS - 1) * equip_gap) /
-            EquipInventoryLayout::ROWS;
-        const int by_width = (equip_area.width() - px(PREVIEW) - columns * equip_gap) / columns;
-        const int equip_cell = std::max<int>(MIN_CELL, std::min({by_height, by_width, static_cast<int>(px(MAX_CELL))}));
-        equips.layout(equip_area, static_cast<int16_t>(equip_cell), static_cast<int16_t>(equip_gap));
+        // Left: one block centred in the pane, two slot columns on each side of a preview two pitches wide,
+        // as tall as the five slot rows.
+        const auto space = make_rect(left.l() + pad, left.r() - pad, left.t() + pad, left.b() - pad);
+        const int equip_gap = px(EQUIP_GAP), pitches = 2 * EquipInventoryLayout::COLUMNS + PREVIEW_PITCHES;
+        const int by_height = (space.height() + equip_gap) / EquipInventoryLayout::ROWS - equip_gap;
+        const int by_width = space.width() / pitches - equip_gap;
+        const int equip_cell = std::max<int>(MIN_CELL, std::min({by_height, by_width, static_cast<int>(px(MAX_EQUIP_CELL))}));
+        const int equip_pitch = equip_cell + equip_gap;
+        const int block_width = pitches * equip_pitch - equip_gap;
+        const int block_height = EquipInventoryLayout::ROWS * equip_pitch - equip_gap;
+        const int block_left = space.l() + (space.width() - block_width) / 2;
+        const int block_top = space.t() + std::max(0, space.height() - block_height) / 2;
+        equips.layout(make_rect(block_left, block_left + block_width, block_top, block_top + block_height),
+            static_cast<int16_t>(equip_cell), static_cast<int16_t>(equip_gap));
         const auto& preview = equips.slots().get_preview();
         place_button(BT_CASH, make_rect(preview.l() + equip_gap, preview.r() - equip_gap, preview.b() - target,
             preview.b()));
@@ -253,9 +262,12 @@ namespace jrc
                 draw_text_in(name, make_rect(preview.l(), preview.r(), preview.t() + inset + line,
                     preview.t() + inset + 2 * line), Text::CENTER, UIStyle::TEXT);
             }
+            // The character stands centred between the name and the Cash button.
+            const int below_name = preview.t() + inset + 2 * line, above_cash = preview.b() - px(TARGET) - inset;
+            const int feet = std::min(above_cash, (below_name + above_cash + px(FIGURE)) / 2);
             if (look)
-                look->draw({preview.get_horizontal().center(), static_cast<int16_t>(preview.b() - px(TARGET) - inset)},
-                    false, Stance::STAND1, Expression::DEFAULT);
+                look->draw({preview.get_horizontal().center(), static_cast<int16_t>(feet)}, false, Stance::STAND1,
+                    Expression::DEFAULT);
         }
         equips.draw(selected.tab == InventoryType::EQUIPPED ? selected.slot : 0);
 

@@ -49,8 +49,9 @@ namespace jrc
         constexpr double BADGE = 18;
         constexpr double BADGE_TARGET = 24;
         constexpr double MIN_BUTTON = 96;
-        // Largest share of a card's width the two buttons take.
-        constexpr int ACTION_PERCENT = 45;
+        constexpr double BUTTON_PADDING = 6;
+        // Share of a card's width the two buttons take before shrinking to their labels, so text keeps room.
+        constexpr int ACTION_PERCENT = 30;
         constexpr int16_t ICON = 32;
         constexpr Color PLUS_TINT{0xFFFFFF99u};
 
@@ -67,6 +68,23 @@ namespace jrc
         {
             const int size = px(BADGE), x = cell.r() - size / 3, y = cell.t() + size / 3;
             return make_rect(x - size / 2, x - size / 2 + size, y - size / 2, y - size / 2 + size);
+        }
+
+        // First line of a skill description, without the "[Master Level : N]" line the card already shows.
+        std::string summary(std::string desc)
+        {
+            for (const char* escape : {"\\n", "\\r"})
+                for (size_t at = desc.find(escape); at != std::string::npos; at = desc.find(escape, at))
+                    desc.replace(at, 2, "\n");
+            for (size_t start = 0; start < desc.size();)
+            {
+                const size_t end = std::min(desc.find_first_of("\r\n", start), desc.size());
+                const std::string line = desc.substr(start, end - start);
+                if (!line.empty() && line.rfind("[Master Level", 0) != 0)
+                    return line;
+                start = end + 1;
+            }
+            return {};
         }
 
         Point<int16_t> centred_icon(const Rect& box)
@@ -177,10 +195,9 @@ namespace jrc
 
             const auto& row = rows.emplace_back(skill_id);
             const int32_t level = skillbook.get_level(skill_id), max = max_level(row);
-            const std::string& desc = data.get_desc();
             cards.push_back({data.get_icon(level > 0 ? SkillData::NORMAL : SkillData::DISABLED), data.get_name(),
                 "Lv. " + std::to_string(level), 0, max > 0 ? "Max Lv. " + std::to_string(max) : "",
-                desc.substr(0, desc.find_first_of("\r\n"))});
+                summary(data.get_desc())});
         }
         list.set_rows(cards);
         static_cast<PanelButton&>(*buttons.at(TAB_ACTIVE)).set_caption(std::to_string(counts[0]));
@@ -191,7 +208,7 @@ namespace jrc
 
     void UISkillbook::layout_content()
     {
-        const auto split = panes({38, 62});
+        const auto split = panes({34, 66});
         const auto& middle = split[0];
         right = split[1];
         const int pad = px(PAD), gap = px(GAP);
@@ -231,8 +248,11 @@ namespace jrc
         place_button(TAB_PASSIVE, make_rect(middle_x, strip.r(), strip.t(), strip.b()));
         const auto cards = make_rect(right.l() + pad, right.r() - pad, strip.b() + pad, right.b() - pad);
         list.set_area(cards);
+        // Full-size buttons where there is room; on narrow cards they shrink to their labels.
+        const Text widest(Text::A12B, Text::LEFT, Text::WHITE, "Level Up");
+        const int compact = 2 * (widest.width() + 2 * px(BUTTON_PADDING)) + gap;
         list.set_action_width(static_cast<int16_t>(std::min(2 * px(MIN_BUTTON) + gap,
-            cards.width() * ACTION_PERCENT / 100)));
+            std::max(compact, cards.width() * ACTION_PERCENT / 100))));
         sync_buttons();
     }
 
@@ -319,9 +339,13 @@ namespace jrc
             UIStyle::draw_circle(box, UIStyle::HUD_FILL);
             if (const auto* icon = quickslots.icon(cell))
                 icon->draw(centred_icon(box));
+            else if (const auto glyph = binding_glyph(quickslots.mapping(cell)))
+                UIIcons::draw_glyph(*glyph, box);
             else
                 UIIcons::draw_glyph(UIIcons::Glyph::PLUS, box, PLUS_TINT);
-            draw_key_chip(box, keys[cell], true);
+            // Key names mean nothing on a phone.
+            if (!Constants::touch_first())
+                draw_key_chip(box, keys[cell], true);
             if (!unbind_bounds(cell).empty())
             {
                 const auto mark = badge(box);
