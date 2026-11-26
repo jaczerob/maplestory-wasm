@@ -1,7 +1,6 @@
 #pragma once
 #include "../UIWindow.h"
 
-#include "../../Graphics/Geometry.h"
 #include "../../Graphics/Text.h"
 #include "../../Template/Interpolated.h"
 
@@ -12,24 +11,31 @@
 
 namespace jrc
 {
+    // One fading status message drawn as a rounded translucent toast.
     class StatusInfo
     {
     public:
         StatusInfo(const std::string& str, Text::Color color);
 
+        // Shorten the message to a toast of at most max_width; the full text is kept for later resizes.
+        void fit(int16_t max_width);
+        int16_t width() const;
+        int16_t height() const;
         void draw(Point<int16_t> position, float alpha) const;
         bool update();
 
     private:
+        std::string full;
         Text text;
-        Text shadow;
         Linear<float> opacity;
+        int16_t fitted = -1;
 
         // 8 seconds.
         static constexpr int64_t FADE_DURATION = 8'000;
     };
 
 
+    // Status toasts and the party invitation prompt inside the HUD notifications rect.
     class UIStatusMessenger : public UIWindow
     {
     public:
@@ -52,12 +58,13 @@ namespace jrc
 
     protected:
         Button::State button_pressed(uint16_t buttonid) override;
-        void position_changed() override;
+        std::optional<Rectangle<int16_t>> draw_bounds() const override { return toast_area; }
 
     private:
-        void update_layout();
-        void draw_party_invite(float alpha) const;
-        void draw_button_labels() const;
+        void update_layout(bool force = false);
+        void set_invite_buttons_active(bool active);
+        void draw_party_invite() const;
+        void draw_button(uint16_t id) const;
 
         enum Buttons : uint16_t
         {
@@ -69,16 +76,14 @@ namespace jrc
         static constexpr int16_t INVITE_HEIGHT = 96;
         static constexpr size_t MAX_MESSAGES = 5;
 
-        Point<int16_t> status_anchor;
+        Rectangle<int16_t> toast_area;
 
         bool has_party_invite;
         int32_t pending_party_invite_id;
         std::string pending_party_inviter;
-        ColorBox invite_background;
-        ColorBox invite_header;
-        ColorLine invite_divider;
         Text invite_title;
         Text invite_message;
+        std::string invite_text;
         std::map<uint16_t, Text> button_labels;
 
         std::deque<StatusInfo> statusinfos;

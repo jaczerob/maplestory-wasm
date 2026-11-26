@@ -1,7 +1,9 @@
 #include "UIStatusMessenger.h"
 
 #include "../UI.h"
-#include "../Components/MapleButton.h"
+#include "../Components/AreaButton.h"
+#include "../Components/TextFit.h"
+#include "../Components/UIStyle.h"
 #include "../Components/UnifiedHudLayout.h"
 
 #include "../../Net/Packets/GameplayPackets.h"
@@ -10,24 +12,58 @@
 #include "UIParty.h"
 #include "UIStatusBar.h"
 
-#include "nlnx/nx.hpp"
-
 #include <algorithm>
 
 namespace jrc
 {
-    StatusInfo::StatusInfo(const std::string& str, Text::Color color)
+    namespace
     {
-        text = { Text::A12M, Text::RIGHT, color, str };
-        shadow = { Text::A12M, Text::RIGHT, Text::BLACK, str };
+        constexpr int16_t PAD = 8;
+        constexpr int16_t TOAST_PAD_X = 10;
+        constexpr int16_t TOAST_PAD_Y = 4;
+        constexpr int16_t GAP = 4;
+        constexpr int16_t TITLE_HEIGHT = 18;
+        constexpr int16_t MESSAGE_HEIGHT = 14;
+        constexpr int16_t MIN_BUTTON_HEIGHT = 22;
+        constexpr int16_t MAX_BUTTON_HEIGHT = 32;
+
+        Color faded(const Color& color, float opacity)
+        {
+            return {color.r(), color.g(), color.b(), color.a() * opacity};
+        }
+    }
+
+    StatusInfo::StatusInfo(const std::string& str, Text::Color color)
+        : full(str), text(Text::A12M, Text::LEFT, color, str)
+    {
         opacity.set(1.0f);
+    }
+
+    void StatusInfo::fit(int16_t max_width)
+    {
+        if (max_width == fitted) return;
+        fitted = max_width;
+        text.change_text(full);
+        fit_text(text, static_cast<int16_t>(max_width - 2 * TOAST_PAD_X));
+    }
+
+    int16_t StatusInfo::width() const
+    {
+        return static_cast<int16_t>(text.width() + 2 * TOAST_PAD_X);
+    }
+
+    int16_t StatusInfo::height() const
+    {
+        return static_cast<int16_t>(text.height() + 2 * TOAST_PAD_Y);
     }
 
     void StatusInfo::draw(Point<int16_t> position, float alpha) const
     {
-        float interopc = opacity.get(alpha);
-        shadow.draw({ position + Point<int16_t>(1, 1), interopc });
-        text.draw({ position, interopc });
+        if (text.empty()) return;
+        const float interopc = opacity.get(alpha);
+        UIStyle::draw_panel({position, position + Point<int16_t>(width(), height())}, UIStyle::CELL_RADIUS,
+            faded(UIStyle::PANEL, interopc), faded(UIStyle::PANEL_BORDER, interopc));
+        text.draw({position + Point<int16_t>(TOAST_PAD_X, TOAST_PAD_Y), interopc});
     }
 
     bool StatusInfo::update()
@@ -40,46 +76,44 @@ namespace jrc
 
 
     UIStatusMessenger::UIStatusMessenger()
-        : UIWindow({INVITE_WIDTH, 22}),
-          status_anchor(),
+        : UIWindow(Point<int16_t>()),
           has_party_invite(false),
           pending_party_invite_id(-1),
-          invite_background(INVITE_WIDTH, INVITE_HEIGHT, Geometry::BLACK, 0.82f),
-          invite_header(INVITE_WIDTH, 22, Geometry::WHITE, 0.12f),
-          invite_divider(INVITE_WIDTH - 24, Geometry::WHITE, 0.20f),
-          invite_title(Text::A12B, Text::LEFT, Text::WHITE, "Party Invitation"),
-          invite_message(Text::A11M, Text::LEFT, Text::YELLOW, "", static_cast<uint16_t>(INVITE_WIDTH - 24))
+          invite_title(Text::A12B, Text::LEFT, Text::YELLOW, "Party Invitation"),
+          invite_message(Text::A11M, Text::LEFT, Text::WHITE)
     {
-        nl::node basic = nl::nx::ui["Basic.img"];
-        buttons[BT_ACCEPT] = std::make_unique<MapleButton>(basic["BtOK4"], Point<int16_t>(INVITE_WIDTH - 138, INVITE_HEIGHT - 32));
-        buttons[BT_DECLINE] = std::make_unique<MapleButton>(basic["BtCancel4"], Point<int16_t>(INVITE_WIDTH - 68, INVITE_HEIGHT - 32));
+        buttons[BT_ACCEPT] = std::make_unique<AreaButton>(Point<int16_t>(), Point<int16_t>());
+        buttons[BT_DECLINE] = std::make_unique<AreaButton>(Point<int16_t>(), Point<int16_t>());
 
         button_labels[BT_ACCEPT] = Text(Text::A11M, Text::CENTER, Text::WHITE, "Accept");
         button_labels[BT_DECLINE] = Text(Text::A11M, Text::CENTER, Text::WHITE, "Decline");
 
-        buttons[BT_ACCEPT]->set_active(false);
-        buttons[BT_DECLINE]->set_active(false);
-
+        set_invite_buttons_active(false);
         update_layout();
     }
 
     void UIStatusMessenger::draw(float inter) const
     {
-        Point<int16_t> infopos = status_anchor;
+        // Newest message at the bottom of the rect; the invitation, when shown, owns the top.
+        const int16_t limit = has_party_invite ? static_cast<int16_t>(position.y() + dimension.y() + GAP) : toast_area.t();
+        int16_t bottom = toast_area.b();
         for (const StatusInfo& info : statusinfos)
         {
-            info.draw(infopos, inter);
-            infopos.shift_y(-16);
+            const auto top = static_cast<int16_t>(bottom - info.height());
+            if (top < limit) break;
+            info.draw({static_cast<int16_t>(toast_area.get_horizontal().center() - info.width() / 2), top}, inter);
+            bottom = static_cast<int16_t>(top - GAP);
         }
 
         if (has_party_invite)
         {
-            draw_party_invite(inter);
+            draw_party_invite();
         }
     }
 
     void UIStatusMessenger::update()
     {
+        update_layout();
         for (auto iter = statusinfos.begin(); iter != statusinfos.end();)
         {
             if (iter->update())
@@ -101,6 +135,7 @@ namespace jrc
     void UIStatusMessenger::show_status(Text::Color color, const std::string& message)
     {
         statusinfos.push_front({ message, color });
+        statusinfos.front().fit(toast_area.width());
 
         if (statusinfos.size() > MAX_MESSAGES)
             statusinfos.pop_back();
@@ -112,22 +147,9 @@ namespace jrc
         pending_party_inviter = inviter;
         has_party_invite = true;
 
-        std::string inviter_text = inviter.empty() ? "Someone" : inviter;
-        invite_message.change_text(inviter_text + " invited you to join a party.");
-
-        if (auto it = buttons.find(BT_ACCEPT); it != buttons.end() && it->second)
-        {
-            it->second->set_active(true);
-            it->second->set_state(Button::NORMAL);
-        }
-
-        if (auto it = buttons.find(BT_DECLINE); it != buttons.end() && it->second)
-        {
-            it->second->set_active(true);
-            it->second->set_state(Button::NORMAL);
-        }
-
-        update_layout();
+        invite_text = (inviter.empty() ? "Someone" : inviter) + " invited you to join a party.";
+        set_invite_buttons_active(true);
+        update_layout(true);
     }
 
     void UIStatusMessenger::clear_party_invite()
@@ -135,47 +157,23 @@ namespace jrc
         has_party_invite = false;
         pending_party_invite_id = -1;
         pending_party_inviter.clear();
+        invite_text.clear();
         invite_message.change_text("");
+        set_invite_buttons_active(false);
+    }
 
-        if (auto it = buttons.find(BT_ACCEPT); it != buttons.end() && it->second)
+    void UIStatusMessenger::set_invite_buttons_active(bool active)
+    {
+        for (auto id : {BT_ACCEPT, BT_DECLINE})
         {
-            it->second->set_active(false);
-            it->second->set_state(Button::NORMAL);
+            buttons.at(id)->set_active(active);
+            buttons.at(id)->set_state(Button::NORMAL);
         }
-
-        if (auto it = buttons.find(BT_DECLINE); it != buttons.end() && it->second)
-        {
-            it->second->set_active(false);
-            it->second->set_state(Button::NORMAL);
-        }
-
-        update_layout();
     }
 
     bool UIStatusMessenger::is_in_range(Point<int16_t> cursorpos) const
     {
-        if (!has_party_invite)
-        {
-            return false;
-        }
-
-        if (Constants::touch_first()) return get_bounds().contains(cursorpos);
-        if (in_drag_area(cursorpos)) return true;
-
-        for (const auto& iter : buttons)
-        {
-            if (!iter.second || !iter.second->is_active())
-            {
-                continue;
-            }
-
-            if (iter.second->bounds(position).contains(cursorpos))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return has_party_invite && get_bounds().contains(cursorpos);
     }
 
     bool UIStatusMessenger::remove_window_cursor(bool clicked, Point<int16_t> cursorpos)
@@ -238,55 +236,61 @@ namespace jrc
         return Button::PRESSED;
     }
 
-    void UIStatusMessenger::update_layout()
+    void UIStatusMessenger::update_layout(bool force)
     {
         const auto& usable = Constants::usable_ui();
-        dimension = {INVITE_WIDTH, INVITE_HEIGHT};
-        const auto space = UnifiedHudLayout::current().notifications;
-        const auto center = space.empty() ? usable.get_horizontal().center() : space.get_horizontal().center();
-        const auto top = space.empty() ? usable.t() : space.t();
-        set_default_position({static_cast<int16_t>(center - INVITE_WIDTH / 2), top});
-    }
-
-    void UIStatusMessenger::position_changed()
-    {
-        const auto& usable = Constants::usable_ui();
-        const auto space = UnifiedHudLayout::current().notifications;
-        const auto right = space.empty() ? usable.r() : space.r();
-        const auto bottom = space.empty() ? usable.b() : space.b();
-        status_anchor = {right, static_cast<int16_t>(has_party_invite ?
-            std::max<int>(usable.t() + 16, position.y() - 10) : bottom - 16)};
-    }
-
-    void UIStatusMessenger::draw_party_invite(float alpha) const
-    {
-        invite_background.draw(position);
-        invite_header.draw(position);
-        invite_divider.draw(position + Point<int16_t>(12, 46));
-
-        invite_title.draw(position + Point<int16_t>(12, 7));
-        invite_message.draw(position + Point<int16_t>(12, 28));
-
-        draw_buttons(alpha);
-        draw_button_labels();
-    }
-
-    void UIStatusMessenger::draw_button_labels() const
-    {
-        for (const auto& label : button_labels)
+        auto area = UnifiedHudLayout::current().notifications;
+        if (area.empty())
         {
-            auto button_iter = buttons.find(label.first);
-            if (button_iter == buttons.end() || !button_iter->second || !button_iter->second->is_active())
-            {
-                continue;
-            }
-
-            Rectangle<int16_t> bounds = button_iter->second->bounds(position);
-            Point<int16_t> center(
-                static_cast<int16_t>((bounds.l() + bounds.r()) / 2),
-                static_cast<int16_t>((bounds.t() + bounds.b()) / 2 + 2)
-            );
-            label.second.draw(center);
+            // No room in the HUD layout: keep the invitation reachable at the top of the screen.
+            const auto width = std::min<int16_t>(INVITE_WIDTH, usable.width());
+            const auto left = static_cast<int16_t>(usable.get_horizontal().center() - width / 2);
+            area = {left, static_cast<int16_t>(left + width), usable.t(),
+                static_cast<int16_t>(usable.t() + std::min<int16_t>(INVITE_HEIGHT, usable.height()))};
         }
+        if (area == toast_area && !force) return;
+        toast_area = area;
+
+        const auto width = std::min<int16_t>(INVITE_WIDTH, area.width());
+        position = {static_cast<int16_t>(area.get_horizontal().center() - width / 2), area.t()};
+        dimension = {width, std::min<int16_t>(INVITE_HEIGHT, area.height())};
+        for (auto& info : statusinfos) info.fit(area.width());
+
+        const auto button_height = std::clamp<int16_t>(dimension.y() - 2 * PAD - TITLE_HEIGHT - MESSAGE_HEIGHT - PAD,
+            MIN_BUTTON_HEIGHT, MAX_BUTTON_HEIGHT);
+        const auto button_width = static_cast<int16_t>(std::max(1, (width - 3 * PAD) / 2));
+        const auto top = static_cast<int16_t>(dimension.y() - PAD - button_height);
+        for (auto id : {BT_ACCEPT, BT_DECLINE})
+        {
+            auto& button = static_cast<AreaButton&>(*buttons.at(id));
+            button.set_position({static_cast<int16_t>(PAD + (id == BT_ACCEPT ? 0 : button_width + PAD)), top});
+            button.set_size({button_width, button_height});
+        }
+        invite_message.change_text(invite_text);
+        fit_text(invite_message, static_cast<int16_t>(width - 2 * PAD));
+    }
+
+    void UIStatusMessenger::draw_party_invite() const
+    {
+        UIStyle::draw_panel(get_bounds(), UIStyle::PANEL_RADIUS, UIStyle::PANEL, UIStyle::PANEL_BORDER);
+        invite_title.draw(position + Point<int16_t>(PAD, PAD));
+        invite_message.draw(position + Point<int16_t>(PAD, PAD + TITLE_HEIGHT));
+
+        draw_button(BT_ACCEPT);
+        draw_button(BT_DECLINE);
+    }
+
+    void UIStatusMessenger::draw_button(uint16_t id) const
+    {
+        const auto& button = buttons.at(id);
+        if (!button->is_active()) return;
+        const auto face = button->bounds(position);
+        const auto state = button->get_state();
+        UIStyle::draw_panel(face, UIStyle::CELL_RADIUS,
+            state == Button::PRESSED ? UIStyle::BUTTON_PRESSED : state == Button::MOUSEOVER ? UIStyle::BUTTON_HOVER :
+                UIStyle::CELL, id == BT_ACCEPT ? UIStyle::ACCENT : UIStyle::PANEL_BORDER);
+        const auto& label = button_labels.at(id);
+        label.draw({face.get_horizontal().center(),
+            static_cast<int16_t>(face.get_vertical().center() - label.height() / 2)});
     }
 }

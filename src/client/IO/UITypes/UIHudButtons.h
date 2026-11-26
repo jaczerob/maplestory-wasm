@@ -36,6 +36,8 @@ namespace jrc
         void update() override;
         void update_screen(int16_t width, int16_t height) override;
         bool is_in_range(Point<int16_t> cursorpos) const override;
+        CursorResult send_cursor(bool down, Point<int16_t> cursorpos) override;
+        bool remove_cursor(bool down, Point<int16_t> cursorpos) override;
         UIElement::Type get_type() const override;
 
         // Popup anchors at the Menu button, which also leads to System.

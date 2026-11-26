@@ -33,24 +33,66 @@ namespace jrc
             "BtMenu", "BtInven", "BtQuest", "BtCashShop"};
         constexpr std::array<KeyAction::Id, UnifiedHudLayout::ICON_BUTTONS> MENUS{
             KeyAction::MAINMENU, KeyAction::INVENTORY, KeyAction::QUESTLOG, KeyAction::CASHSHOP};
+
+        // Round UIStyle button: the whole circle is the target, the existing icon art sits inside it.
+        class RoundButton : public MapleButton
+        {
+        public:
+            using MapleButton::MapleButton;
+
+            void place(const Rectangle<int16_t>& circle_area)
+            {
+                circle = {};
+                const auto inset = static_cast<int16_t>(circle_area.width() / 4);
+                fit({static_cast<int16_t>(circle_area.l() + inset), static_cast<int16_t>(circle_area.r() - inset),
+                    static_cast<int16_t>(circle_area.t() + inset), static_cast<int16_t>(circle_area.b() - inset)});
+                set_touch_padding({});
+                circle = circle_area;
+                active = active && !circle.empty();
+            }
+
+            void draw(Point<int16_t> parent) const override
+            {
+                if (!active || circle.empty()) return;
+                const Rectangle<int16_t> area{circle.getlt() + parent, circle.getrb() + parent};
+                const bool idle = state != MOUSEOVER && state != PRESSED;
+                UIStyle::draw_circle(area, state == PRESSED ? UIStyle::BUTTON_PRESSED :
+                    state == MOUSEOVER ? UIStyle::BUTTON_HOVER : UIStyle::PANEL);
+                UIStyle::draw_ring(area, UIStyle::BORDER, idle ? UIStyle::PANEL_BORDER : UIStyle::ACCENT);
+                MapleButton::draw(parent);
+            }
+
+            Rectangle<int16_t> bounds(Point<int16_t> parent) const override
+            {
+                if (circle.empty()) return MapleButton::bounds(parent);
+                return {circle.getlt() + parent, circle.getrb() + parent};
+            }
+
+        private:
+            Rectangle<int16_t> circle;
+        };
+
+        void release_pressed(std::map<uint16_t, std::unique_ptr<Button>>& buttons, Button::State next)
+        {
+            for (auto& button : buttons)
+                if (button.second->get_state() == Button::PRESSED) button.second->set_state(next);
+        }
     }
 
     UIHudButtons::UIHudButtons() : UIElement({}, {})
     {
         const nl::node mainbar = nl::nx::ui["StatusBar2.img"]["mainBar"];
         for (uint16_t id = 0; id < ART.size(); ++id)
-            buttons[id] = std::make_unique<MapleButton>(mainbar[ART[id]]);
+        {
+            auto button = std::make_unique<RoundButton>(mainbar[ART[id]]);
+            button->place({});
+            buttons[id] = std::move(button);
+        }
         update_layout();
     }
 
     void UIHudButtons::draw(float alpha) const
     {
-        for (const auto& area : areas)
-        {
-            if (area.width() <= 0) continue;
-            UIStyle::draw_circle(area, UIStyle::PANEL);
-            UIStyle::draw_ring(area, UIStyle::BORDER, UIStyle::PANEL_BORDER);
-        }
         draw_buttons(alpha);
     }
 
@@ -72,6 +114,18 @@ namespace jrc
         });
     }
 
+    UIElement::CursorResult UIHudButtons::send_cursor(bool down, Point<int16_t> cursorpos)
+    {
+        if (!down) release_pressed(buttons, Button::MOUSEOVER);
+        return UIElement::send_cursor(down, cursorpos);
+    }
+
+    bool UIHudButtons::remove_cursor(bool down, Point<int16_t> cursorpos)
+    {
+        release_pressed(buttons, Button::NORMAL);
+        return UIElement::remove_cursor(down, cursorpos);
+    }
+
     UIElement::Type UIHudButtons::get_type() const
     {
         return TYPE;
@@ -91,7 +145,7 @@ namespace jrc
     Button::State UIHudButtons::button_pressed(uint16_t id)
     {
         if (id < MENUS.size()) UI::get().send_menu(MENUS[id]);
-        return Button::NORMAL;
+        return Button::PRESSED;
     }
 
     void UIHudButtons::update_layout()
@@ -102,6 +156,6 @@ namespace jrc
         position = {};
         dimension = {Constants::viewwidth(), Constants::viewheight()};
         for (uint16_t id = 0; id < areas.size(); ++id)
-            static_cast<MapleButton&>(*buttons.at(id)).fit(areas[id]);
+            static_cast<RoundButton&>(*buttons.at(id)).place(areas[id]);
     }
 }
