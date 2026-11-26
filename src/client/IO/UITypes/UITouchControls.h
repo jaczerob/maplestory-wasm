@@ -13,6 +13,7 @@ namespace jrc
 {
     struct UnifiedHudLayout;
 
+    // Touch-first joystick, action buttons, potion, and quickslot arc.
     class UITouchControls
     {
     public:
@@ -25,7 +26,7 @@ namespace jrc
         void release_all(const Dispatch& dispatch);
         bool captures_pointer(int id) const;
         bool holds(KeyAction::Id action) const;
-        // Refresh quickslot bindings, the potion slot, and skill pages.
+        // Refresh quickslot bindings, the potion slot, skill pages, and cooldown lengths.
         void update(const UnifiedHudLayout& layout);
         // Binds a dropped skill or item to the quickslot cell under pos.
         bool send_icon(const Icon& icon, Point<int16_t> pos, const UnifiedHudLayout& layout) const;
@@ -35,10 +36,20 @@ namespace jrc
         static constexpr int NO_SLOT = -1;
         static constexpr int PAGE = -2;
 
+        // A finger holding an action; area is the pressed button, empty on the joystick.
         struct Capture
         {
             KeyAction::Id action = KeyAction::NOACTION;
             bool held = false;
+            Rectangle<int16_t> area;
+        };
+
+        // Floating joystick: the base appears under the thumb and the knob follows it.
+        struct Stick
+        {
+            int id;
+            Point<int16_t> base;
+            Point<int16_t> knob;
         };
 
         // A pending quickslot or page tap; released inside its target to activate.
@@ -52,14 +63,20 @@ namespace jrc
         };
 
         void set_action(int id, KeyAction::Id action, const Dispatch& dispatch);
+        void steer(Point<int16_t> pos, const Rectangle<int16_t>& zone, const Dispatch& dispatch);
         // Quickslot, PAGE, or NO_SLOT under pos, with its target rectangle.
         std::pair<int, Rectangle<int16_t>> quickslot_at(Point<int16_t> pos, const UnifiedHudLayout& layout) const;
-        void finish_tap(const Tap& tap, Point<int16_t> pos, const QuickslotModel::Send& send);
+        void finish_tap(const Tap& tap, Point<int16_t> pos, const UnifiedHudLayout& layout,
+            const QuickslotModel::Send& send);
+        bool pressed(const Rectangle<int16_t>& area) const;
+        void draw_joystick(const Rectangle<int16_t>& zone) const;
         void draw_quickslot(const Rectangle<int16_t>& cell, int slot) const;
 
         std::unordered_map<int, Capture> pointers;
         std::unordered_map<int, std::optional<Tap>> taps;
-        std::optional<int> movement_pointer;
+        std::optional<Stick> stick;
+        // Longest remaining cooldown seen per skill, the sweep's full turn.
+        std::unordered_map<int32_t, int32_t> cooldown_totals;
         QuickslotModel quickslots;
         QuickslotPager pages;
         int potion = NO_SLOT;

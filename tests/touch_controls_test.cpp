@@ -3,11 +3,15 @@
 
 #include "client/Character/Inventory/Inventory.h"
 #include "client/Constants.h"
+#include "client/IO/Components/UIStyle.h"
 #include "client/IO/Components/UnifiedHudLayout.h"
 #include "client/IO/UITypes/UITouchControls.h"
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -15,6 +19,12 @@ namespace
 {
     using namespace jrc;
     using ActionEvent = std::pair<KeyAction::Id, bool>;
+    using Events = std::vector<ActionEvent>;
+    using Sent = std::vector<test_support::SentAction>;
+    using P = Point<int16_t>;
+
+    constexpr int32_t RED_POTION = 2000000;
+    constexpr int32_t SKILL = 1001004;
 
     void landscape(bool touch = true)
     {
@@ -22,149 +32,45 @@ namespace
         Constants::set_usable_ui(12, 0, 556, 320, touch, false);
     }
 
-    UnifiedHudLayout control_layout()
-    {
-        UnifiedHudLayout layout;
-        layout.joystick = {20, 152, 170, 302};
-        layout.talk = {310, 354, 258, 302};
-        layout.pickup = {362, 406, 258, 302};
-        layout.jump = {414, 470, 246, 302};
-        layout.attack = {478, 542, 238, 302};
-        return layout;
-    }
-
-    bool no_slot(KeyType::Id, int32_t, bool) { return false; }
-
-    // Controls without quickslots, for the movement and action cases.
-    struct Controls
-    {
-        Keyboard keyboard;
-        UITouchControls controls{keyboard, nullptr, {}};
-    };
-}
-
-TEST_CASE("Movement slides between actions while a second finger jumps")
-{
-    landscape();
-    Controls fixture;
-    auto& controls = fixture.controls;
-    const auto layout = control_layout();
-    std::vector<ActionEvent> events;
-    const auto dispatch = [&](KeyAction::Id action, bool down) {
-        events.emplace_back(action, down);
-        return true;
-    };
-
-    const auto touch = [&](int id, TouchPhase phase, Point<int16_t> position) {
-        return controls.handle_pointer(id, phase, position, layout, true, dispatch, no_slot);
-    };
-    CHECK(touch(1, TouchPhase::Down, {130, 236}));
-    CHECK(touch(2, TouchPhase::Down, {442, 274}));
-    CHECK(touch(1, TouchPhase::Move, {86, 192}));
-    CHECK(touch(3, TouchPhase::Down, {42, 236}));
-    CHECK(touch(3, TouchPhase::Move, {86, 280}));
-    CHECK(touch(2, TouchPhase::Move, {510, 270}));
-    CHECK(touch(2, TouchPhase::Up, {290, 150}));
-    CHECK(controls.holds(KeyAction::UP));
-    CHECK_FALSE(controls.holds(KeyAction::JUMP));
-    CHECK(touch(1, TouchPhase::Move, {86, 236}));
-    CHECK_FALSE(controls.holds(KeyAction::UP));
-    CHECK(touch(1, TouchPhase::Move, {442, 274}));
-    CHECK(controls.captures_pointer(1));
-    CHECK(touch(1, TouchPhase::Move, {130, 236}));
-    CHECK(touch(1, TouchPhase::Cancel, {}));
-    CHECK_FALSE(controls.captures_pointer(1));
-    CHECK(touch(3, TouchPhase::Move, {86, 280}));
-    CHECK(touch(3, TouchPhase::Up, {86, 280}));
-    CHECK_FALSE(touch(4, TouchPhase::Down, {290, 150}));
-    CHECK((events == std::vector<ActionEvent>{{KeyAction::RIGHT, true}, {KeyAction::JUMP, true},
-        {KeyAction::RIGHT, false}, {KeyAction::UP, true}, {KeyAction::JUMP, false},
-        {KeyAction::UP, false}, {KeyAction::RIGHT, true}, {KeyAction::RIGHT, false}}));
-}
-
-TEST_CASE("Shared touch holds release once when the last finger or modal ends them")
-{
-    landscape();
-    Controls fixture;
-    auto& controls = fixture.controls;
-    const auto layout = control_layout();
-    std::vector<ActionEvent> events;
-    const auto dispatch = [&](KeyAction::Id action, bool down) {
-        events.emplace_back(action, down);
-        return true;
-    };
-
-    const auto touch = [&](int id, TouchPhase phase, Point<int16_t> position) {
-        return controls.handle_pointer(id, phase, position, layout, true, dispatch, no_slot);
-    };
-    CHECK(touch(1, TouchPhase::Down, {510, 270}));
-    CHECK(touch(2, TouchPhase::Down, {510, 270}));
-    CHECK(touch(1, TouchPhase::Up, {510, 270}));
-    CHECK(controls.holds(KeyAction::ATTACK));
-    CHECK(touch(3, TouchPhase::Down, {42, 236}));
-    controls.release_all(dispatch);
-    CHECK_FALSE(touch(2, TouchPhase::Cancel, {}));
-    CHECK_FALSE(controls.holds(KeyAction::LEFT));
-    CHECK_FALSE(controls.holds(KeyAction::ATTACK));
-    controls.release_all(dispatch);
-    CHECK((events == std::vector<ActionEvent>{{KeyAction::ATTACK, true}, {KeyAction::LEFT, true},
-        {KeyAction::LEFT, false}, {KeyAction::ATTACK, false}}));
-}
-
-TEST_CASE("Blocked and mouse-first gameplay create no touch holds")
-{
-    landscape();
-    Controls fixture;
-    auto& controls = fixture.controls;
-    const auto layout = control_layout();
-    std::vector<ActionEvent> events;
-    const auto reject = [&](KeyAction::Id action, bool down) {
-        events.emplace_back(action, down);
-        return false;
-    };
-
-    CHECK(controls.handle_pointer(1, TouchPhase::Down, {442, 274}, layout, true, reject, no_slot));
-    CHECK(controls.captures_pointer(1));
-    CHECK_FALSE(controls.holds(KeyAction::JUMP));
-    CHECK(controls.handle_pointer(1, TouchPhase::Up, {442, 274}, layout, true, reject, no_slot));
-    landscape(false);
-    CHECK_FALSE(controls.handle_pointer(2, TouchPhase::Down, {442, 274}, layout, true, reject, no_slot));
-    CHECK((events == std::vector<ActionEvent>{{KeyAction::JUMP, true}}));
-}
-
-TEST_CASE("Talk only captures an eligible touch and dispatches once")
-{
-    landscape();
-    Controls fixture;
-    auto& controls = fixture.controls;
-    const auto layout = control_layout();
-    std::vector<ActionEvent> events;
-    const auto dispatch = [&](KeyAction::Id action, bool down) {
-        events.emplace_back(action, down);
-        return true;
-    };
-
-    CHECK_FALSE(controls.handle_pointer(1, TouchPhase::Down, {332, 280}, layout, false, dispatch, no_slot));
-    CHECK(controls.handle_pointer(1, TouchPhase::Down, {332, 280}, layout, true, dispatch, no_slot));
-    CHECK(controls.handle_pointer(1, TouchPhase::Up, {332, 280}, layout, false, dispatch, no_slot));
-    CHECK(controls.handle_pointer(2, TouchPhase::Down, {384, 280}, layout, false, dispatch, no_slot));
-    CHECK(controls.handle_pointer(2, TouchPhase::Cancel, {}, layout, false, dispatch, no_slot));
-    CHECK((events == std::vector<ActionEvent>{{KeyAction::NPCCHAT, true}, {KeyAction::PICKUP, true},
-        {KeyAction::PICKUP, false}}));
-}
-
-namespace
-{
-    constexpr int32_t RED_POTION = 2000000;
-    constexpr int32_t SKILL = 1001004;
-
-    Point<int16_t> center(const Rectangle<int16_t>& rect)
+    P center(const Rectangle<int16_t>& rect)
     {
         return {rect.get_horizontal().center(), rect.get_vertical().center()};
     }
 
-    // Keys 2..count+1 with an HP potion at quickslot 1 and a skill and an action on 0 and 2.
-    struct Quickslots
+    Rectangle<int16_t> around(P point, int16_t radius)
+    {
+        return {static_cast<int16_t>(point.x() - radius), static_cast<int16_t>(point.x() + radius),
+            static_cast<int16_t>(point.y() - radius), static_cast<int16_t>(point.y() + radius)};
+    }
+
+    bool same(const Color& a, const Color& b)
+    {
+        return a.r() == b.r() && a.g() == b.g() && a.b() == b.b() && a.a() == b.a();
+    }
+
+    bool drawn(const Rectangle<int16_t>& bounds, const Color& color)
+    {
+        return std::any_of(test_support::rgba_draws.begin(), test_support::rgba_draws.end(), [&](const auto& draw) {
+            return draw.bounds == bounds && same(draw.color, color);
+        });
+    }
+
+    bool drawn_inside(const Rectangle<int16_t>& area, const Color& color)
+    {
+        return std::any_of(test_support::rgba_draws.begin(), test_support::rgba_draws.end(), [&](const auto& draw) {
+            return area.contains(draw.bounds.getlt()) && area.contains(draw.bounds.getrb()) && same(draw.color, color);
+        });
+    }
+
+    bool text_drawn(const std::string& value)
+    {
+        const auto& text = test_support::drawn_text;
+        return std::find(text.begin(), text.end(), value) != text.end();
+    }
+
+    // Touch controls on the 568 x 320 landscape layout. With quickslots, keys 2..count+1 bind
+    // a skill on quickslot 0, an HP potion on 1, and the Jump action on 2.
+    struct Touch
     {
         test_support::HudFixture hud;
         test_support::InventoryFixture items;
@@ -172,68 +78,295 @@ namespace
         Inventory inventory;
         UnifiedHudLayout layout;
         std::unique_ptr<UITouchControls> controls;
-        std::vector<ActionEvent> events;
+        Events events;
+        int32_t cooldown = 0;
+        bool accept = true;
 
-        explicit Quickslots(size_t count)
+        explicit Touch(size_t count = 0)
         {
-            Keyboard::Quickslots keys;
-            for (size_t i = 0; i < count; ++i) keys.push_back(static_cast<uint8_t>(i + 2));
-            REQUIRE(keyboard.set_quickslots(keys));
-            keyboard.assign(keys[0], static_cast<uint8_t>(KeyType::SKILL), SKILL);
-            keyboard.assign(keys[1], static_cast<uint8_t>(KeyType::ITEM), RED_POTION);
-            keyboard.assign(keys[2], static_cast<uint8_t>(KeyType::ACTION), KeyAction::JUMP);
-            test_support::hp_potions = {RED_POTION};
-            test_support::held_items = {{RED_POTION, 5}};
+            if (count > 0)
+            {
+                Keyboard::Quickslots keys;
+                for (size_t i = 0; i < count; ++i) keys.push_back(static_cast<uint8_t>(i + 2));
+                REQUIRE(keyboard.set_quickslots(keys));
+                keyboard.assign(keys[0], static_cast<uint8_t>(KeyType::SKILL), SKILL);
+                keyboard.assign(keys[1], static_cast<uint8_t>(KeyType::ITEM), RED_POTION);
+                keyboard.assign(keys[2], static_cast<uint8_t>(KeyType::ACTION), KeyAction::JUMP);
+                test_support::hp_potions = {RED_POTION};
+                test_support::held_items = {{RED_POTION, 5}};
+            }
             landscape();
             layout = UnifiedHudLayout::current();
             REQUIRE(layout.skill_count >= 4);
-            controls = std::make_unique<UITouchControls>(keyboard, &inventory, [](int32_t) { return 0; });
+            controls = std::make_unique<UITouchControls>(keyboard, &inventory,
+                [this](int32_t skill) { return skill == SKILL ? cooldown : 0; });
             controls->update(layout);
         }
 
-        bool touch(int id, TouchPhase phase, Point<int16_t> position)
+        UITouchControls::Dispatch dispatch()
         {
-            return controls->handle_pointer(id, phase, position, layout, true,
-                [this](KeyAction::Id action, bool down) {
-                    events.emplace_back(action, down);
-                    return true;
-                },
+            return [this](KeyAction::Id action, bool down) {
+                events.emplace_back(action, down);
+                return accept;
+            };
+        }
+
+        bool touch(int id, TouchPhase phase, P position, bool can_talk = true)
+        {
+            return controls->handle_pointer(id, phase, position, layout, can_talk, dispatch(),
                 [](KeyType::Id type, int32_t action, bool pressed) {
                     test_support::sent_actions.emplace_back(type, action, pressed);
                     return true;
                 });
         }
+
+        bool tap(int id, const Rectangle<int16_t>& area)
+        {
+            return touch(id, TouchPhase::Down, center(area)) && touch(id, TouchPhase::Up, center(area));
+        }
+
+        void draw(bool can_talk = true)
+        {
+            test_support::rgba_draws.clear();
+            test_support::drawn_text.clear();
+            controls->draw(layout, can_talk);
+        }
     };
 }
 
-TEST_CASE("A touch quickslot tap activates once when released inside its cell")
+TEST_CASE("The joystick base floats under the thumb and slides release the old arrow first")
 {
-    Quickslots fixture(12);
+    Touch fixture;
+    const auto& zone = fixture.layout.joystick;
+    const auto middle = center(zone);
+    const int16_t d = zone.width() / 4;
+
+    // Off-center landing is neutral; returning to the zone center is then a move left.
+    CHECK(fixture.touch(1, TouchPhase::Down, middle + P(zone.width() / 8, 0)));
+    CHECK(fixture.controls->captures_pointer(1));
+    CHECK(fixture.events.empty());
+    CHECK(fixture.touch(1, TouchPhase::Move, middle));
+    CHECK(fixture.controls->holds(KeyAction::LEFT));
+    CHECK(fixture.touch(1, TouchPhase::Up, middle));
+
+    fixture.events.clear();
+    CHECK(fixture.touch(2, TouchPhase::Down, middle));
+    for (const P offset : {P(d, 0), P(-d, 0), P(0, -d), P(0, d)})
+        CHECK(fixture.touch(2, TouchPhase::Move, middle + offset));
+    CHECK(fixture.controls->holds(KeyAction::DOWN));
+    CHECK(fixture.touch(2, TouchPhase::Up, middle + P(0, d)));
+    CHECK_FALSE(fixture.controls->captures_pointer(2));
+    CHECK_FALSE(fixture.controls->holds(KeyAction::DOWN));
+    CHECK((fixture.events == Events{{KeyAction::RIGHT, true}, {KeyAction::RIGHT, false},
+        {KeyAction::LEFT, true}, {KeyAction::LEFT, false}, {KeyAction::UP, true}, {KeyAction::UP, false},
+        {KeyAction::DOWN, true}, {KeyAction::DOWN, false}}));
+}
+
+TEST_CASE("Joystick diagonals keep the held axis until the other clearly leads")
+{
+    Touch fixture;
+    const auto middle = center(fixture.layout.joystick);
+    const int16_t d = fixture.layout.joystick.width() / 4;
+    const auto move = [&](int16_t dx, int16_t dy) { return fixture.touch(1, TouchPhase::Move, middle + P(dx, dy)); };
+
+    CHECK(fixture.touch(1, TouchPhase::Down, middle));
+    CHECK(move(d, 0));
+    CHECK(move(d, d * 11 / 10));
+    CHECK(fixture.controls->holds(KeyAction::RIGHT));
+    CHECK(move(d, d * 3 / 2));
+    CHECK(fixture.controls->holds(KeyAction::DOWN));
+    CHECK(move(d * 11 / 10, d));
+    CHECK(fixture.controls->holds(KeyAction::DOWN));
+    CHECK(move(d * 3 / 2, d));
+    CHECK(fixture.controls->holds(KeyAction::RIGHT));
+    CHECK(fixture.touch(1, TouchPhase::Cancel, {}));
+    CHECK((fixture.events == Events{{KeyAction::RIGHT, true}, {KeyAction::RIGHT, false},
+        {KeyAction::DOWN, true}, {KeyAction::DOWN, false}, {KeyAction::RIGHT, true}, {KeyAction::RIGHT, false}}));
+}
+
+TEST_CASE("The joystick dead zone is neutral, edges move at once, and the knob stays within reach")
+{
+    Touch fixture;
+    const auto& zone = fixture.layout.joystick;
+    const auto middle = center(zone);
+    const int16_t reach = zone.width() / 3;
+
+    CHECK(fixture.touch(1, TouchPhase::Down, middle));
+    CHECK(fixture.touch(1, TouchPhase::Move, middle + P(reach / 4 - 2, 0)));
+    CHECK(fixture.events.empty());
+
+    // Dragging far outside the zone keeps moving with the knob clamped to its travel.
+    CHECK(fixture.touch(1, TouchPhase::Move, {static_cast<int16_t>(zone.r() + 200), middle.y()}));
+    CHECK(fixture.controls->holds(KeyAction::RIGHT));
+    fixture.draw();
+    CHECK(drawn(around(middle + P(reach, 0), zone.width() / 6), UIStyle::ACCENT));
+    CHECK(fixture.touch(1, TouchPhase::Move, middle));
+    CHECK_FALSE(fixture.controls->holds(KeyAction::RIGHT));
+    CHECK(fixture.touch(1, TouchPhase::Up, middle));
+
+    fixture.draw();
+    CHECK(drawn(around(middle, zone.width() / 6), UIStyle::PANEL_BORDER));
+    CHECK_FALSE(drawn_inside(zone, UIStyle::ACCENT));
+
+    CHECK(fixture.touch(2, TouchPhase::Down, {static_cast<int16_t>(zone.l() + 1), static_cast<int16_t>(zone.t() + 1)}));
+    CHECK(fixture.touch(2, TouchPhase::Up, {}));
+    CHECK((fixture.events == Events{{KeyAction::RIGHT, true}, {KeyAction::RIGHT, false},
+        {KeyAction::LEFT, true}, {KeyAction::LEFT, false}}));
+}
+
+TEST_CASE("Other fingers press actions while one finger holds movement")
+{
+    Touch fixture;
+    const auto& layout = fixture.layout;
+    const auto middle = center(layout.joystick);
+    const int16_t d = layout.joystick.width() / 4;
+
+    CHECK(fixture.touch(1, TouchPhase::Down, middle));
+    CHECK(fixture.touch(1, TouchPhase::Move, middle + P(d, 0)));
+    CHECK(fixture.touch(2, TouchPhase::Down, center(layout.attack)));
+    // A second finger in the joystick zone is captured but cannot steer.
+    CHECK(fixture.touch(3, TouchPhase::Down, middle + P(-d, 0)));
+    CHECK(fixture.touch(3, TouchPhase::Move, middle + P(0, -d)));
+    CHECK(fixture.touch(2, TouchPhase::Move, center(layout.jump)));
+    CHECK(fixture.touch(2, TouchPhase::Up, center(layout.jump)));
+    CHECK(fixture.controls->holds(KeyAction::RIGHT));
+    CHECK(fixture.touch(4, TouchPhase::Down, center(layout.jump)));
+    // Sliding the movement finger onto a button keeps it on the joystick.
+    CHECK(fixture.touch(1, TouchPhase::Move, center(layout.attack)));
+    CHECK_FALSE(fixture.controls->holds(KeyAction::ATTACK));
+    CHECK(fixture.touch(1, TouchPhase::Cancel, {}));
+    CHECK(fixture.controls->holds(KeyAction::JUMP));
+    CHECK(fixture.touch(3, TouchPhase::Move, middle + P(d, 0)));
+    CHECK(fixture.touch(3, TouchPhase::Up, middle));
+    CHECK(fixture.touch(4, TouchPhase::Up, center(layout.jump)));
+    CHECK((fixture.events == Events{{KeyAction::RIGHT, true}, {KeyAction::ATTACK, true},
+        {KeyAction::ATTACK, false}, {KeyAction::JUMP, true}, {KeyAction::RIGHT, false}, {KeyAction::JUMP, false}}));
+}
+
+TEST_CASE("Shared holds release once and release_all ends every capture")
+{
+    Touch fixture(12);
+    const auto& layout = fixture.layout;
+    const auto middle = center(layout.joystick);
+
+    CHECK(fixture.touch(1, TouchPhase::Down, center(layout.attack)));
+    CHECK(fixture.touch(2, TouchPhase::Down, center(layout.attack)));
+    CHECK(fixture.touch(1, TouchPhase::Up, center(layout.attack)));
+    CHECK(fixture.controls->holds(KeyAction::ATTACK));
+    CHECK(fixture.touch(3, TouchPhase::Down, middle));
+    CHECK(fixture.touch(3, TouchPhase::Move, middle + P(-layout.joystick.width() / 4, 0)));
+    CHECK(fixture.touch(4, TouchPhase::Down, center(layout.skills[0])));
+    fixture.controls->release_all(fixture.dispatch());
+    for (int id : {2, 3, 4}) CHECK_FALSE(fixture.controls->captures_pointer(id));
+    CHECK_FALSE(fixture.touch(2, TouchPhase::Cancel, {}));
+    CHECK_FALSE(fixture.touch(4, TouchPhase::Up, center(layout.skills[0])));
+    CHECK_FALSE(fixture.controls->holds(KeyAction::LEFT));
+    CHECK_FALSE(fixture.controls->holds(KeyAction::ATTACK));
+    fixture.controls->release_all(fixture.dispatch());
+    CHECK(test_support::sent_actions.empty());
+    CHECK((fixture.events == Events{{KeyAction::ATTACK, true}, {KeyAction::LEFT, true},
+        {KeyAction::ATTACK, false}, {KeyAction::LEFT, false}}));
+}
+
+TEST_CASE("Rejected actions hold nothing and mouse-first play hides inert controls")
+{
+    Touch fixture(12);
+    fixture.accept = false;
+    CHECK(fixture.touch(1, TouchPhase::Down, center(fixture.layout.jump)));
+    CHECK(fixture.controls->captures_pointer(1));
+    CHECK_FALSE(fixture.controls->holds(KeyAction::JUMP));
+    CHECK(fixture.touch(1, TouchPhase::Up, center(fixture.layout.jump)));
+    CHECK((fixture.events == Events{{KeyAction::JUMP, true}}));
+
+    fixture.accept = true;
+    fixture.events.clear();
+    landscape(false);
+    const auto& layout = fixture.layout;
+    for (const auto& area : {layout.joystick, layout.attack, layout.jump, layout.pickup, layout.talk,
+         layout.potion, layout.page, layout.skills[0]})
+    {
+        CHECK_FALSE(fixture.touch(2, TouchPhase::Down, center(area)));
+        CHECK_FALSE(fixture.touch(2, TouchPhase::Up, center(area)));
+    }
+    CHECK_FALSE(fixture.controls->captures_pointer(2));
+    fixture.draw();
+    CHECK(test_support::rgba_draws.empty());
+    CHECK(test_support::drawn_text.empty());
+    CHECK(fixture.events.empty());
+    CHECK(test_support::sent_actions.empty());
+}
+
+TEST_CASE("Talk is drawn and pressable only near an NPC while Pick Up holds until cancelled")
+{
+    Touch fixture;
+    const auto& layout = fixture.layout;
+    fixture.draw(false);
+    CHECK_FALSE(drawn_inside(layout.talk, UIStyle::PANEL));
+    fixture.draw(true);
+    CHECK(drawn(layout.talk, UIStyle::PANEL));
+
+    CHECK_FALSE(fixture.touch(1, TouchPhase::Down, center(layout.talk), false));
+    CHECK(fixture.touch(1, TouchPhase::Down, center(layout.talk), true));
+    CHECK(fixture.touch(1, TouchPhase::Up, center(layout.talk), false));
+    CHECK(fixture.touch(2, TouchPhase::Down, center(layout.pickup), false));
+    CHECK(fixture.controls->holds(KeyAction::PICKUP));
+    CHECK(fixture.touch(2, TouchPhase::Cancel, {}, false));
+    CHECK((fixture.events == Events{{KeyAction::NPCCHAT, true}, {KeyAction::PICKUP, true},
+        {KeyAction::PICKUP, false}}));
+}
+
+TEST_CASE("Pressed buttons shrink with a cyan ring until released")
+{
+    Touch fixture(12);
+    const auto& attack = fixture.layout.attack;
+    fixture.draw();
+    CHECK(drawn(attack, UIStyle::PANEL_BORDER));
+    CHECK_FALSE(drawn_inside(attack, UIStyle::ACCENT));
+
+    CHECK(fixture.touch(1, TouchPhase::Down, center(attack)));
+    CHECK(fixture.touch(2, TouchPhase::Down, center(fixture.layout.skills[0])));
+    fixture.draw();
+    CHECK_FALSE(drawn(attack, UIStyle::PANEL_BORDER));
+    CHECK(drawn_inside(attack, UIStyle::ACCENT));
+    CHECK(drawn_inside(fixture.layout.skills[0], UIStyle::ACCENT));
+
+    CHECK(fixture.touch(1, TouchPhase::Up, center(attack)));
+    CHECK(fixture.touch(2, TouchPhase::Cancel, {}));
+    fixture.draw();
+    CHECK(drawn(attack, UIStyle::PANEL_BORDER));
+    CHECK_FALSE(drawn_inside(attack, UIStyle::ACCENT));
+    CHECK_FALSE(drawn_inside(fixture.layout.skills[0], UIStyle::ACCENT));
+}
+
+TEST_CASE("Quickslot taps fire once on release while action bindings hold like buttons")
+{
+    Touch fixture(12);
     const auto skill = center(fixture.layout.skills[0]);
     CHECK(fixture.touch(1, TouchPhase::Down, skill));
     CHECK(fixture.controls->captures_pointer(1));
     CHECK(test_support::sent_actions.empty());
-    CHECK(fixture.touch(1, TouchPhase::Move, skill));
+    CHECK(fixture.touch(1, TouchPhase::Move, skill + P(1, 1)));
     CHECK(fixture.touch(1, TouchPhase::Up, skill));
     CHECK_FALSE(fixture.controls->captures_pointer(1));
-    CHECK((test_support::sent_actions == std::vector<test_support::SentAction>{{KeyType::SKILL, SKILL, true}}));
+    CHECK((test_support::sent_actions == Sent{{KeyType::SKILL, SKILL, true}}));
 
+    // The Jump binding presses on down and releases on up without a quickslot send.
     test_support::sent_actions.clear();
-    CHECK(fixture.touch(2, TouchPhase::Down, center(fixture.layout.skills[1])));
-    CHECK(fixture.touch(2, TouchPhase::Up, center(fixture.layout.skills[1])));
-    CHECK((test_support::sent_actions == std::vector<test_support::SentAction>{
-        {KeyType::ACTION, KeyAction::JUMP, true}, {KeyType::ACTION, KeyAction::JUMP, false}}));
+    const auto jump = center(fixture.layout.skills[1]);
+    CHECK(fixture.touch(2, TouchPhase::Down, jump));
+    CHECK(fixture.controls->holds(KeyAction::JUMP));
+    CHECK(fixture.touch(2, TouchPhase::Up, jump));
+    CHECK_FALSE(fixture.controls->holds(KeyAction::JUMP));
+    CHECK((fixture.events == Events{{KeyAction::JUMP, true}, {KeyAction::JUMP, false}}));
 
-    test_support::sent_actions.clear();
-    CHECK(fixture.touch(3, TouchPhase::Down, center(fixture.layout.potion)));
-    CHECK(fixture.touch(3, TouchPhase::Up, center(fixture.layout.potion)));
-    CHECK((test_support::sent_actions == std::vector<test_support::SentAction>{{KeyType::ITEM, RED_POTION, true}}));
-    CHECK(fixture.events.empty());
+    CHECK(fixture.tap(3, fixture.layout.potion));
+    CHECK(fixture.tap(4, fixture.layout.potion));
+    CHECK((test_support::sent_actions == Sent{{KeyType::ITEM, RED_POTION, true}, {KeyType::ITEM, RED_POTION, true}}));
 }
 
-TEST_CASE("Stale viewports, moving off, cancellation, and rebinding reject touch quickslot taps")
+TEST_CASE("Stale, cancelled, unusable, and empty quickslot taps fire nothing")
 {
-    Quickslots fixture(12);
+    Touch fixture(12);
     const auto skill = center(fixture.layout.skills[0]);
 
     CHECK(fixture.touch(1, TouchPhase::Down, skill));
@@ -252,41 +385,93 @@ TEST_CASE("Stale viewports, moving off, cancellation, and rebinding reject touch
     CHECK(fixture.touch(4, TouchPhase::Down, skill));
     fixture.keyboard.assign(fixture.keyboard.get_quickslots()[0], static_cast<uint8_t>(KeyType::SKILL), SKILL + 1);
     CHECK(fixture.touch(4, TouchPhase::Up, skill));
+    fixture.keyboard.assign(fixture.keyboard.get_quickslots()[0], static_cast<uint8_t>(KeyType::SKILL), SKILL);
+    fixture.controls->update(fixture.layout);
 
-    CHECK(fixture.touch(5, TouchPhase::Down, skill));
-    fixture.controls->release_all([](KeyAction::Id, bool) { return true; });
-    CHECK_FALSE(fixture.touch(5, TouchPhase::Up, skill));
-    CHECK(test_support::sent_actions.empty());
+    fixture.cooldown = 3;
+    CHECK(fixture.tap(5, fixture.layout.skills[0]));
+    fixture.cooldown = 0;
+
+    CHECK(fixture.tap(6, fixture.layout.skills[2]));
 
     test_support::held_items.clear();
-    CHECK(fixture.touch(6, TouchPhase::Down, center(fixture.layout.potion)));
-    CHECK(fixture.touch(6, TouchPhase::Up, center(fixture.layout.potion)));
+    CHECK(fixture.tap(7, fixture.layout.potion));
     CHECK(test_support::sent_actions.empty());
+    CHECK(fixture.events.empty());
+
+    // The same binding fires again once nothing is stale.
+    CHECK(fixture.tap(8, fixture.layout.skills[0]));
+    CHECK((test_support::sent_actions == Sent{{KeyType::SKILL, SKILL, true}}));
 }
 
-TEST_CASE("The page button cycles skill pages around the fixed potion and wraps")
+TEST_CASE("The page button cycles skill pages around the fixed potion, wraps, and voids pending taps")
 {
-    Quickslots paged(24);
-    const auto first = center(paged.layout.skills[0]);
-    CHECK(paged.touch(1, TouchPhase::Down, center(paged.layout.page)));
-    CHECK(paged.touch(1, TouchPhase::Up, center(paged.layout.page)));
-    CHECK(paged.touch(2, TouchPhase::Down, first));
-    CHECK(paged.touch(2, TouchPhase::Up, first));
+    Touch paged(24);
+    const auto& first = paged.layout.skills[0];
+    CHECK(paged.tap(1, paged.layout.page));
+    CHECK(paged.tap(2, first));
     CHECK(test_support::sent_actions.empty());
 
     for (size_t page = 1; page * paged.layout.skill_count < 23; ++page)
-    {
-        CHECK(paged.touch(3, TouchPhase::Down, center(paged.layout.page)));
-        CHECK(paged.touch(3, TouchPhase::Up, center(paged.layout.page)));
-    }
-    CHECK(paged.touch(4, TouchPhase::Down, first));
-    CHECK(paged.touch(4, TouchPhase::Up, first));
-    CHECK((test_support::sent_actions == std::vector<test_support::SentAction>{{KeyType::SKILL, SKILL, true}}));
+        CHECK(paged.tap(3, paged.layout.page));
+
+    // A page turn by another finger while the skill is pressed shows a new binding: no fire.
+    CHECK(paged.touch(4, TouchPhase::Down, center(first)));
+    CHECK(paged.tap(5, paged.layout.page));
+    CHECK(paged.touch(4, TouchPhase::Up, center(first)));
+    CHECK(test_support::sent_actions.empty());
+
+    for (size_t page = 1; page * paged.layout.skill_count < 23; ++page)
+        CHECK(paged.tap(6, paged.layout.page));
+    CHECK(paged.tap(7, first));
+    CHECK((test_support::sent_actions == Sent{{KeyType::SKILL, SKILL, true}}));
 }
 
-TEST_CASE("Dropping a skill on a touch quickslot binds it; drops elsewhere are refused")
+TEST_CASE("Quickslots draw cooldown sweeps with seconds and potion counts with a disabled look at zero")
 {
-    Quickslots fixture(12);
+    Touch fixture(12);
+    const auto& skill = fixture.layout.skills[0];
+    const auto& potion = fixture.layout.potion;
+    const auto sweep_id = [&]() {
+        fixture.draw();
+        const auto& draws = test_support::rgba_draws;
+        const auto found = std::find_if(draws.begin(), draws.end(), [&](const auto& draw) {
+            return draw.bounds == skill && same(draw.color, UIStyle::COOLDOWN);
+        });
+        return found == draws.end() ? size_t{0} : found->id;
+    };
+
+    fixture.draw();
+    CHECK(text_drawn("5"));
+    CHECK_FALSE(drawn(potion, UIStyle::COOLDOWN));
+    CHECK(sweep_id() == 0);
+
+    fixture.cooldown = 10;
+    fixture.controls->update(fixture.layout);
+    const auto full = sweep_id();
+    CHECK(text_drawn("10"));
+    fixture.cooldown = 4;
+    fixture.controls->update(fixture.layout);
+    const auto partial = sweep_id();
+    CHECK(text_drawn("4"));
+    CHECK(full != 0);
+    CHECK(partial != 0);
+    CHECK(partial != full);
+
+    fixture.cooldown = 0;
+    fixture.controls->update(fixture.layout);
+    CHECK(sweep_id() == 0);
+    CHECK_FALSE(text_drawn("4"));
+
+    test_support::held_items.clear();
+    fixture.draw();
+    CHECK(text_drawn("0"));
+    CHECK(drawn(potion, UIStyle::COOLDOWN));
+}
+
+TEST_CASE("Dropping a skill on a touch quickslot binds it and drops elsewhere are refused")
+{
+    Touch fixture(12);
     class Dropped : public Icon::Type
     {
     public:
@@ -301,15 +486,4 @@ TEST_CASE("Dropping a skill on a touch quickslot binds it; drops elsewhere are r
     CHECK_FALSE(fixture.controls->send_icon(icon, center(fixture.layout.attack), fixture.layout));
     CHECK((test_support::bound_quickslots == std::vector<std::pair<uint8_t, Keyboard::Mapping>>{
         {4, {KeyType::SKILL, SKILL + 2}}}));
-}
-
-TEST_CASE("Touch buttons draw generated circles only for touch-first play")
-{
-    Quickslots fixture(12);
-    fixture.controls->draw(fixture.layout, true);
-    CHECK(test_support::rgba_draws.size() >= 2 * (5 + fixture.layout.skill_count));
-    test_support::rgba_draws.clear();
-    landscape(false);
-    fixture.controls->draw(fixture.layout, true);
-    CHECK(test_support::rgba_draws.empty());
 }

@@ -9,80 +9,94 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdlib>
+#include <set>
+#include <string>
 
 namespace jrc
 {
     namespace
     {
-        constexpr std::array ACTIONS{
-            KeyAction::UP, KeyAction::DOWN, KeyAction::LEFT, KeyAction::RIGHT,
-            KeyAction::PICKUP, KeyAction::NPCCHAT, KeyAction::ATTACK, KeyAction::JUMP
-        };
+        using Rect = Rectangle<int16_t>;
 
-        constexpr size_t MOVEMENT_ACTIONS = 4;
+        // The other axis must lead the held one by this percentage to switch direction.
+        constexpr int HYSTERESIS = 125;
+        constexpr Color IDLE_PANEL{0x14233C80u};
+        constexpr Color EMPTY_CELL{0x0B162866u};
 
-        KeyAction::Id movement_action(const Rectangle<int16_t>& pad, Point<int16_t> pos)
-        {
-            if (!pad.contains(pos)) return KeyAction::NOACTION;
-            const int dx = pos.x() - pad.l() - pad.width() / 2;
-            const int dy = pos.y() - pad.t() - pad.height() / 2;
-            if (std::max(std::abs(dx), std::abs(dy)) < pad.width() / 6)
-                return KeyAction::NOACTION;
-            if (std::abs(dx) > std::abs(dy))
-                return dx < 0 ? KeyAction::LEFT : KeyAction::RIGHT;
-            return dy < 0 ? KeyAction::UP : KeyAction::DOWN;
-        }
-
-        std::array<Rectangle<int16_t>, ACTIONS.size()> targets(const UnifiedHudLayout& layout, bool can_talk)
-        {
-            const auto& pad = layout.joystick;
-            const auto cell = [&](int x, int y) -> Rectangle<int16_t> {
-                return {static_cast<int16_t>(pad.l() + x * pad.width() / 3),
-                    static_cast<int16_t>(pad.l() + (x + 1) * pad.width() / 3),
-                    static_cast<int16_t>(pad.t() + y * pad.height() / 3),
-                    static_cast<int16_t>(pad.t() + (y + 1) * pad.height() / 3)};
-            };
-            return {cell(1, 0), cell(1, 2), cell(0, 1), cell(2, 1),
-                layout.pickup, can_talk ? layout.talk : Rectangle<int16_t>{}, layout.attack, layout.jump};
-        }
-
-        bool present(const Rectangle<int16_t>& area)
+        bool present(const Rect& area)
         {
             return area.width() > 0 && area.height() > 0;
         }
 
-        struct ControlArt
+        Point<int16_t> center(const Rect& area)
         {
-            Texture normal;
-            Texture pressed;
-            float angle = 0.0f;
-        };
+            return {area.get_horizontal().center(), area.get_vertical().center()};
+        }
 
-        std::array<ControlArt, ACTIONS.size()> load_art()
+        Rect around(Point<int16_t> point, int radius)
         {
-            const auto basic = nl::nx::ui["Basic.img"];
-            const auto up = basic["BtUP"];
-            const auto down = basic["BtDown"];
-            const auto icons = nl::nx::ui["UIWindow.img"]["KeyConfig"]["icon"];
-            constexpr float QUARTER_TURN = 1.57079632679f;
-            return {{
-                {up["normal"]["0"], up["pressed"]["0"]},
-                {down["normal"]["0"], down["pressed"]["0"]},
-                {up["normal"]["0"], up["pressed"]["0"], -QUARTER_TURN},
-                {up["normal"]["0"], up["pressed"]["0"], QUARTER_TURN},
-                {icons["50"], {}}, {icons["54"], {}}, {icons["52"], {}}, {icons["53"], {}}
-            }};
+            return {static_cast<int16_t>(point.x() - radius), static_cast<int16_t>(point.x() + radius),
+                static_cast<int16_t>(point.y() - radius), static_cast<int16_t>(point.y() + radius)};
+        }
+
+        // Knob travel from the joystick base; the dead zone is a quarter of it.
+        int travel(const Rect& zone)
+        {
+            return zone.width() / 3;
+        }
+
+        // Arrow for a joystick offset: none in the dead zone, else the dominant axis favoring the held one.
+        KeyAction::Id direction(int dx, int dy, int dead_zone, KeyAction::Id held)
+        {
+            if (dx * dx + dy * dy < dead_zone * dead_zone) return KeyAction::NOACTION;
+            const int x = std::abs(dx), y = std::abs(dy);
+            bool horizontal = x >= y;
+            if (held == KeyAction::LEFT || held == KeyAction::RIGHT) horizontal = y * 100 <= x * HYSTERESIS;
+            else if (held == KeyAction::UP || held == KeyAction::DOWN) horizontal = x * 100 > y * HYSTERESIS;
+            if (horizontal) return dx < 0 ? KeyAction::LEFT : KeyAction::RIGHT;
+            return dy < 0 ? KeyAction::UP : KeyAction::DOWN;
+        }
+
+        std::array<std::pair<Rect, KeyAction::Id>, 4> buttons(const UnifiedHudLayout& layout, bool can_talk)
+        {
+            return {{{layout.attack, KeyAction::ATTACK}, {layout.jump, KeyAction::JUMP},
+                {layout.pickup, KeyAction::PICKUP}, {can_talk ? layout.talk : Rect{}, KeyAction::NPCCHAT}}};
+        }
+
+        // Talk starts a conversation on press and has nothing to release.
+        bool releases(KeyAction::Id action)
+        {
+            return action != KeyAction::NPCCHAT;
+        }
+
+        const Texture& action_icon(KeyAction::Id action)
+        {
+            static std::unordered_map<int32_t, Texture> icons;
+            const auto [icon, added] = icons.try_emplace(action);
+            if (added) icon->second = Texture(nl::nx::ui["UIWindow.img"]["KeyConfig"]["icon"][std::to_string(action)]);
+            return icon->second;
+        }
+
+        // Round button with a gold border; pressed buttons shrink and turn the border cyan.
+        Rect draw_button(const Rect& area, bool pressed, const Color& fill)
+        {
+            const auto inset = static_cast<int16_t>(pressed ? std::min(area.width(), area.height()) / 16 : 0);
+            const Rect bounds(area.l() + inset, area.r() - inset, area.t() + inset, area.b() - inset);
+            UIStyle::draw_circle(bounds, fill);
+            UIStyle::draw_ring(bounds, pressed ? 2 * UIStyle::BORDER : UIStyle::BORDER,
+                pressed ? UIStyle::ACCENT : UIStyle::PANEL_BORDER);
+            return bounds;
         }
 
         // Draw texture centered in area at percent of its shorter side.
-        void draw_centered(const Texture& texture, const Rectangle<int16_t>& area, int percent, float alpha,
-            float angle = 0.0f)
+        void draw_centered(const Texture& texture, const Rect& area, int percent)
         {
             const int16_t size = std::min(area.width(), area.height()) * percent / 100;
             const auto anchor = area.getlt() +
                 Point<int16_t>((area.width() - size) / 2, (area.height() - size) / 2) + texture.get_origin();
-            texture.draw({anchor, anchor, {size, size}, 1.0f, 1.0f, alpha, angle});
+            texture.draw({anchor, anchor, {size, size}, 1.0f, 1.0f, 1.0f, 0.0f});
         }
     }
 
@@ -92,28 +106,30 @@ namespace jrc
     bool UITouchControls::handle_pointer(int id, TouchPhase phase, Point<int16_t> pos,
         const UnifiedHudLayout& layout, bool can_talk, const Dispatch& dispatch, const QuickslotModel::Send& send)
     {
+        const bool ends = phase == TouchPhase::Up || phase == TouchPhase::Cancel;
         if (auto tap = taps.find(id); tap != taps.end())
         {
             if (phase == TouchPhase::Move && tap->second && !tap->second->target.contains(pos))
                 tap->second.reset();
-            else if (phase == TouchPhase::Up || phase == TouchPhase::Cancel)
+            else if (ends)
             {
                 const auto pending = tap->second;
                 taps.erase(tap);
-                if (phase == TouchPhase::Up && pending) finish_tap(*pending, pos, send);
+                if (phase == TouchPhase::Up && pending) finish_tap(*pending, pos, layout, send);
             }
             return true;
         }
-        if (captures_pointer(id))
+        if (pointers.count(id))
         {
-            if (phase == TouchPhase::Up || phase == TouchPhase::Cancel)
+            const bool steering = stick && stick->id == id;
+            if (ends)
             {
+                if (steering) stick.reset();
                 set_action(id, KeyAction::NOACTION, dispatch);
                 pointers.erase(id);
-                if (movement_pointer == id) movement_pointer.reset();
             }
-            else if (phase == TouchPhase::Move && movement_pointer == id)
-                set_action(id, movement_action(layout.joystick, pos), dispatch);
+            else if (phase == TouchPhase::Move && steering)
+                steer(pos, layout.joystick, dispatch);
             return true;
         }
         if (phase != TouchPhase::Down || !Constants::touch_first() || Constants::portrait_blocked()) return false;
@@ -121,36 +137,62 @@ namespace jrc
         if (layout.joystick.contains(pos))
         {
             pointers.try_emplace(id);
-            if (!movement_pointer)
+            if (!stick)
             {
-                movement_pointer = id;
-                set_action(id, movement_action(layout.joystick, pos), dispatch);
+                // Keep the base inside the zone; touching near an edge moves at once.
+                const auto& zone = layout.joystick;
+                const int reach = travel(zone);
+                const Point<int16_t> base(
+                    static_cast<int16_t>(std::clamp<int>(pos.x(), zone.l() + reach, zone.r() - reach)),
+                    static_cast<int16_t>(std::clamp<int>(pos.y(), zone.t() + reach, zone.b() - reach)));
+                stick = Stick{id, base, base};
+                steer(pos, zone, dispatch);
             }
             return true;
         }
 
-        const auto buttons = targets(layout, can_talk);
-        for (size_t i = MOVEMENT_ACTIONS; i < buttons.size(); ++i)
+        for (const auto& [area, action] : buttons(layout, can_talk))
         {
-            if (!buttons[i].contains(pos)) continue;
-            pointers.try_emplace(id);
-            set_action(id, ACTIONS[i], dispatch);
+            if (!area.contains(pos)) continue;
+            pointers[id].area = area;
+            set_action(id, action, dispatch);
             return true;
         }
 
         const auto [slot, target] = quickslot_at(pos, layout);
         if (!present(target) || (slot == PAGE && !pages.paged())) return false;
+        const auto mapping = quickslots.mapping(slot);
+        if (slot >= 0 && mapping.type == KeyType::ACTION)
+        {
+            pointers[id].area = target;
+            set_action(id, KeyAction::actionbyid(mapping.action), dispatch);
+            return true;
+        }
         auto& tap = taps[id];
-        if (slot == PAGE)
-            tap = Tap{target, PAGE, 0, {}, Constants::viewport_revision()};
-        else if (slot >= 0 && quickslots.usable(slot))
-            tap = Tap{target, slot, quickslots.key(slot), quickslots.mapping(slot), Constants::viewport_revision()};
+        if (slot == PAGE || (slot >= 0 && quickslots.usable(slot)))
+            tap = Tap{target, slot, quickslots.key(slot), mapping, Constants::viewport_revision()};
         return true;
     }
 
-    void UITouchControls::finish_tap(const Tap& tap, Point<int16_t> pos, const QuickslotModel::Send& send)
+    void UITouchControls::steer(Point<int16_t> pos, const Rect& zone, const Dispatch& dispatch)
     {
-        if (!tap.target.contains(pos) || tap.viewport_revision != Constants::viewport_revision()) return;
+        const int reach = travel(zone);
+        const int dx = pos.x() - stick->base.x(), dy = pos.y() - stick->base.y();
+        const double length = std::hypot(dx, dy);
+        const double scale = length > reach ? reach / length : 1.0;
+        stick->knob = stick->base + Point<int16_t>(static_cast<int16_t>(std::lround(dx * scale)),
+            static_cast<int16_t>(std::lround(dy * scale)));
+        const int id = stick->id;
+        set_action(id, direction(dx, dy, reach / 4, pointers.at(id).action), dispatch);
+    }
+
+    void UITouchControls::finish_tap(const Tap& tap, Point<int16_t> pos, const UnifiedHudLayout& layout,
+        const QuickslotModel::Send& send)
+    {
+        // A page change or new layout since the press shows a different binding under the finger.
+        if (tap.viewport_revision != Constants::viewport_revision() ||
+            quickslot_at(pos, layout) != std::pair{tap.slot, tap.target})
+            return;
         if (tap.slot == PAGE)
         {
             pages.step(quickslots, 1);
@@ -161,8 +203,7 @@ namespace jrc
             quickslots.activate(tap.slot, send);
     }
 
-    std::pair<int, Rectangle<int16_t>> UITouchControls::quickslot_at(Point<int16_t> pos,
-        const UnifiedHudLayout& layout) const
+    std::pair<int, Rect> UITouchControls::quickslot_at(Point<int16_t> pos, const UnifiedHudLayout& layout) const
     {
         if (layout.page.contains(pos)) return {PAGE, layout.page};
         if (layout.potion.contains(pos)) return {potion, layout.potion};
@@ -176,6 +217,15 @@ namespace jrc
         quickslots.update();
         potion = present(layout.potion) ? quickslots.potion_slot() : NO_SLOT;
         pages.refresh(quickslots, layout.skill_count, potion);
+        for (size_t slot = 0; slot < quickslots.size(); ++slot)
+        {
+            const auto mapping = quickslots.mapping(slot);
+            if (mapping.type != KeyType::SKILL) continue;
+            if (const auto remaining = quickslots.cooldown(slot); remaining > 0)
+                cooldown_totals[mapping.action] = std::max(cooldown_totals[mapping.action], remaining);
+            else
+                cooldown_totals.erase(mapping.action);
+        }
     }
 
     bool UITouchControls::send_icon(const Icon& icon, Point<int16_t> pos, const UnifiedHudLayout& layout) const
@@ -186,36 +236,38 @@ namespace jrc
 
     void UITouchControls::set_action(int id, KeyAction::Id action, const Dispatch& dispatch)
     {
-        const auto previous = pointers.at(id);
+        auto& pointer = pointers.at(id);
+        const auto previous = pointer;
         if (previous.action == action) return;
-        pointers.at(id) = {action, false};
+        pointer.action = action;
+        pointer.held = false;
 
-        if (previous.held && previous.action != KeyAction::NPCCHAT && !holds(previous.action))
+        // Dispatch may release everything, so the pointer is looked up again afterwards.
+        if (previous.held && releases(previous.action) && !holds(previous.action))
             dispatch(previous.action, false);
-        if (action == KeyAction::NOACTION || !captures_pointer(id)) return;
+        if (action == KeyAction::NOACTION || !pointers.count(id)) return;
 
         const bool accepted = holds(action) || dispatch(action, true);
-        if (const auto pointer = pointers.find(id); pointer != pointers.end())
-            pointer->second.held = accepted;
-        else if (accepted && action != KeyAction::NPCCHAT && !holds(action))
+        if (const auto current = pointers.find(id); current != pointers.end())
+            current->second.held = accepted;
+        else if (accepted && releases(action) && !holds(action))
             dispatch(action, false);
     }
 
     void UITouchControls::release_all(const Dispatch& dispatch)
     {
-        std::array<bool, ACTIONS.size()> held{};
-        for (size_t i = 0; i < ACTIONS.size(); ++i)
-            held[i] = ACTIONS[i] != KeyAction::NPCCHAT && holds(ACTIONS[i]);
+        std::set<KeyAction::Id> held;
+        for (const auto& entry : pointers)
+            if (entry.second.held && releases(entry.second.action)) held.insert(entry.second.action);
         pointers.clear();
         taps.clear();
-        movement_pointer.reset();
-        for (size_t i = 0; i < ACTIONS.size(); ++i)
-            if (held[i]) dispatch(ACTIONS[i], false);
+        stick.reset();
+        for (const auto action : held) dispatch(action, false);
     }
 
     bool UITouchControls::captures_pointer(int id) const
     {
-        return pointers.find(id) != pointers.end() || taps.find(id) != taps.end();
+        return pointers.count(id) || taps.count(id);
     }
 
     bool UITouchControls::holds(KeyAction::Id action) const
@@ -225,56 +277,74 @@ namespace jrc
         });
     }
 
+    bool UITouchControls::pressed(const Rect& area) const
+    {
+        return std::any_of(pointers.begin(), pointers.end(), [&](const auto& entry) {
+            return entry.second.area == area;
+        }) || std::any_of(taps.begin(), taps.end(), [&](const auto& entry) {
+            return entry.second && entry.second->target == area;
+        });
+    }
+
     void UITouchControls::draw(const UnifiedHudLayout& layout, bool can_talk) const
     {
         if (!Constants::touch_first() || Constants::portrait_blocked()) return;
-        static const auto art = load_art();
-        static const Texture page_art = nl::nx::ui["UIWindow2.img"]["UtilDlgEx"]["BtNext"]["normal"]["0"];
-        const auto buttons = targets(layout, can_talk);
-        for (size_t i = 0; i < buttons.size(); ++i)
-        {
-            const auto& area = buttons[i];
-            if (!present(area)) continue;
-            const bool held = holds(ACTIONS[i]);
-            if (i >= MOVEMENT_ACTIONS)
-            {
-                UIStyle::draw_circle(area, UIStyle::PANEL);
-                UIStyle::draw_ring(area, UIStyle::BORDER, held ? UIStyle::ACCENT : UIStyle::PANEL_BORDER);
-            }
-            const auto& texture = held && art[i].pressed.is_valid() ? art[i].pressed : art[i].normal;
-            draw_centered(texture, area, i < MOVEMENT_ACTIONS ? 80 : 60, held ? 1.0f : 0.8f, art[i].angle);
-        }
+        if (present(layout.joystick)) draw_joystick(layout.joystick);
+        for (const auto& [area, action] : buttons(layout, can_talk))
+            if (present(area)) draw_centered(action_icon(action), draw_button(area, pressed(area), UIStyle::PANEL), 60);
 
         for (size_t cell = 0; cell < layout.skill_count; ++cell)
             draw_quickslot(layout.skills[cell], pages.slot_at(cell));
         if (present(layout.potion)) draw_quickslot(layout.potion, potion);
         if (pages.paged() && present(layout.page))
         {
-            UIStyle::draw_circle(layout.page, UIStyle::PANEL);
-            UIStyle::draw_ring(layout.page, UIStyle::BORDER, UIStyle::PANEL_BORDER);
-            draw_centered(page_art, layout.page, 60, 1.0f);
+            static const Texture page_art = nl::nx::ui["UIWindow2.img"]["UtilDlgEx"]["BtNext"]["normal"]["0"];
+            draw_centered(page_art, draw_button(layout.page, pressed(layout.page), UIStyle::PANEL), 60);
         }
     }
 
-    void UITouchControls::draw_quickslot(const Rectangle<int16_t>& cell, int slot) const
+    void UITouchControls::draw_joystick(const Rect& zone) const
     {
-        const bool assigned = slot >= 0 && quickslots.mapping(slot).type != KeyType::NONE;
-        UIStyle::draw_circle(cell, assigned ? UIStyle::CELL : Color(0x0B162866u));
-        UIStyle::draw_ring(cell, UIStyle::BORDER, UIStyle::PANEL_BORDER);
+        const auto base = stick ? stick->base : center(zone);
+        const auto knob = stick ? stick->knob : base;
+        const bool moving = stick && pointers.at(stick->id).action != KeyAction::NOACTION;
+        const auto ring = around(base, travel(zone));
+        UIStyle::draw_circle(ring, stick ? UIStyle::PANEL : IDLE_PANEL);
+        UIStyle::draw_ring(ring, UIStyle::BORDER, UIStyle::PANEL_BORDER);
+        const auto thumb = around(knob, zone.width() / 6);
+        UIStyle::draw_circle(thumb, UIStyle::CELL);
+        UIStyle::draw_ring(thumb, moving ? 2 * UIStyle::BORDER : UIStyle::BORDER,
+            moving ? UIStyle::ACCENT : UIStyle::PANEL_BORDER);
+    }
+
+    void UITouchControls::draw_quickslot(const Rect& cell, int slot) const
+    {
+        const auto mapping = quickslots.mapping(slot);
+        const bool assigned = slot >= 0 && mapping.type != KeyType::NONE;
+        const auto bounds = draw_button(cell, pressed(cell), assigned ? UIStyle::CELL : EMPTY_CELL);
         if (!assigned) return;
 
         if (const auto* icon = quickslots.icon(slot))
         {
-            const int16_t size = std::min(cell.width(), cell.height());
+            const int16_t size = std::min(bounds.width(), bounds.height());
             const auto padding = static_cast<int16_t>(std::max(0, (size - 32) / 2));
-            icon->draw_scaled(cell.getlt() + Point<int16_t>(padding, padding), std::min(1.0f, size / 32.0f));
+            icon->draw_scaled(bounds.getlt() + Point<int16_t>(padding, padding), std::min(1.0f, size / 32.0f));
         }
-        const auto count = quickslots.count(slot);
-        const auto cooldown = quickslots.cooldown(slot);
-        if (!quickslots.usable(slot)) UIStyle::draw_circle(cell, UIStyle::COOLDOWN);
-        const auto value = cooldown > 0 ? cooldown : count;
-        if (value < 0) return;
-        Text label(Text::A11M, Text::RIGHT, Text::WHITE, std::to_string(value));
-        label.draw({static_cast<int16_t>(cell.r() - 4), static_cast<int16_t>(cell.b() - label.height() - 2)});
+        if (const auto cooldown = quickslots.cooldown(slot); cooldown > 0)
+        {
+            const auto total = cooldown_totals.find(mapping.action);
+            const int32_t full = total == cooldown_totals.end() ? cooldown : std::max(total->second, cooldown);
+            UIStyle::draw_cooldown(bounds, static_cast<float>(cooldown) / full, UIStyle::COOLDOWN);
+            Text seconds(Text::A12B, Text::CENTER, Text::WHITE, std::to_string(cooldown));
+            seconds.draw(center(bounds) - Point<int16_t>(0, seconds.height() / 2));
+        }
+        else if (!quickslots.usable(slot))
+            UIStyle::draw_circle(bounds, UIStyle::COOLDOWN);
+
+        if (const auto count = quickslots.count(slot); count >= 0)
+        {
+            Text label(Text::A11M, Text::RIGHT, Text::WHITE, std::to_string(count));
+            label.draw({static_cast<int16_t>(bounds.r() - 4), static_cast<int16_t>(bounds.b() - label.height() - 2)});
+        }
     }
 }
