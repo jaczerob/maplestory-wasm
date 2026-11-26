@@ -351,7 +351,7 @@ namespace jrc
     void UIKeyConfig::assign_quickslot_mapping(uint8_t key, Keyboard::Mapping mapping)
     {
         if (!Keyboard::is_bindable_key(key) ||
-            (mapping.type != KeyType::SKILL && mapping.type != KeyType::ITEM))
+            (mapping.type != KeyType::SKILL && mapping.type != KeyType::ITEM && mapping.type != KeyType::NONE))
         {
             return;
         }
@@ -379,7 +379,7 @@ namespace jrc
         for (const auto& entry : current)
         {
             uint8_t key_id = static_cast<uint8_t>(entry.first);
-            if (entry.second == mapping && targets.count(key_id) == 0)
+            if (mapping.type != KeyType::NONE && entry.second == mapping && targets.count(key_id) == 0)
             {
                 updates.emplace_back(key_id, KeyType::NONE, 0);
             }

@@ -31,6 +31,7 @@ namespace jrc
 
         void stage_mapping(Point<int16_t> cursorposition, Keyboard::Mapping mapping);
         void unstage_mapping(Keyboard::Mapping mapping);
+        // Binds a skill or item to a quickslot key and saves it; an empty mapping clears the key.
         static void assign_quickslot_mapping(uint8_t key, Keyboard::Mapping mapping);
 
     protected:

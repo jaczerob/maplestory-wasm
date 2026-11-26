@@ -16,7 +16,10 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #pragma once
+#include "UIEquipInventory.h"
+
 #include "../Components/Icon.h"
+#include "../Components/ItemCard.h"
 #include "../Components/PanelScroll.h"
 #include "../Components/PanelShell.h"
 
@@ -27,7 +30,12 @@
 
 namespace jrc
 {
-    // The Item inventory: one tab per inventory type over a scrollable item grid.
+    class CharLook;
+    class CharStats;
+
+    // The Bag: equipped slots around the character preview on the left, the inventory tabs over a five-column
+    // slot grid on the right. Selecting a slot opens the item popup. I, E, and the HUD Bag button open it.
+    // Spec: docs/mobile-ui/unified-ui.md#windows.
     class UIItemInventory : public UIPanel
     {
     public:
@@ -35,32 +43,50 @@ namespace jrc
         static constexpr bool FOCUSED = false;
         static constexpr bool TOGGLED = true;
 
-        explicit UIItemInventory(const Inventory& inventory);
+        // Without a look or stats the preview or the name and level are left out.
+        explicit UIItemInventory(const Inventory& inventory, const CharLook* look = nullptr,
+            const CharStats* stats = nullptr);
 
         void update() override;
         void toggle_active() override;
         void doubleclick(Point<int16_t> position) override;
         void send_icon(const Icon& icon, Point<int16_t> position) override;
         void send_scroll(double yoffset) override;
+        void send_key(int32_t keycode, bool pressed, bool escape) override;
 
         // Icons are rebuilt on the next update; packet handlers never load assets.
         void modify(InventoryType::Id type, int16_t pos, int8_t mode, int16_t arg);
         void enable_sort();
         void enable_gather();
+        // The equipped slots, which take the EQUIPPED inventory changes.
+        UIEquipInventory& get_equips() { return equips; }
 
     protected:
-        enum Buttons : uint16_t { BT_GATHER, BT_SORT };
+        static constexpr uint16_t TAB_COUNT = 5;
+        // Tabs take BT_TAB to BT_TAB + TAB_COUNT - 1.
+        enum Buttons : uint16_t { BT_GATHER, BT_SORT, BT_CASH, BT_CLOSE_ITEM, BT_DROP, BT_ACTION, BT_TAB };
+
+        // A selected slot: an inventory tab and slot, or EQUIPPED and the worn address.
+        struct Selection
+        {
+            InventoryType::Id tab = InventoryType::NONE;
+            int16_t slot = 0;
+
+            bool operator==(const Selection& other) const { return tab == other.tab && slot == other.slot; }
+        };
 
         void close() override;
         void load_art() override;
         void layout_content() override;
         void draw_content(float alpha) const override;
-        void tab_changed(size_t tab) override;
         Button::State button_pressed(uint16_t buttonid) override;
         CursorResult send_window_cursor(bool pressed, Point<int16_t> position) override;
         bool remove_window_cursor(bool down, Point<int16_t> position) override;
 
+        size_t tab_index() const { return tab; }
         InventoryType::Id current_tab() const;
+        // Out-of-range tabs are ignored.
+        void show_tab(size_t index);
         size_t columns() const { return cols; }
         size_t visible_rows() const { return rows; }
         // Screen rectangle of a slot in view; empty when it is scrolled out.
@@ -68,14 +94,41 @@ namespace jrc
         // Slot number under a screen point, or 0.
         int16_t slot_at(Point<int16_t> position) const;
         size_t first_row() const { return scroll.first(); }
+        Rectangle<int16_t> scroll_area() const { return bar; }
+        // The open popup's slot; NONE while closed.
+        const Selection& selection() const { return selected; }
+        bool popup_open() const { return selected.tab != InventoryType::NONE; }
+        const ItemCard& item_card() const { return card; }
+        // The equipped item's card shown beside an equippable item, if any.
+        bool comparing() const { return compare_id != 0; }
+        const ItemCard& compare_card() const { return compare; }
 
     private:
+        enum class Action { NONE, EQUIP, USE, UNEQUIP };
+
+        struct GridItem
+        {
+            std::unique_ptr<Icon> icon;
+            Texture texture;
+            Text count;
+        };
+
+        void open_popup(const Selection& slot, Point<int16_t> position);
+        void close_popup();
+        void refresh_popup();
+        void layout_popup();
+        void sync_buttons();
+        Action action_for(const Selection& slot) const;
+        void run(Action action, const Selection& slot);
+        void drop(const Selection& slot);
+        Selection selection_at(Point<int16_t> position) const;
+        int32_t count_of(const Selection& slot) const;
+        void update_counts();
         void show_item(int16_t slot);
         void clear_tooltip();
         void load_icons();
-        void update_slot(int16_t slot);
         Point<int16_t> icon_position(int16_t slot) const;
-        Icon* get_icon(int16_t slot);
+        Icon* get_icon(int16_t slot) const;
 
         class ItemIcon : public Icon::Type
         {
@@ -98,23 +151,45 @@ namespace jrc
         };
 
         const Inventory& inventory;
+        const CharLook* look;
+        const CharStats* stats;
+        UIEquipInventory equips;
 
         Texture projectile;
-        Text mesolabel;
+        Text mesos;
+        Text used;
+        Text name;
+        Text level;
         PanelScroll scroll;
+        std::map<int16_t, GridItem> items;
 
-        std::map<int16_t, std::unique_ptr<Icon>> icons;
-
-        // Grid geometry in screen pixels, set by layout_content.
+        // Geometry in screen pixels, set by layout_content.
+        Rectangle<int16_t> left;
+        Rectangle<int16_t> right;
+        Rectangle<int16_t> strip;
+        Rectangle<int16_t> footer;
+        Rectangle<int16_t> bar;
         Point<int16_t> origin;
         int16_t cell = 0;
         int16_t gap = 0;
         size_t cols = 1;
         size_t rows = 1;
-        Rectangle<int16_t> footer;
+        size_t tab = 0;
+
+        Selection selected;
+        ItemCard card;
+        ItemCard compare;
+        int32_t shown_id = 0;
+        int32_t shown_count = 0;
+        int32_t compare_id = 0;
+        Action action = Action::NONE;
+        uint64_t opened_press = 0;
+        Point<int16_t> opened_at;
 
         InventoryType::Id newtab = InventoryType::NONE;
         int16_t newslot = 0;
+        bool sort_ready = false;
         bool stale = true;
+        bool counts_stale = true;
     };
 }

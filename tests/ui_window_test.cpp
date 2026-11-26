@@ -11,7 +11,6 @@
 #include "client/IO/UITypes/UISoftKey.h"
 #include "client/IO/UITypes/UIStatusMessenger.h"
 #include "client/IO/UITypes/UIItemInventory.h"
-#include "client/IO/UITypes/UIEquipInventory.h"
 #include "client/IO/UITypes/UISkillBook.h"
 #include "client/IO/UITypes/UIKeyConfig.h"
 #include "client/IO/UITypes/UIWorldMap.h"
@@ -52,7 +51,7 @@ namespace
     template<class... T> constexpr bool windows = (std::is_base_of_v<UIWindow, T> && ...);
     static_assert(windows<UIQuestTracker, UIQuestLog, UINpcTalk, UIShop, UIStorage,
         UIYesNo, UIOk, UIEnterNumber, UILoginNotice, UILoginwait, UISoftkey,
-        UIStatusMessenger, UIItemInventory, UIEquipInventory, UISkillbook,
+        UIStatusMessenger, UIItemInventory, UISkillbook,
         UIKeyConfig, UIWorldMap, UIMiniMap, UIStatsinfo, UIParty>);
     static_assert(!std::is_base_of_v<UIWindow, UIStatusbar>);
     static_assert(!std::is_base_of_v<UIWindow, UIChatbar>);

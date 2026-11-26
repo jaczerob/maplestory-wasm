@@ -21,10 +21,14 @@
 #include "UINotice.h"
 
 #include "../UI.h"
+#include "../Components/PanelControls.h"
+#include "../Components/PanelList.h"
 #include "../Components/TextFit.h"
 #include "../Components/UIStyle.h"
 
 #include "../../Constants.h"
+#include "../../Character/CharStats.h"
+#include "../../Character/Look/CharLook.h"
 #include "../../Data/ItemData.h"
 #include "../../Gameplay/Stage.h"
 #include "../../Net/Packets/InventoryPackets.h"
@@ -32,43 +36,97 @@
 
 #include "nlnx/nx.hpp"
 
-#include <array>
+#include <algorithm>
+#include <cstdlib>
 
 namespace jrc
 {
     namespace
     {
+        using Rect = Rectangle<int16_t>;
+
         // CSS pixel metrics; Constants::ui_pixels scales them with the UI.
-        constexpr double CELL = 40;
-        constexpr double GAP = 4;
+        constexpr double PAD = 12;
+        constexpr double GAP = 8;
+        constexpr double EQUIP_GAP = 4;
+        // Slots grow past the 52 px spec size to fill the panes, as in the reference, up to this.
+        constexpr double MAX_CELL = 80;
         constexpr double TARGET = 44;
-        constexpr double BAR = 20;
-        constexpr double ACTION_WIDTH = 96;
-        constexpr double FOOTER_GAP = 8;
-        // Item icons are 32 UI pixels wide, so a cell never shrinks below this.
+        constexpr double STRIP = 40;
+        constexpr double BAR = 12;
+        constexpr double CHIP = 28;
+        constexpr double PREVIEW = 72;
+        constexpr double LINE = 18;
+        constexpr double POPUP_MARGIN = 12;
+        // A press this close to where the popup opened, right after it, is the second click of a double click.
+        constexpr double REPEAT_PRESS = 8;
+        // Item icons are 32 UI pixels wide, so a slot never shrinks below this.
         constexpr int16_t MIN_CELL = 36;
         constexpr int16_t ICON = 32;
-
-        // Panel tab order.
-        constexpr std::array<InventoryType::Id, 5> TABS{InventoryType::EQUIP, InventoryType::USE,
-            InventoryType::SETUP, InventoryType::ETC, InventoryType::CASH};
+        constexpr size_t GRID_COLUMNS = 5;
 
         int16_t px(double css) { return Constants::ui_pixels(css); }
+
+        Rect make_rect(int l, int r, int t, int b)
+        {
+            if (r <= l || b <= t) return {};
+            return {static_cast<int16_t>(l), static_cast<int16_t>(r), static_cast<int16_t>(t), static_cast<int16_t>(b)};
+        }
+
+        // Stacks ask how many to drop; single items drop at once.
+        void drop_item(const Inventory& inventory, InventoryType::Id tab, int16_t slot)
+        {
+            const int32_t count = tab == InventoryType::EQUIP ? 1 : inventory.get_item_count(tab, slot);
+            if (count <= 1)
+            {
+                MoveItemPacket(tab, slot, 0, 1).dispatch();
+                return;
+            }
+            UI::get().emplace<UIEnterNumber>("How many would you like to drop?",
+                [tab, slot](int32_t quantity) { MoveItemPacket(tab, slot, 0, quantity).dispatch(); }, 1, count, 1);
+        }
+
+        // Scrolls (204) and projectiles (206, 207) are applied by dragging, not used directly.
+        bool usable(int32_t item_id)
+        {
+            const int32_t prefix = item_id / 10000;
+            return prefix != 204 && prefix != 206 && prefix != 207;
+        }
+
+        void set_text(Text& text, const std::string& value)
+        {
+            if (text.get_text() != value) text.change_text(value);
+        }
+
+        std::string count_text(int32_t count)
+        {
+            return count > 1 ? std::to_string(count) : "";
+        }
     }
 
-    UIItemInventory::UIItemInventory(const Inventory& invent)
-        : UIPanel("Inventory", {"Equip", "Use", "Setup", "Etc", "Cash"}), inventory(invent),
-          mesolabel(Text::A11M, Text::LEFT, Text::SLATE)
+    UIItemInventory::UIItemInventory(const Inventory& invent, const CharLook* char_look, const CharStats* char_stats)
+        : UIPanel("Bag"), inventory(invent), look(char_look), stats(char_stats), equips(invent),
+          mesos(Text::A11B, Text::LEFT, Text::WHITE), used(Text::A11B, Text::LEFT, Text::WHITE),
+          name(Text::A13B, Text::LEFT, Text::WHITE), level(Text::A12B, Text::LEFT, Text::WHITE)
     {
         buttons[BT_GATHER] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Gather", PanelButton::SECONDARY);
         buttons[BT_SORT] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Sort", PanelButton::SECONDARY);
-        buttons[BT_SORT]->set_active(false);
+        buttons[BT_CASH] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Cash", PanelButton::SECONDARY);
+        auto close_item = std::make_unique<PanelButton>(PanelButton::GLYPH);
+        close_item->set_glyph(UIIcons::Glyph::CLOSE);
+        buttons[BT_CLOSE_ITEM] = std::move(close_item);
+        buttons[BT_DROP] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Drop", PanelButton::SECONDARY);
+        buttons[BT_ACTION] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Use");
+        for (uint16_t i = 0; i < TAB_COUNT; ++i)
+            buttons[BT_TAB + i] = std::make_unique<PanelButton>(PanelButton::TAB, ITEM_TAB_LABELS[i]);
+        static_cast<PanelButton&>(*buttons[BT_TAB]).set_selected(true);
+        sync_buttons();
         update_screen(Constants::viewwidth(), Constants::viewheight());
     }
 
     InventoryType::Id UIItemInventory::current_tab() const
     {
-        return TABS[selected_tab()];
+        return ITEM_TABS[tab];
     }
 
     void UIItemInventory::load_art()
@@ -78,28 +136,68 @@ namespace jrc
 
     void UIItemInventory::layout_content()
     {
-        const auto area = content();
-        const int16_t target = px(TARGET), bar = px(BAR);
+        const auto split = panes({55, 45});
+        left = split[0];
+        right = split[1];
+        const int pad = px(PAD), target = px(TARGET);
         gap = px(GAP);
-        cell = std::max(px(CELL), MIN_CELL);
-        footer = {area.l(), area.r(), static_cast<int16_t>(area.b() - target), area.b()};
-        const Rectangle<int16_t> grid(area.l(), static_cast<int16_t>(area.r() - bar - gap), area.t(),
-            static_cast<int16_t>(std::max<int>(area.t(), footer.t() - px(FOOTER_GAP))));
 
+        // Left: five rows of equipment slots, two columns on each side of a preview at least PREVIEW wide.
+        const auto equip_area = make_rect(left.l() + pad, left.r() - pad, left.t() + pad, left.b() - pad);
+        const int equip_gap = px(EQUIP_GAP), columns = 2 * EquipInventoryLayout::COLUMNS;
+        const int by_height = (equip_area.height() - (EquipInventoryLayout::ROWS - 1) * equip_gap) /
+            EquipInventoryLayout::ROWS;
+        const int by_width = (equip_area.width() - px(PREVIEW) - columns * equip_gap) / columns;
+        const int equip_cell = std::max<int>(MIN_CELL, std::min({by_height, by_width, static_cast<int>(px(MAX_CELL))}));
+        equips.layout(equip_area, static_cast<int16_t>(equip_cell), static_cast<int16_t>(equip_gap));
+        const auto& preview = equips.slots().get_preview();
+        place_button(BT_CASH, make_rect(preview.l() + equip_gap, preview.r() - equip_gap, preview.b() - target,
+            preview.b()));
+
+        // Right: tab strip, the five-column grid with its bar, and the footer.
+        strip = make_rect(right.l(), right.r(), right.t(), right.t() + px(Constants::touch_first() ? TARGET : STRIP));
+        for (uint16_t i = 0; i < TAB_COUNT; ++i)
+            place_button(BT_TAB + i, make_rect(strip.l() + strip.width() * i / TAB_COUNT,
+                strip.l() + strip.width() * (i + 1) / TAB_COUNT, strip.t(), strip.b()));
+        footer = make_rect(right.l() + pad, right.r() - pad, right.b() - pad - target, right.b() - pad);
+        const auto grid = make_rect(right.l() + pad, right.r() - pad - px(BAR) - gap, strip.b() + pad,
+            footer.t() - gap);
+        cols = GRID_COLUMNS;
+        cell = static_cast<int16_t>(std::clamp<int>((grid.width() - (GRID_COLUMNS - 1) * gap) / GRID_COLUMNS,
+            MIN_CELL, std::max<int>(MIN_CELL, px(MAX_CELL))));
         const int pitch = cell + gap;
-        cols = std::max<int>(1, (grid.width() + gap) / pitch);
         rows = std::max<int>(1, (grid.height() + gap) / pitch);
         const int grid_width = static_cast<int>(cols) * pitch - gap;
-        origin = {static_cast<int16_t>(grid.l() + (grid.width() - grid_width) / 2), grid.t()};
-
+        origin = {static_cast<int16_t>(grid.l() + std::max(0, grid.width() - grid_width) / 2), grid.t()};
+        bar = make_rect(grid.r() + gap, grid.r() + gap + px(BAR), grid.t(), grid.t() + static_cast<int>(rows) * pitch - gap);
         scroll.set_extent((inventory.get_slotmax(current_tab()) + cols - 1) / cols, rows);
-        scroll.set_area({static_cast<int16_t>(grid.r() + gap), area.r(), grid.t(),
-            static_cast<int16_t>(grid.t() + rows * pitch - gap)});
+        scroll.set_area(bar);
 
-        const Rectangle<int16_t> action(static_cast<int16_t>(footer.r() - px(ACTION_WIDTH)), footer.r(), footer.t(),
-            footer.b());
         for (uint16_t id : {BT_GATHER, BT_SORT})
-            static_cast<PanelButton&>(*buttons.at(id)).set_area({action.getlt() - position, action.getrb() - position});
+        {
+            const int width = static_cast<PanelButton&>(*buttons.at(id)).natural_width();
+            place_button(id, make_rect(footer.r() - width, footer.r(), footer.t(), footer.b()));
+        }
+        layout_popup();
+    }
+
+    void UIItemInventory::layout_popup()
+    {
+        const auto bounds = Constants::usable_ui();
+        const int margin = px(POPUP_MARGIN), middle = bounds.get_horizontal().center();
+        card.set_area(make_rect(middle + margin / 2, bounds.r() - margin, bounds.t() + margin, bounds.b() - margin), true);
+        compare.set_area(make_rect(bounds.l() + margin, middle - margin / 2, bounds.t() + margin, bounds.b() - margin),
+            false);
+        place_button(BT_CLOSE_ITEM, card.close_area());
+
+        auto& drop_button = static_cast<PanelButton&>(*buttons.at(BT_DROP));
+        auto& action_button = static_cast<PanelButton&>(*buttons.at(BT_ACTION));
+        const auto row = card.action_area();
+        const Rect relative(row.getlt() - position, row.getrb() - position);
+        if (action == Action::NONE)
+            PanelButton::place_row({&drop_button}, relative, true);
+        else
+            PanelButton::place_row({&action_button, &drop_button}, relative, true);
     }
 
     Rectangle<int16_t> UIItemInventory::slot_bounds(int16_t slot) const
@@ -134,8 +232,39 @@ namespace jrc
 
     void UIItemInventory::draw_content(float) const
     {
-        const auto tab = current_tab();
-        const int16_t slotmax = inventory.get_slotmax(tab);
+        static const Texture no_icon;
+        static const Text no_count;
+
+        const auto header = header_actions();
+        const int chip = px(CHIP), chip_top = header.get_vertical().center() - chip / 2;
+        draw_chip(make_rect(header.r() - chip_width(mesos, false), header.r(), chip_top, chip_top + chip), mesos, {},
+            true);
+
+        // Left: level and name over the character, between the equipped slots.
+        const auto& preview = equips.slots().get_preview();
+        if (!preview.empty())
+        {
+            const int line = px(LINE), inset = px(GAP);
+            UIStyle::draw_rounded(preview, UIStyle::CARD_RADIUS, UIStyle::CARD);
+            if (stats)
+            {
+                draw_text_in(level, make_rect(preview.l(), preview.r(), preview.t() + inset, preview.t() + inset + line),
+                    Text::CENTER, UIStyle::ORANGE);
+                draw_text_in(name, make_rect(preview.l(), preview.r(), preview.t() + inset + line,
+                    preview.t() + inset + 2 * line), Text::CENTER, UIStyle::TEXT);
+            }
+            if (look)
+                look->draw({preview.get_horizontal().center(), static_cast<int16_t>(preview.b() - px(TARGET) - inset)},
+                    false, Stance::STAND1, Expression::DEFAULT);
+        }
+        equips.draw(selected.tab == InventoryType::EQUIPPED ? selected.slot : 0);
+
+        // Right: the CARD pane to the canvas edge, the strip baseline, the grid, and the footer chip.
+        const auto screen = Constants::screen_ui();
+        UIStyle::draw_rounded(make_rect(right.l(), screen.r(), right.t(), screen.b()), 0, UIStyle::CARD);
+        UIStyle::draw_rounded(make_rect(strip.l(), screen.r(), strip.b() - 1, strip.b()), 0, UIStyle::DIVIDER);
+        const auto type = current_tab();
+        const int16_t slotmax = inventory.get_slotmax(type);
         const int16_t bulletslot = inventory.get_bulletslot();
         for (size_t row = 0; row < rows; ++row)
             for (size_t col = 0; col < cols; ++col)
@@ -144,22 +273,31 @@ namespace jrc
                 if (slot > slotmax) break;
 
                 const auto box = slot_bounds(slot);
-                const bool fresh = newtab == tab && newslot == slot;
-                UIStyle::draw_rounded(box, UIStyle::SLOT_RADIUS, UIStyle::SLOT);
-                if (fresh) UIStyle::draw_outline(box, UIStyle::SLOT_RADIUS, 2, UIStyle::ORANGE);
-                if (auto icon = icons.find(slot); icon != icons.end())
-                    icon->second->draw(icon_position(slot));
-                if (tab == InventoryType::USE && slot == bulletslot)
+                const bool marked = (selected.tab == type && selected.slot == slot) || (newtab == type && newslot == slot);
+                if (const auto item = items.find(slot); item != items.end())
+                    draw_slot(box, item->second.texture, item->second.count, marked);
+                else
+                    draw_slot(box, no_icon, no_count, false);
+                if (type == InventoryType::USE && slot == bulletslot)
                     projectile.draw({box.getlt()});
             }
-
         scroll.draw();
-        draw_text_in(mesolabel, footer, Text::LEFT);
+        const int used_top = footer.get_vertical().center() - chip / 2;
+        draw_chip(make_rect(footer.l(), footer.l() + chip_width(used, true), used_top, used_top + chip), used,
+            UIIcons::Glyph::INVENTORY);
+
+        if (popup_open())
+        {
+            UIStyle::draw_rounded(screen, 0, UIStyle::BACKDROP);
+            if (comparing()) compare.draw();
+            card.draw();
+        }
     }
 
     void UIItemInventory::update()
     {
         UIPanel::update();
+        equips.update();
         if (stale)
         {
             stale = false;
@@ -167,36 +305,70 @@ namespace jrc
             layout_content();
             load_icons();
         }
+        if (counts_stale)
+        {
+            counts_stale = false;
+            update_counts();
+        }
 
-        std::string mesostr = std::to_string(inventory.get_meso());
-        string_format::split_number(mesostr);
-        mesolabel.change_text("Mesos  " + mesostr);
+        std::string amount = std::to_string(inventory.get_meso());
+        string_format::split_number(amount);
+        set_text(mesos, "Mesos " + amount);
+        if (stats)
+        {
+            set_text(name, stats->get_name());
+            set_text(level, "Lv. " + std::to_string(stats->get_stat(Maplestat::LEVEL)));
+        }
+
+        // The popup follows its slot: it closes when the item leaves and reloads when it changes.
+        if (popup_open())
+        {
+            const int32_t id = inventory.get_item_id(selected.tab, selected.slot);
+            if (!id)
+                close_popup();
+            else if (id != shown_id || count_of(selected) != shown_count)
+                refresh_popup();
+        }
     }
 
-    void UIItemInventory::update_slot(int16_t slot)
+    void UIItemInventory::update_counts()
     {
-        const auto tab = current_tab();
-        if (int32_t item_id = inventory.get_item_id(tab, slot))
+        for (uint16_t i = 0; i < TAB_COUNT; ++i)
         {
-            const int32_t count = tab == InventoryType::EQUIP ? -1 : inventory.get_item_count(tab, slot);
-            icons[slot] = std::make_unique<Icon>(
-                std::make_unique<ItemIcon>(tab, inventory.find_equipslot(item_id), slot, item_id, inventory),
-                ItemData::get(item_id).get_icon(false), count);
+            const auto type = ITEM_TABS[i];
+            const int16_t slotmax = inventory.get_slotmax(type);
+            int occupied = 0;
+            for (int16_t slot = 1; slot <= slotmax; ++slot)
+                if (inventory.get_item_id(type, slot)) ++occupied;
+            static_cast<PanelButton&>(*buttons.at(BT_TAB + i)).set_caption(std::to_string(occupied));
+            if (i == tab) set_text(used, std::to_string(occupied) + "/" + std::to_string(slotmax));
         }
-        else
-            icons.erase(slot);
     }
 
     void UIItemInventory::load_icons()
     {
-        icons.clear();
-        const int16_t numslots = inventory.get_slotmax(current_tab());
-        for (int16_t i = 1; i <= numslots; ++i)
-            update_slot(i);
+        items.clear();
+        const auto type = current_tab();
+        const int16_t slotmax = inventory.get_slotmax(type);
+        for (int16_t slot = 1; slot <= slotmax; ++slot)
+            if (int32_t item_id = inventory.get_item_id(type, slot))
+            {
+                const Texture& texture = ItemData::get(item_id).get_icon(false);
+                const int32_t count = type == InventoryType::EQUIP ? -1 : inventory.get_item_count(type, slot);
+                items[slot] = {std::make_unique<Icon>(std::make_unique<ItemIcon>(type, inventory.find_equipslot(item_id),
+                    slot, item_id, inventory), texture, count), texture, Text(Text::A11B, Text::LEFT, Text::WHITE,
+                    count_text(count))};
+            }
     }
 
-    void UIItemInventory::tab_changed(size_t)
+    void UIItemInventory::show_tab(size_t index)
     {
+        if (index >= TAB_COUNT || index == tab)
+            return;
+        static_cast<PanelButton&>(*buttons.at(BT_TAB + tab)).set_selected(false);
+        tab = index;
+        static_cast<PanelButton&>(*buttons.at(BT_TAB + tab)).set_selected(true);
+
         UI::get().cancel_drag();
         clear_tooltip();
         if (newtab == current_tab())
@@ -207,61 +379,225 @@ namespace jrc
         scroll.reset();
         layout_content();
         load_icons();
+        counts_stale = true;
         enable_gather();
     }
 
     Button::State UIItemInventory::button_pressed(uint16_t buttonid)
     {
-        if (buttonid == BT_GATHER)
+        if (buttonid >= BT_TAB && buttonid < BT_TAB + TAB_COUNT)
+        {
+            show_tab(buttonid - BT_TAB);
+            return Button::NORMAL;
+        }
+        switch (buttonid)
+        {
+        case BT_GATHER:
             GatherItemsPacket(current_tab()).dispatch();
-        else if (buttonid == BT_SORT)
+            break;
+        case BT_SORT:
             SortItemsPacket(current_tab()).dispatch();
+            break;
+        case BT_CASH:
+            equips.toggle_cash();
+            static_cast<PanelButton&>(*buttons.at(BT_CASH)).set_variant(
+                equips.showing_cash() ? PanelButton::PRIMARY : PanelButton::SECONDARY);
+            break;
+        case BT_CLOSE_ITEM:
+            close_popup();
+            break;
+        case BT_DROP:
+        case BT_ACTION:
+        {
+            const Selection target = selected;
+            const Action chosen = action;
+            close_popup();
+            if (buttonid == BT_DROP)
+                drop(target);
+            else
+                run(chosen, target);
+            break;
+        }
+        default:
+            break;
+        }
         return Button::NORMAL;
+    }
+
+    void UIItemInventory::open_popup(const Selection& slot, Point<int16_t> pos)
+    {
+        clear_tooltip();
+        selected = slot;
+        opened_press = UI::get().get_cursor_press_id();
+        opened_at = pos;
+        refresh_popup();
+    }
+
+    void UIItemInventory::refresh_popup()
+    {
+        const int32_t id = inventory.get_item_id(selected.tab, selected.slot);
+        shown_id = id;
+        shown_count = count_of(selected);
+        card.set_item(id, shown_count, selected.tab == InventoryType::EQUIPPED ? "Equipped" : "");
+        compare_id = selected.tab == InventoryType::EQUIP ?
+            inventory.get_item_id(InventoryType::EQUIPPED, inventory.find_equipslot(id)) : 0;
+        if (compare_id)
+            compare.set_item(compare_id, 1, "Equipped");
+
+        action = action_for(selected);
+        auto& button = static_cast<PanelButton&>(*buttons.at(BT_ACTION));
+        button.set_label(action == Action::EQUIP ? "Equip" : action == Action::USE ? "Use" : "Unequip");
+        button.set_enabled(action != Action::UNEQUIP || inventory.find_free_slot(InventoryType::EQUIP) > 0);
+        layout_popup();
+        sync_buttons();
+    }
+
+    void UIItemInventory::close_popup()
+    {
+        selected = {};
+        shown_id = 0;
+        compare_id = 0;
+        action = Action::NONE;
+        sync_buttons();
+    }
+
+    void UIItemInventory::sync_buttons()
+    {
+        const bool open = popup_open();
+        for (uint16_t i = 0; i < TAB_COUNT; ++i)
+            buttons.at(BT_TAB + i)->set_active(!open);
+        buttons.at(BT_GATHER)->set_active(!open && !sort_ready);
+        buttons.at(BT_SORT)->set_active(!open && sort_ready);
+        buttons.at(BT_CASH)->set_active(!open);
+        buttons.at(BT_CLOSE_ITEM)->set_active(open);
+        buttons.at(BT_DROP)->set_active(open);
+        buttons.at(BT_ACTION)->set_active(open && action != Action::NONE);
+    }
+
+    UIItemInventory::Action UIItemInventory::action_for(const Selection& slot) const
+    {
+        switch (slot.tab)
+        {
+        case InventoryType::EQUIPPED:
+            return Action::UNEQUIP;
+        case InventoryType::EQUIP:
+            return Action::EQUIP;
+        case InventoryType::USE:
+            return usable(inventory.get_item_id(slot.tab, slot.slot)) ? Action::USE : Action::NONE;
+        default:
+            return Action::NONE;
+        }
+    }
+
+    void UIItemInventory::run(Action chosen, const Selection& slot)
+    {
+        const int32_t item_id = inventory.get_item_id(slot.tab, slot.slot);
+        if (!item_id)
+            return;
+        switch (chosen)
+        {
+        case Action::EQUIP:
+            Stage::get().get_player().equip_item(slot.slot, inventory.find_equipslot(item_id));
+            break;
+        case Action::USE:
+            UseItemPacket(slot.slot, item_id).dispatch();
+            break;
+        case Action::UNEQUIP:
+            if (int16_t freeslot = inventory.find_free_slot(InventoryType::EQUIP))
+                UnequipItemPacket(slot.slot, freeslot).dispatch();
+            break;
+        case Action::NONE:
+            break;
+        }
+    }
+
+    void UIItemInventory::drop(const Selection& slot)
+    {
+        if (!inventory.get_item_id(slot.tab, slot.slot))
+            return;
+        if (slot.tab == InventoryType::EQUIPPED)
+            UnequipItemPacket(slot.slot, 0).dispatch();
+        else
+            drop_item(inventory, slot.tab, slot.slot);
+    }
+
+    UIItemInventory::Selection UIItemInventory::selection_at(Point<int16_t> pos) const
+    {
+        if (const int16_t slot = slot_at(pos); get_icon(slot))
+            return {current_tab(), slot};
+        if (const auto* worn = equips.slots().slot_at(pos); worn && equips.icon(worn->equip_slot))
+            return {InventoryType::EQUIPPED, worn->inventory_slot};
+        return {};
+    }
+
+    int32_t UIItemInventory::count_of(const Selection& slot) const
+    {
+        return slot.tab == InventoryType::EQUIP || slot.tab == InventoryType::EQUIPPED ? 1 :
+            inventory.get_item_count(slot.tab, slot.slot);
     }
 
     void UIItemInventory::doubleclick(Point<int16_t> cursorpos)
     {
-        const int16_t slot = slot_at(cursorpos);
-        if (!icons.count(slot))
+        const Selection target = selection_at(cursorpos);
+        if (target.tab == InventoryType::NONE || (popup_open() && !(target == selected)))
             return;
-
-        if (int32_t item_id = inventory.get_item_id(current_tab(), slot))
-        {
-            switch (current_tab())
-            {
-            case InventoryType::EQUIP:
-                Stage::get().get_player().equip_item(slot, inventory.find_equipslot(item_id));
-                break;
-            case InventoryType::USE:
-                if (item_id / 10000 != 204 && item_id / 10000 != 206 && item_id / 10000 != 207)
-                    UseItemPacket(slot, item_id).dispatch();
-                break;
-            default:
-                break;
-            }
-        }
+        close_popup();
+        run(action_for(target), target);
     }
 
     void UIItemInventory::send_icon(const Icon& icon, Point<int16_t> cursorpos)
     {
-        const int16_t slot = slot_at(cursorpos);
-        if (slot <= 0)
+        if (popup_open())
             return;
 
-        const auto tab = current_tab();
-        const bool equip = inventory.get_item_id(tab, slot) && tab == InventoryType::EQUIP;
-        icon.drop_on_items(tab, equip ? inventory.find_equipslot(inventory.get_item_id(tab, slot)) : Equipslot::NONE,
-            slot, equip);
+        // An icon released over its own slot is a click: it opens the popup.
+        if (const int16_t slot = slot_at(cursorpos))
+        {
+            const auto tab_type = current_tab();
+            const int32_t item_id = inventory.get_item_id(tab_type, slot);
+            if (item_id && &icon == get_icon(slot))
+            {
+                open_popup({tab_type, slot}, cursorpos);
+                return;
+            }
+            const bool equip = item_id && tab_type == InventoryType::EQUIP;
+            icon.drop_on_items(tab_type, equip ? inventory.find_equipslot(item_id) : Equipslot::NONE, slot, equip);
+        }
+        else if (const auto* worn = equips.slots().slot_at(cursorpos))
+        {
+            if (&icon == equips.icon(worn->equip_slot))
+                open_popup({InventoryType::EQUIPPED, worn->inventory_slot}, cursorpos);
+            else
+                icon.drop_on_equips(worn->equip_slot);
+        }
     }
 
     UIElement::CursorResult UIItemInventory::send_window_cursor(bool pressed, Point<int16_t> cursorpos)
     {
+        if (popup_open())
+        {
+            // The second press of a double click lands where the first opened the popup; leave it to doubleclick.
+            const uint64_t press = UI::get().get_cursor_press_id();
+            if (pressed && press == opened_press + 1 && std::abs(cursorpos.x() - opened_at.x()) <= px(REPEAT_PRESS) &&
+                std::abs(cursorpos.y() - opened_at.y()) <= px(REPEAT_PRESS))
+                return {Cursor::CLICKING, true};
+            // Only the popup's buttons are active; the frame's Close and tabs sit under the dimmed backdrop.
+            if (CursorResult result = UIWindow::send_window_cursor(pressed, cursorpos))
+                return result;
+            const bool inside = card.bounds().contains(cursorpos) || (comparing() && compare.bounds().contains(cursorpos));
+            if (pressed && !inside)
+                close_popup();
+            return {pressed ? Cursor::CLICKING : Cursor::IDLE, true};
+        }
+
         if (scroll.cursor(cursorpos, pressed))
         {
             clear_tooltip();
             return {pressed ? Cursor::CLICKING : Cursor::CANCLICK, true};
         }
 
+        // Touch taps need a clickable cursor to reach the slot; a drag then scrolls the grid.
+        const auto grabbable = Constants::touch_first() ? Cursor::CANCLICK : Cursor::CANGRAB;
         const int16_t slot = slot_at(cursorpos);
         if (Icon* icon = get_icon(slot))
         {
@@ -273,8 +609,21 @@ namespace jrc
                 return {Cursor::GRABBING, true};
             }
             show_item(slot);
-            return {Cursor::CANGRAB, true};
+            return {grabbable, true};
         }
+        if (const auto* worn = equips.slots().slot_at(cursorpos))
+            if (Icon* icon = equips.icon(worn->equip_slot))
+            {
+                if (pressed)
+                {
+                    icon->start_drag(cursorpos - worn->icon_position());
+                    UI::get().drag_icon(icon);
+                    clear_tooltip();
+                    return {Cursor::GRABBING, true};
+                }
+                UI::get().show_equip(Tooltip::EQUIPINVENTORY, worn->inventory_slot);
+                return {grabbable, true};
+            }
 
         clear_tooltip();
         return UIPanel::send_window_cursor(pressed, cursorpos);
@@ -285,6 +634,14 @@ namespace jrc
         if (scroll.cursor(cursorpos, down))
             return down;
         return UIPanel::remove_window_cursor(down, cursorpos);
+    }
+
+    void UIItemInventory::send_key(int32_t keycode, bool pressed, bool escape)
+    {
+        if (popup_open() && pressed && escape)
+            close_popup();
+        else
+            UIPanel::send_key(keycode, pressed, escape);
     }
 
     void UIItemInventory::modify(InventoryType::Id type, int16_t slot, int8_t mode, int16_t arg)
@@ -305,8 +662,11 @@ namespace jrc
                 break;
             case Inventory::CHANGECOUNT:
             case Inventory::ADDCOUNT:
-                if (auto icon = get_icon(slot))
-                    icon->set_count(arg);
+                if (auto item = items.find(slot); item != items.end())
+                {
+                    item->second.icon->set_count(arg);
+                    item->second.count.change_text(count_text(arg));
+                }
                 break;
             }
         }
@@ -328,19 +688,21 @@ namespace jrc
             }
             break;
         }
+        if (mode == Inventory::ADD || mode == Inventory::REMOVE)
+            counts_stale = true;
     }
 
     void UIItemInventory::enable_sort()
     {
-        buttons[BT_GATHER]->set_active(false);
-        buttons[BT_SORT]->set_active(true);
+        sort_ready = true;
+        sync_buttons();
         buttons[BT_SORT]->set_state(Button::NORMAL);
     }
 
     void UIItemInventory::enable_gather()
     {
-        buttons[BT_SORT]->set_active(false);
-        buttons[BT_GATHER]->set_active(true);
+        sort_ready = false;
+        sync_buttons();
         buttons[BT_GATHER]->set_state(Button::NORMAL);
     }
 
@@ -348,6 +710,7 @@ namespace jrc
     {
         UI::get().cancel_drag();
         clear_tooltip();
+        close_popup();
         UIPanel::toggle_active();
     }
 
@@ -355,11 +718,14 @@ namespace jrc
     {
         UI::get().cancel_drag();
         clear_tooltip();
+        close_popup();
         UIPanel::close();
     }
 
     void UIItemInventory::send_scroll(double yoffset)
     {
+        if (popup_open())
+            return;
         scroll.scroll_wheel(yoffset);
         clear_tooltip();
     }
@@ -375,12 +741,13 @@ namespace jrc
     void UIItemInventory::clear_tooltip()
     {
         UI::get().clear_tooltip(Tooltip::ITEMINVENTORY);
+        UI::get().clear_tooltip(Tooltip::EQUIPINVENTORY);
     }
 
-    Icon* UIItemInventory::get_icon(int16_t slot)
+    Icon* UIItemInventory::get_icon(int16_t slot) const
     {
-        auto iter = icons.find(slot);
-        return iter != icons.end() ? iter->second.get() : nullptr;
+        const auto item = items.find(slot);
+        return item != items.end() ? item->second.icon.get() : nullptr;
     }
 
     UIItemInventory::ItemIcon::ItemIcon(InventoryType::Id st, Equipslot::Id eqs, int16_t s, int32_t id,
@@ -388,17 +755,7 @@ namespace jrc
 
     void UIItemInventory::ItemIcon::drop_on_stage() const
     {
-        // Stacks ask how many to drop; single items drop at once.
-        const int32_t count = sourcetab == InventoryType::EQUIP ? 1 : inventory.get_item_count(sourcetab, source);
-        if (count <= 1)
-        {
-            MoveItemPacket(sourcetab, source, 0, 1).dispatch();
-            return;
-        }
-
-        UI::get().emplace<UIEnterNumber>("How many would you like to drop?",
-            [tab = sourcetab, slot = source](int32_t quantity) { MoveItemPacket(tab, slot, 0, quantity).dispatch(); },
-            1, count, 1);
+        drop_item(inventory, sourcetab, source);
     }
 
     void UIItemInventory::ItemIcon::drop_on_equips(Equipslot::Id eqslot) const

@@ -128,8 +128,8 @@ namespace jrc
                 storage->modify(mod.type);
             }
 
-            auto eqinvent = UI::get().get_element<UIEquipInventory>();
             auto itinvent = UI::get().get_element<UIItemInventory>();
+            UIEquipInventory* eqinvent = itinvent ? &itinvent->get_equips() : nullptr;
             switch (move)
             {
             case Inventory::MOVE_INTERNAL:

@@ -23,13 +23,15 @@
 #include "../../Graphics/Text.h"
 
 #include <array>
-#include <string>
 #include <vector>
 
 namespace jrc
 {
-    // Stats tab of the Character panel: stat rows, AP buttons, and a detail toggle.
-    // The Equipment tab hands over to UIEquipInventory.
+    class CharLook;
+
+    // Character window: stat groups on the left, the selected group's rows (with AP buttons on the base stats)
+    // in the middle, and the character preview with name, level, job and fame on the right.
+    // Spec: docs/mobile-ui/unified-ui.md#windows.
     class UIStatsinfo : public UIPanel
     {
     public:
@@ -37,10 +39,8 @@ namespace jrc
         static constexpr bool FOCUSED = false;
         static constexpr bool TOGGLED = true;
 
-        // Tab labels shared by both halves of the Character panel.
-        static inline const std::vector<std::string> TABS{"Equipment", "Stats"};
-
-        explicit UIStatsinfo(const CharStats& stats);
+        // The preview is left out without a look.
+        explicit UIStatsinfo(const CharStats& stats, const CharLook* look = nullptr);
 
         void send_scroll(double yoffset) override;
 
@@ -48,63 +48,66 @@ namespace jrc
         void update_stat(Maplestat::Id stat);
 
     protected:
-        enum Buttons : uint16_t { BT_HP, BT_MP, BT_STR, BT_DEX, BT_INT, BT_LUK, BT_DETAIL };
+        enum Buttons : uint16_t { BT_HP, BT_MP, BT_STR, BT_DEX, BT_INT, BT_LUK };
+        enum Group : size_t { BASE, ATTACK, DEFENSE, OTHER, NUM_GROUPS };
 
         void layout_content() override;
         void draw_content(float alpha) const override;
-        void tab_changed(size_t tab) override;
         Button::State button_pressed(uint16_t buttonid) override;
         CursorResult send_window_cursor(bool down, Point<int16_t> cursorpos) override;
         bool remove_window_cursor(bool down, Point<int16_t> cursorpos) override;
 
-        bool detail_shown() const { return showdetail; }
+        size_t group() const { return shown; }
+        // Out-of-range groups are ignored.
+        void show_group(size_t group);
+        Rectangle<int16_t> group_bounds(size_t group) const { return groups.at(group); }
         size_t first_row() const { return scroll.first(); }
+        // Screen rectangle of the group's row in view, or empty.
+        Rectangle<int16_t> row_bounds(size_t row) const;
+        Rectangle<int16_t> stat_area() const { return list; }
 
     private:
-        static constexpr size_t NUMLABELS = 27;
-        enum StatLabel
+        enum StatLabel : size_t
         {
-            // Normal
-            NAME, JOB, GUILD, FAME, DAMAGE,
-            HP, MP, AP, STR, DEX, INT, LUK,
-            // Detailed
-            ATTACK, CRIT, MINCRIT, MAXCRIT,
+            NAME, JOB, FAME, AP, DAMAGE,
+            HP, MP, STR, DEX, INT, LUK,
+            WATK, CRIT, MINCRIT, MAXCRIT,
             BDM, IGNOREDEF, RESIST, STANCE,
             WDEF, MDEF, ACCURACY, AVOID,
             SPEED, JUMP, HONOR,
-            // The detail toggle cell has no value.
-            TOGGLE = NUMLABELS
+            NUMLABELS
         };
 
-        // One grid cell: a stat with an optional button.
-        struct Entry
+        // A stat row with its AP button, or -1.
+        struct Row
         {
             StatLabel stat;
             int button;
         };
 
-        struct Placed
-        {
-            size_t entry;
-            Rectangle<int16_t> bounds;
-        };
+        static const std::vector<Row>& group_rows(size_t group);
 
+        void layout_rows();
         void update_ap();
-        void set_detail(bool visible);
         void update_simple(StatLabel label, Maplestat::Id stat);
         void update_basevstotal(StatLabel label, Maplestat::Id bstat, Equipstat::Id tstat);
         void update_buffed(StatLabel label, Equipstat::Id stat);
         void send_apup(Maplestat::Id stat) const;
 
         const CharStats& stats;
+        const CharLook* look;
 
-        std::vector<Entry> entries;
-        std::vector<Placed> placed;
+        std::array<Text, NUM_GROUPS> group_labels;
+        std::array<Rectangle<int16_t>, NUM_GROUPS> groups;
+        Rectangle<int16_t> list;
+        Rectangle<int16_t> side;
+        int16_t row_height = 0;
         PanelScroll scroll;
-        bool showdetail = false;
+        size_t shown = BASE;
         bool hasap = false;
 
         std::array<Text, NUMLABELS> names;
         std::array<Text, NUMLABELS> statlabels;
+        Text level;
     };
 }

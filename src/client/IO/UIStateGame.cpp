@@ -29,7 +29,6 @@
 #include "UITypes/UIStorage.h"
 #include "UITypes/UIStatsInfo.h"
 #include "UITypes/UIItemInventory.h"
-#include "UITypes/UIEquipInventory.h"
 #include "UITypes/UIParty.h"
 #include "UITypes/UIMiniMap.h"
 #include "UITypes/UISkillBook.h"
@@ -415,18 +414,17 @@ namespace jrc
                     break;
                 case KeyAction::CHARSTATS:
                     emplace<UIStatsinfo>(
-                        Stage::get().get_player().get_stats()
-                    );
-                    break;
-                case KeyAction::INVENTORY:
-                    emplace<UIItemInventory>(
-                        Stage::get().get_player().get_inventory()
-                    );
-                    break;
-                case KeyAction::EQUIPS:
-                    emplace<UIEquipInventory>(
-                        Stage::get().get_player().get_inventory(),
+                        Stage::get().get_player().get_stats(),
                         &Stage::get().get_player().get_look()
+                    );
+                    break;
+                // Inventory and Equipment both open the Bag.
+                case KeyAction::INVENTORY:
+                case KeyAction::EQUIPS:
+                    emplace<UIItemInventory>(
+                        Stage::get().get_player().get_inventory(),
+                        &Stage::get().get_player().get_look(),
+                        &Stage::get().get_player().get_stats()
                     );
                     break;
                 case KeyAction::SKILLBOOK:
