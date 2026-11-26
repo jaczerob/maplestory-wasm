@@ -25,6 +25,42 @@ positions. It contains no input handling. Register each position setting in
 `Configuration` so it participates in loading and saving; a negative default
 coordinate indicates that the window should use its initial layout anchor.
 
+## Panel shell
+
+In-game panels use `UIPanel` (`IO/Components/PanelShell.h`), a `UIWindow` with
+the unified style: a rounded navy body, title, optional tab strip, round close
+button, and a content rectangle. Menu, Game Options, and the Quick Slot editor
+use it; other windows adopt it in later slices.
+
+- **Sizing:** full height of `UnifiedHudLayout::panel`, at most 640 CSS px wide,
+  centered. Metrics are CSS pixels converted with `Constants::ui_pixels`, so the
+  panel scales with the UI. The close button and tabs are 44 CSS px targets.
+  Panels do not drag and ignore saved positions.
+- **One panel:** constructing a panel or toggling one on closes the open panel
+  through its `close()`. Activate panels with `emplace` or `toggle_active`, not
+  `makeactive`. Toggling a panel off does not call `close()`.
+- **Input:** the shell handles the close button and tabs, then `UIWindow` input
+  and the `buttons` map. Escape press calls `close()`. Panels claim pointer input
+  inside their bounds. Gameplay keys keep their existing routing.
+
+To adopt the shell:
+
+1. Derive from `UIPanel` and pass the title and tab labels to its constructor.
+   End the constructor with `update_screen(Constants::viewwidth(),
+   Constants::viewheight())`.
+2. Place controls in `layout_content()` inside `content()`, which is in screen
+   coordinates. `buttons` keep window-relative positions. Use `PanelButton`
+   (`ROUND` icon cells, `TAB` text buttons) for 44 px targets.
+3. Draw in `draw_content()`. `UIPanel::draw` is final and draws the chrome,
+   the content, and then `buttons`.
+4. Read NX art in `load_art()`, which runs once from the first `update()`.
+   Never read NX data in the constructor, `update_screen`, or packet handlers.
+5. Override `close()` to discard drafts, then call `UIPanel::close()`. Close
+   paths (X, Escape, Cancel, another panel opening) all end there.
+6. Delegate unhandled cursor input to `UIPanel::send_window_cursor` and
+   `UIPanel::remove_window_cursor`. Override `tab_changed` for tabs; read the
+   current tab with `selected_tab()` and switch with `select_tab()`.
+
 ## Tests
 
 Run the floating-window regression from the repository root:
@@ -39,6 +75,10 @@ surrounding UI. Checks cover pointer capture, grab offsets, child-control routin
 release outside the window, saved-position callbacks, and screen clamping after
 resizing. Compile-time assertions verify that floating windows inherit `UIWindow`
 while docked HUD elements do not.
+
+`./scripts/run_tests.sh -- -R panel_shell` covers the shell's sizing, close,
+tab, and one-panel rules without assets. The Menu, Game Options, and Quick
+Slot cases are in the asset suites `hud_menu` and `quickslot_ui`.
 
 The case also runs in the default suite and native-test CI. When the local
 toolchain is unavailable, use:

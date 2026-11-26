@@ -9,7 +9,9 @@
 #include "client/Configuration.h"
 #include "client/IO/UITypes/UINotice.h"
 #include "client/IO/UITypes/UIGameOptions.h"
+#include "client/IO/UITypes/UIQuickSlot.h"
 #include "client/IO/UITypes/UIStatusBar.h"
+#include "client/Graphics/RgbaTexture.h"
 #include "client/Net/Handlers/PlayerHandlers.h"
 #include "client/Net/Packets/GameSettingsPackets.h"
 #include "client/Net/OutPacket.h"
@@ -103,55 +105,51 @@ namespace
         static_cast<const PacketHandler&>(handler).handle(packet);
     }
 
+    // One press: a new press ID, down, then release at the same point.
+    bool tap(UIElement& element, Point<int16_t> at)
+    {
+        ++press_id;
+        const bool handled = element.send_cursor(true, at).handled;
+        element.send_cursor(false, at);
+        return handled;
+    }
+
     class ProbeMainMenu : public UIMainMenu
     {
     public:
-        explicit ProbeMainMenu(Point<int16_t> anchor = {}) : UIMainMenu(anchor) { set_type(TYPE); }
-
-        Point<int16_t> button_center(uint16_t id) const
-        {
-            return midpoint(button_bounds(id));
-        }
+        ProbeMainMenu() { set_type(TYPE); }
 
         Rectangle<int16_t> button_bounds(uint16_t id) const { return buttons.at(id)->bounds(position); }
+        Point<int16_t> button_center(uint16_t id) const { return midpoint(button_bounds(id)); }
         bool button_active(uint16_t id) const { return buttons.at(id)->is_active(); }
-
-        Point<int16_t> empty_panel_point() const
+        void disable(uint16_t id) { buttons.at(id)->set_state(Button::DISABLED); }
+        Rectangle<int16_t> panel_bounds() const { return get_bounds(); }
+        Rectangle<int16_t> content_bounds() const { return content(); }
+        Point<int16_t> close_point() const
         {
-            return position + Point<int16_t>(dimension.x() - 3, dimension.y() - 3);
-        }
-
-        Point<int16_t> location() const { return position; }
-        Point<int16_t> size() const { return dimension; }
-    };
-
-    class ProbeSystemMenu : public UISystemMenu
-    {
-    public:
-        explicit ProbeSystemMenu(Point<int16_t> anchor) : UISystemMenu(anchor) {}
-        Point<int16_t> location() const { return position; }
-        Point<int16_t> size() const { return dimension; }
-        Point<int16_t> button_center(uint16_t id) const
-        {
-            const auto bounds = buttons.at(id)->bounds(position);
-            return { static_cast<int16_t>((bounds.l() + bounds.r()) / 2),
-                     static_cast<int16_t>((bounds.t() + bounds.b()) / 2) };
+            const int16_t inset = Constants::ui_pixels(26);
+            return {static_cast<int16_t>(position.x() + dimension.x() - inset), static_cast<int16_t>(position.y() + inset)};
         }
     };
 
     class ProbeGameOptions : public UIGameOptions
     {
     public:
-        Point<int16_t> location() const { return position; }
-        Point<int16_t> size() const { return dimension; }
+        using UIGameOptions::track;
+        using UIGameOptions::OK;
+        using UIGameOptions::CANCEL;
+        using UIGameOptions::MUTE_BGM;
+
+        Rectangle<int16_t> panel_bounds() const { return get_bounds(); }
+        Rectangle<int16_t> content_bounds() const { return content(); }
         void press_button(uint16_t id) { button_pressed(id); }
-        Point<int16_t> button_point(uint16_t id) const
+        Rectangle<int16_t> button_bounds(uint16_t id) const { return buttons.at(id)->bounds(position); }
+        Point<int16_t> button_point(uint16_t id) const { return midpoint(button_bounds(id)); }
+        Point<int16_t> slider_point(int row, int16_t dx) const
         {
-            const auto bounds = buttons.at(id)->bounds({});
-            return {static_cast<int16_t>((bounds.l() + bounds.r()) / 2),
-                static_cast<int16_t>((bounds.t() + bounds.b()) / 2)};
+            const auto area = track(row);
+            return {static_cast<int16_t>(area.l() + dx), area.get_vertical().center()};
         }
-        Point<int16_t> ok_point() const { return button_point(0); }
     };
 
     class ProbeMiniMap : public UIMiniMap
@@ -281,6 +279,11 @@ namespace jrc
     void UIQuestLog::show_quest(int16_t qid) { opened_quest = qid; }
     Button::State UIQuestLog::button_pressed(uint16_t) { return Button::NORMAL; }
     void OutPacket::dispatch() { settings_packets.push_back(data()); }
+    // Panel shell and Quick Slot editor dependencies.
+    void draw_rgba(size_t, int16_t, int16_t, const uint8_t*, const Rectangle<int16_t>&, const Color&) {}
+    bool Keyboard::is_bindable_key(uint8_t) { return false; }
+    std::string Keyboard::display_name(uint8_t) { return {}; }
+    std::optional<uint8_t> Keyboard::get_maple_key(int32_t) const { return {}; }
 }
 
 TEST_CASE("Fullscreen shortcut yields to mapped keys and the Quickslot editor")
@@ -306,201 +309,149 @@ TEST_CASE("Fullscreen shortcut yields to mapped keys and the Quickslot editor")
     shown_front = nullptr;
 }
 
-TEST_CASE("HUD menus use native popup artwork at stable opacity and dock anchors")
+TEST_CASE("Menu panel shows every action as a 44 px target inside the shell at every screen size")
 {
     using namespace jrc;
     test_support::NxFile ui("UI.nx", nl::nx::ui);
-    Constants::set_viewsize(800, 600);
-    actions.clear();
-
-    ProbeMainMenu menu({712, 554});
-    ProbeSystemMenu system({769, 554});
-    const auto main_src = nl::nx::ui["StatusBar2.img"]["mainBar"]["Menu"];
-    const auto system_src = nl::nx::ui["StatusBar2.img"]["mainBar"]["System"];
-    const auto main_top_id = main_src["backgrnd"]["0"].get_bitmap().id();
-    const auto main_tile_id = main_src["backgrnd"]["1"].get_bitmap().id();
-    const auto main_bottom_id = main_src["backgrnd"]["2"].get_bitmap().id();
-    const auto system_top_id = system_src["backgrnd"]["0"].get_bitmap().id();
-    const auto system_tile_id = system_src["backgrnd"]["1"].get_bitmap().id();
-    const auto system_bottom_id = system_src["backgrnd"]["2"].get_bitmap().id();
-
-    CHECK(menu.location().x() == 673);
-    CHECK(menu.size().x() == 79);
-    CHECK(menu.location().y() + menu.size().y() == 532);
-    CHECK(system.location().x() == 721);
-    CHECK(system.location().y() + system.size().y() == 532);
-
-    test_support::draws.clear();
-    menu.draw(0.1f);
-    const auto* top = find_draw(main_top_id);
-    const auto* tile = find_draw(main_tile_id);
-    const auto* bottom = find_draw(main_bottom_id);
-    REQUIRE(top);
-    REQUIRE(tile);
-    REQUIRE(bottom);
-    CHECK(top->bounds.width() == 79);
-    CHECK(top->bounds.height() == 34);
-    CHECK(tile->bounds.height() == 124);
-    CHECK(bottom->bounds.height() == 41);
-    CHECK(top->opacity == 1.0f);
-    CHECK(tile->opacity == 1.0f);
-    CHECK(bottom->opacity == 1.0f);
-    const auto low_alpha_background = test_support::draws;
-
-    test_support::draws.clear();
-    menu.draw(0.9f);
-    CHECK(test_support::draws.size() == low_alpha_background.size());
-    for (size_t i = 0; i < std::min(test_support::draws.size(), low_alpha_background.size()); ++i)
+    struct Size { int16_t width; int16_t height; bool touch; const char* capture; };
+    for (const auto& size : {Size{568, 320, true, "menu-panel-touch.ppm"}, Size{1280, 720, false, "menu-panel.ppm"},
+         Size{2560, 1440, false, nullptr}})
     {
-        CHECK(test_support::draws[i].bitmap.id() == low_alpha_background[i].bitmap.id());
-        CHECK(test_support::draws[i].bounds.getlt() == low_alpha_background[i].bounds.getlt());
-        CHECK(test_support::draws[i].bounds.getrb() == low_alpha_background[i].bounds.getrb());
-        CHECK(test_support::draws[i].opacity == 1.0f);
+        CAPTURE(size.width);
+        Constants::set_viewport_metrics(size.width, size.height, 1);
+        Constants::set_usable_ui(0, 0, size.width, size.height, size.touch, false);
+        ProbeMainMenu menu;
+        const auto area = UnifiedHudLayout::current().panel;
+        CHECK(menu.panel_bounds().t() == area.t());
+        CHECK(menu.panel_bounds().b() == area.b());
+        CHECK(menu.panel_bounds().width() == std::min<int16_t>(area.width(), Constants::ui_pixels(640)));
+
+        const int16_t target = Constants::ui_pixels(44);
+        for (uint16_t id = 0; id < UIMainMenu::ENTRY_COUNT; ++id)
+        {
+            CAPTURE(id);
+            REQUIRE(menu.button_active(id));
+            const auto bounds = menu.button_bounds(id);
+            CHECK(bounds.width() >= target);
+            CHECK(bounds.height() >= target + PanelButton::LABEL_HEIGHT);
+            CHECK(menu.content_bounds().contains(bounds.getlt()));
+            CHECK(menu.content_bounds().contains(bounds.getrb()));
+            for (uint16_t other = 0; other < id; ++other)
+                CHECK_FALSE(bounds.overlaps(menu.button_bounds(other)));
+        }
+
+        // Icons load on the first update, never in the constructor.
+        const auto stats_icon = nl::nx::ui["UIWindow.img"]["KeyConfig"]["icon"]["2"].get_bitmap().id();
+        test_support::draws.clear();
+        menu.draw(1.0f);
+        CHECK_FALSE(find_draw(stats_icon));
+        menu.update();
+        test_support::draws.clear();
+        menu.draw(1.0f);
+        const auto* icon = find_draw(stats_icon);
+        REQUIRE(icon);
+        CHECK(menu.button_bounds(UIMainMenu::CHARACTER).contains(icon->bounds.getlt()));
+        CHECK(menu.button_bounds(UIMainMenu::CHARACTER).contains(icon->bounds.getrb()));
+        if (size.capture)
+            test_support::snapshot(test_support::artifact(size.capture), Constants::viewwidth(), Constants::viewheight());
     }
-
-    test_support::draws.clear();
-    system.draw(0.9f);
-    top = find_draw(system_top_id);
-    bottom = find_draw(system_bottom_id);
-    REQUIRE(top);
-    REQUIRE(bottom);
-    CHECK(top->bounds.t() == system.location().y());
-    CHECK(bottom->bounds.b() == system.location().y() + system.size().y());
-    CHECK(top->opacity == 1.0f);
-    CHECK(bottom->opacity == 1.0f);
-    CHECK(find_draw(system_tile_id));
-    test_support::snapshot(test_support::artifact("hud-system-menu.ppm"), 800, 600);
-
-    test_support::draws.clear();
-    menu.draw(0.1f);
-    test_support::snapshot(test_support::artifact("hud-main-menu.ppm"), 800, 600);
+    Constants::set_viewsize(800, 600);
 }
 
-TEST_CASE("Open HUD menus track their dock anchors and stay on screen after resize")
+TEST_CASE("Menu entries dispatch their action exactly once and close the menu")
 {
     using namespace jrc;
     test_support::NxFile ui("UI.nx", nl::nx::ui);
     Constants::set_viewsize(800, 600);
-    ProbeMainMenu main({712, 554});
-    ProbeSystemMenu system({769, 554});
-
-    Constants::set_viewsize(1280, 720);
-    main.update_screen(1280, 720);
-    system.update_screen(1280, 720);
-
-    CHECK(main.location().x() == 1153);
-    CHECK(main.location().y() + main.size().y() == 652);
-    CHECK(system.location().x() == 1201);
-    CHECK(system.location().y() + system.size().y() == 652);
-    CHECK(main.location().x() >= 0);
-    CHECK(main.location().x() + main.size().x() <= 1280);
-    CHECK(system.location().x() >= 0);
-    CHECK(system.location().x() + system.size().x() <= 1280);
-
-    Constants::set_viewsize(640, 480);
-    main.update_screen(640, 480);
-    system.update_screen(640, 480);
-    CHECK(main.location().x() == 513);
-    CHECK(main.location().y() + main.size().y() == 412);
-    CHECK(system.location().x() == 561);
-    CHECK(system.location().y() + system.size().y() == 412);
-
-    ProbeMainMenu keyboard_menu;
-    CHECK(keyboard_menu.location().y() + keyboard_menu.size().y() == 412);
-    Constants::set_viewsize(1280, 720);
-    keyboard_menu.update_screen(1280, 720);
-    CHECK(keyboard_menu.location().y() + keyboard_menu.size().y() == 652);
-}
-
-TEST_CASE("Main menu dispatches one action per click and dismisses on Escape press")
-{
-    using namespace jrc;
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    Constants::set_viewsize(800, 600);
-    actions.clear();
-
-    ProbeMainMenu menu({712, 554});
-    const auto equip_button = menu.button_center(0);
-    REQUIRE(menu.is_active());
-    ++press_id;
-    CHECK(menu.send_cursor(true, equip_button).handled);
-    CHECK((actions == std::vector<KeyAction::Id>{KeyAction::EQUIPS}));
-    CHECK_FALSE(menu.is_active());
-
-    menu.send_cursor(true, equip_button);
-    menu.send_cursor(false, equip_button);
-    CHECK((actions == std::vector<KeyAction::Id>{KeyAction::EQUIPS}));
-
-    ProbeMainMenu untouched({712, 554});
-    ++press_id;
-    CHECK_FALSE(untouched.send_cursor(true, untouched.empty_panel_point()).handled);
-    CHECK((actions == std::vector<KeyAction::Id>{KeyAction::EQUIPS}));
-    CHECK(untouched.is_active());
-
-    untouched.send_key(0, false, true);
-    CHECK(untouched.is_active());
-    untouched.send_key(0, true, false);
-    CHECK(untouched.is_active());
-    untouched.send_key(0, true, true);
-    CHECK_FALSE(untouched.is_active());
-}
-
-TEST_CASE("System menu opens key settings and closes")
-{
-    using namespace jrc;
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    Constants::set_viewsize(800, 600);
-    actions.clear();
-
-    ProbeSystemMenu menu({769, 554});
-    const auto key_setting = menu.button_center(0);
-    ++press_id;
-    CHECK(menu.send_cursor(true, key_setting).handled);
-    CHECK((actions == std::vector<KeyAction::Id>{KeyAction::KEYCONFIG}));
-    CHECK_FALSE(menu.is_active());
-}
-
-TEST_CASE("Touch drawer dispatches the existing menus and scrolls to hidden actions")
-{
-    using namespace jrc;
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    touch_landscape();
     actions.clear();
     opened_panels.clear();
+
+    const std::vector<KeyAction::Id> expected_actions{KeyAction::CHARSTATS, KeyAction::INVENTORY, KeyAction::EQUIPS,
+        KeyAction::SKILLBOOK, KeyAction::QUESTLOG, KeyAction::WORLDMAP, KeyAction::PARTY, KeyAction::KEYCONFIG,
+        KeyAction::CASHSHOP, KeyAction::MTS};
+    const std::vector<UIElement::Type> expected_panels{UIElement::QUICKSLOTCONFIG, UIElement::GAMEOPTIONS,
+        UIElement::NOTICE};
     ProbeMainMenu menu;
-    const std::vector<KeyAction::Id> expected{KeyAction::EQUIPS, KeyAction::INVENTORY,
-        KeyAction::QUESTLOG, KeyAction::SKILLBOOK, KeyAction::CHARSTATS, KeyAction::CASHSHOP, KeyAction::MTS};
-    for (uint16_t id = 0; id < expected.size(); ++id)
+    for (uint16_t id = 0; id < UIMainMenu::ENTRY_COUNT; ++id)
     {
+        CAPTURE(id);
         menu.makeactive();
-        REQUIRE(menu.button_active(id));
-        const auto bounds = menu.button_bounds(id);
-        CHECK(bounds.height() >= Constants::ui_pixels(44));
-        CHECK(bounds.width() >= Constants::ui_pixels(44));
-        const auto layout = UnifiedHudLayout::current();
-        CHECK(layout.panel.contains(bounds.getlt()));
-        CHECK(layout.panel.contains(bounds.getrb()));
-        CHECK(bounds.t() > layout.icon_buttons[UnifiedHudLayout::MENU].b());
+        const auto before = actions.size() + opened_panels.size();
         ++press_id;
         CHECK(menu.send_cursor(true, menu.button_center(id)).handled);
+        CHECK(menu.send_cursor(true, menu.button_center(id)).handled);
+        menu.send_cursor(false, menu.button_center(id));
+        CHECK(actions.size() + opened_panels.size() == before + 1);
         CHECK_FALSE(menu.is_active());
-        menu.send_cursor(true, menu.button_center(id));
     }
-    CHECK(actions == expected);
+    CHECK(actions == expected_actions);
+    CHECK(opened_panels == expected_panels);
+}
+
+TEST_CASE("Hidden, disabled, and blank Menu areas dispatch nothing; X and Escape close the menu")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    actions.clear();
+    opened_panels.clear();
+
+    // A software keyboard can leave room for one row; the rest are hidden, not squeezed below 44 px.
+    touch_landscape(190);
+    ProbeMainMenu short_menu;
+    REQUIRE(short_menu.button_active(UIMainMenu::CHARACTER));
+    REQUIRE_FALSE(short_menu.button_active(UIMainMenu::QUIT));
+    CHECK(short_menu.button_bounds(UIMainMenu::CHARACTER).height() >= Constants::ui_pixels(44));
+    tap(short_menu, short_menu.button_center(UIMainMenu::QUIT));
+    CHECK(actions.empty());
     CHECK(opened_panels.empty());
 
-    touch_landscape(190);
-    menu.update_screen(Constants::viewwidth(), Constants::viewheight());
-    menu.makeactive();
-    CHECK_FALSE(menu.button_active(7));
-    menu.send_scroll(-1.0);
-    REQUIRE(menu.button_active(7));
-    CHECK_FALSE(menu.button_active(0));
-    ++press_id;
-    CHECK(menu.send_cursor(true, menu.button_center(7)).handled);
+    Constants::set_viewsize(800, 600);
+    ProbeMainMenu menu;
+    menu.disable(UIMainMenu::INVENTORY);
+    CHECK(tap(menu, menu.button_center(UIMainMenu::INVENTORY)) == false);
+    CHECK_FALSE(tap(menu, menu.content_bounds().getrb() - Point<int16_t>(2, 2)));
+    CHECK(actions.empty());
+    CHECK(menu.is_active());
+
+    menu.send_key(0, false, true);
+    menu.send_key(KeyAction::RETURN, true, false);
+    CHECK(menu.is_active());
+    menu.send_key(0, true, true);
     CHECK_FALSE(menu.is_active());
-    CHECK((opened_panels == std::vector<UIElement::Type>{UIElement::SYSTEMMENU}));
-    CHECK(actions == expected);
+
+    menu.toggle_active();
+    REQUIRE(menu.is_active());
+    CHECK(tap(menu, menu.close_point()));
+    CHECK_FALSE(menu.is_active());
+    CHECK(actions.empty());
+    CHECK(opened_panels.empty());
+}
+
+TEST_CASE("Opening Game Options or the Quick Slot editor closes the Menu panel")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    Constants::set_viewsize(800, 600);
+    GameSettings{}.store();
+    GameSettings::ready = true;
+
+    ProbeMainMenu menu;
+    {
+        ProbeGameOptions options;
+        CHECK_FALSE(menu.is_active());
+        options.send_key(KeyAction::RIGHT, true, false);
+        REQUIRE(Setting<BGMVolume>::get().load() == 51);
+
+        // Reopening the menu closes Options, which discards its unconfirmed edits.
+        menu.toggle_active();
+        CHECK(menu.is_active());
+        CHECK_FALSE(options.is_active());
+        CHECK(Setting<BGMVolume>::get().load() == 50);
+    }
+    UIQuickSlot editor(UI::get().get_keyboard());
+    CHECK_FALSE(menu.is_active());
+    CHECK(editor.is_active());
+    GameSettings{}.store();
 }
 
 TEST_CASE("The shared auto HP setting starts at 50 percent and validates changes")
@@ -650,20 +601,24 @@ TEST_CASE("Compact game options keep touch slider edits and cancel after resize"
     settings_packets.clear();
     ProbeGameOptions options;
 
-    const auto start = options.location() + Point<int16_t>(117, 24);
-    const auto end = options.location() + Point<int16_t>(168, 24);
+    // The whole 44 px row grabs the slider, not just the thin groove.
+    CHECK(options.track(0).height() >= Constants::ui_pixels(44));
+    const auto start = options.slider_point(0, 2) + Point<int16_t>(0, static_cast<int16_t>(options.track(0).height() / 2 - 2));
+    const auto end = options.slider_point(0, static_cast<int16_t>(options.track(0).width()));
     CHECK(options.send_cursor(false, start).state == Cursor::CANGRAB);
     ++press_id;
     CHECK(options.send_cursor(true, start).handled);
+    CHECK(Setting<BGMVolume>::get().load() <= 2);
     CHECK(options.send_cursor(true, end).handled);
     CHECK(options.send_cursor(false, end).handled);
-    CHECK(Setting<BGMVolume>::get().load() == 93);
+    CHECK(Setting<BGMVolume>::get().load() == 100);
 
     Constants::set_usable_ui(84, 70, 500, 280, true, false);
     options.update_screen(Constants::viewwidth(), Constants::viewheight());
-    CHECK(Setting<BGMVolume>::get().load() == 93);
-    const auto cancel = options.location() + options.button_point(1);
+    CHECK(Setting<BGMVolume>::get().load() == 100);
+    const auto cancel = options.button_point(ProbeGameOptions::CANCEL);
     CHECK(Constants::usable_ui().contains(cancel));
+    CHECK(options.button_bounds(ProbeGameOptions::CANCEL).height() >= Constants::ui_pixels(44));
     ++press_id;
     CHECK(options.send_cursor(true, cancel).handled);
     CHECK_FALSE(options.is_active());
@@ -769,23 +724,17 @@ TEST_CASE("Game options mouse controls apply slider and mute changes and submit 
     GameSettings::ready = true;
     settings_packets.clear();
     ProbeGameOptions options;
-    const auto click = [&](Point<int16_t> local)
-    {
-        ++press_id;
-        CHECK(options.send_cursor(true, options.location() + local).handled);
-        options.send_cursor(false, options.location() + local);
-    };
     const auto previous_audio_updates = audio_updates;
-    click({231, 35});
+    CHECK(tap(options, options.button_point(ProbeGameOptions::MUTE_BGM)));
     CHECK(Setting<BGMMuted>::get().load());
     CHECK(audio_updates == previous_audio_updates + 1);
-    const auto slider = options.location() + Point<int16_t>(119, 66);
+    const auto slider = options.slider_point(1, 2);
     ++press_id;
     auto cursor = options.send_cursor(true, slider);
     CHECK(cursor.state == Cursor::CLICKING);
     cursor = options.send_cursor(cursor.state == Cursor::CLICKING, slider + Point<int16_t>(3, 0));
     CHECK(cursor.state == Cursor::CLICKING);
-    const auto outside = slider + Point<int16_t>(400, 0);
+    const auto outside = slider + Point<int16_t>(static_cast<int16_t>(options.track(1).width() + 100), 0);
     CHECK(options.remove_cursor(cursor.state == Cursor::CLICKING, outside));
     cursor = options.send_cursor(false, outside);
     CHECK(cursor.state == Cursor::IDLE);
@@ -793,8 +742,10 @@ TEST_CASE("Game options mouse controls apply slider and mute changes and submit 
     test_support::draws.clear();
     options.draw(1.0f);
     test_support::snapshot(test_support::artifact("game-options-checked.ppm"), 800, 600);
-    CHECK_FALSE(options.send_cursor(true, options.location() + Point<int16_t>(119, 210)).handled);
-    click(options.ok_point());
+    ++press_id;
+    CHECK_FALSE(options.send_cursor(true, options.content_bounds().getlt() +
+        Point<int16_t>(2, static_cast<int16_t>(options.content_bounds().height() - 2))).handled);
+    CHECK(tap(options, options.button_point(ProbeGameOptions::OK)));
     REQUIRE(settings_packets.size() == 1);
     CHECK(settings_packets[0][3] == 50);
     CHECK(settings_packets[0][4] == 100);
@@ -803,7 +754,7 @@ TEST_CASE("Game options mouse controls apply slider and mute changes and submit 
     CHECK_FALSE(options.is_active());
 }
 
-TEST_CASE("Game options no longer offer a HUD selector")
+TEST_CASE("Game options fill the panel shell without a HUD selector")
 {
     using namespace jrc;
     test_support::NxFile ui("UI.nx", nl::nx::ui);
@@ -814,9 +765,23 @@ TEST_CASE("Game options no longer offer a HUD selector")
     settings_packets.clear();
 
     ProbeGameOptions options;
-    CHECK(options.size() == Point<int16_t>(283, 172));
-    CHECK(options.ok_point().y() > 142);
-    CHECK(options.ok_point().y() < 172);
+    const auto area = UnifiedHudLayout::current().panel;
+    CHECK(options.panel_bounds().t() == area.t());
+    CHECK(options.panel_bounds().b() == area.b());
+    for (uint16_t id : {ProbeGameOptions::OK, ProbeGameOptions::CANCEL, ProbeGameOptions::MUTE_BGM})
+    {
+        const auto bounds = options.button_bounds(id);
+        CHECK(bounds.height() >= Constants::ui_pixels(44));
+        CHECK(options.content_bounds().contains(bounds.getlt()));
+        CHECK(options.content_bounds().contains(bounds.getrb()));
+    }
+    for (int row = 0; row < 4; ++row)
+    {
+        CHECK(options.content_bounds().contains(options.track(row).getlt()));
+        CHECK(options.track(row).r() < options.button_bounds(ProbeGameOptions::MUTE_BGM).l());
+        CHECK(options.track(row).width() > Constants::ui_pixels(100));
+    }
+    CHECK(options.button_bounds(ProbeGameOptions::OK).t() >= options.track(3).b());
 
     // TAB cycles the six audio controls; a seventh press returns to the first slider.
     for (int i = 0; i < 6; ++i) options.send_key(KeyAction::TAB, true, false);
@@ -829,6 +794,28 @@ TEST_CASE("Game options no longer offer a HUD selector")
     options.press_button(0);
     REQUIRE(settings_packets.size() == 1);
     CHECK_FALSE(options.is_active());
+    GameSettings{}.store();
+}
+
+TEST_CASE("Game options X button discards unconfirmed edits like Cancel")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    Constants::set_viewsize(800, 600);
+    GameSettings{}.store();
+    GameSettings::ready = true;
+    settings_packets.clear();
+
+    ProbeGameOptions options;
+    options.send_key(KeyAction::RIGHT, true, false);
+    REQUIRE(Setting<BGMVolume>::get().load() == 51);
+    const int16_t inset = Constants::ui_pixels(26);
+    const Point<int16_t> close(static_cast<int16_t>(options.panel_bounds().r() - inset),
+        static_cast<int16_t>(options.panel_bounds().t() + inset));
+    CHECK(tap(options, close));
+    CHECK_FALSE(options.is_active());
+    CHECK(Setting<BGMVolume>::get().load() == 50);
+    CHECK(settings_packets.empty());
     GameSettings{}.store();
 }
 

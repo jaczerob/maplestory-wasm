@@ -300,3 +300,14 @@ if(TEST_ASSETS)
         "${CLIENT}/IO/UITypes/UICharSelect.cpp" "${CLIENT}/IO/UITypes/UICharCreation.cpp"
         "${CLIENT}/IO/UITypes/UISoftKey.cpp" "${CLIENT}/IO/UITypes/UILoginNotice.cpp")
 endif()
+
+# Slice 6a: panel shell, Menu grid, and the first shell adopters.
+client_test(panel_shell_test unit test_hud_doubles test_inventory_stub)
+target_sources(panel_shell_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/IO/Components/PanelShell.cpp"
+    "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
+if(TEST_ASSETS)
+    target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/Components/PanelShell.cpp"
+        "${CLIENT}/IO/Components/UIStyle.cpp" "${CLIENT}/IO/UITypes/UIQuickSlot.cpp")
+    target_sources(quickslot_ui_test PRIVATE "${CLIENT}/IO/Components/PanelShell.cpp"
+        "${CLIENT}/IO/Components/UIStyle.cpp")
+endif()
