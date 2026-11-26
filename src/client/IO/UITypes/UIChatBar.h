@@ -20,19 +20,17 @@
 
 #include "../Components/Textfield.h"
 
-#include "../../Graphics/Geometry.h"
-#include "../../Graphics/Texture.h"
+#include "../../Graphics/Text.h"
 
 #include <cstdint>
 #include <string>
 #include <vector>
-#include <unordered_map>
 
 namespace jrc
 {
     struct UnifiedHudLayout;
 
-    // Chat preview launcher plus a tray with history, target selector, and composer.
+    // Chat preview pill plus a tray with target tabs, scrollable history, and composer.
     class UIChatbar : public UIElement
     {
     public:
@@ -72,13 +70,12 @@ namespace jrc
 
         void draw(float inter) const override;
         void update() override;
-        // Place the launcher and tray; the draft, target, and history are kept.
+        // Place the preview and tray; the draft, target, history, and scroll position are kept.
         void set_layout(const UnifiedHudLayout& layout);
         bool is_tray_open() const;
         void dismiss_tray();
 
         bool is_in_range(Point<int16_t> cursorpos) const override;
-        bool remove_cursor(bool clicked, Point<int16_t> cursorpos) override;
         CursorResult send_cursor(bool pressed, Point<int16_t> cursorpos) override;
         void send_scroll(double yoffset) override;
 
@@ -99,59 +96,93 @@ namespace jrc
         const std::vector<PartyMember>& get_party_members() const;
 #ifdef JOURNEY_HEADLESS_BOT
         void bot_party_chat(const std::string& message) { send_party_message(message); }
-        int32_t bot_chat_lines() const { return rowmax; }
+        int32_t bot_chat_lines() const { return static_cast<int32_t>(lines.size()) - 1; }
 #endif
 
     protected:
         Button::State button_pressed(uint16_t buttonid) override;
 
     private:
+        enum Buttons : uint16_t
+        {
+            BT_OPENCHAT,
+            BT_CLOSECHAT,
+            BT_SEND,
+            BT_TAB
+        };
+
+        enum class Drag { NONE, HISTORY, THUMB };
+
+        struct Line
+        {
+            std::string text;
+            LineType type;
+        };
+
+        static constexpr int16_t CHATROWHEIGHT = 16;
+        // Longest general chat message the v83 server accepts from a non-GM.
+        static constexpr size_t CHAT_LIMIT = 127;
+        static constexpr size_t NUM_TABS = NUM_TARGETS;
+
         void set_chat_open(bool open);
+        void place_button(uint16_t id, const Rectangle<int16_t>& area);
+        void refresh_text();
+        int16_t preview_inset() const;
         int32_t resolve_party_member_id(const std::string& token) const;
         bool handle_party_command(const std::string& message);
         void send_chat_message(const std::string& message);
         void send_targeted_message(const std::string& target, const std::string& message);
         void send_party_message(const std::string& message);
         uint16_t row_width() const;
-
-        enum Buttons : uint16_t
-        {
-            BT_OPENCHAT,
-            BT_CLOSECHAT,
-            BT_CHATTARGETS,
-            BT_SEND
-        };
-
-        static constexpr int16_t CHATROWHEIGHT = 16;
-        static constexpr size_t CHAT_LIMIT = 80;
+        int16_t row_height(size_t index) const;
+        size_t visible_rows() const;
+        Rectangle<int16_t> thumb() const;
+        void scroll_to(int32_t newest);
+        void drag_to(int16_t y);
+        void draw_preview() const;
+        void draw_tray() const;
 
         Textfield chatfield;
-        Texture launcher_art;
-        Texture chattargets[NUM_TARGETS];
-        Texture chatenter;
+        std::vector<Line> lines;
+        // Wrapped history rows, rebuilt lazily so packet handlers never lay out text.
+        std::vector<Text> rows;
+        uint16_t rows_width = 0;
+        std::vector<Text> preview;
+        size_t preview_lines = 0;
+        uint16_t preview_width = 0;
+        Text tab_labels[NUM_TABS];
+        Text close_label{Text::A12B, Text::CENTER, Text::WHITE, "X"};
+        Text send_label{Text::A11M, Text::CENTER, Text::BLACK, "Send"};
+        Text empty_label{Text::A12M, Text::CENTER, Text::LIGHTGREY, "Chat"};
 
-        bool chatopen;
-        ChatTarget chattarget;
-        int32_t party_id;
-        int32_t party_leader_id;
-        int32_t pending_party_invite_id;
+        bool chatopen = false;
+        bool unread = false;
+        bool restore_focus = false;
+        ChatTarget chattarget = CHT_ALL;
+        int32_t party_id = -1;
+        int32_t party_leader_id = -1;
+        int32_t pending_party_invite_id = -1;
         std::string pending_party_inviter;
         std::vector<PartyMember> party_members;
 
         std::vector<std::string> lastentered;
-        size_t lastpos;
+        size_t lastpos = 0;
 
-        std::unordered_map<int16_t, Text> rowtexts;
-        std::unordered_map<int16_t, Text::Color> rowcolors;
-        ColorBox chatbox;
-        int16_t chat_width = 0;
-        int16_t rowpos;
-        int16_t rowmax;
+        // Index of the newest line shown at the bottom of the history.
+        int32_t newest = -1;
+        Drag drag = Drag::NONE;
+        int16_t drag_origin_y = 0;
+        int32_t drag_origin_newest = 0;
+        uint64_t seen_press = 0;
+        double scroll_remainder = 0;
+
         Rectangle<int16_t> launcher;
         Rectangle<int16_t> tray;
         Rectangle<int16_t> field;
-        int16_t footer_top = 0;
-        Text launcher_label{Text::A12M, Text::CENTER, Text::WHITE, "Chat"};
-        double scroll_remainder = 0;
+        Rectangle<int16_t> history;
+        Rectangle<int16_t> scrollbar;
+        Rectangle<int16_t> tabs[NUM_TABS];
+        Rectangle<int16_t> close_area;
+        Rectangle<int16_t> send_area;
     };
 }

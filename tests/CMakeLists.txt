@@ -140,6 +140,10 @@ target_sources(hud_buttons_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/IO/UITyp
 client_test(status_toast_test unit test_hud_doubles test_inventory_stub)
 target_sources(status_toast_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/IO/UITypes/UIStatusMessenger.cpp"
     "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Button.cpp")
+client_test(chat_test unit test_hud_doubles test_inventory_stub)
+target_sources(chat_test PRIVATE "${CLIENT}/IO/UITypes/UIChatBar.cpp" "${CLIENT}/IO/Components/Textfield.cpp"
+    "${CLIENT}/IO/Components/UIStyle.cpp" "${CLIENT}/IO/Keyboard.cpp" "${CLIENT}/IO/UIElement.cpp"
+    "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Button.cpp")
 client_test(render_spaces_test unit)
 client_test(text_density_test unit)
 client_test(camera_test unit)
@@ -281,8 +285,7 @@ if(TEST_ASSETS)
         "${CLIENT}/IO/UITypes/UIWorldSelect.cpp")
     client_test(edge_hud_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(edge_hud_test PRIVATE
-        "${CLIENT}/IO/UITypes/UIChatBar.cpp" "${CLIENT}/IO/UITypes/UIBuffList.cpp"
-        "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/Components/IconCover.cpp"
+        "${CLIENT}/IO/UITypes/UIBuffList.cpp" "${CLIENT}/IO/Components/IconCover.cpp"
         "${CLIENT}/Data/SkillData.cpp")
     client_test(tooltip_layout_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(tooltip_layout_test PRIVATE

@@ -2,7 +2,8 @@
 
 #include "../UI.h"
 
-#include "../Components/MapleButton.h"
+#include "../Components/AreaButton.h"
+#include "../Components/UIStyle.h"
 #include "../Components/UnifiedHudLayout.h"
 
 #include "../../Net/Packets/GameplayPackets.h"
@@ -12,10 +13,9 @@
 #include "UIParty.h"
 #include "UIStatusMessenger.h"
 
-#include "nlnx/nx.hpp"
-
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <list>
 #include <sstream>
 
@@ -23,6 +23,22 @@ namespace jrc
 {
     namespace
     {
+        constexpr int16_t MIN_TEXT_WIDTH = 40;
+        constexpr const char* TAB_LABELS[] = {"All", "Party", "Buddy", "Guild", "Ally", "Squad"};
+        constexpr UIChatbar::ChatTarget TAB_ORDER[] = {UIChatbar::CHT_ALL, UIChatbar::CHT_PARTY, UIChatbar::CHT_BUDDY,
+            UIChatbar::CHT_GUILD, UIChatbar::CHT_ALLIANCE, UIChatbar::CHT_SQUAD};
+
+        Text::Color line_color(UIChatbar::LineType type)
+        {
+            switch (type)
+            {
+            case UIChatbar::RED: return Text::DARKRED;
+            case UIChatbar::BLUE: return Text::MEDIUMBLUE;
+            case UIChatbar::YELLOW: return Text::YELLOW;
+            default: return Text::WHITE;
+            }
+        }
+
         std::string trim(const std::string& value)
         {
             size_t first = value.find_first_not_of(' ');
@@ -85,37 +101,19 @@ namespace jrc
     UIChatbar::UIChatbar(Point<int16_t> pos)
     {
         position = pos;
-        chatopen = false;
-        chattarget = CHT_ALL;
-        party_id = -1;
-        party_leader_id = -1;
-        pending_party_invite_id = -1;
-        rowpos = 0;
-        rowmax = -1;
-        lastpos = 0;
 
-        nl::node mainbar = nl::nx::ui["StatusBar2.img"]["mainBar"];
+        for (size_t tab = 0; tab < NUM_TABS; ++tab)
+        {
+            buttons[BT_TAB + tab] = std::make_unique<AreaButton>(Point<int16_t>(), Point<int16_t>());
+            tab_labels[tab] = {Text::A11M, Text::CENTER, Text::WHITE, TAB_LABELS[tab]};
+        }
+        buttons[BT_OPENCHAT] = std::make_unique<AreaButton>(Point<int16_t>(), Point<int16_t>());
+        buttons[BT_CLOSECHAT] = std::make_unique<AreaButton>(Point<int16_t>(), Point<int16_t>());
+        buttons[BT_SEND] = std::make_unique<AreaButton>(Point<int16_t>(), Point<int16_t>());
 
-        buttons[BT_OPENCHAT] = std::make_unique<MapleButton>(mainbar["chatOpen"]);
-        buttons[BT_CLOSECHAT] = std::make_unique<MapleButton>(mainbar["chatClose"]);
-        buttons[BT_CHATTARGETS] = std::make_unique<MapleButton>(mainbar["chatTarget"]["base"]);
-        buttons[BT_SEND] = std::make_unique<MapleButton>(nl::nx::ui["Basic.img"]["BtOK4"]);
-
-        launcher_art = mainbar["chatSpace"];
-        chatenter = mainbar["chatSpace2"];
-
-        chattargets[CHT_ALL] = mainbar["chatTarget"]["all"];
-        chattargets[CHT_BUDDY] = mainbar["chatTarget"]["friend"];
-        chattargets[CHT_GUILD] = mainbar["chatTarget"]["guild"];
-        chattargets[CHT_ALLIANCE] = mainbar["chatTarget"]["association"];
-        chattargets[CHT_PARTY] = mainbar["chatTarget"]["party"];
-        chattargets[CHT_SQUAD] = mainbar["chatTarget"]["expedition"];
-
-        chatbox = { 1, 1, Geometry::BLACK, 0.6f };
-
-        chatfield = { Text::A11M, Text::LEFT, Text::BLACK, {}, CHAT_LIMIT };
+        chatfield = { Text::A11M, Text::LEFT, Text::WHITE, {}, CHAT_LIMIT };
         chatfield.set_browser_input(Textfield::BrowserInput::Text);
-        set_chat_open(chatopen);
+        set_chat_open(false);
         chatfield.set_enter_callback([&](std::string msg) {
             msg = trim(msg);
             if (msg.empty())
@@ -147,18 +145,19 @@ namespace jrc
                 chatfield.change_text(lastentered[lastpos]);
             }
         });
-        chatfield.set_key_callback(KeyAction::RETURN, [&](){
-            chatfield.set_state(Textfield::NORMAL);
-        });
     }
 
     void UIChatbar::set_chat_open(bool open)
     {
         chatopen = open;
+        drag = Drag::NONE;
+        restore_focus = false;
+        if (open) unread = false;
         buttons[BT_OPENCHAT]->set_active(!open);
         buttons[BT_CLOSECHAT]->set_active(open);
-        buttons[BT_CHATTARGETS]->set_active(open);
         buttons[BT_SEND]->set_active(open);
+        for (size_t tab = 0; tab < NUM_TABS; ++tab)
+            buttons[BT_TAB + tab]->set_active(open);
         chatfield.set_state(open ? Textfield::NORMAL : Textfield::DISABLED);
 #ifdef MS_PLATFORM_WASM
         if (!open) UI::get().retire_browser_field(&chatfield);
@@ -175,64 +174,120 @@ namespace jrc
         chatfield.set_state(Textfield::FOCUSED);
     }
 
-    void UIChatbar::draw(float alpha) const
+    void UIChatbar::draw(float) const
     {
-        auto draw_in = [](const Texture& texture, const Rectangle<int16_t>& bounds) {
-            if (bounds.width() > 0 && bounds.height() > 0)
-                texture.draw(DrawArgument(bounds.getlt() + texture.get_origin(),
-                    bounds.getrb() - bounds.getlt()).with_clip(bounds));
-        };
-        if (!chatopen)
+        if (chatopen) draw_tray();
+        else draw_preview();
+    }
+
+    void UIChatbar::draw_preview() const
+    {
+        if (launcher.empty()) return;
+        UIStyle::draw_panel(launcher, launcher.height() / 2, UIStyle::CELL, UIStyle::PANEL_BORDER);
+
+        const auto inset = preview_inset();
+        if (preview.empty() || launcher.width() < 2 * inset + MIN_TEXT_WIDTH)
         {
-            if (launcher.empty()) return;
-            draw_in(launcher_art, launcher);
-            // Preview the latest line, or label the launcher when there is none.
-            if (const auto latest = rowtexts.find(rowmax); latest != rowtexts.end() && launcher.width() > 2 * CHATROWHEIGHT)
+            empty_label.draw({launcher.get_horizontal().center(),
+                static_cast<int16_t>(launcher.get_vertical().center() - empty_label.height() / 2)});
+        }
+        else
+        {
+            const auto top = static_cast<int16_t>(launcher.get_vertical().center() - preview.size() * CHATROWHEIGHT / 2);
+            for (size_t i = 0; i < preview.size(); ++i)
             {
-                Text preview(Text::A12M, Text::LEFT, rowcolors.at(rowmax), latest->second.get_text(),
-                    static_cast<uint16_t>(launcher.width() - 12));
-                preview.draw_clipped({static_cast<int16_t>(launcher.l() + 6),
-                    static_cast<int16_t>(launcher.get_vertical().center() - CHATROWHEIGHT / 2 - 2)},
-                    {launcher.t(), launcher.b()});
-                return;
+                const auto y = static_cast<int16_t>(top + i * CHATROWHEIGHT);
+                preview[i].draw_clipped({static_cast<int16_t>(launcher.l() + inset), y}, {y, static_cast<int16_t>(y + CHATROWHEIGHT)});
             }
-            launcher_label.draw({
-                launcher.get_horizontal().center(),
-                static_cast<int16_t>(launcher.get_vertical().center() - launcher_label.height() / 2)});
-            return;
         }
 
+        if (unread)
+        {
+            const auto dot = std::max<int16_t>(6, Constants::ui_pixels(8));
+            const Point<int16_t> corner(static_cast<int16_t>(launcher.r() - dot - 2), static_cast<int16_t>(launcher.t() + 2));
+            UIStyle::draw_circle({corner, corner + Point<int16_t>(dot, dot)}, UIStyle::HP_FILL);
+        }
+    }
+
+    void UIChatbar::draw_tray() const
+    {
         if (tray.empty()) return;
-        chatbox.draw(tray.getlt());
-        draw_in(chatenter, field);
-        if (field.width() > 4 && field.height() > 4)
-        {
-            ColorBox(field.width() - 4, field.height() - 4, Geometry::WHITE, 0.95f)
-                .draw(field.getlt() + Point<int16_t>(2, 2));
-        }
-        draw_buttons(alpha);
-        const auto channel_bounds = buttons.at(BT_CHATTARGETS)->bounds(position);
-        draw_in(chattargets[chattarget], channel_bounds);
-        chatfield.draw(position);
+        UIStyle::draw_panel(tray, UIStyle::PANEL_RADIUS, UIStyle::PANEL, UIStyle::PANEL_BORDER);
 
-        const auto history_top = static_cast<int16_t>(tray.t() + 4);
-        auto y = static_cast<int16_t>(footer_top - 4);
-        if (y <= history_top) return;
-        for (int16_t row = rowpos; row >= 0 && y > history_top; --row)
+        for (size_t tab = 0; tab < NUM_TABS; ++tab)
         {
-            const auto line = rowtexts.find(row);
-            if (line == rowtexts.end()) break;
-            y -= std::max<int16_t>(CHATROWHEIGHT, line->second.height());
-            line->second.draw_clipped({static_cast<int16_t>(tray.l() + 6), y},
-                {history_top, static_cast<int16_t>(footer_top - 4)});
+            const bool selected = TAB_ORDER[tab] == chattarget;
+            UIStyle::draw_panel(tabs[tab], UIStyle::CELL_RADIUS, selected ? UIStyle::BUTTON_HOVER : UIStyle::CELL,
+                selected ? UIStyle::ACCENT : UIStyle::CELL);
+            tab_labels[tab].draw({tabs[tab].get_horizontal().center(),
+                static_cast<int16_t>(tabs[tab].get_vertical().center() - tab_labels[tab].height() / 2)});
         }
+        UIStyle::draw_circle(close_area, UIStyle::CELL);
+        close_label.draw({close_area.get_horizontal().center(),
+            static_cast<int16_t>(close_area.get_vertical().center() - close_label.height() / 2)});
+
+        // Newest line sits at the bottom; older rows stack upward and are clipped at the top.
+        auto y = history.b();
+        for (int32_t row = newest; row >= 0 && y > history.t(); --row)
+        {
+            if (static_cast<size_t>(row) >= rows.size()) continue;
+            y = static_cast<int16_t>(y - row_height(row));
+            rows[row].draw_clipped({history.l(), y}, {history.t(), history.b()});
+        }
+        if (const auto bar = thumb(); !bar.empty())
+        {
+            UIStyle::draw_panel(scrollbar, scrollbar.width() / 2, UIStyle::BAR_TRACK, UIStyle::BAR_TRACK);
+            UIStyle::draw_panel(bar, scrollbar.width() / 2, UIStyle::ACCENT, UIStyle::ACCENT);
+        }
+
+        UIStyle::draw_panel(field, UIStyle::CELL_RADIUS, UIStyle::CELL,
+            chatfield.get_state() == Textfield::FOCUSED ? UIStyle::ACCENT : UIStyle::BAR_BORDER);
+        // The field's bounds span the whole composer so taps anywhere focus it; center the text.
+        chatfield.draw(position + Point<int16_t>(0, static_cast<int16_t>(std::max(0, field.height() - CHATROWHEIGHT) / 2)));
+        UIStyle::draw_circle(send_area, UIStyle::ACCENT);
+        send_label.draw({send_area.get_horizontal().center(),
+            static_cast<int16_t>(send_area.get_vertical().center() - send_label.height() / 2)});
     }
 
     void UIChatbar::update()
     {
         UIElement::update();
 
+        if (restore_focus)
+        {
+            restore_focus = false;
+            if (chatopen) chatfield.set_state(Textfield::FOCUSED);
+        }
         chatfield.update(position);
+        refresh_text();
+    }
+
+    int16_t UIChatbar::preview_inset() const
+    {
+        return std::max(Constants::ui_pixels(10), static_cast<int16_t>(launcher.height() / 2));
+    }
+
+    void UIChatbar::refresh_text()
+    {
+        const auto width = row_width();
+        if (rows_width != width)
+        {
+            rows.clear();
+            rows_width = width;
+        }
+        for (size_t i = rows.size(); i < lines.size(); ++i)
+            rows.emplace_back(Text::A12M, Text::LEFT, line_color(lines[i].type), lines[i].text, width);
+
+        const auto text_width = static_cast<uint16_t>(std::max<int>(MIN_TEXT_WIDTH, launcher.width() - 2 * preview_inset()));
+        const size_t wanted = std::min<size_t>(lines.size(), launcher.height() >= 2 * CHATROWHEIGHT + 4 ? 2 : 1);
+        if (preview.size() != wanted || preview_lines != lines.size() || preview_width != text_width)
+        {
+            preview.clear();
+            for (size_t i = lines.size() - wanted; i < lines.size(); ++i)
+                preview.emplace_back(Text::A12M, Text::LEFT, line_color(lines[i].type), lines[i].text, text_width);
+            preview_lines = lines.size();
+            preview_width = text_width;
+        }
     }
 
     void UIChatbar::set_layout(const UnifiedHudLayout& layout)
@@ -243,54 +298,45 @@ namespace jrc
         tray = layout.chat_tray;
         position = tray.getlt();
         dimension = tray.getrb() - tray.getlt();
-        const int16_t target = std::min({Constants::ui_pixels(44), static_cast<int16_t>(tray.width() / 5),
-            static_cast<int16_t>(tray.height() / 2)});
-        const int16_t padding = std::min(Constants::ui_pixels(8), static_cast<int16_t>(target / 4));
-        const auto bottom = static_cast<int16_t>(tray.b() - padding);
-        footer_top = bottom - target;
-        if (chat_width != tray.width())
-        {
-            chat_width = tray.width();
-            const auto text_width = row_width();
-            for (auto& row : rowtexts)
-                row.second = {Text::A12M, Text::LEFT, rowcolors.at(row.first), row.second.get_text(), text_width};
-        }
-        chatbox.setwidth(tray.width());
-        chatbox.setheight(tray.height());
 
-        auto place = [this](uint16_t id, const Rectangle<int16_t>& area, bool fit_art) {
-            auto& button = static_cast<MapleButton&>(*buttons.at(id));
-            button.set_position({});
-            button.set_size({});
-            const auto native = button.bounds({});
-            const int16_t horizontal = fit_art ? std::max(0, area.width() - native.width()) / 2 : 0;
-            const int16_t vertical = fit_art ? std::max(0, area.height() - native.height()) / 2 : 0;
-            const Point<int16_t> inset(horizontal, vertical);
-            button.set_size(area.getrb() - area.getlt() - inset - inset);
-            button.set_touch_padding(inset);
-            button.set_position(area.getlt() - position + inset - button.bounds({}).getlt());
+        const auto target = std::min({Constants::ui_pixels(44), static_cast<int16_t>(tray.width() / 5),
+            static_cast<int16_t>(tray.height() / 3)});
+        const auto head = std::min(Constants::ui_pixels(40), static_cast<int16_t>(tray.height() / 4));
+        const auto pad = std::min(Constants::ui_pixels(6), static_cast<int16_t>(target / 4));
+        const auto left = static_cast<int16_t>(tray.l() + pad), right = static_cast<int16_t>(tray.r() - pad);
+        const auto head_top = static_cast<int16_t>(tray.t() + pad), head_bottom = static_cast<int16_t>(head_top + head);
+        const auto foot_bottom = static_cast<int16_t>(tray.b() - pad), foot_top = static_cast<int16_t>(foot_bottom - target);
+        const auto rect = [](int l, int r, int t, int b) {
+            return Rectangle<int16_t>(static_cast<int16_t>(l), static_cast<int16_t>(std::max(l, r)),
+                static_cast<int16_t>(t), static_cast<int16_t>(std::max(t, b)));
         };
-        place(BT_OPENCHAT, launcher, false);
 
-        const auto left = static_cast<int16_t>(tray.l() + padding);
-        const auto right = static_cast<int16_t>(tray.r() - padding);
-        const auto channel_end = static_cast<int16_t>(left + target + target / 2);
-        const auto close_start = static_cast<int16_t>(right - target);
-        const auto send_end = static_cast<int16_t>(close_start - padding);
-        const auto send_start = static_cast<int16_t>(send_end - target);
-        place(BT_CHATTARGETS, {left, channel_end, footer_top, bottom}, true);
-        place(BT_SEND, {send_start, send_end, footer_top, bottom}, true);
-        place(BT_CLOSECHAT, {close_start, right, footer_top, bottom}, true);
+        close_area = rect(right - head, right, head_top, head_bottom);
+        const auto tab_width = std::max(0, close_area.l() - pad - left) / static_cast<int>(NUM_TABS);
+        for (size_t tab = 0; tab < NUM_TABS; ++tab)
+        {
+            const int tab_left = left + static_cast<int>(tab) * tab_width;
+            tabs[tab] = rect(tab_left, tab_left + tab_width - 2, head_top, head_bottom);
+            place_button(BT_TAB + tab, tabs[tab]);
+        }
+        send_area = rect(right - target, right, foot_top, foot_bottom);
+        field = rect(left, send_area.l() - pad, foot_top, foot_bottom);
+        const auto bar_width = std::max<int16_t>(4, Constants::ui_pixels(4));
+        history = rect(left, right - bar_width - 2, head_bottom + pad, foot_top - pad);
+        scrollbar = rect(right - bar_width, right, history.t(), history.b());
 
-        const auto field_left = static_cast<int16_t>(channel_end + padding);
-        const auto field_right = static_cast<int16_t>(std::max<int>(field_left, send_start - padding));
-        field = {field_left, field_right, footer_top, bottom};
-        const auto text_top = static_cast<int16_t>(footer_top + std::max(0, target - CHATROWHEIGHT) / 2);
-        chatfield.set_bounds({
-            static_cast<int16_t>(std::min<int>(field_left + 4, field_right) - position.x()),
-            static_cast<int16_t>(field_right - position.x()),
-            static_cast<int16_t>(text_top - position.y()),
-            static_cast<int16_t>(bottom - position.y())});
+        place_button(BT_OPENCHAT, launcher);
+        place_button(BT_CLOSECHAT, close_area);
+        place_button(BT_SEND, send_area);
+        chatfield.set_bounds(rect(field.l() + pad - position.x(), field.r() - pad - position.x(),
+            field.t() - position.y(), field.b() - position.y()));
+    }
+
+    void UIChatbar::place_button(uint16_t id, const Rectangle<int16_t>& area)
+    {
+        auto& button = static_cast<AreaButton&>(*buttons.at(id));
+        button.set_position(area.getlt() - position);
+        button.set_size(area.getrb() - area.getlt());
     }
 
     bool UIChatbar::is_tray_open() const
@@ -305,6 +351,13 @@ namespace jrc
 
     Button::State UIChatbar::button_pressed(uint16_t id)
     {
+        if (id >= BT_TAB)
+        {
+            restore_focus = chatfield.get_state() == Textfield::FOCUSED;
+            set_chat_target(TAB_ORDER[id - BT_TAB]);
+            return Button::NORMAL;
+        }
+
         switch (id)
         {
         case BT_OPENCHAT:
@@ -313,10 +366,9 @@ namespace jrc
         case BT_CLOSECHAT:
             set_chat_open(false);
             break;
-        case BT_CHATTARGETS:
-            cycle_chat_target();
-            return Button::PRESSED;
         case BT_SEND:
+            // The field loses focus when this tap lands outside it; update() gives it back.
+            restore_focus = chatfield.get_state() == Textfield::FOCUSED;
             chatfield.send_key(KeyType::ACTION, KeyAction::RETURN, true);
             break;
         }
@@ -328,68 +380,110 @@ namespace jrc
         return (chatopen ? tray : launcher).contains(cursorpos);
     }
 
-    bool UIChatbar::remove_cursor(bool clicked, Point<int16_t> cursorpos)
-    {
-        return UIElement::remove_cursor(clicked, cursorpos);
-    }
-
     UIElement::CursorResult UIChatbar::send_cursor(bool clicking, Point<int16_t> cursorpos)
     {
+        if (drag != Drag::NONE)
+        {
+            if (!clicking)
+            {
+                drag = Drag::NONE;
+                return {Cursor::IDLE, true};
+            }
+            drag_to(cursorpos.y());
+            return {Cursor::CLICKING, true};
+        }
+
         if (!is_in_range(cursorpos)) return {};
+
+        const auto press = UI::get().get_cursor_press_id();
+        const bool fresh = clicking && press != seen_press;
+        if (clicking) seen_press = press;
+
         if (chatopen && chatfield.get_state() == Textfield::NORMAL)
             if (const auto result = chatfield.send_cursor(cursorpos, clicking); result != Cursor::IDLE)
                 return {result, true};
         if (const auto result = UIElement::send_cursor(clicking, cursorpos))
             return result;
+        if (fresh && chatopen && (scrollbar.contains(cursorpos) || history.contains(cursorpos)))
+        {
+            drag = scrollbar.contains(cursorpos) ? Drag::THUMB : Drag::HISTORY;
+            drag_origin_y = cursorpos.y();
+            drag_origin_newest = newest;
+            drag_to(cursorpos.y());
+        }
         return {Cursor::IDLE, true};
     }
 
     void UIChatbar::send_scroll(double yoffset)
     {
-        if (!chatopen || rowmax < 0) return;
+        if (!chatopen || lines.empty()) return;
         scroll_remainder = std::clamp(scroll_remainder + yoffset, -32767.0, 32767.0);
-        const int rows = static_cast<int>(scroll_remainder);
-        if (rows == 0) return;
-        scroll_remainder -= rows;
-        rowpos = static_cast<int16_t>(std::clamp<int>(rowpos - rows, 0, rowmax));
+        const int step = static_cast<int>(scroll_remainder);
+        if (step == 0) return;
+        scroll_remainder -= step;
+        scroll_to(newest - step);
+    }
+
+    void UIChatbar::scroll_to(int32_t index)
+    {
+        newest = std::clamp<int32_t>(index, 0, static_cast<int32_t>(lines.size()) - 1);
+    }
+
+    void UIChatbar::drag_to(int16_t y)
+    {
+        if (lines.empty()) return;
+        if (drag == Drag::HISTORY)
+        {
+            // The content follows the pointer: dragging down reveals older lines.
+            scroll_to(drag_origin_newest - (y - drag_origin_y) / CHATROWHEIGHT);
+            return;
+        }
+
+        const auto bar = thumb();
+        const double travel = std::max(1, scrollbar.height() - bar.height());
+        const double fraction = std::clamp((y - scrollbar.t() - bar.height() / 2.0) / travel, 0.0, 1.0);
+        scroll_to(static_cast<int32_t>(std::lround(fraction * (static_cast<int32_t>(lines.size()) - 1))));
+    }
+
+    int16_t UIChatbar::row_height(size_t index) const
+    {
+        return index < rows.size() ? std::max(CHATROWHEIGHT, rows[index].height()) : CHATROWHEIGHT;
+    }
+
+    size_t UIChatbar::visible_rows() const
+    {
+        size_t count = 0;
+        int height = 0;
+        for (int32_t row = newest; row >= 0 && height < history.height(); --row, ++count)
+            height += row_height(row);
+        return count;
+    }
+
+    // Scrollbar thumb; empty when everything fits.
+    Rectangle<int16_t> UIChatbar::thumb() const
+    {
+        const auto total = lines.size();
+        const auto visible = visible_rows();
+        if (scrollbar.empty() || visible == 0 || visible >= total) return {};
+
+        const int track = scrollbar.height();
+        const int size = std::clamp<int>(static_cast<int>(track * visible / total), std::min(track, 16), track);
+        const int top = scrollbar.t() + (track - size) * newest / std::max<int32_t>(1, static_cast<int32_t>(total) - 1);
+        return {scrollbar.l(), scrollbar.r(), static_cast<int16_t>(top), static_cast<int16_t>(top + size)};
     }
 
     void UIChatbar::send_line(const std::string& line, LineType type)
     {
-        const bool follow_latest = rowpos >= rowmax;
-        rowmax++;
-        if (follow_latest) rowpos = rowmax;
-
-        Text::Color color;
-        switch (type)
-        {
-        case RED:
-            color = Text::DARKRED;
-            break;
-        case BLUE:
-            color = Text::MEDIUMBLUE;
-            break;
-        case YELLOW:
-            color = Text::YELLOW;
-            break;
-        default:
-            color = Text::WHITE;
-            break;
-        }
-
-        rowtexts.emplace(
-            std::piecewise_construct,
-            std::forward_as_tuple(rowmax),
-            std::forward_as_tuple(Text::A12M, Text::LEFT, color, line,
-                row_width())
-        );
-        rowcolors[rowmax] = color;
+        const bool follow_latest = newest + 1 >= static_cast<int32_t>(lines.size());
+        lines.push_back({line, type});
+        if (follow_latest) newest = static_cast<int32_t>(lines.size()) - 1;
+        if (!chatopen) unread = true;
     }
 
     uint16_t UIChatbar::row_width() const
     {
         // Text layout never finishes wrapping to a width narrower than a glyph.
-        return static_cast<uint16_t>(std::max<int16_t>(40, chat_width - 22));
+        return static_cast<uint16_t>(std::max<int16_t>(MIN_TEXT_WIDTH, history.width()));
     }
 
     void UIChatbar::set_chat_target(ChatTarget target)
@@ -685,7 +779,7 @@ namespace jrc
 
     void UIChatbar::send_targeted_message(const std::string& target, const std::string& message)
     {
-        send_line("[To " + target + "] " + message, WHITE);
+        send_line("[To " + target + "] " + message, BLUE);
     }
 
     void UIChatbar::send_party_message(const std::string& message)
