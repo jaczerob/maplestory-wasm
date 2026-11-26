@@ -157,15 +157,13 @@ TEST_CASE("Buttons follow the layout and vanish when it has no room")
     screen(1280, 720, false);
     UIHudButtons buttons;
     const auto menu = UnifiedHudLayout::current().icon_buttons[UnifiedHudLayout::MENU];
-    CHECK(buttons.menu_anchor() == center(menu));
-    CHECK(buttons.system_menu_anchor() == buttons.menu_anchor());
+    CHECK(buttons.is_in_range(center(menu)));
     CHECK(drawn_with(buttons, UIStyle::PANEL));
 
     screen(568, 320, true);
     buttons.update_screen(568, 320);
     const auto moved = UnifiedHudLayout::current().icon_buttons[UnifiedHudLayout::MENU];
     CHECK(moved != menu);
-    CHECK(buttons.menu_anchor() == center(moved));
     CHECK(buttons.is_in_range(center(moved)));
     CHECK_FALSE(buttons.is_in_range(center(menu)));
 

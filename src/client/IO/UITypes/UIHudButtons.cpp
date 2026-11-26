@@ -131,17 +131,6 @@ namespace jrc
         return TYPE;
     }
 
-    Point<int16_t> UIHudButtons::menu_anchor() const
-    {
-        const auto& menu = areas[UnifiedHudLayout::MENU];
-        return {menu.get_horizontal().center(), menu.get_vertical().center()};
-    }
-
-    Point<int16_t> UIHudButtons::system_menu_anchor() const
-    {
-        return menu_anchor();
-    }
-
     Button::State UIHudButtons::button_pressed(uint16_t id)
     {
         if (id < MENUS.size()) UI::get().send_menu(MENUS[id]);

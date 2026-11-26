@@ -40,10 +40,6 @@ namespace jrc
         bool remove_cursor(bool down, Point<int16_t> cursorpos) override;
         UIElement::Type get_type() const override;
 
-        // Popup anchors at the Menu button, which also leads to System.
-        Point<int16_t> menu_anchor() const;
-        Point<int16_t> system_menu_anchor() const;
-
     protected:
         Button::State button_pressed(uint16_t buttonid) override;
 

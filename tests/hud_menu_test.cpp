@@ -281,8 +281,7 @@ namespace jrc
     void UIQuestLog::show_quest(int16_t qid) { opened_quest = qid; }
     Button::State UIQuestLog::button_pressed(uint16_t) { return Button::NORMAL; }
     void OutPacket::dispatch() { settings_packets.push_back(data()); }
-    // Panel shell and Quick Slot editor dependencies.
-    void draw_rgba(size_t, int16_t, int16_t, const uint8_t*, const Rectangle<int16_t>&, const Color&) {}
+    // Quick Slot editor dependencies.
     bool Keyboard::is_bindable_key(uint8_t) { return false; }
     std::string Keyboard::display_name(uint8_t) { return {}; }
     std::optional<uint8_t> Keyboard::get_maple_key(int32_t) const { return {}; }

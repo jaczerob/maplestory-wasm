@@ -316,7 +316,7 @@ target_sources(panel_shell_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/IO/Compo
     "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
 if(TEST_ASSETS)
     target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/Components/PanelShell.cpp"
-        "${CLIENT}/IO/Components/UIStyle.cpp" "${CLIENT}/IO/UITypes/UIQuickSlot.cpp")
+        "${CLIENT}/IO/UITypes/UIQuickSlot.cpp")
     target_sources(quickslot_ui_test PRIVATE "${CLIENT}/IO/Components/PanelShell.cpp"
         "${CLIENT}/IO/Components/UIStyle.cpp")
 endif()
