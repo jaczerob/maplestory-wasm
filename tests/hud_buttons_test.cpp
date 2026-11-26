@@ -261,3 +261,44 @@ TEST_CASE("Each icon shows its bound key as a chip on the glyph's top left, foll
     CHECK(std::count(test_support::drawn_text.begin(), test_support::drawn_text.end(), Keyboard::display_name(50)) == 0);
     CHECK(std::count(test_support::drawn_text.begin(), test_support::drawn_text.end(), Keyboard::display_name(35)) == 0);
 }
+
+TEST_CASE("Icon-row key chips are readable and on the canvas on desktop, and absent on touch")
+{
+    Fixture fixture;
+    Keyboard keyboard;
+    keyboard.assign(26, static_cast<uint8_t>(KeyType::MENU), KeyAction::MAINMENU);
+    keyboard.assign(41, static_cast<uint8_t>(KeyType::MENU), KeyAction::INVENTORY);
+    for (const bool touch : {false, true})
+    {
+        CAPTURE(touch);
+        screen(1280, 800, touch);
+        UIHudButtons buttons(keyboard);
+        const auto layout = UnifiedHudLayout::current();
+        test_support::rgba_draws.clear();
+        test_support::drawn_text.clear();
+        buttons.draw(1.0f);
+        const auto chips = std::count_if(test_support::rgba_draws.begin(), test_support::rgba_draws.end(),
+            [](const auto& draw) { return draw.color.a() > 0.85f && draw.color.r() == UIStyle::HUD_FILL.r(); });
+        if (touch)
+        {
+            CHECK(chips == 0);
+            CHECK(test_support::drawn_text.empty());
+            continue;
+        }
+        CHECK(chips > 0);
+        for (const uint8_t key : {uint8_t{26}, uint8_t{41}})
+        {
+            const Text label(Text::A11B, Text::LEFT, Text::WHITE, Keyboard::display_name(key));
+            const auto index = key == 26 ? UnifiedHudLayout::MENU : UnifiedHudLayout::INVENTORY;
+            const auto chip = key_chip_bounds(UIIcons::centered_square(layout.icon_buttons[index],
+                Constants::ui_pixels(28)), label, true);
+            CHECK(std::count(test_support::drawn_text.begin(), test_support::drawn_text.end(), label.get_text()) == 1);
+            // Tall enough for the glyphs and at least 14 CSS px, wide enough for the label, inside the canvas.
+            CHECK(chip.height() >= label.metrics().ascent + label.metrics().descent + 2);
+            CHECK(chip.height() >= Constants::ui_pixels(14));
+            CHECK(chip.width() >= label.width());
+            CHECK(chip.t() >= Constants::screen_ui().t());
+            CHECK(chip.l() >= Constants::screen_ui().l());
+        }
+    }
+}

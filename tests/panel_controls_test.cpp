@@ -196,7 +196,8 @@ TEST_CASE("Sections, slots, chips, and key chips draw their fills and labels in 
     const auto right = key_chip_bounds(cell, key);
     CHECK(right.r() == cell.r() + 3);
     CHECK(right.t() == cell.t() - 3);
-    CHECK(right.height() == Constants::ui_pixels(14));
+    // At least 14 CSS px, and tall enough for the label's glyphs when the UI scale shrinks CSS px.
+    CHECK(right.height() == std::max<int>(Constants::ui_pixels(14), key.metrics().ascent + key.metrics().descent + 2));
     CHECK(right.width() >= Constants::ui_pixels(14));
     const auto left = key_chip_bounds(cell, key, true);
     CHECK(left.l() == cell.l() - 3);
@@ -209,5 +210,15 @@ TEST_CASE("Sections, slots, chips, and key chips draw their fills and labels in 
     draw_key_chip(cell, key);
     CHECK(extent_of(Color(0x1B202AE6u)) == right);
     CHECK((test_support::drawn_text == std::vector<std::string>{"Q"}));
+
+    // A chip on a cell at the canvas edges stays on the canvas.
+    const auto canvas = Constants::screen_ui();
+    const Rectangle<int16_t> corner(canvas.l(), static_cast<int16_t>(canvas.l() + 40), canvas.t(),
+        static_cast<int16_t>(canvas.t() + 40));
+    CHECK(key_chip_bounds(corner, key, true).t() == canvas.t());
+    CHECK(key_chip_bounds(corner, key, true).l() == canvas.l());
+    const Rectangle<int16_t> edge(static_cast<int16_t>(canvas.r() - 40), canvas.r(), canvas.t(),
+        static_cast<int16_t>(canvas.t() + 40));
+    CHECK(key_chip_bounds(edge, key).r() == canvas.r());
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }

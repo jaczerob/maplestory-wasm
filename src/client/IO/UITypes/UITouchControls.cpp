@@ -1,6 +1,5 @@
 #include "UITouchControls.h"
 
-#include "../Components/PanelControls.h"
 #include "../Components/UIIcons.h"
 #include "../Components/TextFit.h"
 #include "../Components/UIStyle.h"
@@ -291,11 +290,10 @@ namespace jrc
     void UITouchControls::draw_quickslot(const Rect& cell, int slot) const
     {
         const bool assigned = slot >= 0 && quickslots.mapping(slot).type != KeyType::NONE;
-        // Empty cells stay quiet: a fainter fill and a small plus.
+        // Empty cells stay quiet: a fainter fill and a small plus. Key names mean nothing on touch: no chips.
         const auto bounds = draw_button(cell, pressed(cell), assigned ? UIStyle::HUD_FILL : EMPTY_CELL);
         if (assigned) draw_binding(bounds, slot);
         else UIIcons::draw_glyph_in(UIIcons::Glyph::PLUS, UIIcons::glyph_bounds(bounds, EMPTY_PLUS), Color::WHITE, true);
-        if (const auto& label = quickslots.key_label(slot); slot >= 0 && !label.empty()) draw_key_chip(bounds, label);
     }
 
     void UITouchControls::draw_binding(const Rect& bounds, int slot) const

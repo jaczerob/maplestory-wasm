@@ -50,7 +50,8 @@ namespace jrc
     void UIHudButtons::draw(float alpha) const
     {
         draw_buttons(alpha);
-        // Chips sit on the top left of the 28 px glyph, not the larger hit box.
+        // Chips sit on the top left of the 28 px glyph, not the larger hit box; touch has no keys to show.
+        if (Constants::touch_first()) return;
         for (size_t i = 0; i < areas.size(); ++i)
             if (!areas[i].empty() && !key_labels[i].empty())
                 draw_key_chip(UIIcons::centered_square(areas[i], Constants::ui_pixels(28)), key_labels[i], true);
