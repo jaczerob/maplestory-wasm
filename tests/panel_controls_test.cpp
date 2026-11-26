@@ -190,7 +190,7 @@ TEST_CASE("Sections, slots, chips, and key chips draw their fills and labels in 
     draw_chip({0, width, 0, 24}, mesos, {}, true);
     CHECK(extent_of(Color(0x00000038u)) == Rectangle<int16_t>(0, width, 0, 24));
 
-    // Key chips overlap the cell's corner by 3 px and never reach its centre.
+    // Key chips overhang the cell's corner by 3 px and grow with the label up to the cell's width.
     const Rectangle<int16_t> cell(100, 140, 100, 140);
     const Text key(Text::A11B, Text::LEFT, Text::WHITE, "Q");
     const auto right = key_chip_bounds(cell, key);
@@ -201,8 +201,10 @@ TEST_CASE("Sections, slots, chips, and key chips draw their fills and labels in 
     const auto left = key_chip_bounds(cell, key, true);
     CHECK(left.l() == cell.l() - 3);
     const Text long_key(Text::A11B, Text::LEFT, Text::WHITE, "PageDown");
-    CHECK(key_chip_bounds(cell, long_key).l() > cell.get_horizontal().center());
-    CHECK(key_chip_bounds(cell, long_key, true).r() < cell.get_horizontal().center());
+    CHECK(key_chip_bounds(cell, long_key).width() == cell.width());
+    CHECK(key_chip_bounds(cell, long_key).l() == cell.l() + 3);
+    CHECK(key_chip_bounds(cell, long_key, true).r() == cell.r() - 3);
+    CHECK(key_chip_bounds(cell, key).l() > cell.get_horizontal().center());
     test_support::HudFixture::reset();
     draw_key_chip(cell, key);
     CHECK(extent_of(Color(0x1B202AE6u)) == right);

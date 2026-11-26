@@ -187,26 +187,35 @@ namespace jrc
     void UIChatbar::draw_preview() const
     {
         if (launcher.empty()) return;
-        UIStyle::draw_rounded(launcher, UIStyle::SLOT_RADIUS, UIStyle::HUD_FILL);
-        // The open glyph in a square at the left, a divider, then the latest line or the muted placeholder.
         const Rectangle<int16_t> glyph(launcher.l(),
             static_cast<int16_t>(launcher.l() + std::min(launcher.height(), launcher.width())), launcher.t(), launcher.b());
-        UIIcons::draw_glyph_in(UIIcons::Glyph::CHEVRON_UP, UIIcons::glyph_bounds(glyph, 40), Color::WHITE, true);
-        const auto inset = static_cast<int16_t>(launcher.height() / 4);
-        UIStyle::draw_rounded({glyph.r(), static_cast<int16_t>(glyph.r() + 1), static_cast<int16_t>(launcher.t() + inset),
-            static_cast<int16_t>(launcher.b() - inset)}, 0, HUD_DIVIDER);
-
-        if (const auto text = preview_area(); text.width() >= MIN_TEXT_WIDTH)
+        if (round())
+            UIStyle::draw_circle(launcher, UIStyle::HUD_FILL);
+        else
         {
-            if (lines.empty()) draw_text_in(empty_label, text, Text::LEFT, UIStyle::NAV_TEXT);
-            else draw_text_in(latest, text, Text::LEFT, Color::WHITE, true);
+            // A bar: the open glyph in a square at the left, a divider, then the latest line or the placeholder.
+            UIStyle::draw_rounded(launcher, UIStyle::SLOT_RADIUS, UIStyle::HUD_FILL);
+            const auto inset = static_cast<int16_t>(launcher.height() / 4);
+            UIStyle::draw_rounded({glyph.r(), static_cast<int16_t>(glyph.r() + 1),
+                static_cast<int16_t>(launcher.t() + inset), static_cast<int16_t>(launcher.b() - inset)}, 0, HUD_DIVIDER);
+            if (const auto text = preview_area(); text.width() >= MIN_TEXT_WIDTH)
+            {
+                if (lines.empty()) draw_text_in(empty_label, text, Text::LEFT, UIStyle::NAV_TEXT);
+                else draw_text_in(latest, text, Text::LEFT, Color::WHITE, true);
+            }
         }
+        UIIcons::draw_glyph_in(UIIcons::Glyph::CHEVRON_UP, UIIcons::glyph_bounds(glyph, 40), Color::WHITE, true);
         if (unread)
         {
             const auto dot = std::max<int16_t>(6, Constants::ui_pixels(8));
             const Point<int16_t> corner(static_cast<int16_t>(launcher.r() - dot - 2), static_cast<int16_t>(launcher.t() + 2));
             UIStyle::draw_circle({corner, corner + Point<int16_t>(dot, dot)}, UIStyle::HP);
         }
+    }
+
+    bool UIChatbar::round() const
+    {
+        return launcher.width() <= launcher.height();
     }
 
     Rectangle<int16_t> UIChatbar::preview_area() const

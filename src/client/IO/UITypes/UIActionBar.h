@@ -23,7 +23,6 @@
 #include "../../Character/SkillBook.h"
 #include "../../Graphics/Text.h"
 
-#include <map>
 
 namespace jrc
 {
@@ -73,7 +72,6 @@ namespace jrc
         const Skillbook* skills;
         QuickslotPager pages;
         std::array<Rectangle<int16_t>, UnifiedHudLayout::ACTION_CELLS> cells{};
-        std::map<uint8_t, Text> key_labels;
         uint64_t last_press = 0;
         int hover = NO_HOVER;
         uint8_t flash_key = 0;

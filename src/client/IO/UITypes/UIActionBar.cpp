@@ -34,7 +34,7 @@ namespace jrc
 
         constexpr int FLASH_TICKS = 150 / Constants::TIMESTEP;
         constexpr Color FLASH{0xEE754666u};
-        constexpr Color IDLE_DOT{0xFFFFFF80u};
+        constexpr Color IDLE_DOT{0xFFFFFFB3u};
         // Page dot diameter and gap, CSS px.
         constexpr double DOT = 6;
     }
@@ -45,13 +45,6 @@ namespace jrc
     {
         buttons[BT_PREV] = std::make_unique<GlyphButton>(UIIcons::Glyph::CHEVRON_LEFT);
         buttons[BT_NEXT] = std::make_unique<GlyphButton>(UIIcons::Glyph::CHEVRON_RIGHT);
-        for (int key = 1; key < 256; ++key)
-        {
-            if (!Keyboard::is_bindable_key(static_cast<uint8_t>(key))) continue;
-            const std::string name = Keyboard::display_name(static_cast<uint8_t>(key));
-            if (!name.empty())
-                key_labels.emplace(static_cast<uint8_t>(key), Text(Text::A11B, Text::LEFT, Text::WHITE, name));
-        }
         update_layout();
     }
 
@@ -60,7 +53,13 @@ namespace jrc
         if (Constants::touch_first()) return;
         for (size_t cell = 0; cell < cells.size(); ++cell)
             if (cells[cell].width() > 0) draw_cell(cells[cell], pages.slot_at(cell));
-        if (pages.paged()) draw_page_dots();
+        if (pages.paged())
+        {
+            // HUD_FILL backs keep the arrows readable over bright scenes.
+            for (const auto id : {BT_PREV, BT_NEXT})
+                UIStyle::draw_rounded(buttons.at(id)->bounds(position), UIStyle::CARD_RADIUS, UIStyle::HUD_FILL);
+            draw_page_dots();
+        }
         draw_buttons(alpha);
     }
 
@@ -72,8 +71,12 @@ namespace jrc
         int left = (cells.front().l() + cells.back().r() - count * size - (count - 1) * gap) / 2;
         const auto top = static_cast<int16_t>(cells.front().b() + Constants::ui_pixels(3));
         for (int page = 0; page < count; ++page, left += size + gap)
-            UIStyle::draw_circle({static_cast<int16_t>(left), static_cast<int16_t>(left + size), top,
-                static_cast<int16_t>(top + size)}, static_cast<size_t>(page) == pages.page() ? UIStyle::ORANGE : IDLE_DOT);
+        {
+            const Rect dot(static_cast<int16_t>(left), static_cast<int16_t>(left + size), top,
+                static_cast<int16_t>(top + size));
+            UIStyle::draw_circle({dot.getlt() + Point<int16_t>(1, 1), dot.getrb() + Point<int16_t>(1, 1)}, UIStyle::SHADOW);
+            UIStyle::draw_circle(dot, static_cast<size_t>(page) == pages.page() ? UIStyle::ORANGE : IDLE_DOT);
+        }
     }
 
     void UIActionBar::draw_cell(const Rect& area, int slot) const
@@ -114,8 +117,8 @@ namespace jrc
             draw_text_in(label, {area.l(), static_cast<int16_t>(area.r() - 3), static_cast<int16_t>(area.b() - 16),
                 static_cast<int16_t>(area.b() - 2)}, Text::RIGHT, Color::WHITE, true);
         }
-        if (const auto name = key_labels.find(quickslots.key(slot)); name != key_labels.end())
-            draw_key_chip(area, name->second);
+        if (const auto& label = quickslots.key_label(slot); !label.empty())
+            draw_key_chip(area, label);
     }
 
     void UIActionBar::update()

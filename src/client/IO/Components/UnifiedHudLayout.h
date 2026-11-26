@@ -191,7 +191,9 @@ namespace jrc
             if (layout.autobattle.l() - gap < layout.joystick.r()) return chat_only();
             action_top = std::min<int>({inner_top, layout.page.t(), layout.autobattle.t()});
             action_left = layout.autobattle.l();
-            left_limit = layout.joystick.t();
+            // The quest column leaves room for the chat button above the joystick, which may give up its
+            // top down to a full knob travel (a third of its width) on each side of the base.
+            left_limit = layout.joystick.b() - 2 * (layout.joystick.width() / 3) - target - gap;
             cluster_top = count > 0 ? std::min<int>(action_top, layout.skills[count - 1].t()) : action_top;
         }
         else
@@ -219,25 +221,20 @@ namespace jrc
             cluster_top = action_top;
         }
 
-        // Chat beside the joystick or on the left of the bar, up to the auto-battle button. Without room for
-        // its glyph and a line of text it rises above them: on touch over the auto-battle, page, and potion
-        // buttons, so the left column keeps its height; on desktop above the bar.
-        const int chat_left = touch ? layout.joystick.r() + gap : left;
-        const int chat_right = std::min(chat_left + chat_width, action_left - gap);
-        if (chat_right - chat_left >= px(160))
-            layout.chat = rect(chat_left, action_bottom - chat_height, chat_right, action_bottom);
-        else
+        // Desktop chat on the left of the bar, up to the auto-battle button; without room for its glyph and a
+        // line of text it rises above the bar. Touch chat is a round button placed after the quest tracker.
+        if (!touch)
         {
-            const int chat_bottom = touch ? std::min(layout.page.t(), layout.autobattle.t()) - gap : action_top - gap;
-            const int chat_right_limit = touch ? layout.potion.r() : right;
-            layout.chat = rect(chat_left, chat_bottom - chat_height, std::min(chat_left + chat_width, chat_right_limit),
-                chat_bottom);
-            // The quest column may end a small gap above the raised chat.
-            left_limit = std::min<int>(left_limit, layout.chat.t() + gap - small_gap);
+            const int chat_right = std::min(left + chat_width, action_left - gap);
+            if (chat_right - left >= px(160))
+                layout.chat = rect(left, action_bottom - chat_height, chat_right, action_bottom);
+            else
+            {
+                layout.chat = rect(left, action_top - gap - chat_height, std::min(right, left + chat_width),
+                    action_top - gap);
+                left_limit = std::min<int>(left_limit, layout.chat.t());
+            }
         }
-        // The open tray keeps the full chat width from the left edge and grows up from the bar's bottom.
-        layout.chat_tray = rect(left, std::max(top, layout.chat.b() - px(200)), left + std::min(width, chat_width),
-            layout.chat.b());
 
         // Right column.
         const Column at = column(compact);
@@ -283,6 +280,20 @@ namespace jrc
             layout.quest_panel = rect(left, layout.quest.b() + gap, left + std::min(width, px(240)),
                 std::min(bottom, layout.quest.b() + gap + px(160)));
         }
+
+        if (touch)
+        {
+            // Touch chat: a round button at the left edge, above the joystick and below the quest tracker. The
+            // joystick's top moves down when they need the room.
+            const int above = (layout.quest.empty() ? layout.buffs.b() : layout.quest.b()) + gap;
+            const int chat_top = std::max(above, layout.joystick.t() - gap - target);
+            layout.chat = rect(left, chat_top, left + target, chat_top + target);
+            layout.joystick = rect(left, std::max<int>(layout.joystick.t(), layout.chat.b() + gap), layout.joystick.r(),
+                layout.joystick.b());
+        }
+        // The open tray keeps the full chat width from the left edge and grows up from the chat's bottom.
+        layout.chat_tray = rect(left, std::max(top, layout.chat.b() - px(200)), left + std::min(width, chat_width),
+            layout.chat.b());
 
         // The minimap card hangs under the party button, above the bottom-right controls when they leave room.
         const int card_top = layout.party_button.b() + small_gap;

@@ -218,8 +218,7 @@ namespace jrc
     Rect key_chip_bounds(const Rect& cell, const Text& label, bool left)
     {
         const int size = px(KEY_MIN);
-        const int width = std::min(std::max(size, label.width() + 2 * px(KEY_PADDING)),
-            cell.width() / 2 + KEY_OVERLAP - 1);
+        const int width = std::min<int>(std::max(size, label.width() + 2 * px(KEY_PADDING)), cell.width());
         const int top = cell.t() - KEY_OVERLAP;
         const int l = left ? cell.l() - KEY_OVERLAP : cell.r() + KEY_OVERLAP - width;
         return make_rect(l, l + width, top, top + size);

@@ -70,7 +70,10 @@ namespace jrc
             const QuickslotModel::Send& send);
         bool pressed(const Rectangle<int16_t>& area) const;
         void draw_joystick(const Rectangle<int16_t>& zone) const;
+        // A quickslot cell with its key chip; empty cells are quieter.
         void draw_quickslot(const Rectangle<int16_t>& cell, int slot) const;
+        // Icon or glyph, cooldown sweep, and count of a bound quickslot.
+        void draw_binding(const Rectangle<int16_t>& bounds, int slot) const;
 
         std::unordered_map<int, Capture> pointers;
         std::unordered_map<int, std::optional<Tap>> taps;

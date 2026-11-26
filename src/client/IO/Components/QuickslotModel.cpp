@@ -73,6 +73,8 @@ namespace jrc
             auto& entry = slots[slot];
             const auto mapping = keyboard.get_maple_mapping(keys[slot]);
             if (entry.key == keys[slot] && entry.mapping == mapping) continue;
+            if (entry.key != keys[slot])
+                entry.label = {Text::A11B, Text::LEFT, Text::WHITE, Keyboard::display_name(keys[slot])};
             entry.key = keys[slot];
             entry.mapping = mapping;
             entry.icon.reset();
@@ -97,6 +99,12 @@ namespace jrc
     uint8_t QuickslotModel::key(size_t slot) const
     {
         return slot < slots.size() ? slots[slot].key : 0;
+    }
+
+    const Text& QuickslotModel::key_label(size_t slot) const
+    {
+        static const Text none;
+        return slot < slots.size() ? slots[slot].label : none;
     }
 
     Keyboard::Mapping QuickslotModel::mapping(size_t slot) const

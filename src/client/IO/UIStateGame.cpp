@@ -109,7 +109,7 @@ namespace jrc
         emplace<UIStatusMessenger>();
         emplace<UIStatusbar>();
         emplace<UIPlayerStatus>(stats);
-        emplace<UIHudButtons>();
+        emplace<UIHudButtons>(UI::get().get_keyboard());
         emplace<UIActionBar>(UI::get().get_keyboard(), &inventory, skill_cooldown,
             &Stage::get().get_player().get_skills());
         emplace<UIMiniMap>(stats);
