@@ -9,6 +9,7 @@
 #include "nlnx/node.hpp"
 
 #include <limits>
+#include <string_view>
 
 namespace jrc::QuestText
 {
@@ -119,6 +120,26 @@ namespace jrc::QuestText
             if (token == 'c')
                 result.append(source, i, 2);
             i += 2;
+        }
+        return result;
+    }
+
+    std::string plain(const std::string& formatted)
+    {
+        std::string result;
+        for (size_t i = 0; i < formatted.size(); ++i)
+        {
+            const bool control = formatted[i] == '#' && i + 1 < formatted.size() &&
+                std::string_view("bdegknr").find(formatted[i + 1]) != std::string_view::npos;
+            if (control)
+                ++i;
+            else if (formatted[i] == '\\' && i + 1 < formatted.size() && formatted[i + 1] == 'n')
+            {
+                result += '\n';
+                ++i;
+            }
+            else
+                result += formatted[i];
         }
         return result;
     }

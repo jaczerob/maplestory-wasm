@@ -259,24 +259,27 @@ namespace jrc
     CharStats& Player::get_stats() { throw std::logic_error("unexpected quest log player access"); }
     Inventory& Player::get_inventory() { throw std::logic_error("unexpected quest log player access"); }
     Questlog& Player::get_quests() { throw std::logic_error("unexpected quest log player access"); }
-    UIWorldMap::UIWorldMap() : UIDragElement<PosMAP>({1, 0}) {}
-    void UIWorldMap::draw(float) const {}
-    void UIWorldMap::update_screen(int16_t, int16_t) {}
+    UIWorldMap::UIWorldMap() : UIPanel("World Map") {}
     void UIWorldMap::update() {}
     void UIWorldMap::toggle_active() {}
+    void UIWorldMap::send_key(int32_t, bool, bool) {}
+    void UIWorldMap::close() {}
+    void UIWorldMap::load_art() {}
+    void UIWorldMap::layout_content() {}
+    void UIWorldMap::draw_content(float) const {}
     bool UIWorldMap::remove_window_cursor(bool, Point<int16_t>) { return false; }
     UIElement::CursorResult UIWorldMap::send_window_cursor(bool, Point<int16_t>) { return {}; }
-    void UIWorldMap::send_key(int32_t, bool, bool) {}
     Button::State UIWorldMap::button_pressed(uint16_t) { return Button::NORMAL; }
     UIQuestLog::UIQuestLog(const CharStats& stats, const Inventory& inventory, const Questlog& questlog)
-        : UIDragElement<PosQUEST>({1, 0}), stats(stats), inventory(inventory), questlog(questlog) {}
-    void UIQuestLog::draw(float) const {}
-    void UIQuestLog::send_key(int32_t, bool, bool) {}
+        : UIPanel("Quests"), stats(stats), inventory(inventory), questlog(questlog) {}
+    void UIQuestLog::update() {}
     void UIQuestLog::send_scroll(double) {}
+    void UIQuestLog::load_art() {}
+    void UIQuestLog::layout_content() {}
+    void UIQuestLog::draw_content(float) const {}
+    void UIQuestLog::tab_changed(size_t) {}
     UIElement::CursorResult UIQuestLog::send_window_cursor(bool, Point<int16_t>) { return {}; }
     bool UIQuestLog::remove_window_cursor(bool, Point<int16_t>) { return false; }
-    void UIQuestLog::update_screen(int16_t, int16_t) {}
-    UIElement::Type UIQuestLog::get_type() const { return TYPE; }
     void UIQuestLog::refresh() {}
     void UIQuestLog::show_quest(int16_t qid) { opened_quest = qid; }
     Button::State UIQuestLog::button_pressed(uint16_t) { return Button::NORMAL; }

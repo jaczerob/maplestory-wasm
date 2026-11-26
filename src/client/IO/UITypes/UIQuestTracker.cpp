@@ -200,7 +200,7 @@ namespace jrc
         }
         if (auto journal = UI::get().get_element<UIQuestLog>())
         {
-            journal->makeactive();
+            if (!journal->is_active()) journal->toggle_active();
             if (qid >= 0) journal->show_quest(qid);
         }
     }
