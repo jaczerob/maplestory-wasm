@@ -103,7 +103,6 @@ namespace jrc
     void OutPacket::dispatch() { packets.push_back(bytes); }
     void UIStatusbar::send_chatline(const std::string&, UIChatbar::LineType) {}
     void UIStatusbar::clear_pending_party_invite() {}
-    void UIParty::clear_pending_party_invite() {}
 }
 
 TEST_CASE("A party invitation is a toast inside the notifications rect with working buttons")

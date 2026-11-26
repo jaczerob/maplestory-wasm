@@ -27,6 +27,7 @@
 #include <cmath>
 #include <GLFW/glfw3.h>
 #include <iterator>
+#include <map>
 #include <stdexcept>
 #include <vector>
 
@@ -49,6 +50,7 @@ namespace
     UIElement* shown_front = nullptr;
     std::vector<UIElement::Type> opened_panels;
     Keyboard::Mapping f11_mapping{};
+    std::map<int32_t, Keyboard::Mapping> menu_keys;
     int audio_updates = 0;
 
     class ProbeFrontElement : public UIElement
@@ -126,6 +128,8 @@ namespace
         void disable(uint16_t id) { buttons.at(id)->set_state(Button::DISABLED); }
         Rectangle<int16_t> panel_bounds() const { return get_bounds(); }
         Rectangle<int16_t> content_bounds() const { return content(); }
+        Rectangle<int16_t> drawer_bounds() const { return drawer(); }
+        using UIMainMenu::key_name;
         Point<int16_t> close_point() const
         {
             const int16_t inset = Constants::ui_pixels(26);
@@ -136,14 +140,22 @@ namespace
     class ProbeGameOptions : public UIGameOptions
     {
     public:
+        using UIGameOptions::UIGameOptions;
+        using UIGameOptions::bands;
+        using UIGameOptions::mute_label_rect;
+        using UIGameOptions::selected_tab;
+        using UIGameOptions::tab_bounds;
         using UIGameOptions::track;
         using UIGameOptions::OK;
         using UIGameOptions::CANCEL;
         using UIGameOptions::MUTE_BGM;
+        using UIGameOptions::MUTE_SFX;
 
         Rectangle<int16_t> panel_bounds() const { return get_bounds(); }
         Rectangle<int16_t> content_bounds() const { return content(); }
         void press_button(uint16_t id) { button_pressed(id); }
+        void press_tab(size_t tab) { tap(*this, midpoint(tab_bounds(tab))); }
+        bool button_active(uint16_t id) const { return buttons.at(id)->is_active(); }
         Rectangle<int16_t> button_bounds(uint16_t id) const { return buttons.at(id)->bounds(position); }
         Point<int16_t> button_point(uint16_t id) const { return midpoint(button_bounds(id)); }
         Point<int16_t> slider_point(int row, int16_t dx) const
@@ -258,6 +270,7 @@ namespace jrc
     void UIWorldMap::load_art() {}
     void UIWorldMap::layout_content() {}
     void UIWorldMap::draw_content(float) const {}
+    void UIWorldMap::tab_changed(size_t) {}
     bool UIWorldMap::remove_window_cursor(bool, Point<int16_t>) { return false; }
     UIElement::CursorResult UIWorldMap::send_window_cursor(bool, Point<int16_t>) { return {}; }
     Button::State UIWorldMap::button_pressed(uint16_t) { return Button::NORMAL; }
@@ -277,7 +290,8 @@ namespace jrc
     void OutPacket::dispatch() { settings_packets.push_back(data()); }
     // Quick Slot editor dependencies.
     bool Keyboard::is_bindable_key(uint8_t) { return false; }
-    std::string Keyboard::display_name(uint8_t) { return {}; }
+    std::string Keyboard::display_name(uint8_t key) { return menu_keys.count(key) ? "K" + std::to_string(key) : ""; }
+    std::map<int32_t, Keyboard::Mapping> Keyboard::get_maplekeys() const { return menu_keys; }
     std::optional<uint8_t> Keyboard::get_maple_key(int32_t) const { return {}; }
 }
 
@@ -304,19 +318,29 @@ TEST_CASE("Fullscreen shortcut yields to mapped keys and the Quickslot editor")
     shown_front = nullptr;
 }
 
-TEST_CASE("Menu panel shows every action as a 44 px target inside the shell at every screen size")
+TEST_CASE("Menu drawer holds every action as a 44 px target at the right of the screen at every size")
 {
     using namespace jrc;
     test_support::NxFile ui("UI.nx", nl::nx::ui);
     struct Size { int16_t width; int16_t height; bool touch; const char* capture; };
+    const std::vector<uint16_t> tiles{UIMainMenu::CHARACTER, UIMainMenu::INVENTORY, UIMainMenu::EQUIPMENT,
+        UIMainMenu::SKILLS, UIMainMenu::QUESTS, UIMainMenu::WORLD_MAP, UIMainMenu::PARTY, UIMainMenu::QUICK_SLOTS};
     for (const auto& size : {Size{568, 320, true, "menu-panel-touch.ppm"}, Size{1280, 720, false, "menu-panel.ppm"},
-         Size{2560, 1440, false, nullptr}})
+         Size{1920, 1080, false, nullptr}, Size{2560, 1440, false, nullptr}})
     {
         CAPTURE(size.width);
         Constants::set_viewport_metrics(size.width, size.height, 1);
         Constants::set_usable_ui(0, 0, size.width, size.height, size.touch, false);
         ProbeMainMenu menu;
-        CHECK(menu.panel_bounds() == Constants::screen_ui());
+        const auto usable = Constants::usable_ui();
+
+        // The drawer: clamp(40% of W, 300, 520) CSS px wide, full height, at the right edge.
+        const auto drawer = menu.drawer_bounds();
+        CHECK(drawer.width() == std::clamp<int>(usable.width() * 40 / 100, Constants::ui_pixels(300),
+            Constants::ui_pixels(520)));
+        CHECK(drawer.r() == usable.r());
+        CHECK(drawer.t() == usable.t());
+        CHECK(drawer.b() == usable.b());
 
         const int16_t target = Constants::ui_pixels(44);
         for (uint16_t id = 0; id < UIMainMenu::ENTRY_COUNT; ++id)
@@ -325,14 +349,32 @@ TEST_CASE("Menu panel shows every action as a 44 px target inside the shell at e
             REQUIRE(menu.button_active(id));
             const auto bounds = menu.button_bounds(id);
             CHECK(bounds.width() >= target);
-            CHECK(bounds.height() >= target + PanelButton::LABEL_HEIGHT);
-            CHECK(menu.content_bounds().contains(bounds.getlt()));
-            CHECK(menu.content_bounds().contains(bounds.getrb()));
+            CHECK(bounds.height() >= target);
+            CHECK(drawer.contains(bounds.getlt()));
+            CHECK(drawer.contains(bounds.getrb()));
             for (uint16_t other = 0; other < id; ++other)
                 CHECK_FALSE(bounds.overlaps(menu.button_bounds(other)));
         }
 
-        // Entries draw code-drawn glyphs in their circles, not the old keycap bitmaps.
+        // Tiles form a four-column grid between the top glyphs and the system glyphs.
+        for (size_t i = 0; i < tiles.size(); ++i)
+        {
+            CAPTURE(i);
+            const auto tile = menu.button_bounds(tiles[i]);
+            CHECK(tile.t() > menu.button_bounds(UIMainMenu::CASH_SHOP).b());
+            CHECK(tile.b() < menu.button_bounds(UIMainMenu::OPTIONS).t());
+            CHECK(tile.t() == menu.button_bounds(tiles[i - i % 4]).t());
+            if (i >= 4) CHECK(tile.t() > menu.button_bounds(tiles[i - 4]).b());
+            if (i % 4) CHECK(tile.l() > menu.button_bounds(tiles[i - 1]).r());
+            else CHECK(tile.l() == menu.button_bounds(tiles[0]).l());
+        }
+        // The system row lines Options, Keys, and Quit up from the right.
+        CHECK(menu.button_bounds(UIMainMenu::OPTIONS).r() < menu.button_bounds(UIMainMenu::KEY_CONFIG).l());
+        CHECK(menu.button_bounds(UIMainMenu::KEY_CONFIG).r() < menu.button_bounds(UIMainMenu::QUIT).l());
+        CHECK(menu.button_bounds(UIMainMenu::OPTIONS).t() == menu.button_bounds(UIMainMenu::QUIT).t());
+
+        // Entries draw code-drawn glyphs, not the old keycap bitmaps: tiles at 28 CSS px over the label,
+        // top and system glyphs at the GlyphButton size.
         const auto stats_icon = nl::nx::ui["UIWindow.img"]["KeyConfig"]["icon"]["2"].get_bitmap().id();
         menu.update();
         test_support::draws.clear();
@@ -347,11 +389,12 @@ TEST_CASE("Menu panel shows every action as a 44 px target inside the shell at e
         for (uint16_t id = 0; id < UIMainMenu::ENTRY_COUNT; ++id)
         {
             CAPTURE(id);
-            // Round buttons: a 28 CSS px circle above the label with the glyph at 55 percent.
             const auto bounds = menu.button_bounds(id);
+            const bool tile = std::find(tiles.begin(), tiles.end(), id) != tiles.end();
             const Rectangle<int16_t> face(bounds.l(), bounds.r(), bounds.t(),
-                static_cast<int16_t>(bounds.b() - PanelButton::LABEL_HEIGHT));
-            const auto glyph = UIIcons::glyph_bounds(UIIcons::centered_square(face, Constants::ui_pixels(28)), 55);
+                static_cast<int16_t>(bounds.b() - Constants::ui_pixels(16) - Constants::ui_pixels(6)));
+            const auto glyph = tile ? UIIcons::centered_square(face, Constants::ui_pixels(28)) :
+                UIIcons::glyph_bounds(bounds);
             const auto drew = [&](UIIcons::Glyph which) {
                 const auto before = test_support::rgba_draws;
                 UIIcons::draw_glyph_in(which, glyph);
@@ -400,20 +443,41 @@ TEST_CASE("Menu entries dispatch their action exactly once and close the menu")
     CHECK(opened_panels == expected_panels);
 }
 
-TEST_CASE("Hidden, disabled, and blank Menu areas dispatch nothing; X and Escape close the menu")
+TEST_CASE("Menu tiles show the key bound to their window on desktop only")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    menu_keys = {{37, {KeyType::MENU, KeyAction::SKILLBOOK}}, {18, {KeyType::MENU, KeyAction::QUESTLOG}}};
+    Constants::set_viewsize(1280, 720);
+    Constants::set_usable_ui(0, 0, 1280, 720, false, false);
+    ProbeMainMenu desktop;
+    CHECK(desktop.key_name(UIMainMenu::SKILLS) == Keyboard::display_name(37));
+    CHECK(desktop.key_name(UIMainMenu::QUESTS) == Keyboard::display_name(18));
+    CHECK(desktop.key_name(UIMainMenu::CHARACTER).empty());
+
+    touch_landscape();
+    ProbeMainMenu touch;
+    CHECK(touch.key_name(UIMainMenu::SKILLS).empty());
+    menu_keys.clear();
+    Constants::set_viewsize(800, 600);
+    Constants::set_usable_ui(0, 0, 800, 600, false, false);
+}
+
+TEST_CASE("Hidden, disabled, and blank Menu areas dispatch nothing; outside taps, X, and Escape close the menu")
 {
     using namespace jrc;
     test_support::NxFile ui("UI.nx", nl::nx::ui);
     actions.clear();
     opened_panels.clear();
 
-    // A software keyboard can leave room for one row; the rest are hidden, not squeezed below 44 px.
+    // A software keyboard can leave room for one tile row; the rest are hidden, not squeezed below 44 px.
     touch_landscape(190);
     ProbeMainMenu short_menu;
     REQUIRE(short_menu.button_active(UIMainMenu::CHARACTER));
-    REQUIRE_FALSE(short_menu.button_active(UIMainMenu::QUIT));
+    REQUIRE(short_menu.button_active(UIMainMenu::QUIT));
+    REQUIRE_FALSE(short_menu.button_active(UIMainMenu::QUESTS));
     CHECK(short_menu.button_bounds(UIMainMenu::CHARACTER).height() >= Constants::ui_pixels(44));
-    tap(short_menu, short_menu.button_center(UIMainMenu::QUIT));
+    tap(short_menu, short_menu.button_center(UIMainMenu::QUESTS));
     CHECK(actions.empty());
     CHECK(opened_panels.empty());
 
@@ -421,7 +485,10 @@ TEST_CASE("Hidden, disabled, and blank Menu areas dispatch nothing; X and Escape
     ProbeMainMenu menu;
     menu.disable(UIMainMenu::INVENTORY);
     CHECK(tap(menu, menu.button_center(UIMainMenu::INVENTORY)) == false);
-    CHECK_FALSE(tap(menu, menu.content_bounds().getrb() - Point<int16_t>(2, 2)));
+    // Blank drawer space between the grid and the system row.
+    const auto blank = Point<int16_t>(menu.drawer_bounds().l() + Constants::ui_pixels(4),
+        static_cast<int16_t>(menu.button_bounds(UIMainMenu::QUIT).t() - Constants::ui_pixels(6)));
+    CHECK_FALSE(tap(menu, blank));
     CHECK(actions.empty());
     CHECK(menu.is_active());
 
@@ -434,6 +501,12 @@ TEST_CASE("Hidden, disabled, and blank Menu areas dispatch nothing; X and Escape
     menu.toggle_active();
     REQUIRE(menu.is_active());
     CHECK(tap(menu, menu.close_point()));
+    CHECK_FALSE(menu.is_active());
+
+    // A tap on the game left of the drawer closes it and goes no further.
+    menu.toggle_active();
+    REQUIRE(menu.is_active());
+    CHECK(tap(menu, {static_cast<int16_t>(menu.drawer_bounds().l() - 10), menu.drawer_bounds().get_vertical().center()}));
     CHECK_FALSE(menu.is_active());
     CHECK(actions.empty());
     CHECK(opened_panels.empty());
@@ -449,7 +522,7 @@ TEST_CASE("Opening Game Options or the Quick Slot editor closes the Menu panel")
 
     ProbeMainMenu menu;
     {
-        ProbeGameOptions options;
+        ProbeGameOptions options(OptionsSection::SOUND);
         CHECK_FALSE(menu.is_active());
         options.send_key(KeyAction::RIGHT, true, false);
         REQUIRE(Setting<BGMVolume>::get().load() == 51);
@@ -498,7 +571,7 @@ TEST_CASE("Game options apply edits immediately and submit once without waiting 
     GameSettings{}.store();
     GameSettings::ready = true;
     settings_packets.clear();
-    UIGameOptions options;
+    UIGameOptions options(OptionsSection::SOUND);
     test_support::draws.clear();
     options.draw(1.0f);
     test_support::snapshot(test_support::artifact("game-options.ppm"), 800, 600);
@@ -526,16 +599,16 @@ TEST_CASE("Late save responses cannot undo newer settings or close a reopened op
     GameSettings{}.store();
     GameSettings::ready = true;
     settings_packets.clear();
-    UIGameOptions first;
+    UIGameOptions first(OptionsSection::SOUND);
     first.send_key(KeyAction::RIGHT, true, false);
     first.send_key(KeyAction::RETURN, true, false);
     REQUIRE(settings_packets.size() == 1);
     const auto old_save = settings_packets.front();
-    UIGameOptions second;
+    UIGameOptions second(OptionsSection::SOUND);
     second.send_key(KeyAction::RIGHT, true, false);
     second.send_key(KeyAction::RETURN, true, false);
     CHECK(Setting<BGMVolume>::get().load() == 52);
-    UIGameOptions reopened;
+    UIGameOptions reopened(OptionsSection::SOUND);
     shown_options = &reopened;
     reopened.send_key(KeyAction::RIGHT, true, false);
     const auto previous_audio_updates = audio_updates;
@@ -559,10 +632,10 @@ TEST_CASE("Game options discard cancelled edits and clamp keyboard percentages")
     GameSettings{{0, 100, 50, 50}, true, false}.store();
     GameSettings::ready = true;
     settings_packets.clear();
-    UIGameOptions cancelled;
+    UIGameOptions cancelled(OptionsSection::SOUND);
     const auto previous_audio_updates = audio_updates;
     cancelled.send_key(KeyAction::RIGHT, true, false);
-    for (int i = 0; i < 4; ++i) cancelled.send_key(KeyAction::TAB, true, false);
+    for (int i = 0; i < 2; ++i) cancelled.send_key(KeyAction::TAB, true, false);
     cancelled.send_key(KeyAction::SPACE, true, false);
     CHECK_FALSE(Setting<BGMMuted>::get().load());
     CHECK(audio_updates == previous_audio_updates + 2);
@@ -582,7 +655,7 @@ TEST_CASE("Game options discard cancelled edits and clamp keyboard percentages")
     CHECK(Setting<PetHPThreshold>::get().load() == 50);
     CHECK(settings_packets.empty());
 
-    UIGameOptions options;
+    UIGameOptions options(OptionsSection::SOUND);
     options.send_key(KeyAction::LEFT, true, false);
     options.send_key(KeyAction::TAB, true, false);
     options.send_key(KeyAction::RIGHT, true, false);
@@ -611,7 +684,7 @@ TEST_CASE("Compact game options keep touch slider edits and cancel after resize"
     GameSettings{{50, 50, 50, 50}, false, false}.store();
     GameSettings::ready = true;
     settings_packets.clear();
-    ProbeGameOptions options;
+    ProbeGameOptions options(OptionsSection::SOUND);
 
     // The whole 44 px row grabs the slider, not just the thin groove.
     CHECK(options.track(0).height() >= Constants::ui_pixels(44));
@@ -645,12 +718,12 @@ TEST_CASE("Game options roll back on destruction without undoing later settings"
     GameSettings{}.store();
     GameSettings::ready = true;
     {
-        UIGameOptions replaced;
+        UIGameOptions replaced(OptionsSection::SOUND);
         replaced.send_key(KeyAction::RIGHT, true, false);
     }
     CHECK(Setting<BGMVolume>::get().load() == 50);
     {
-        UIGameOptions cancelled;
+        UIGameOptions cancelled(OptionsSection::SOUND);
         cancelled.send_key(KeyAction::RIGHT, true, false);
         cancelled.send_key(0, true, true);
         Setting<BGMVolume>::get().save(70);
@@ -666,8 +739,8 @@ TEST_CASE("Game options keep the volume when muted and let users close after a l
     GameSettings{}.store();
     GameSettings::ready = true;
     settings_packets.clear();
-    UIGameOptions options;
-    for (int i = 0; i < 4; ++i) options.send_key(KeyAction::TAB, true, false);
+    UIGameOptions options(OptionsSection::SOUND);
+    for (int i = 0; i < 2; ++i) options.send_key(KeyAction::TAB, true, false);
     options.send_key(KeyAction::SPACE, true, false);
     options.send_key(KeyAction::RETURN, true, false);
     REQUIRE(settings_packets.size() == 1);
@@ -678,7 +751,7 @@ TEST_CASE("Game options keep the volume when muted and let users close after a l
     GameSettings::ready = false;
     GameSettings::loading = false;
     settings_packets.clear();
-    UIGameOptions loading;
+    UIGameOptions loading(OptionsSection::SOUND);
     REQUIRE(settings_packets.size() == 1);
     CHECK(settings_packets[0].size() == 3);
     loading.send_key(KeyAction::RIGHT, true, false);
@@ -688,7 +761,7 @@ TEST_CASE("Game options keep the volume when muted and let users close after a l
     CHECK_FALSE(loading.is_active());
     CHECK(settings_packets.size() == 1);
     CHECK(Setting<BGMVolume>::get().load() == 50);
-    UIGameOptions retry;
+    UIGameOptions retry(OptionsSection::SOUND);
     CHECK(settings_packets.size() == 2);
     retry.send_key(0, true, true);
     CHECK_FALSE(retry.is_active());
@@ -703,7 +776,7 @@ TEST_CASE("Loaded account settings populate an open panel and malformed response
     GameSettings{}.store();
     GameSettings::ready = false;
     GameSettings::loading = false;
-    UIGameOptions options;
+    UIGameOptions options(OptionsSection::SOUND);
     shown_options = &options;
     for (const auto& invalid : {std::vector<int8_t>{3}, {2, 0}, {0, 30}, {1, 30}})
     {
@@ -735,7 +808,7 @@ TEST_CASE("Game options mouse controls apply slider and mute changes and submit 
     GameSettings{}.store();
     GameSettings::ready = true;
     settings_packets.clear();
-    ProbeGameOptions options;
+    ProbeGameOptions options(OptionsSection::SOUND);
     const auto previous_audio_updates = audio_updates;
     CHECK(tap(options, options.button_point(ProbeGameOptions::MUTE_BGM)));
     CHECK(Setting<BGMMuted>::get().load());
@@ -766,44 +839,98 @@ TEST_CASE("Game options mouse controls apply slider and mute changes and submit 
     CHECK_FALSE(options.is_active());
 }
 
-TEST_CASE("Game options fill the panel shell without a HUD selector")
+TEST_CASE("Options shows Game, Keys, and Sound sections with bands, labelled toggles, and sliders")
 {
     using namespace jrc;
     test_support::NxFile ui("UI.nx", nl::nx::ui);
-    Constants::set_viewsize(800, 600);
     GameSettings{{0, 100, 50, 50}, false, false}.store();
     GameSettings::ready = true;
     GameSettings::loading = false;
-    settings_packets.clear();
-
-    ProbeGameOptions options;
-    CHECK(options.panel_bounds() == Constants::screen_ui());
-    for (uint16_t id : {ProbeGameOptions::OK, ProbeGameOptions::CANCEL, ProbeGameOptions::MUTE_BGM})
+    for (const auto& size : {Point<int16_t>(568, 320), Point<int16_t>(1280, 720), Point<int16_t>(1920, 1080)})
     {
-        const auto bounds = options.button_bounds(id);
-        CHECK(bounds.height() >= Constants::ui_pixels(44));
-        CHECK(options.content_bounds().contains(bounds.getlt()));
-        CHECK(options.content_bounds().contains(bounds.getrb()));
-    }
-    for (int row = 0; row < 4; ++row)
-    {
-        CHECK(options.content_bounds().contains(options.track(row).getlt()));
-        CHECK(options.track(row).r() < options.button_bounds(ProbeGameOptions::MUTE_BGM).l());
-        CHECK(options.track(row).width() > Constants::ui_pixels(100));
-    }
-    CHECK(options.button_bounds(ProbeGameOptions::OK).t() >= options.track(3).b());
+        CAPTURE(size.x());
+        Constants::set_viewport_metrics(size.x(), size.y(), 1);
+        Constants::set_usable_ui(0, 0, size.x(), size.y(), size.x() == 568, false);
+        settings_packets.clear();
+        actions.clear();
 
-    // TAB cycles the six audio controls; a seventh press returns to the first slider.
-    for (int i = 0; i < 6; ++i) options.send_key(KeyAction::TAB, true, false);
-    options.send_key(KeyAction::RIGHT, true, false);
-    CHECK(Setting<BGMVolume>::get().load() == 1);
-    for (int i = 0; i < 4; ++i) options.send_key(KeyAction::TAB, true, false);
-    options.send_key(KeyAction::SPACE, true, false);
-    CHECK(Setting<BGMMuted>::get().load());
+        // Game: the auto-potion band and sliders only; no empty Graphics section.
+        ProbeGameOptions game;
+        CHECK(game.panel_bounds() == Constants::screen_ui());
+        CHECK(Constants::usable_ui().contains(game.content_bounds().getlt()));
+        CHECK(Constants::usable_ui().contains(game.content_bounds().getrb()));
+        CHECK(options_sections() == std::vector<std::string>{"Game", "Keys", "Sound"});
+        CHECK(game.bands().size() == 1);
+        for (int row : {GameSettings::HP, GameSettings::MP})
+        {
+            CHECK_FALSE(game.track(row).empty());
+            CHECK(game.content_bounds().contains(game.track(row).getlt()));
+            CHECK(game.track(row).t() >= game.bands().front().b());
+        }
+        for (int row : {GameSettings::BGM, GameSettings::SFX})
+            CHECK(game.track(row).empty());
+        CHECK_FALSE(game.button_active(ProbeGameOptions::MUTE_BGM));
+        CHECK_FALSE(game.button_active(ProbeGameOptions::MUTE_SFX));
+        // TAB cycles the two Game sliders.
+        game.send_key(KeyAction::TAB, true, false);
+        game.send_key(KeyAction::TAB, true, false);
+        game.send_key(KeyAction::RIGHT, true, false);
+        CHECK(Setting<PetHPThreshold>::get().load() == 51);
 
-    options.press_button(0);
-    REQUIRE(settings_packets.size() == 1);
-    CHECK_FALSE(options.is_active());
+        // Sound: Music and Effects bands, each with a volume slider and a labelled Mute toggle on its row.
+        game.press_tab(static_cast<size_t>(OptionsSection::SOUND));
+        CHECK(game.is_active());
+        CHECK(game.bands().size() == 2);
+        for (int row : {GameSettings::HP, GameSettings::MP})
+            CHECK(game.track(row).empty());
+        const uint16_t toggles[] = {ProbeGameOptions::MUTE_BGM, ProbeGameOptions::MUTE_SFX};
+        for (int box = 0; box < 2; ++box)
+        {
+            const int row = box == 0 ? GameSettings::BGM : GameSettings::SFX;
+            const auto toggle = game.button_bounds(toggles[box]);
+            REQUIRE(game.button_active(toggles[box]));
+            CHECK(toggle.height() >= Constants::ui_pixels(44));
+            const auto label = game.mute_label_rect(box);
+            CHECK(label.r() < toggle.l());
+            CHECK(game.content_bounds().contains(toggle.getrb()));
+            CHECK(game.track(row).r() < toggle.l());
+            CHECK(game.track(row).t() == toggle.t());
+            CHECK(game.track(row).width() > Constants::ui_pixels(100));
+            CHECK(game.track(row).t() >= game.bands()[box].b());
+        }
+        for (uint16_t id : {ProbeGameOptions::OK, ProbeGameOptions::CANCEL})
+        {
+            const auto bounds = game.button_bounds(id);
+            CHECK(bounds.height() >= Constants::ui_pixels(44));
+            CHECK(game.content_bounds().contains(bounds.getrb()));
+            CHECK(bounds.t() >= game.track(GameSettings::SFX).b());
+        }
+        CHECK(game.button_bounds(ProbeGameOptions::CANCEL).r() < game.button_bounds(ProbeGameOptions::OK).l());
+
+        // TAB cycles the Sound section's four controls; a fifth press returns to the music slider.
+        for (int i = 0; i < 4; ++i) game.send_key(KeyAction::TAB, true, false);
+        game.send_key(KeyAction::RIGHT, true, false);
+        CHECK(Setting<BGMVolume>::get().load() == 1);
+        for (int i = 0; i < 2; ++i) game.send_key(KeyAction::TAB, true, false);
+        game.send_key(KeyAction::SPACE, true, false);
+        CHECK(Setting<BGMMuted>::get().load());
+
+        // Keys keeps the applied edits, closes Options, and opens the key config.
+        game.press_tab(static_cast<size_t>(OptionsSection::KEYS));
+        CHECK_FALSE(game.is_active());
+        REQUIRE(settings_packets.size() == 1);
+        CHECK(actions == std::vector<KeyAction::Id>{KeyAction::KEYCONFIG});
+        CHECK(Setting<BGMMuted>::get().load());
+        GameSettings{{0, 100, 50, 50}, false, false}.store();
+
+        ProbeGameOptions sound(OptionsSection::SOUND);
+        CHECK(sound.selected_tab() == static_cast<size_t>(OptionsSection::SOUND));
+        CHECK_FALSE(sound.track(GameSettings::BGM).empty());
+        sound.press_button(ProbeGameOptions::CANCEL);
+    }
+    actions.clear();
+    Constants::set_viewsize(800, 600);
+    Constants::set_usable_ui(0, 0, 800, 600, false, false);
     GameSettings{}.store();
 }
 
@@ -816,7 +943,7 @@ TEST_CASE("Game options X button discards unconfirmed edits like Cancel")
     GameSettings::ready = true;
     settings_packets.clear();
 
-    ProbeGameOptions options;
+    ProbeGameOptions options(OptionsSection::SOUND);
     options.send_key(KeyAction::RIGHT, true, false);
     REQUIRE(Setting<BGMVolume>::get().load() == 51);
     const int16_t inset = Constants::ui_pixels(26);

@@ -685,10 +685,7 @@ namespace jrc
             recv.read_byte(); // always zero in v83
 
             statusbar->set_pending_party_invite(invite_party_id, inviter);
-            if (party_window)
-            {
-                party_window->set_pending_party_invite(invite_party_id, inviter);
-            }
+            UIParty::show_invite(invite_party_id, inviter);
             statusbar->send_chatline("[Party] " + inviter + " invited you. Use /party accept or /party deny.", UIChatbar::YELLOW);
             break;
         }

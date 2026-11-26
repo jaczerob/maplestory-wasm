@@ -103,7 +103,6 @@ namespace jrc
     bool AutoBattle::command(const std::string&) { return false; }
     Stage& Stage::get() { throw std::logic_error("unexpected stage access"); }
     bool Stage::toggle_autobattle() { return false; }
-    void UIParty::clear_pending_party_invite() {}
     void UIStatusMessenger::show_party_invite(int32_t, const std::string&) {}
     void UIStatusMessenger::clear_party_invite() {}
 }

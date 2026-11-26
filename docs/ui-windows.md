@@ -83,34 +83,44 @@ To adopt the shell:
    removes a tab and reflows the strip; `set_tab_enabled(i, false)` keeps it
    drawn but ignores presses.
 
-NPC Shop and Storage pair two `PanelList` views (`IO/Components/PanelList.h`):
-scrollable item rows with icon, name, detail, and count. Shop puts the merchant's
-stock with Buy beside the player's inventory with its own tabs, Sell, and
-Recharge (stars and bullets on the Use tab). Storage uses the shell tabs for both
-views, with Take, Sort, Take Mesos, Store, and Store Mesos. Packets only store
-ids; names and icons load in the next `update()`. A tap selects a row; on desktop
-a second click or a right click acts as before. Closing either panel sends its
-leave packet.
+Menu is a right drawer, not a full-screen frame: `UIMainMenu` overrides `draw_frame()`
+and lays a `HUD_STRONG` drawer (`clamp(40% of W, 300, 520)` CSS px) over the right of the
+usable rect, with Cash Shop and Trade glyphs beside Close, a four-column tile grid with key
+chips (desktop), and Options, Keys, and Quit glyphs along the bottom. A tap outside the
+drawer closes it. Options (`UIGameOptions`) and Key Config (`UIKeyConfig`) share the
+navigation Game, Keys, and Sound (`options_sections()`): picking Keys commits Options and
+sends `KEYCONFIG`; picking Game or Sound in Key Config closes it (asking to save) and opens
+Options at that section.
 
-NPC dialogue (`UINpcTalk`) and notices (`UINotice`) are `UIWindow`s drawn in the
-same style, not shell panels. NPC dialogue sits across the bottom of
-`UnifiedHudLayout::panel` (`NpcDialogLayout::compute`), at most 60% of its height,
-with a circular NPC portrait and name plate, scrolling text, tappable `#L` rows,
-and pill buttons. Packets store the page; the next `update()` loads the portrait,
-expands macros, and lays it out. Enter confirms, Up and Down move through `#L`
-options, and Escape ends the chat. Notices are small centered modals with a
-message, an optional field row, and pill buttons; they read no NX data.
+NPC Shop pairs merchant `PanelList` cards, each with its own Buy, with the Bag's tabs and a
+`SlotGrid` (`IO/Components/SlotGrid.h`) with Sell and Recharge (stars and bullets on the Use
+tab). Storage uses the shell tabs for a storage grid with Retrieve and Sort and a Bag grid
+with Store, with mesos chips and Withdraw and Deposit above each grid. Packets only store
+ids; names and icons load in the next `update()`. A tap selects; on desktop a second click
+or a right click acts as before. Closing either panel sends its leave packet.
 
-Quests (`UIQuestLog`), World map (`UIWorldMap`), and Party (`UIParty`) use the
-shell. Quest and party packets call `refresh()` and the `set_*` methods, which
-only cache data; assets load in `update()`. Quests and Party place their list and
-details (or controls) side by side from 460 CSS px of content width and stacked
-below that. `ActionButton` (`IO/Components/ActionButton.h`) is the round,
-labelled glyph button for panel actions; actions that do not apply (Create in a
-party, Kick for a non-leader, Back at the world map root) are hidden and inert.
-The world map's region art keeps its aspect inside the content rect, and the
-non-functional search box and Auto-fly/Navi buttons were dropped. Covered by
-`quest_map_party_panels_test`.
+NPC dialogue (`UINpcTalk`) and notices (`UINotice`) are `UIWindow`s, not shell panels. NPC
+dialogue is a full-width band over the bottom 34% of `Constants::usable_ui()` (at least 120
+CSS px, `NpcDialogLayout::compute`) that fades in to `HUD_STRONG`: the NPC sprite stands on
+a centred name plate in a left column, text and `#L` choice rows scroll beside it, the
+affirmative button (Next, OK, Yes, Accept) is primary at the bottom right with Prev, No, or
+Decline secondary on its left, and End Chat is a chip at the top right. Packets store the
+page; the next `update()` loads the sprite, expands macros, and lays it out. Enter confirms,
+Up and Down move through `#L` options, and Escape ends the chat. Notices are `DialogFrame`
+cards over a backdrop with a primary button (and a secondary on its left) and a header Close;
+`UIEnterNumber` is the quantity dialog (item, `Stepper` with a typed value, Cancel, and the
+action) and `UIYesNo` takes button labels and a title (party invites use Accept and Decline).
+Item data loads in `update()`.
+
+Quests (`UIQuestLog`), World map (`UIWorldMap`), and Party (`UIParty`) use the shell.
+Quests has In Progress, Available, and Completed navigation, quest cards (title, progress,
+region), and a detail pane with Track and Forfeit. World map lists the world and its regions
+in the navigation (read on the first update), draws the region art on a card with code-drawn
+markers, and shows the selected map's name, NPCs, and monsters in a right pane. Party shows
+selectable member cards; the leader gets Kick and Make Leader on a selected member, and
+`UIParty::show_invite` opens the received-invite dialog. Quest and party packets call
+`refresh()` and the `set_*` methods, which only cache data; assets load in `update()`.
+Covered by `quest_map_party_panels_test`.
 
 ## Tests
 

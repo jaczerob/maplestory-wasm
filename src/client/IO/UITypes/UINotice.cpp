@@ -1,248 +1,293 @@
-//////////////////////////////////////////////////////////////////////////////
-// This file is part of the Journey MMORPG client                           //
-// Copyright © 2015-2016 Daniel Allendorf                                   //
-//                                                                          //
-// This program is free software: you can redistribute it and/or modify     //
-// it under the terms of the GNU Affero General Public License as           //
-// published by the Free Software Foundation, either version 3 of the       //
-// License, or (at your option) any later version.                          //
-//                                                                          //
-// This program is distributed in the hope that it will be useful,          //
-// but WITHOUT ANY WARRANTY; without even the implied warranty of           //
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the            //
-// GNU Affero General Public License for more details.                      //
-//                                                                          //
-// You should have received a copy of the GNU Affero General Public License //
-// along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
-//////////////////////////////////////////////////////////////////////////////
 #include "UINotice.h"
 
 #include "../UI.h"
-#include "../Components/PanelShell.h"
+#include "../Components/TextFit.h"
 #include "../Components/UIStyle.h"
 
 #include "../../Constants.h"
+#include "../../Data/ItemData.h"
+
+#include <charconv>
 
 namespace jrc
 {
     namespace
     {
+        using Rect = Rectangle<int16_t>;
+
         // CSS pixel metrics; Constants::ui_pixels scales them with the UI.
-        constexpr double MAX_WIDTH = 320;
-        constexpr double MARGIN = 8;
         constexpr double PADDING = 16;
         constexpr double GAP = 12;
-        constexpr double TARGET = 44;
+        constexpr double ITEM_ROW = 52;
+        constexpr double STEPPER_WIDTH = 360;
+        constexpr double FIELD_INSET = 8;
         constexpr double FIELD_TEXT = 24;
 
         int16_t px(double css) { return Constants::ui_pixels(css); }
+
+        double ui_per_css() { return Constants::viewwidth() / Constants::csswidth(); }
+
+        Rect make_rect(int l, int r, int t, int b)
+        {
+            if (r <= l || b <= t) return {};
+            return {static_cast<int16_t>(l), static_cast<int16_t>(r), static_cast<int16_t>(t), static_cast<int16_t>(b)};
+        }
+
+        // Stepper face height: a button's 36 CSS px, 44 on touch.
+        double stepper_row() { return Constants::touch_first() ? 44 : 36; }
     }
 
-    UINotice::UINotice(std::string text, bool has_field)
-        : UIWindow({0, 0}), message_text(std::move(text)), field(has_field) {}
-
-    void UINotice::add_button(uint16_t id, const std::string& label)
+    UINotice::UINotice(std::string title_text, std::string text, bool closable)
+        : UIWindow({0, 0}), title(Text::A18M, Text::LEFT, Text::WHITE, title_text), message_text(std::move(text))
     {
-        buttons[id] = std::make_unique<PanelButton>(PanelButton::BUTTON, label);
-        order.push_back(id);
+        if (!closable) return;
+        buttons[CLOSE] = std::make_unique<PanelButton>(PanelButton::GLYPH);
+        static_cast<PanelButton&>(*buttons[CLOSE]).set_glyph(UIIcons::Glyph::CLOSE);
+    }
+
+    void UINotice::set_buttons(uint16_t primary_id, const std::string& primary_label, int secondary_id,
+        const std::string& secondary_label)
+    {
+        primary = primary_id;
+        buttons[primary_id] = std::make_unique<PanelButton>(PanelButton::BUTTON, primary_label);
+        secondary = secondary_id;
+        if (secondary >= 0)
+            buttons[static_cast<uint16_t>(secondary)] = std::make_unique<PanelButton>(PanelButton::BUTTON,
+                secondary_label, PanelButton::SECONDARY);
     }
 
     void UINotice::update_screen(int16_t, int16_t)
     {
-        const auto& area = Constants::usable_ui();
-        const int16_t pad = px(PADDING), gap = px(GAP), target = px(TARGET);
-        const auto width = static_cast<int16_t>(std::max<int>(2 * pad + 1,
-            std::min<int>(area.width() - 2 * px(MARGIN), px(MAX_WIDTH))));
-        message = Text(Text::A12M, Text::CENTER, Text::WHITE, message_text, static_cast<uint16_t>(width - 2 * pad));
+        const auto& usable = Constants::usable_ui();
+        const bool touch = Constants::touch_first();
+        const int16_t pad = px(PADDING), gap = px(GAP);
+        const int width = DialogFrame::compute(usable, ui_per_css(), 0, touch).card.width();
+        message = Text(Text::A12M, Text::CENTER, Text::WHITE, message_text,
+            static_cast<uint16_t>(std::max(1, width - 2 * pad)));
+        const int16_t extra = content_height > 0 ? px(content_height) : 0;
+        const int body = 2 * pad + (message_text.empty() ? 0 : message.height()) + (extra > 0 ? gap + extra : 0);
+        layout = DialogFrame::compute(usable, ui_per_css(), static_cast<int16_t>(body), touch);
+        position = layout.card.getlt();
+        dimension = layout.card.getrb() - layout.card.getlt();
 
-        int16_t top = pad + message.height() + gap;
-        field_row = {};
-        if (field)
-        {
-            field_row = {pad, static_cast<int16_t>(width - pad), top, static_cast<int16_t>(top + target)};
-            top += target + gap;
-        }
-        dimension = {width, static_cast<int16_t>(top + target + pad)};
-        position = {static_cast<int16_t>(area.l() + (area.width() - width) / 2),
-            static_cast<int16_t>(area.t() + (area.height() - dimension.y()) / 2)};
-
-        std::vector<PanelButton*> row;
-        for (auto id : order)
-            row.push_back(static_cast<PanelButton*>(buttons.at(id).get()));
-        PanelButton::place_row(row, {pad, static_cast<int16_t>(width - pad), top, static_cast<int16_t>(top + target)},
-            true);
+        const int content_top = layout.body.b() - pad - extra;
+        content_area = extra > 0 ? make_rect(layout.body.l() + pad, layout.body.r() - pad, content_top, content_top + extra) :
+            Rect();
+        if (buttons.count(CLOSE))
+            static_cast<PanelButton&>(*buttons[CLOSE]).set_area({layout.close.getlt() - position,
+                layout.close.getrb() - position});
+        if (primary >= 0)
+            layout.place_buttons(static_cast<PanelButton&>(*buttons.at(static_cast<uint16_t>(primary))),
+                secondary >= 0 ? static_cast<PanelButton*>(buttons.at(static_cast<uint16_t>(secondary)).get()) : nullptr,
+                position);
     }
 
     void UINotice::draw(float alpha) const
     {
-        UIStyle::draw_rounded(get_bounds(), UIStyle::CARD_RADIUS, UIStyle::HUD_STRONG);
-        message.draw({static_cast<int16_t>(position.x() + dimension.x() / 2), static_cast<int16_t>(position.y() + px(PADDING))});
-        if (field)
-            UIStyle::draw_rounded({field_row.getlt() + position, field_row.getrb() + position}, UIStyle::SLOT_RADIUS,
-                UIStyle::HUD_FILL);
+        layout.draw(Constants::screen_ui(), title);
+        if (!message_text.empty())
+            message.draw(DrawArgument(Point<int16_t>(layout.body.get_horizontal().center(),
+                static_cast<int16_t>(layout.body.t() + px(PADDING))), UIStyle::TEXT));
         UIElement::draw(alpha);
     }
 
+    Button::State UINotice::button_pressed(uint16_t buttonid)
+    {
+        if (buttonid == CLOSE)
+        {
+            active = false;
+            dismiss();
+        }
+        return Button::PRESSED;
+    }
 
-    UIRotationNotice::UIRotationNotice() : UINotice("Rotate your device to play.")
+
+    UIRotationNotice::UIRotationNotice() : UINotice("Rotate Device", "Rotate your device to play.", false)
     {
         update_screen(Constants::viewwidth(), Constants::viewheight());
     }
 
-    UIYesNo::UIYesNo(std::string q, std::function<void(bool)> yh)
-        : UINotice(std::move(q)), yesnohandler(std::move(yh))
+    UIYesNo::UIYesNo(std::string q, std::function<void(bool)> yh, const std::string& yes, const std::string& no,
+        std::string title)
+        : UINotice(std::move(title), std::move(q)), yesnohandler(std::move(yh))
     {
-        add_button(YES, "Yes");
-        add_button(NO, "No");
+        set_buttons(YES, yes, NO, no);
         update_screen(Constants::viewwidth(), Constants::viewheight());
+    }
+
+    void UIYesNo::answer(bool yes)
+    {
+        active = false;
+        yesnohandler(yes);
+    }
+
+    void UIYesNo::dismiss()
+    {
+        answer(false);
     }
 
     void UIYesNo::send_key(int32_t keycode, bool pressed, bool escape)
     {
-        if (!pressed)
-        {
-            return;
-        }
-
-        if (keycode == KeyAction::RETURN)
-        {
-            yesnohandler(true);
-            active = false;
-        }
-        else if (escape)
-        {
-            yesnohandler(false);
-            active = false;
-        }
+        if (!pressed || !active) return;
+        if (keycode == KeyAction::RETURN) answer(true);
+        else if (escape) answer(false);
     }
 
     Button::State UIYesNo::button_pressed(uint16_t buttonid)
     {
-        switch (buttonid)
-        {
-        case YES:
-            yesnohandler(true);
-            break;
-        case NO:
-            yesnohandler(false);
-            break;
-        }
-
-        active = false;
-
+        if (buttonid == YES || buttonid == NO) answer(buttonid == YES);
+        else return UINotice::button_pressed(buttonid);
         return Button::PRESSED;
     }
 
 
     UIOk::UIOk(std::string q, std::function<void()> oh)
-        : UINotice(std::move(q)), okhandler(std::move(oh))
+        : UINotice("Notice", std::move(q)), okhandler(std::move(oh))
     {
-        add_button(OK, "OK");
+        set_buttons(OK, "OK");
         update_screen(Constants::viewwidth(), Constants::viewheight());
+    }
+
+    void UIOk::dismiss()
+    {
+        active = false;
+        okhandler();
     }
 
     void UIOk::send_key(int32_t keycode, bool pressed, bool escape)
     {
-        if (!pressed)
-        {
-            return;
-        }
-
-        if (keycode == KeyAction::RETURN || escape)
-        {
-            okhandler();
-            active = false;
-        }
+        if (pressed && active && (keycode == KeyAction::RETURN || escape)) dismiss();
     }
 
     Button::State UIOk::button_pressed(uint16_t buttonid)
     {
-        if (buttonid == OK)
-        {
-            okhandler();
-        }
-
-        active = false;
-
+        if (buttonid == OK) dismiss();
+        else return UINotice::button_pressed(buttonid);
         return Button::PRESSED;
     }
 
 
-    UIEnterNumber::UIEnterNumber(std::string q, std::function<void(int32_t)> nh, int32_t mi, int32_t ma, int32_t de)
-        : UINotice(std::move(q), true), numhandler(std::move(nh)), min(mi), max(ma)
+    UIEnterNumber::UIEnterNumber(std::string q, std::function<void(int32_t)> nh, int32_t mi, int32_t ma, int32_t de,
+        int32_t item, const std::string& action)
+        : UINotice("Quantity", std::move(q)), numhandler(std::move(nh)), min(mi), max(ma), item_id(item),
+          item_name(Text::A12B, Text::LEFT, Text::WHITE), item_count(Text::A11B, Text::LEFT, Text::WHITE)
     {
-        add_button(OK, "OK");
-        add_button(CANCEL, "Cancel");
+        set_buttons(OK, action, CANCEL, "Cancel");
+        set_content_height(static_cast<int16_t>((item_id > 0 ? ITEM_ROW + GAP : 0) + stepper_row()));
+        quantity.set_range(min, max);
+        quantity.set_value(de);
 
-        numfield = Textfield(Text::A12M, Text::LEFT, Text::WHITE, {}, 9);
+        numfield = Textfield(Text::A12B, Text::LEFT, Text::SLATE, {}, 10);
         update_screen(Constants::viewwidth(), Constants::viewheight());
         numfield.set_browser_input(min < 0 ? Textfield::BrowserInput::Text : Textfield::BrowserInput::Number);
         numfield.set_state(Textfield::FOCUSED);
-        numfield.change_text(std::to_string(de));
-        numfield.set_enter_callback([&](std::string numstr){
-            handlestring(numstr);
-        });
+        numfield.change_text(std::to_string(quantity.value()));
+        numfield.set_enter_callback([this](std::string numstr) { handlestring(numstr); });
     }
 
     void UIEnterNumber::update_screen(int16_t width, int16_t height)
     {
         UINotice::update_screen(width, height);
-        const auto row = field_area();
-        const int16_t inset = px(PADDING) / 2, text = px(FIELD_TEXT);
-        const auto top = static_cast<int16_t>(row.t() + (row.height() - text) / 2);
-        numfield.set_bounds({static_cast<int16_t>(row.l() + inset), static_cast<int16_t>(row.r() - inset), top,
-            static_cast<int16_t>(top + text)});
-    }
+        const auto area = content();
+        const int16_t row = px(stepper_row());
+        item_area = item_id > 0 ? make_rect(area.l(), area.r(), area.t(), area.t() + px(ITEM_ROW)) : Rect();
+        const int stepper_width = std::min<int>(area.width(), px(STEPPER_WIDTH));
+        const int left = area.l() + (area.width() - stepper_width) / 2;
+        quantity.set_area(make_rect(left, left + stepper_width, area.b() - row, area.b()));
 
-    void UIEnterNumber::draw(float alpha) const
-    {
-        UINotice::draw(alpha);
-
-        numfield.draw(position);
+        const auto field = quantity.value_bounds();
+        const int16_t inset = px(FIELD_INSET), text = px(FIELD_TEXT);
+        const int top = field.t() + (field.height() - text) / 2;
+        numfield.set_bounds(make_rect(field.l() + inset - position.x(), field.r() - inset - position.x(),
+            top - position.y(), top + text - position.y()));
     }
 
     void UIEnterNumber::update()
     {
         UIElement::update();
-
+        if (!item_loaded && item_id > 0)
+        {
+            // ItemData reads NX data, so the item loads here rather than in the constructor.
+            item_loaded = true;
+            const auto& data = ItemData::get(item_id);
+            item_icon = data.get_icon(false);
+            item_name.change_text(data.get_name());
+            fit_text(item_name, static_cast<int16_t>(item_area.width() - px(ITEM_ROW) - px(GAP)));
+        }
         numfield.update(position);
+    }
+
+    void UIEnterNumber::draw(float alpha) const
+    {
+        UINotice::draw(alpha);
+        if (item_id > 0)
+        {
+            // The slot and the name, centred together.
+            const int slot = px(ITEM_ROW), gap = px(GAP);
+            const int left = item_area.l() + (item_area.width() - slot - gap - item_name.width()) / 2;
+            draw_slot(make_rect(left, left + slot, item_area.t(), item_area.b()), item_icon, item_count, false);
+            draw_text_in(item_name, make_rect(left + slot + gap, item_area.r(), item_area.t(), item_area.b()), Text::LEFT,
+                UIStyle::TEXT);
+        }
+        quantity.draw();
+        // The typed field replaces the stepper's own value label.
+        UIStyle::draw_rounded(quantity.value_bounds(), UIStyle::SLOT_RADIUS, UIStyle::CARD);
+        numfield.draw(position);
+    }
+
+    bool UIEnterNumber::sync_typed()
+    {
+        const std::string& typed = numfield.get_text();
+        int32_t value = 0;
+        const auto [end, error] = std::from_chars(typed.data(), typed.data() + typed.size(), value);
+        if (error != std::errc() || end != typed.data() + typed.size()) return false;
+        quantity.set_value(value);
+        return true;
     }
 
     UIElement::CursorResult UIEnterNumber::send_window_cursor(bool clicked, Point<int16_t> cursorpos)
     {
+        for (int control = 0; control < Stepper::NUM_CONTROLS; ++control)
+        {
+            if (!quantity.control_bounds(static_cast<Stepper::Control>(control)).contains(cursorpos)) continue;
+            const uint64_t press = UI::get().get_cursor_press_id();
+            if (clicked && press != stepper_press)
+            {
+                stepper_press = press;
+                sync_typed();
+                quantity.press(static_cast<Stepper::Control>(control));
+                numfield.change_text(std::to_string(quantity.value()));
+            }
+            return {clicked ? Cursor::CLICKING : Cursor::CANCLICK, true};
+        }
         if (numfield.get_state() == Textfield::NORMAL)
         {
-            // The whole field row is the touch target.
-            const auto row = field_area();
-            const auto inside = Rectangle<int16_t>(row.getlt() + position, row.getrb() + position).contains(cursorpos);
+            // The whole value field is the touch target.
             const auto text = numfield.get_bounds();
-            const auto target = inside ? Point<int16_t>(text.get_horizontal().center(), text.get_vertical().center()) :
-                cursorpos;
-            Cursor::State nstate = numfield.send_cursor(target, clicked);
-            if (nstate != Cursor::IDLE)
-            {
-                return { nstate, true };
-            }
+            const auto target = quantity.value_bounds().contains(cursorpos) ?
+                Point<int16_t>(text.get_horizontal().center(), text.get_vertical().center()) : cursorpos;
+            if (const Cursor::State state = numfield.send_cursor(target, clicked); state != Cursor::IDLE)
+                return {state, true};
         }
         return UIWindow::send_window_cursor(clicked, cursorpos);
     }
 
+    void UIEnterNumber::cancel()
+    {
+        UI::get().remove_textfield();
+        active = false;
+    }
+
+    void UIEnterNumber::dismiss()
+    {
+        cancel();
+    }
+
     void UIEnterNumber::send_key(int32_t keycode, bool pressed, bool escape)
     {
-        if (!pressed)
-        {
-            return;
-        }
-
-        if (keycode == KeyAction::RETURN)
-        {
-            handlestring(numfield.get_text());
-        }
-        else if (escape)
-        {
-            UI::get().remove_textfield();
-            active = false;
-        }
+        if (!pressed) return;
+        if (keycode == KeyAction::RETURN) handlestring(numfield.get_text());
+        else if (escape) cancel();
     }
 
     Button::State UIEnterNumber::button_pressed(uint16_t buttonid)
@@ -251,33 +296,24 @@ namespace jrc
         {
         case OK:
             handlestring(numfield.get_text());
-            break;
+            return Button::NORMAL;
+        case CANCEL:
+            cancel();
+            return Button::PRESSED;
+        default:
+            return UINotice::button_pressed(buttonid);
         }
-
-        UI::get().remove_textfield();
-        active = false;
-
-        return Button::PRESSED;
     }
 
     void UIEnterNumber::handlestring(std::string numstr)
     {
-        if (numstr.size() > 0)
+        int32_t num = 0;
+        const auto [end, error] = std::from_chars(numstr.data(), numstr.data() + numstr.size(), num);
+        if (!numstr.empty() && error == std::errc() && end == numstr.data() + numstr.size() && num >= min && num <= max)
         {
-            int32_t num;
-            try
-            {
-                num = std::stoi(numstr);
-                if (num >= min && num <= max)
-                {
-                    numhandler(num);
-                    UI::get().remove_textfield();
-                    active = false;
-                }
-            }
-            catch (const std::exception&) {}
+            numhandler(num);
+            cancel();
         }
-
         buttons[OK]->set_state(Button::NORMAL);
     }
 }

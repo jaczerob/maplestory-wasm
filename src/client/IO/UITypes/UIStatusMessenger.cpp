@@ -231,11 +231,6 @@ namespace jrc
             }
         }
 
-        if (auto party_window = UI::get().get_element<UIParty>())
-        {
-            party_window->clear_pending_party_invite();
-        }
-
         return Button::PRESSED;
     }
 

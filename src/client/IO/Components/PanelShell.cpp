@@ -353,6 +353,15 @@ namespace jrc
 
     void UIPanel::draw(float alpha) const
     {
+        draw_frame();
+        for (const auto& control : chrome)
+            control->draw(position);
+        draw_content(alpha);
+        UIWindow::draw(alpha);
+    }
+
+    void UIPanel::draw_frame() const
+    {
         // Bleed the body and header to the canvas edges outside the usable rect.
         const auto screen = get_bounds();
         UIStyle::draw_rounded(screen, 0, UIStyle::BODY);
@@ -362,10 +371,6 @@ namespace jrc
         UIStyle::draw_rounded(frame.tabs, 0, UIStyle::CARD);
         UIStyle::draw_rounded(make_rect(frame.tabs.l(), frame.tabs.r(), frame.tabs.b() - 1, frame.tabs.b()), 0,
             UIStyle::DIVIDER);
-        for (const auto& control : chrome)
-            control->draw(position);
-        draw_content(alpha);
-        UIWindow::draw(alpha);
     }
 
     void UIPanel::update()
@@ -532,6 +537,11 @@ namespace jrc
     void UIPanel::set_tab_caption(size_t index, const std::string& caption)
     {
         if (auto* button = tab_button(index)) button->set_caption(caption);
+    }
+
+    void UIPanel::set_tab_label(size_t index, const std::string& label)
+    {
+        if (auto* button = tab_button(index)) button->set_label(label);
     }
 
     void UIPanel::place_button(uint16_t id, const Rect& screen)

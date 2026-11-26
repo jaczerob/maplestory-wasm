@@ -10,7 +10,8 @@
 
 namespace jrc
 {
-    // Party panel: member rows with HP, leader actions, and create, leave, accept, deny, and invite controls.
+    // Party panel: selectable member cards with HP, Kick and Make Leader on the leader's selected member, and a
+    // footer with the invite field, Invite, and Create or Leave.
     class UIParty : public UIPanel
     {
     public:
@@ -25,21 +26,17 @@ namespace jrc
         void send_scroll(double yoffset) override;
         void toggle_active() override;
 
+        // A received invite: a dialog with Accept and Decline.
+        static void show_invite(int32_t party_id, const std::string& inviter);
+
         // Packet entry points: they only update cached data and text.
-        void set_pending_party_invite(int32_t party_id, const std::string& inviter);
-        void clear_pending_party_invite();
         void set_party_state(int32_t party_id, int32_t leader_id, const std::vector<UIChatbar::PartyMember>& members);
         void clear_party_state();
         void set_party_leader(int32_t leader_id);
         void update_party_member_hp(int32_t cid, int32_t hp, int32_t max_hp);
 
     protected:
-        static constexpr size_t PARTY_SIZE = 6;
-        enum Buttons : uint16_t
-        {
-            BT_CREATE, BT_LEAVE, BT_ACCEPT, BT_DENY, BT_INVITE,
-            BT_KICK0, BT_LEAD0 = BT_KICK0 + PARTY_SIZE
-        };
+        enum Buttons : uint16_t { BT_CREATE, BT_LEAVE, BT_INVITE, BT_KICK, BT_LEAD };
 
         void close() override;
         void layout_content() override;
@@ -51,21 +48,23 @@ namespace jrc
         // Whether the local player leads the current party.
         bool is_leader() const;
         size_t member_count() const { return party_members.size(); }
+        int selected_member() const { return selected; }
+        void select_member(int index);
         size_t first_row() const { return scroll.first(); }
         size_t visible_rows() const { return visible; }
-        // Screen rectangle of a visible member slot.
+        // Screen rectangle of a visible member card.
         Rectangle<int16_t> row_rect(size_t slot) const;
         Rectangle<int16_t> list_rect() const { return list; }
-        Rectangle<int16_t> controls_rect() const { return controls; }
         Rectangle<int16_t> invite_rect() const { return invite_box; }
-        bool stacked() const { return controls.t() >= list.b(); }
         void type_invite(const std::string& name) { invite_field.change_text(name); }
 
     private:
         struct MemberView
         {
             Text name;
-            Text detail;
+            Text level;
+            Text job;
+            Text map;
             Text hp;
             float hp_fraction;
             bool leader;
@@ -76,25 +75,27 @@ namespace jrc
         void arrange();
         void send_invite();
         void release_focus();
-        int16_t text_width() const;
+        // Card part rectangles: the text column, the HP column, and the leader actions (selected card only).
+        Rectangle<int16_t> text_rect(const Rectangle<int16_t>& card) const;
+        Rectangle<int16_t> hp_rect(const Rectangle<int16_t>& card, bool actions) const;
+        bool shows_actions() const;
 
-        Text party_info;
-        Text invite_info;
-        Text invite_hint;
-        Text badge;
+        Text empty_text;
         std::vector<MemberView> views;
+        std::vector<std::string> map_names;
         PanelScroll scroll;
         Textfield invite_field;
+        Text invite_hint;
 
         Rectangle<int16_t> list;
-        Rectangle<int16_t> controls;
         Rectangle<int16_t> invite_box;
         size_t visible = 1;
+        int selected = -1;
+        uint64_t row_press = 0;
+        bool maps_stale = true;
 
         int32_t party_id = -1;
         int32_t party_leader_id = -1;
-        int32_t pending_party_invite_id = -1;
-        std::string pending_party_inviter;
         std::vector<UIChatbar::PartyMember> party_members;
     };
 }
