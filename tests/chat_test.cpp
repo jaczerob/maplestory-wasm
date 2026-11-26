@@ -1,0 +1,576 @@
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <functional>
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <tuple>
+#include <unordered_map>
+#include <vector>
+
+#include "support/hud_doubles.h"
+
+// Tests inspect the chat's layout rectangles and composer directly.
+#define private public
+#include "client/Constants.h"
+#include "client/Gameplay/Stage.h"
+#include "client/IO/UI.h"
+#include "client/IO/Components/UIStyle.h"
+#include "client/IO/Components/UnifiedHudLayout.h"
+#include "client/IO/UITypes/UIChatBar.h"
+#include "client/IO/UITypes/UIParty.h"
+#include "client/IO/UITypes/UIStatusMessenger.h"
+#include "client/Net/OutPacket.h"
+#undef private
+
+using namespace jrc;
+
+namespace
+{
+    std::vector<std::vector<int8_t>> packets;
+    Textfield* focused = nullptr;
+
+    constexpr int8_t GENERAL_CHAT_OPCODE = 0x31;
+    constexpr int8_t MULTI_CHAT_OPCODE = 0x77;
+
+    struct Fixture
+    {
+        Fixture()
+        {
+            test_support::HudFixture::reset();
+            packets.clear();
+            focused = nullptr;
+        }
+        ~Fixture() { Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT); }
+    };
+
+    void screen(int16_t width, int16_t height, bool touch)
+    {
+        Constants::set_viewport_metrics(width, height, 1);
+        Constants::set_usable_ui(0, 0, width, height, touch, false);
+    }
+
+    Point<int16_t> center(const Rectangle<int16_t>& rect)
+    {
+        return {rect.get_horizontal().center(), rect.get_vertical().center()};
+    }
+
+    bool inside(const Rectangle<int16_t>& outer, const Rectangle<int16_t>& rect)
+    {
+        return rect.l() >= outer.l() && rect.r() <= outer.r() && rect.t() >= outer.t() && rect.b() <= outer.b();
+    }
+
+    // One click with a fresh press id; returns whether the chat claimed the press.
+    bool tap(UIChatbar& chat, Point<int16_t> at)
+    {
+        ++test_support::cursor_press_id;
+        const bool handled = chat.send_cursor(true, at).handled;
+        chat.send_cursor(false, at);
+        return handled;
+    }
+
+    bool drawn(const std::string& text)
+    {
+        return std::count(test_support::drawn_text.begin(), test_support::drawn_text.end(), text) > 0;
+    }
+
+    void redraw(const UIChatbar& chat)
+    {
+        test_support::drawn_text.clear();
+        test_support::rgba_draws.clear();
+        chat.draw(1.0f);
+    }
+
+    // A chat placed by the real layout; the tray is open when requested.
+    struct Chat
+    {
+        UIChatbar bar{Point<int16_t>{}};
+        UnifiedHudLayout layout;
+
+        Chat(int16_t width, int16_t height, bool touch, bool open = false)
+        {
+            screen(width, height, touch);
+            layout = UnifiedHudLayout::current();
+            bar.set_layout(layout);
+            bar.update();
+            if (!open) return;
+            bar.focus_chatfield();
+            bar.chatfield.set_state(Textfield::NORMAL);
+            bar.update();
+        }
+
+        void lines(int count)
+        {
+            for (int i = 0; i < count; ++i)
+                bar.send_line("line " + std::to_string(i), UIChatbar::WHITE);
+            bar.update();
+        }
+
+        void submit(const std::string& text)
+        {
+            bar.chatfield.add_string(text);
+            bar.chatfield.send_key(KeyType::ACTION, KeyAction::RETURN, true);
+        }
+    };
+}
+
+namespace jrc
+{
+    void OutPacket::dispatch() { packets.push_back(bytes); }
+    void UI::focus_textfield(Textfield* field) { focused = field; }
+    void UI::blur_textfield(Textfield* field) { if (focused == field) focused = nullptr; }
+    uint16_t Text::advance(size_t position) const { return static_cast<uint16_t>(position * 6); }
+    bool AutoBattle::command(const std::string&) { return false; }
+    Stage& Stage::get() { throw std::logic_error("unexpected stage access"); }
+    bool Stage::toggle_autobattle() { return false; }
+    void UIParty::clear_pending_party_invite() {}
+    void UIStatusMessenger::show_party_invite(int32_t, const std::string&) {}
+    void UIStatusMessenger::clear_party_invite() {}
+}
+
+TEST_CASE("Clicking the preview opens the tray and Enter opens it with the composer focused")
+{
+    Fixture fixture;
+    Chat chat(1280, 720, false);
+    const auto preview = center(chat.layout.chat);
+    REQUIRE_FALSE(chat.layout.chat.empty());
+
+    CHECK_FALSE(chat.bar.is_tray_open());
+    CHECK_FALSE(tap(chat.bar, {1, 1}));
+    CHECK_FALSE(chat.bar.is_tray_open());
+    CHECK(tap(chat.bar, preview));
+    CHECK(chat.bar.is_tray_open());
+    CHECK(chat.bar.chatfield.get_state() == Textfield::NORMAL);
+
+    chat.bar.dismiss_tray();
+    CHECK_FALSE(chat.bar.is_tray_open());
+    chat.bar.focus_chatfield();
+    CHECK(chat.bar.is_tray_open());
+    CHECK(chat.bar.chatfield.get_state() == Textfield::FOCUSED);
+    CHECK(focused == &chat.bar.chatfield);
+}
+
+TEST_CASE("The tray claims only its own area and the preview claims only its pill")
+{
+    Fixture fixture;
+    Chat chat(1280, 720, false);
+    const auto pill = chat.layout.chat;
+    const auto panel = chat.layout.chat_tray;
+    CHECK(chat.bar.is_in_range(center(pill)));
+    CHECK_FALSE(chat.bar.is_in_range(center(panel)));
+
+    chat.bar.dismiss_tray();
+    tap(chat.bar, center(pill));
+    CHECK(chat.bar.is_in_range(center(panel)));
+    CHECK_FALSE(chat.bar.is_in_range({1270, 10}));
+    CHECK_FALSE(chat.bar.send_cursor(true, {1270, 10}).handled);
+}
+
+TEST_CASE("Escape-style dismissal closes the tray and disables the composer")
+{
+    Fixture fixture;
+    Chat chat(1280, 720, false);
+    chat.bar.focus_chatfield();
+    chat.bar.dismiss_tray();
+    CHECK_FALSE(chat.bar.is_tray_open());
+    CHECK(chat.bar.chatfield.get_state() == Textfield::DISABLED);
+    CHECK(focused == nullptr);
+    chat.bar.dismiss_tray();
+    CHECK_FALSE(chat.bar.is_tray_open());
+}
+
+TEST_CASE("Enter sends a trimmed message and a blank submit sends nothing and keeps focus")
+{
+    Fixture fixture;
+    Chat chat(1280, 720, false);
+    chat.bar.focus_chatfield();
+
+    chat.submit("   ");
+    CHECK(packets.empty());
+    chat.bar.chatfield.send_key(KeyType::ACTION, KeyAction::RETURN, true);
+    CHECK(packets.empty());
+    CHECK(chat.bar.chatfield.get_state() == Textfield::FOCUSED);
+
+    chat.submit("  hello  ");
+    REQUIRE(packets.size() == 1);
+    CHECK(packets[0][0] == GENERAL_CHAT_OPCODE);
+    CHECK(chat.bar.chatfield.get_state() == Textfield::FOCUSED);
+    CHECK(chat.bar.chatfield.empty());
+}
+
+TEST_CASE("The Send button sends once, ignores a blank composer, and keeps typing possible")
+{
+    Fixture fixture;
+    Chat chat(1280, 720, false, true);
+    const auto send = center(chat.bar.send_area);
+
+    CHECK(tap(chat.bar, send));
+    CHECK(packets.empty());
+
+    chat.bar.chatfield.set_state(Textfield::FOCUSED);
+    chat.bar.chatfield.add_string("hi");
+    CHECK(tap(chat.bar, send));
+    CHECK(packets.size() == 1);
+    CHECK(tap(chat.bar, send));
+    CHECK(packets.size() == 1);
+
+    // A tap outside the field blurs it; the next update gives focus back.
+    chat.bar.chatfield.set_state(Textfield::NORMAL);
+    chat.bar.update();
+    CHECK(chat.bar.chatfield.get_state() == Textfield::FOCUSED);
+}
+
+TEST_CASE("The close button closes the tray and keeps the draft")
+{
+    Fixture fixture;
+    Chat chat(1280, 720, false, true);
+    chat.bar.chatfield.add_string("draft");
+    CHECK(tap(chat.bar, center(chat.bar.close_area)));
+    CHECK_FALSE(chat.bar.is_tray_open());
+    CHECK(chat.bar.chatfield.get_text() == "draft");
+}
+
+TEST_CASE("Target tabs switch the destination and route the packet")
+{
+    Fixture fixture;
+    Chat chat(1280, 720, false, true);
+    CHECK(chat.bar.chattarget == UIChatbar::CHT_ALL);
+
+    const UIChatbar::ChatTarget order[] = {UIChatbar::CHT_ALL, UIChatbar::CHT_PARTY, UIChatbar::CHT_BUDDY,
+        UIChatbar::CHT_GUILD, UIChatbar::CHT_ALLIANCE, UIChatbar::CHT_SQUAD};
+    for (size_t tab = 0; tab < 6; ++tab)
+    {
+        CHECK(tap(chat.bar, center(chat.bar.tabs[tab])));
+        CHECK(chat.bar.chattarget == order[tab]);
+    }
+
+    CHECK(tap(chat.bar, center(chat.bar.tabs[1])));
+    chat.bar.chatfield.set_state(Textfield::FOCUSED);
+    chat.submit("party hello");
+    REQUIRE(packets.size() == 1);
+    CHECK(packets[0][0] == MULTI_CHAT_OPCODE);
+
+    CHECK(tap(chat.bar, center(chat.bar.history)));
+    CHECK(chat.bar.chattarget == UIChatbar::CHT_PARTY);
+    chat.bar.set_chat_target(static_cast<UIChatbar::ChatTarget>(UIChatbar::NUM_TARGETS));
+    CHECK(chat.bar.chattarget == UIChatbar::CHT_PARTY);
+}
+
+TEST_CASE("Party commands keep working and unknown slash text is plain chat")
+{
+    Fixture fixture;
+    Chat chat(1280, 720, false);
+    chat.bar.focus_chatfield();
+    chat.submit("/party create");
+    REQUIRE(packets.size() == 1);
+    CHECK(packets[0][0] != GENERAL_CHAT_OPCODE);
+    chat.submit("/party");
+    CHECK(packets.size() == 1);
+    chat.submit("/pt");
+    CHECK(packets.size() == 1);
+    chat.submit("/pt hello");
+    CHECK(packets.size() == 2);
+    chat.submit("/unknown");
+    CHECK(packets.size() == 3);
+    CHECK(packets.back()[0] == GENERAL_CHAT_OPCODE);
+    CHECK(chat.bar.lines.size() >= 4);
+}
+
+TEST_CASE("Party state accessors round-trip")
+{
+    Fixture fixture;
+    Chat chat(1280, 720, false);
+    UIChatbar::PartyMember member;
+    member.id = 5;
+    member.name = "Ann";
+    chat.bar.set_party_state(3, 5, {member});
+    CHECK(chat.bar.get_party_id() == 3);
+    CHECK(chat.bar.get_party_leader_id() == 5);
+    chat.bar.update_party_member_hp(5, 10, 20);
+    chat.bar.update_party_member_hp(99, 1, 1);
+    CHECK(chat.bar.get_party_members()[0].hp == 10);
+    chat.bar.set_party_leader(7);
+    CHECK(chat.bar.get_party_leader_id() == 7);
+    chat.bar.clear_party_state();
+    CHECK(chat.bar.get_party_id() == -1);
+    CHECK(chat.bar.get_party_members().empty());
+}
+
+TEST_CASE("The preview shows the latest two lines and an unread dot until the tray opens")
+{
+    Fixture fixture;
+    Chat chat(1280, 720, false);
+    redraw(chat.bar);
+    CHECK(drawn("Chat"));
+
+    chat.bar.send_line("first", UIChatbar::WHITE);
+    chat.bar.send_line("second", UIChatbar::BLUE);
+    chat.bar.send_line("third", UIChatbar::YELLOW);
+    chat.bar.update();
+    redraw(chat.bar);
+    CHECK_FALSE(drawn("first"));
+    CHECK(drawn("second"));
+    CHECK(drawn("third"));
+    const auto dot = [] {
+        return std::any_of(test_support::rgba_draws.begin(), test_support::rgba_draws.end(),
+            [](const auto& draw) { return draw.color.r() == UIStyle::HP_FILL.r() && draw.color.g() == UIStyle::HP_FILL.g(); });
+    };
+    CHECK(dot());
+
+    tap(chat.bar, center(chat.layout.chat));
+    chat.bar.dismiss_tray();
+    redraw(chat.bar);
+    CHECK_FALSE(dot());
+}
+
+TEST_CASE("A line arriving while the tray is open leaves no unread dot")
+{
+    Fixture fixture;
+    Chat chat(1280, 720, false, true);
+    chat.bar.send_line("hello", UIChatbar::WHITE);
+    CHECK_FALSE(chat.bar.unread);
+    chat.bar.dismiss_tray();
+    chat.bar.send_line("again", UIChatbar::WHITE);
+    CHECK(chat.bar.unread);
+}
+
+TEST_CASE("The tray draws tabs, history, and both round buttons")
+{
+    Fixture fixture;
+    Chat chat(1280, 720, false, true);
+    chat.lines(3);
+    redraw(chat.bar);
+    for (const auto* label : {"All", "Party", "Buddy", "Guild", "Ally", "Squad", "X", "Send", "line 0", "line 2"})
+        CHECK(drawn(label));
+}
+
+TEST_CASE("History wraps no narrower than 40 px")
+{
+    Fixture fixture;
+    Chat roomy(1280, 720, false, true);
+    CHECK(roomy.bar.row_width() == roomy.bar.history.width());
+    CHECK(roomy.bar.row_width() >= 40);
+
+    UIChatbar narrow{Point<int16_t>{}};
+    UnifiedHudLayout tiny;
+    tiny.chat = {0, 44, 0, 44};
+    tiny.chat_tray = {0, 44, 0, 120};
+    narrow.set_layout(tiny);
+    narrow.send_line(std::string(200, 'w'), UIChatbar::WHITE);
+    narrow.update();
+    CHECK(narrow.history.width() < 40);
+    CHECK(narrow.row_width() == 40);
+    CHECK(narrow.rows_width == 40);
+}
+
+TEST_CASE("The wheel scrolls the history within bounds and only while open")
+{
+    Fixture fixture;
+    Chat chat(1280, 720, false);
+    chat.lines(30);
+    chat.bar.send_scroll(5);
+    CHECK(chat.bar.newest == 29);
+
+    chat.bar.focus_chatfield();
+    chat.bar.send_scroll(5);
+    CHECK(chat.bar.newest == 24);
+    chat.bar.send_scroll(0.5);
+    CHECK(chat.bar.newest == 24);
+    chat.bar.send_scroll(0.5);
+    CHECK(chat.bar.newest == 23);
+    chat.bar.send_scroll(-3);
+    CHECK(chat.bar.newest == 26);
+    chat.bar.send_scroll(1000);
+    CHECK(chat.bar.newest == 0);
+    chat.bar.send_scroll(-1000);
+    CHECK(chat.bar.newest == 29);
+
+    UIChatbar empty{Point<int16_t>{}};
+    empty.set_layout(chat.layout);
+    empty.focus_chatfield();
+    empty.send_scroll(3);
+    CHECK(empty.newest == -1);
+}
+
+TEST_CASE("Dragging the history moves it with the pointer and a release ends the drag")
+{
+    Fixture fixture;
+    Chat chat(568, 320, true, true);
+    chat.lines(40);
+    const auto start = center(chat.bar.history);
+
+    ++test_support::cursor_press_id;
+    chat.bar.send_cursor(true, start);
+    chat.bar.send_cursor(true, {start.x(), static_cast<int16_t>(start.y() + 3 * UIChatbar::CHATROWHEIGHT)});
+    CHECK(chat.bar.newest == 36);
+    // Dragging back up past the start follows the newest line and clamps at it.
+    chat.bar.send_cursor(true, {start.x(), static_cast<int16_t>(start.y() - 200)});
+    CHECK(chat.bar.newest == 39);
+    chat.bar.send_cursor(true, {start.x(), static_cast<int16_t>(start.y() + 5 * UIChatbar::CHATROWHEIGHT)});
+    CHECK(chat.bar.newest == 34);
+    CHECK(chat.bar.send_cursor(false, start).handled);
+    CHECK(chat.bar.drag == UIChatbar::Drag::NONE);
+    chat.bar.send_cursor(true, {start.x(), static_cast<int16_t>(start.y() + 100)});
+    CHECK(chat.bar.newest == 34);
+}
+
+TEST_CASE("A drag that continues outside the tray keeps scrolling; a press outside never starts one")
+{
+    Fixture fixture;
+    Chat chat(568, 320, true, true);
+    chat.lines(40);
+    const auto start = center(chat.bar.history);
+
+    ++test_support::cursor_press_id;
+    CHECK_FALSE(chat.bar.send_cursor(true, {0, 0}).handled);
+    CHECK(chat.bar.drag == UIChatbar::Drag::NONE);
+    // Sliding into the history while that press is held still does not start a drag.
+    CHECK(chat.bar.send_cursor(true, start).handled);
+    CHECK(chat.bar.send_cursor(false, start).handled);
+
+    ++test_support::cursor_press_id;
+    chat.bar.send_cursor(true, start);
+    CHECK(chat.bar.drag == UIChatbar::Drag::HISTORY);
+    CHECK(chat.bar.send_cursor(true, {0, 0}).handled);
+    CHECK(chat.bar.send_cursor(false, {0, 0}).handled);
+    CHECK(chat.bar.drag == UIChatbar::Drag::NONE);
+}
+
+TEST_CASE("The scrollbar thumb appears only when history overflows and dragging it scrolls")
+{
+    Fixture fixture;
+    Chat chat(1280, 720, false, true);
+    chat.lines(2);
+    CHECK(chat.bar.thumb().empty());
+
+    chat.lines(60);
+    const auto bar = chat.bar.thumb();
+    REQUIRE_FALSE(bar.empty());
+    CHECK(inside(chat.bar.scrollbar, bar));
+    CHECK(bar.b() == chat.bar.scrollbar.b());
+
+    ++test_support::cursor_press_id;
+    chat.bar.send_cursor(true, {chat.bar.scrollbar.get_horizontal().center(), chat.bar.scrollbar.t()});
+    CHECK(chat.bar.drag == UIChatbar::Drag::THUMB);
+    CHECK(chat.bar.newest == 0);
+    CHECK(chat.bar.thumb().t() == chat.bar.scrollbar.t());
+    chat.bar.send_cursor(true, {chat.bar.scrollbar.get_horizontal().center(), chat.bar.scrollbar.b()});
+    CHECK(chat.bar.newest == 61);
+    chat.bar.send_cursor(false, {0, 0});
+    CHECK(chat.bar.drag == UIChatbar::Drag::NONE);
+}
+
+TEST_CASE("Draft, target, and scroll survive close, reopen, and resize")
+{
+    Fixture fixture;
+    Chat chat(1280, 720, false);
+    chat.lines(30);
+    chat.bar.focus_chatfield();
+    chat.bar.chatfield.add_string("half a thought");
+    chat.bar.set_chat_target(UIChatbar::CHT_GUILD);
+    chat.bar.send_scroll(10);
+    REQUIRE(chat.bar.newest == 19);
+
+    chat.bar.dismiss_tray();
+    chat.bar.send_line("while closed", UIChatbar::WHITE);
+    chat.bar.update();
+    CHECK(chat.bar.newest == 19);
+    chat.bar.focus_chatfield();
+    CHECK(chat.bar.chatfield.get_text() == "half a thought");
+    CHECK(chat.bar.chattarget == UIChatbar::CHT_GUILD);
+    CHECK(chat.bar.newest == 19);
+
+    screen(568, 320, true);
+    chat.bar.set_layout(UnifiedHudLayout::current());
+    chat.bar.update();
+    CHECK(chat.bar.is_tray_open());
+    CHECK(chat.bar.chatfield.get_text() == "half a thought");
+    CHECK(chat.bar.chattarget == UIChatbar::CHT_GUILD);
+    CHECK(chat.bar.newest == 19);
+    CHECK(chat.bar.lines.size() == 31);
+    CHECK(chat.bar.chatfield.get_state() == Textfield::FOCUSED);
+}
+
+TEST_CASE("New lines follow the bottom only when the view is at the bottom")
+{
+    Fixture fixture;
+    Chat chat(1280, 720, false, true);
+    chat.lines(5);
+    CHECK(chat.bar.newest == 4);
+    chat.bar.send_scroll(2);
+    chat.bar.send_line("late", UIChatbar::WHITE);
+    CHECK(chat.bar.newest == 2);
+    chat.bar.send_scroll(-10);
+    chat.bar.send_line("later", UIChatbar::WHITE);
+    CHECK(chat.bar.newest == 6);
+}
+
+TEST_CASE("Messages are capped at the server limit for typing and browser edits")
+{
+    Fixture fixture;
+    Chat chat(1280, 720, false);
+    chat.bar.focus_chatfield();
+    CHECK(chat.bar.chatfield.get_limit() == 127);
+    chat.bar.chatfield.add_string(std::string(300, 'a'));
+    CHECK(chat.bar.chatfield.get_text().size() == 127);
+    chat.bar.chatfield.apply_browser_edit(std::string(300, 'b'), 300);
+    CHECK(chat.bar.chatfield.get_text().size() == 127);
+    CHECK(chat.bar.chatfield.get_browser_input() == Textfield::BrowserInput::Text);
+}
+
+TEST_CASE("A closed composer is disabled so stale browser field events find nothing to edit")
+{
+    Fixture fixture;
+    Chat chat(568, 320, true);
+    CHECK(chat.bar.chatfield.get_state() == Textfield::DISABLED);
+    chat.bar.focus_chatfield();
+    chat.bar.chatfield.apply_browser_edit("typed", 5);
+    chat.bar.dismiss_tray();
+    CHECK(chat.bar.chatfield.get_state() == Textfield::DISABLED);
+    CHECK(focused == nullptr);
+    CHECK(chat.bar.chatfield.get_text() == "typed");
+}
+
+TEST_CASE("Tray controls stay inside the tray and apart at every size, including a keyboard-short screen")
+{
+    Fixture fixture;
+    struct Size { int16_t width, height; bool touch; };
+    for (const auto size : {Size{568, 320, true}, Size{568, 320, false}, Size{1280, 720, false},
+         Size{2560, 1440, false}, Size{568, 150, true}})
+    {
+        Chat chat(size.width, size.height, size.touch, true);
+        const auto& bar = chat.bar;
+        const auto tray = chat.layout.chat_tray;
+        REQUIRE_FALSE(tray.empty());
+        std::vector<Rectangle<int16_t>> controls{bar.close_area, bar.send_area, bar.field};
+        controls.insert(controls.end(), std::begin(bar.tabs), std::end(bar.tabs));
+        for (const auto& control : controls)
+        {
+            CHECK_FALSE(control.empty());
+            CHECK(inside(tray, control));
+        }
+        CHECK(inside(tray, bar.history));
+        for (size_t i = 0; i < controls.size(); ++i)
+            for (size_t j = i + 1; j < controls.size(); ++j)
+                CHECK_FALSE(controls[i].overlaps(controls[j]));
+        CHECK_FALSE(bar.history.overlaps(bar.field));
+        CHECK_FALSE(bar.history.overlaps(bar.tabs[0]));
+        CHECK(bar.row_width() >= 40);
+        CHECK(bar.send_area.height() >= 22);
+        // The published composer region covers the whole field so any tap in it focuses.
+        const auto bounds = bar.chatfield.get_bounds();
+        CHECK(bounds.t() == bar.field.t());
+        CHECK(bounds.b() == bar.field.b());
+    }
+}
+
+TEST_CASE("Taps inside the tray are claimed even on empty space")
+{
+    Fixture fixture;
+    Chat chat(568, 320, true, true);
+    CHECK(tap(chat.bar, {static_cast<int16_t>(chat.bar.tray.l() + 1), static_cast<int16_t>(chat.bar.tray.t() + 1)}));
+    CHECK(chat.bar.is_tray_open());
+    CHECK_FALSE(tap(chat.bar, {static_cast<int16_t>(chat.bar.tray.r() + 5), chat.bar.tray.t()}));
+}
