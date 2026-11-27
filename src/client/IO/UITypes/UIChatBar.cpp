@@ -187,42 +187,41 @@ namespace jrc
     void UIChatbar::draw_preview() const
     {
         if (launcher.empty()) return;
-        const Rectangle<int16_t> glyph(launcher.l(),
-            static_cast<int16_t>(launcher.l() + std::min(launcher.height(), launcher.width())), launcher.t(), launcher.b());
-        if (round())
-            UIStyle::draw_circle(launcher, UIStyle::HUD_FILL);
-        else
+        // The open glyph in a square at the left, a divider, then the latest line or the placeholder.
+        const auto area = bar();
+        const Rectangle<int16_t> glyph(area.l(), static_cast<int16_t>(area.l() + std::min(area.height(), area.width())),
+            area.t(), area.b());
+        UIStyle::draw_rounded(area, UIStyle::SLOT_RADIUS, UIStyle::HUD_FILL);
+        const auto inset = static_cast<int16_t>(area.height() / 4);
+        UIStyle::draw_rounded({glyph.r(), static_cast<int16_t>(glyph.r() + 1),
+            static_cast<int16_t>(area.t() + inset), static_cast<int16_t>(area.b() - inset)}, 0, HUD_DIVIDER);
+        if (const auto text = preview_area(); text.width() >= MIN_TEXT_WIDTH)
         {
-            // A bar: the open glyph in a square at the left, a divider, then the latest line or the placeholder.
-            UIStyle::draw_rounded(launcher, UIStyle::SLOT_RADIUS, UIStyle::HUD_FILL);
-            const auto inset = static_cast<int16_t>(launcher.height() / 4);
-            UIStyle::draw_rounded({glyph.r(), static_cast<int16_t>(glyph.r() + 1),
-                static_cast<int16_t>(launcher.t() + inset), static_cast<int16_t>(launcher.b() - inset)}, 0, HUD_DIVIDER);
-            if (const auto text = preview_area(); text.width() >= MIN_TEXT_WIDTH)
-            {
-                if (lines.empty()) draw_text_in(empty_label, text, Text::LEFT, UIStyle::NAV_TEXT);
-                else draw_text_in(latest, text, Text::LEFT, Color::WHITE, true);
-            }
+            if (lines.empty()) draw_text_in(empty_label, text, Text::LEFT, UIStyle::NAV_TEXT);
+            else draw_text_in(latest, text, Text::LEFT, Color::WHITE, true);
         }
         UIIcons::draw_glyph_in(UIIcons::Glyph::CHEVRON_UP, UIIcons::glyph_bounds(glyph, 40), Color::WHITE, true);
         if (unread)
         {
             const auto dot = std::max<int16_t>(6, Constants::ui_pixels(8));
-            const Point<int16_t> corner(static_cast<int16_t>(launcher.r() - dot - 2), static_cast<int16_t>(launcher.t() + 2));
+            const Point<int16_t> corner(static_cast<int16_t>(area.r() - dot - 2), static_cast<int16_t>(area.t() + 2));
             UIStyle::draw_circle({corner, corner + Point<int16_t>(dot, dot)}, UIStyle::HP);
         }
     }
 
-    bool UIChatbar::round() const
+    Rectangle<int16_t> UIChatbar::bar() const
     {
-        return launcher.width() <= launcher.height();
+        const auto inset = static_cast<int16_t>(std::max(0, launcher.height() - Constants::ui_pixels(36)) / 2);
+        return {launcher.l(), launcher.r(), static_cast<int16_t>(launcher.t() + inset),
+            static_cast<int16_t>(launcher.b() - inset)};
     }
 
     Rectangle<int16_t> UIChatbar::preview_area() const
     {
         const auto pad = Constants::ui_pixels(8);
-        const auto left = static_cast<int16_t>(launcher.l() + launcher.height() + pad);
-        return {left, std::max(left, static_cast<int16_t>(launcher.r() - pad)), launcher.t(), launcher.b()};
+        const auto area = bar();
+        const auto left = static_cast<int16_t>(area.l() + area.height() + pad);
+        return {left, std::max(left, static_cast<int16_t>(area.r() - pad)), area.t(), area.b()};
     }
 
     void UIChatbar::draw_tray() const

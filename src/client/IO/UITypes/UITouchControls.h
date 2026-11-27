@@ -8,12 +8,13 @@
 #include <functional>
 #include <optional>
 #include <unordered_map>
+#include <vector>
 
 namespace jrc
 {
     struct UnifiedHudLayout;
 
-    // Touch-first joystick, action buttons, potion, and quickslot arc.
+    // Touch-first joystick, action buttons, item row, and quickslot arc.
     class UITouchControls
     {
     public:
@@ -26,9 +27,9 @@ namespace jrc
         void release_all(const Dispatch& dispatch);
         bool captures_pointer(int id) const;
         bool holds(KeyAction::Id action) const;
-        // Refresh quickslot bindings, the potion slot, and skill pages.
+        // Refresh quickslot bindings, the item row, and skill pages.
         void update(const UnifiedHudLayout& layout);
-        // Binds a dropped skill or item to the quickslot cell under pos.
+        // Binds a dropped skill or item to the quickslot cell under pos; the item row takes items only.
         bool send_icon(const Icon& icon, Point<int16_t> pos, const UnifiedHudLayout& layout) const;
         void draw(const UnifiedHudLayout& layout, bool can_talk) const;
 
@@ -70,16 +71,17 @@ namespace jrc
             const QuickslotModel::Send& send);
         bool pressed(const Rectangle<int16_t>& area) const;
         void draw_joystick(const Rectangle<int16_t>& zone) const;
-        // A quickslot cell; empty cells are quieter.
-        void draw_quickslot(const Rectangle<int16_t>& cell, int slot) const;
+        // A round arc cell or a square item cell; empty cells are quieter.
+        void draw_quickslot(const Rectangle<int16_t>& cell, int slot, bool round) const;
         // Icon or glyph, cooldown sweep, and count of a bound quickslot.
-        void draw_binding(const Rectangle<int16_t>& bounds, int slot) const;
+        void draw_binding(const Rectangle<int16_t>& bounds, int slot, bool round) const;
 
         std::unordered_map<int, Capture> pointers;
         std::unordered_map<int, std::optional<Tap>> taps;
         std::optional<Stick> stick;
         QuickslotModel quickslots;
         QuickslotPager pages;
-        int potion = NO_SLOT;
+        // Item row slots: item bindings first, then empty slots to drop items on.
+        std::vector<int> items;
     };
 }

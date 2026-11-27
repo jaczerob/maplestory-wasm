@@ -34,7 +34,6 @@ namespace jrc
 
         constexpr int FLASH_TICKS = 150 / Constants::TIMESTEP;
         constexpr Color FLASH{0xEE754666u};
-        constexpr Color IDLE_DOT{0xFFFFFFB3u};
         // Page dot diameter and gap, CSS px.
         constexpr double DOT = 6;
     }
@@ -58,25 +57,11 @@ namespace jrc
             // HUD_FILL backs keep the arrows readable over bright scenes.
             for (const auto id : {BT_PREV, BT_NEXT})
                 UIStyle::draw_rounded(buttons.at(id)->bounds(position), UIStyle::CARD_RADIUS, UIStyle::HUD_FILL);
-            draw_page_dots();
+            // Centred under the cells, between the bar and the EXP line.
+            const auto top = static_cast<int16_t>(cells.back().b() + Constants::hud_pixels(3));
+            pages.draw_dots({cells.front().l(), cells.back().r(), top, top}, Constants::hud_pixels(DOT));
         }
         draw_buttons(alpha);
-    }
-
-    void UIActionBar::draw_page_dots() const
-    {
-        // Centred under the cells, between the bar and the EXP line.
-        const auto size = Constants::hud_pixels(DOT), gap = Constants::hud_pixels(DOT);
-        const auto count = static_cast<int>(pages.page_count());
-        int left = (cells.front().l() + cells.back().r() - count * size - (count - 1) * gap) / 2;
-        const auto top = static_cast<int16_t>(cells.back().b() + Constants::hud_pixels(3));
-        for (int page = 0; page < count; ++page, left += size + gap)
-        {
-            const Rect dot(static_cast<int16_t>(left), static_cast<int16_t>(left + size), top,
-                static_cast<int16_t>(top + size));
-            UIStyle::draw_circle({dot.getlt() + Point<int16_t>(1, 1), dot.getrb() + Point<int16_t>(1, 1)}, UIStyle::SHADOW);
-            UIStyle::draw_circle(dot, static_cast<size_t>(page) == pages.page() ? UIStyle::ORANGE : IDLE_DOT);
-        }
     }
 
     void UIActionBar::draw_cell(const Rect& area, int slot) const

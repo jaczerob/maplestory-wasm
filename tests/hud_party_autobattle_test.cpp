@@ -336,10 +336,11 @@ TEST_CASE("Party and auto-battle targets match their layout rects and stay clear
         }
 
         std::vector<Rect> others{layout.status, layout.quest, layout.map_row, layout.chat, layout.exp_label,
-            layout.joystick, layout.attack, layout.jump, layout.pickup, layout.talk, layout.potion, layout.page,
+            layout.joystick, layout.attack, layout.jump, layout.pickup, layout.talk, layout.page_dots,
             layout.action_prev, layout.action_next};
         others.insert(others.end(), layout.icon_buttons.begin(), layout.icon_buttons.end());
         others.insert(others.end(), layout.skills.begin(), layout.skills.begin() + layout.skill_count);
+        others.insert(others.end(), layout.items.begin(), layout.items.begin() + layout.item_count);
         if (!size.touch) others.insert(others.end(), layout.action_cells.begin(), layout.action_cells.end());
         const std::vector<Rect> ours{layout.party_button, layout.autobattle};
         for (size_t i = 0; i < ours.size(); ++i)

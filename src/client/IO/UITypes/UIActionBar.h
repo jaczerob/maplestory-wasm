@@ -65,8 +65,6 @@ namespace jrc
         // Moves the hover to slot and shows that binding's tooltip, or clears it.
         void set_hover(int slot);
         void draw_cell(const Rectangle<int16_t>& area, int slot) const;
-        // One dot per page under the cells; the current page is ORANGE.
-        void draw_page_dots() const;
 
         QuickslotModel quickslots;
         const Skillbook* skills;

@@ -631,24 +631,50 @@ TEST_CASE("Taps inside the tray are claimed even on empty space")
     CHECK_FALSE(tap(chat.bar, {static_cast<int16_t>(chat.bar.tray.r() + 5), chat.bar.tray.t()}));
 }
 
-TEST_CASE("Touch chat is a round glyph button without text that opens the tray")
+TEST_CASE("Touch chat is a bottom bar 36 px tall in a 44 px target that shows the latest line and opens the tray")
 {
     Fixture fixture;
-    Chat chat(568, 320, true);
-    const auto button = chat.layout.chat;
-    REQUIRE(button.width() == button.height());
-    redraw(chat.bar);
-    CHECK(test_support::drawn_text.empty());
-    CHECK(std::any_of(test_support::rgba_draws.begin(), test_support::rgba_draws.end(), [&](const auto& draw) {
-        return draw.bounds == button && draw.color.r() == UIStyle::HUD_FILL.r() && draw.id != 0;
-    }));
-    CHECK(drew_glyph_in(UIIcons::Glyph::CHEVRON_UP, UIIcons::glyph_bounds(button, 40)));
+    for (const int16_t width : {568, 844})
+    {
+        CAPTURE(width);
+        Chat chat(width, width == 568 ? 320 : 390, true);
+        const auto target = chat.layout.chat;
+        REQUIRE(target.width() >= 2 * target.height());
+        REQUIRE(target.height() == Constants::ui_pixels(44));
+        const auto bar = chat.bar.bar();
+        CHECK(bar.height() == Constants::ui_pixels(36));
+        CHECK(bar.l() == target.l());
+        CHECK(bar.r() == target.r());
+        CHECK(std::abs(bar.get_vertical().center() - target.get_vertical().center()) <= 1);
 
-    chat.bar.send_line("hello", UIChatbar::WHITE);
-    chat.bar.update();
-    redraw(chat.bar);
-    CHECK_FALSE(drawn("hello"));
-    CHECK(tap(chat.bar, center(button)));
-    CHECK(chat.bar.is_tray_open());
-    CHECK(chat.layout.chat_tray.b() == button.b());
+        redraw(chat.bar);
+        CHECK(drawn("Chat"));
+        // The ^ glyph fills the visible bar's square at the left; no round launcher remains.
+        CHECK(drew_glyph_in(UIIcons::Glyph::CHEVRON_UP,
+            UIIcons::glyph_bounds({bar.l(), static_cast<int16_t>(bar.l() + bar.height()), bar.t(), bar.b()}, 40)));
+        CHECK_FALSE(drew_glyph_in(UIIcons::Glyph::CHEVRON_UP, UIIcons::glyph_bounds(target, 40)));
+        CHECK(chat.bar.preview_area().l() > bar.l() + bar.height());
+
+        chat.bar.send_line("hello", UIChatbar::WHITE);
+        chat.bar.update();
+        redraw(chat.bar);
+        CHECK(drawn("hello"));
+        CHECK_FALSE(drawn("Chat"));
+
+        // The whole 44 px target opens the tray, which grows up from the bar's bottom.
+        CHECK(tap(chat.bar, {static_cast<int16_t>(target.l() + 1), static_cast<int16_t>(target.t() + 1)}));
+        CHECK(chat.bar.is_tray_open());
+        CHECK(chat.layout.chat_tray.b() == target.b());
+        CHECK(chat.layout.chat_tray.l() <= target.l());
+        chat.bar.dismiss_tray();
+        CHECK_FALSE(tap(chat.bar, {static_cast<int16_t>(target.l() - 1), target.get_vertical().center()}));
+        CHECK_FALSE(chat.bar.is_tray_open());
+    }
+}
+
+TEST_CASE("Desktop chat keeps its 28 px bar as both target and visible bar")
+{
+    Fixture fixture;
+    Chat chat(1280, 720, false);
+    CHECK(chat.bar.bar() == chat.layout.chat);
 }
