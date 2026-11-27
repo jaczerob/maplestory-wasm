@@ -46,8 +46,8 @@ namespace jrc
         std::array<Rect, ICON_BUTTONS> icon_buttons{};
         Rect map_row, map_name, minimap_button, worldmap_button, minimap_card;
         Rect party_button, party_menu;
-        // Bottom: auto-battle button with its label pill, chat, and the EXP line with its label strip.
-        Rect autobattle, autobattle_pill;
+        // Bottom: the round auto-battle button, chat, and the EXP line with its label strip.
+        Rect autobattle;
         Rect chat, chat_tray, exp, exp_label, notifications, panel;
 
         // Touch controls.
@@ -92,10 +92,7 @@ namespace jrc
 
         const int width = right - left;
         const int chat_width = px(360), chat_height = touch ? target : px(28);
-        const int auto_size = px(52), pill_height = text_px(16), pill_gap = px(2);
-        const int auto_height = auto_size + pill_gap + pill_height, pill_half = text_px(29);
-        // How far the pill reaches past each side of the button, and the width of both together.
-        const int overhang = std::max(0, pill_half - auto_size / 2), auto_reach = auto_size + 2 * overhang;
+        const int auto_size = target;
         // The EXP line runs along the usable bottom edge; controls stay above its label strip.
         const int exp_top = usable.b() - px(3), label_top = exp_top - text_px(16);
         const int action_bottom = std::min(bottom, label_top - small_gap);
@@ -126,15 +123,8 @@ namespace jrc
             return minimal;
         };
 
-        // The auto-battle button and its pill, bottom at b, right edge of both at r. The pill fits "Auto-Battle"
-        // in A11B and may reach past the button's sides.
-        const auto place_autobattle = [&](int r, int b) {
-            r -= overhang;
-            layout.autobattle = rect(r - auto_size, b - auto_height, r, b - pill_height - pill_gap);
-            const int pill_left = layout.autobattle.get_horizontal().center() - pill_half;
-            layout.autobattle_pill = rect(pill_left, b - pill_height, pill_left + 2 * pill_half, b);
-        };
-        const auto autobattle_left = [&]() { return std::min(layout.autobattle.l(), layout.autobattle_pill.l()); };
+        // The auto-battle button with its bottom right corner at (r, b).
+        const auto place_autobattle = [&](int r, int b) { layout.autobattle = rect(r - auto_size, b - auto_size, r, b); };
 
         bool compact = false;
         int action_top = action_bottom;
@@ -177,7 +167,7 @@ namespace jrc
                     if (cell(n, n - 1).t() < at.bottom + gap) return false;
                     for (size_t k = 0; k < n; ++k)
                         if (cell(n, k).overlaps(party_rect(at))) return false;
-                    return potion_right(n) - target - auto_reach - 2 * gap >= layout.joystick.r() + gap;
+                    return potion_right(n) - target - auto_size - 2 * gap >= layout.joystick.r() + gap;
                 };
                 size_t n = SKILL_CELLS;
                 while (n > 0 && !clear(n)) --n;
@@ -194,9 +184,9 @@ namespace jrc
             layout.potion = rect(potion_r - target, action_bottom - target, potion_r, action_bottom);
             layout.page = rect(potion_r - target, action_bottom - 2 * target - gap, potion_r, action_bottom - target - gap);
             place_autobattle(layout.potion.l() - gap, action_bottom);
-            if (autobattle_left() - gap < layout.joystick.r()) return chat_only();
+            if (layout.autobattle.l() - gap < layout.joystick.r()) return chat_only();
             action_top = std::min<int>({inner_top, layout.page.t(), layout.autobattle.t()});
-            action_left = autobattle_left();
+            action_left = layout.autobattle.l();
             // The quest column leaves room for the chat button above the joystick, which may give up its
             // top down to a full knob travel (a third of its width) on each side of the base.
             left_limit = layout.joystick.b() - 2 * (layout.joystick.width() / 3) - target - gap;
@@ -204,26 +194,28 @@ namespace jrc
         }
         else
         {
-            // Twelve cells right-aligned; the auto-battle button sits on their left, or above them when narrow.
+            // Twelve cells in two right-aligned rows of six between the page arrows; the auto-battle button sits
+            // on their left, or above them when narrow.
+            constexpr int COLUMNS = static_cast<int>(ACTION_CELLS / 2);
             const int nav = std::max(16, px(20));
-            const int fixed = 11 * small_gap + 2 * (nav + small_gap);
-            const int cell = std::max(34, std::min(px(40), (width - fixed - auto_reach - gap) / 12));
-            if (action_bottom - top < auto_height + gap + target) return chat_only();
-            const int bar_width = 12 * cell + fixed;
-            const int bar_left = std::max(left, right - bar_width);
-            const int cell_top = action_bottom - cell;
-            layout.action_prev = rect(bar_left, cell_top, bar_left + nav, action_bottom);
+            const int fixed = (COLUMNS - 1) * small_gap + 2 * (nav + small_gap);
+            const int cell = std::max(34, std::min(px(40), (width - fixed - auto_size - gap) / COLUMNS));
+            const int bar_top = action_bottom - 2 * cell - small_gap;
+            if (bar_top - top < gap + target) return chat_only();
+            const int bar_left = std::max(left, right - (COLUMNS * cell + fixed));
+            layout.action_prev = rect(bar_left, bar_top, bar_left + nav, action_bottom);
             for (size_t i = 0; i < ACTION_CELLS; ++i)
             {
-                const int x = bar_left + nav + small_gap + static_cast<int>(i) * (cell + small_gap);
-                layout.action_cells[i] = rect(x, cell_top, x + cell, action_bottom);
+                const int x = bar_left + nav + small_gap + static_cast<int>(i) % COLUMNS * (cell + small_gap);
+                const int y = bar_top + static_cast<int>(i) / COLUMNS * (cell + small_gap);
+                layout.action_cells[i] = rect(x, y, x + cell, y + cell);
             }
             const int next_left = layout.action_cells.back().r() + small_gap;
-            layout.action_next = rect(next_left, cell_top, next_left + nav, action_bottom);
-            if (bar_left - gap - auto_reach >= left) place_autobattle(bar_left - gap, action_bottom);
-            else place_autobattle(bar_left + auto_reach, cell_top - gap);
-            action_top = std::min<int>(cell_top, layout.autobattle.t());
-            action_left = std::min<int>(bar_left, autobattle_left());
+            layout.action_next = rect(next_left, bar_top, next_left + nav, action_bottom);
+            if (bar_left - gap - auto_size >= left) place_autobattle(bar_left - gap, action_bottom);
+            else place_autobattle(bar_left + auto_size, bar_top - gap);
+            action_top = std::min<int>(bar_top, layout.autobattle.t());
+            action_left = std::min<int>(bar_left, layout.autobattle.l());
             cluster_top = action_top;
         }
 

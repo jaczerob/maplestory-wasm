@@ -12,6 +12,7 @@
 #include "client/Net/OutPacket.h"
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -66,15 +67,17 @@ namespace
         return std::count(test_support::drawn_text.begin(), test_support::drawn_text.end(), text) > 0;
     }
 
-    // The pill always reads "Auto-Battle"; only its colours show on or off.
+    // The button always reads AUTO over BATTLE; only its colours show on or off.
     bool labelled()
     {
-        return drawn("Auto-Battle") && !drawn("On") && !drawn("Off");
+        return drawn("AUTO") && drawn("BATTLE") && !drawn("On") && !drawn("Off");
     }
 
     void redraw(const UIElement& element)
     {
         test_support::drawn_text.clear();
+        test_support::text_positions.clear();
+        test_support::text_scales.clear();
         test_support::rgba_draws.clear();
         element.draw(1.0f);
     }
@@ -224,12 +227,47 @@ TEST_CASE("Auto-battle turns on with an ORANGE ring under a constant label, and 
     CHECK(drawn_over(layout.autobattle, UIStyle::ORANGE));
     CHECK(autobattle.toasts.empty());
 
-    // The pill is part of the target.
-    CHECK(click(button, center(layout.autobattle_pill)));
+    // Only the button is the target; a second press on it turns auto-battle off.
+    CHECK_FALSE(button.is_in_range({static_cast<int16_t>(layout.autobattle.r() + 1), layout.autobattle.b()}));
+    CHECK(click(button, center(layout.autobattle)));
     CHECK_FALSE(autobattle.on);
     CHECK(autobattle.toasts.empty());
     redraw(button);
     CHECK(labelled());
+}
+
+TEST_CASE("The AUTO over BATTLE lettering scales with the button and stays inside it")
+{
+    Fixture fixture;
+    float desktop_scale = 0;
+    for (const bool touch : {false, true})
+    {
+        CAPTURE(touch);
+        screen(1280, 720, touch);
+        AutoBattle autobattle;
+        auto button = autobattle.button();
+        const auto circle = UnifiedHudLayout::current().autobattle;
+        CHECK(circle.width() == circle.height());
+        redraw(button);
+        REQUIRE(test_support::drawn_text == std::vector<std::string>{"AUTO", "BATTLE"});
+        // The double's glyph box is 6 px per character by 12 px from the draw point.
+        std::vector<Rect> boxes;
+        for (size_t i = 0; i < 2; ++i)
+        {
+            const auto at = test_support::text_positions[i];
+            const float scale = test_support::text_scales[i];
+            CHECK(scale > 0);
+            boxes.emplace_back(at.x(), static_cast<int16_t>(at.x() + test_support::drawn_text[i].size() * 6 * scale),
+                at.y(), static_cast<int16_t>(at.y() + 12 * scale));
+            CHECK(circle.contains(boxes[i].getlt()));
+            CHECK(circle.contains(boxes[i].getrb()));
+            CHECK(std::abs(boxes[i].get_horizontal().center() - circle.get_horizontal().center()) <= 1);
+        }
+        CHECK(boxes[0].b() <= boxes[1].t());
+        CHECK(test_support::text_scales[0] == doctest::Approx(test_support::text_scales[1]));
+        if (touch) CHECK(test_support::text_scales[1] > desktop_scale);
+        else desktop_scale = test_support::text_scales[1];
+    }
 }
 
 TEST_CASE("A rejected auto-battle toggle stays off and shows the failure as a toast")
@@ -290,7 +328,6 @@ TEST_CASE("Party and auto-battle targets match their layout rects and stay clear
         auto button = autobattle.button();
         CHECK(party.is_in_range(center(layout.party_button)));
         CHECK(button.is_in_range(center(layout.autobattle)));
-        CHECK(button.is_in_range(center(layout.autobattle_pill)));
         const auto target = Constants::ui_pixels(44);
         if (size.touch)
         {
@@ -304,7 +341,7 @@ TEST_CASE("Party and auto-battle targets match their layout rects and stay clear
         others.insert(others.end(), layout.icon_buttons.begin(), layout.icon_buttons.end());
         others.insert(others.end(), layout.skills.begin(), layout.skills.begin() + layout.skill_count);
         if (!size.touch) others.insert(others.end(), layout.action_cells.begin(), layout.action_cells.end());
-        const std::vector<Rect> ours{layout.party_button, layout.autobattle, layout.autobattle_pill};
+        const std::vector<Rect> ours{layout.party_button, layout.autobattle};
         for (size_t i = 0; i < ours.size(); ++i)
         {
             CAPTURE(i);

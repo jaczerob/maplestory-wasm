@@ -64,6 +64,7 @@ namespace jrc
     {
         test_support::drawn_text.push_back(text);
         test_support::text_positions.push_back(args.getpos());
+        test_support::text_scales.push_back(args.get_xscale());
     }
     void Text::draw_clipped(const DrawArgument& args, Range<int16_t>) const { draw(args); }
     void Text::change_text(const std::string& value) { text = value; }

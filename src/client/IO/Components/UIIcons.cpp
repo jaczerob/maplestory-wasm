@@ -190,13 +190,6 @@ namespace jrc
                 return inside(Glyph::CHEVRON_LEFT, {p.y, p.x});
             case Glyph::CHEVRON_DOWN:
                 return inside(Glyph::CHEVRON_UP, {p.x, 1 - p.y});
-            case Glyph::LOOP:
-            {
-                // A ring open right of twelve o'clock, its top end an arrowhead pointing clockwise.
-                const double angle = std::atan2(p.x - 0.5, 0.5 - p.y);
-                return (ring(p, {0.5, 0.52}, 0.34, 0.09) && (angle < 0.15 || angle > 0.95)) ||
-                    polygon(p, {{0.44, 0.08}, {0.70, 0.225}, {0.44, 0.37}});
-            }
             case Glyph::FACE:
                 return ring(p, {0.5, 0.5}, 0.38, 0.07) || disc(p, {0.38, 0.42}, 0.055) || disc(p, {0.62, 0.42}, 0.055) ||
                     (p.y > 0.56 && ring(p, {0.5, 0.5}, 0.22, 0.06));

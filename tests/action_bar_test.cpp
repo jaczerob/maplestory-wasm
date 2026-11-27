@@ -231,7 +231,7 @@ TEST_CASE("Action bar shows one page dot per page under the cells, the current o
     const auto dots = [](const UnifiedHudLayout& layout) {
         std::vector<test_support::RgbaDraw> found;
         for (const auto& draw : test_support::rgba_draws)
-            if (!same(draw.color, UIStyle::SHADOW) && draw.bounds.t() >= layout.action_cells[0].b() &&
+            if (!same(draw.color, UIStyle::SHADOW) && draw.bounds.t() >= layout.action_cells.back().b() &&
                 draw.bounds.b() <= layout.exp.t() &&
                 draw.bounds.l() >= layout.action_cells[0].l() && draw.bounds.r() <= layout.action_cells.back().r())
                 found.push_back(draw);

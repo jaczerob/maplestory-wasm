@@ -2,16 +2,18 @@
 
 #include "../UI.h"
 #include "../Components/TextFit.h"
-#include "../Components/UIIcons.h"
 #include "../Components/UIStyle.h"
 #include "../Components/UnifiedHudLayout.h"
+
+#include <algorithm>
 
 namespace jrc
 {
     UIAutoBattleButton::UIAutoBattleButton(std::function<bool()> active, std::function<bool()> toggle_state,
         std::function<void(const std::string&)> toast)
         : UIElement({}, {}), active_state(std::move(active)), toggle(std::move(toggle_state)), notify(std::move(toast)),
-          label(Text::A11B, Text::LEFT, Text::WHITE, "Auto-Battle")
+          auto_label(Text::A13B, Text::LEFT, Text::WHITE, "AUTO"),
+          battle_label(Text::A13B, Text::LEFT, Text::WHITE, "BATTLE")
     {
         update_layout();
     }
@@ -22,10 +24,18 @@ namespace jrc
         const bool on = active_state();
         UIStyle::draw_circle(button, hovered ? UIStyle::shade(UIStyle::HUD_FILL, 0.06f) : UIStyle::HUD_FILL);
         if (on) UIStyle::draw_ring(button, Constants::hud_pixels(2), UIStyle::ORANGE);
-        UIIcons::draw_glyph(UIIcons::Glyph::LOOP, button, Color::WHITE, true);
-        if (pill.empty()) return;
-        UIStyle::draw_rounded(pill, pill.height() / 2, UIStyle::HUD_FILL);
-        draw_text_in(label, pill, Text::CENTER, on ? UIStyle::ORANGE : Color(Color::WHITE));
+        // The lettering fills the middle of the circle and scales with it; rows are percent of its size,
+        // and both words share one letter height.
+        const auto band = [this](int from, int to) {
+            const int size = button.width(), inset = size * 14 / 100;
+            return Rectangle<int16_t>(static_cast<int16_t>(button.l() + inset), static_cast<int16_t>(button.r() - inset),
+                static_cast<int16_t>(button.t() + size * from / 100), static_cast<int16_t>(button.t() + size * to / 100));
+        };
+        const Color tint = on ? UIStyle::ORANGE : Color(Color::WHITE);
+        const auto top = band(27, 49), bottom = band(52, 74);
+        const float scale = std::min(text_fit_scale(auto_label, top), text_fit_scale(battle_label, bottom));
+        draw_text_scaled_in(auto_label, top, tint, scale);
+        draw_text_scaled_in(battle_label, bottom, tint, scale);
     }
 
     void UIAutoBattleButton::update()
@@ -41,7 +51,7 @@ namespace jrc
 
     bool UIAutoBattleButton::is_in_range(Point<int16_t> cursorpos) const
     {
-        return button.contains(cursorpos) || pill.contains(cursorpos);
+        return button.contains(cursorpos);
     }
 
     UIElement::CursorResult UIAutoBattleButton::send_cursor(bool pressed, Point<int16_t> cursorpos)
@@ -73,7 +83,6 @@ namespace jrc
     {
         const auto layout = UnifiedHudLayout::current();
         button = layout.autobattle;
-        pill = layout.autobattle_pill;
         position = {};
         dimension = {Constants::viewwidth(), Constants::viewheight()};
     }

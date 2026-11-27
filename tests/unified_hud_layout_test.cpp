@@ -18,7 +18,7 @@ namespace
     {
         std::vector<Rect> rects{layout.badge, layout.name, layout.hp_bar, layout.mp_bar, layout.buffs, layout.quest,
             layout.map_name, layout.minimap_button, layout.worldmap_button, layout.party_button, layout.autobattle,
-            layout.autobattle_pill, layout.chat, layout.exp};
+            layout.chat, layout.exp};
         rects.insert(rects.end(), layout.icon_buttons.begin(), layout.icon_buttons.end());
         if (layout.touch)
         {
@@ -134,10 +134,9 @@ namespace
         CHECK(layout.minimap_card.r() == layout.worldmap_button.r());
         CHECK(layout.minimap_card.width() <= px(300));
         CHECK(layout.minimap_card.height() <= px(160));
-        // Auto-battle: 52 circle with its pill below, beside the bottom-right controls.
-        CHECK(layout.autobattle.width() == px(52));
-        CHECK(layout.autobattle.height() == px(52));
-        CHECK(layout.autobattle_pill.t() > layout.autobattle.b());
+        // Auto-battle: a 44 circle beside the bottom-right controls.
+        CHECK(layout.autobattle.width() == px(44));
+        CHECK(layout.autobattle.height() == px(44));
         CHECK(layout.chat_tray.b() == layout.chat.b());
         CHECK(layout.chat_tray.l() == Constants::usable_ui().l() + px(8));
         CHECK(layout.chat_tray.width() == std::min<int>(px(360), Constants::usable_ui().width() - 2 * px(8)));
@@ -218,7 +217,7 @@ TEST_CASE("Desktop and touch layouts fit 1280x720, 1920x1080, and 2560x1440 at f
                 // The bar sits at the right; chat takes its full width on the left.
                 CHECK(layout.action_next.r() == Constants::usable_ui().r() - Constants::hud_pixels(8));
                 CHECK(layout.chat.width() == Constants::hud_pixels(360));
-                CHECK(layout.chat.b() == layout.action_cells[0].b());
+                CHECK(layout.chat.b() == layout.action_cells.back().b());
             }
         }
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
@@ -241,9 +240,6 @@ TEST_CASE("The zoomed game views 800x450, 800x500, 800x600, and 710x400 fit the 
             const auto layout = UnifiedHudLayout::current();
             check_fits(layout);
             check_pieces(layout);
-            // The pill holds the "Auto-Battle" label: about 60 UI px of A11B.
-            CHECK(layout.autobattle_pill.width() >= 70);
-            CHECK(layout.autobattle_pill.height() >= 18);
             if (touch)
             {
                 check_touch_targets(layout);
@@ -331,11 +327,9 @@ TEST_CASE("Desktop draws the HUD at DESKTOP_HUD_SCALE while touch and text boxes
     CHECK(desktop.icon_buttons[0].width() < full.icon_buttons[0].width());
     CHECK(desktop.autobattle.width() < full.autobattle.width());
     CHECK(desktop.hp_bar.height() < full.hp_bar.height());
-    // Text boxes keep their size so the level, "Auto-Battle", and the EXP label still fit.
+    // Text boxes keep their size so the level and the EXP label still fit.
     CHECK(desktop.badge.width() == full.badge.width());
     CHECK(desktop.badge.height() == full.badge.height());
-    CHECK(desktop.autobattle_pill.width() == full.autobattle_pill.width());
-    CHECK(desktop.autobattle_pill.height() == full.autobattle_pill.height());
     CHECK(desktop.exp_label.width() == full.exp_label.width());
     check_fits(desktop);
 
@@ -346,5 +340,35 @@ TEST_CASE("Desktop draws the HUD at DESKTOP_HUD_SCALE while touch and text boxes
     CHECK(touch.icon_buttons[0] == touch_full.icon_buttons[0]);
     CHECK(touch.attack == touch_full.attack);
     check_touch_targets(touch);
+    Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
+}
+
+TEST_CASE("The desktop action bar is two rows of six between page arrows that span both rows")
+{
+    for (const auto size : {std::pair{1280.0, 720.0}, std::pair{1920.0, 1080.0}, std::pair{568.0, 320.0}})
+    {
+        CAPTURE(size.first);
+        const auto layout = surface(size.first, size.second, false);
+        const auto& cells = layout.action_cells;
+        for (size_t i = 0; i < 6; ++i)
+        {
+            CAPTURE(i);
+            const auto& top = cells[i];
+            const auto& below = cells[i + 6];
+            CHECK(top.l() == below.l());
+            CHECK(top.width() == below.width());
+            CHECK(top.b() < below.t());
+            CHECK(top.t() == cells[0].t());
+            CHECK(below.b() == cells[6].b());
+            if (i > 0) CHECK(cells[i - 1].r() < top.l());
+        }
+        CHECK(layout.action_prev.t() == cells[0].t());
+        CHECK(layout.action_prev.b() == cells[11].b());
+        CHECK(layout.action_next.t() == cells[0].t());
+        CHECK(layout.action_next.b() == cells[11].b());
+        CHECK(layout.action_prev.r() < cells[0].l());
+        CHECK(cells[5].r() < layout.action_next.l());
+        check_fits(layout);
+    }
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }

@@ -1,4 +1,4 @@
-# Unified game UI
+| Desktop | Keyboard movement and a paged 12-cell action bar (two rows of six) showing keybinds. |# Unified game UI
 
 One in-game UI for every screen size and input, styled after MapleStory M
 (MSM). It replaces the Classic, Modern, compact-mouse, and touch HUDs and
@@ -149,8 +149,9 @@ All live in `IO/Components/` and are the only way panels draw these elements.
   map row. Opens a column of `HUD_FILL` buttons (120 × 32, `A12B` white) to its
   left: **Create** when solo; **Party**, **Invite**, **Leave** in a party.
   Party opens the Party window; Invite opens an invite dialog.
-- **Auto-Battle button:** 52 px `HUD_FILL` circle with a white loop glyph and
-  an On/Off pill below. On draws a 2 px `ORANGE` ring. Desktop: left of the
+- **Auto-Battle button:** 44 px `HUD_FILL` circle lettered AUTO over BATTLE
+  (`A13B` scaled with the circle by `draw_text_scaled_in`). On draws a 2 px
+  `ORANGE` ring and `ORANGE` lettering. Desktop: left of the
   action bar. Touch: left of the potion and page buttons. A rejected toggle
   shows the existing failure message as a toast. Manual input stopping
   auto-battle updates the button.
@@ -158,7 +159,8 @@ All live in `IO/Components/` and are the only way panels draw these elements.
   `⌃` glyph in a square at the left, latest message `A12M` white or the
   placeholder in muted text, centred vertically. Expanded tray: same width,
   200 tall, grows upward, composer in its bottom row.
-- **Desktop action bar:** 12 cells of 40 with 4 gaps. Filled cells show the
+- **Desktop action bar:** 12 cells of 40 in two rows of six with 4 gaps; the
+  page arrows span both rows. Filled cells show the
   icon only, with cooldown sweep and count. Empty cells are `HUD_FILL` radius 6
   with a white plus glyph. Action bindings (Attack, Jump, Pick Up, NPC Chat)
   use our glyphs on `HUD_FILL`, never `KeyConfig` art. Key chips on every cell.
@@ -242,7 +244,7 @@ conflicting text above.
 | Text | Glyph advances keep their fractional width; the glyph raster covers zoom × density (6×). |
 | Fill | Content sizes come from the space a window gets: grids derive the slot size from the pane width and column count, list cards and rows use the proportions below, and no content floats as a small island in empty space. An empty list shows a centred message. |
 | Proportions | For a 450-tall UI: header 53; navigation 12 % of W (at least 96) with 56-tall rows; underline tab strip 45 with the count as a small caption after the label; list cards 72–80 tall with a 60 px `SLOT` icon tile, an `A13B` title and `A12M` meta lines, actions bottom right (80 × 28; 44 CSS on touch); grids of 5 columns with 6 px gaps; padding 8–12; footer bars 44. |
-| HUD | The top-right icon row has no key chips. The Auto-Battle button always reads "Auto-Battle"; its colour shows on or off. Desktop draws HUD shapes at 80 % of these metrics (`Constants::hud_pixels`, `DESKTOP_HUD_SCALE`); the level badge, the Auto-Battle label pill and the EXP label strip keep full size to fit their text, and touch keeps 44 px targets. |
+| HUD | The top-right icon row has no key chips. The Auto-Battle button always reads AUTO over BATTLE; its colour shows on or off. Desktop draws HUD shapes at 80 % of these metrics (`Constants::hud_pixels`, `DESKTOP_HUD_SCALE`); the level badge and the EXP label strip keep full size to fit their text, and touch keeps 44 px targets. |
 | Bag | As MSM's bag: the left pane is filled by two slot columns on each side of a character column (level, name, preview, Cash toggle), slots sized so five rows fill the pane height. The right pane's grid fills its width, and its footer holds the slot count chip, Sort, and Gather. |
 | Skills | As MSM's skill window: the middle pane is a `WELL` card with the Skill Points chip and the quickslot cells as large round slots with key chips and ✕. Right list cards show the icon tile, name, "Lv. N" in `ORANGE`, "Max Lv. M", an "Equipped" pill when bound, and Equip / Level Up (or a disabled Max) bottom right. Selecting a card expands it in place with the description and a current → next level stat table. |
 | Options → Keys | MSM's control settings: two-column rows of action name and key button, grouped in the navigation; select a key button, then press a key to rebind. No keyboard picture. |

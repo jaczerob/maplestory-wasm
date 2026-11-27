@@ -8,7 +8,7 @@
 
 namespace jrc
 {
-    // HUD auto-battle button: a HUD_FILL circle with a loop glyph and an "Auto-Battle" pill; ORANGE ring and label while on.
+    // HUD auto-battle button: a HUD_FILL circle lettered AUTO over BATTLE; ORANGE ring and lettering while on.
     class UIAutoBattleButton : public UIElement
     {
     public:
@@ -38,8 +38,7 @@ namespace jrc
         std::function<bool()> toggle;
         std::function<void(const std::string&)> notify;
         Rectangle<int16_t> button;
-        Rectangle<int16_t> pill;
-        Text label;
+        Text auto_label, battle_label;
         bool hovered = false;
         uint64_t last_press = 0;
     };

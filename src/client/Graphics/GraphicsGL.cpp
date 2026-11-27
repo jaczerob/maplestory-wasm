@@ -25,6 +25,7 @@
 #include "../Console.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <vector>
 
@@ -674,6 +675,8 @@ namespace jrc
 
         GLshort x = args.getpos().x();
         GLshort y = args.getpos().y();
+        // Glyphs scale about the draw point; mirrored arguments still draw readable text.
+        const GLfloat sx = std::abs(args.get_xscale()), sy = std::abs(args.get_yscale());
         GLshort w = layout.width();
         GLshort h = layout.height();
 
@@ -751,10 +754,10 @@ namespace jrc
                     const char c = text[pos];
                     const Font::Char& ch = font.glyph(c);
 
-                    GLfloat chx = x + ax + ch.bl;
-                    GLfloat chy = y + ay - ch.bt;
-                    GLfloat chw = ch.bw;
-                    GLfloat chh = ch.bh;
+                    GLfloat chx = x + (ax + ch.bl) * sx;
+                    GLfloat chy = y + (ay - ch.bt) * sy;
+                    GLfloat chw = ch.bw * sx;
+                    GLfloat chh = ch.bh * sy;
 
                     if (ax == 0 && c == ' ')
                     {

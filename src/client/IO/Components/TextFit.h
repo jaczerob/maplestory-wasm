@@ -21,6 +21,8 @@
 #include "../../Graphics/Text.h"
 #include "../../Template/Rectangle.h"
 
+#include <algorithm>
+#include <cmath>
 #include <string>
 
 namespace jrc
@@ -75,5 +77,30 @@ namespace jrc
         const auto pos = text_position(text, rect, align);
         if (shadow) draw_shadowed(text, pos, tint);
         else text.draw(DrawArgument(pos, tint));
+    }
+
+    // Largest scale at which single-line text's glyph box fits rect; 0 when either is empty.
+    inline float text_fit_scale(const Text& text, const Rectangle<int16_t>& rect)
+    {
+        const auto font = text.metrics();
+        const int width = text.width(), height = font.ascent + font.descent;
+        if (width <= 0 || height <= 0 || rect.empty()) return 0;
+        return std::min(rect.width() / static_cast<float>(width), rect.height() / static_cast<float>(height));
+    }
+
+    // Draws single-line text at scale (by default, the scale that fills rect) centred in rect on its glyph box,
+    // tinted. For lettering that is part of a graphic and grows or shrinks with it.
+    inline void draw_text_scaled_in(const Text& text, const Rectangle<int16_t>& rect, const Color& tint = Color::WHITE,
+        float scale = 0)
+    {
+        if (scale <= 0) scale = text_fit_scale(text, rect);
+        if (scale <= 0) return;
+        const auto font = text.metrics();
+        const int width = text.width(), height = font.ascent + font.descent;
+        const float anchor = text.get_alignment() == Text::LEFT ? 0.0f : text.get_alignment() == Text::CENTER ?
+            width / 2.0f : static_cast<float>(width);
+        const Point<int16_t> pos(static_cast<int16_t>(std::lround(rect.l() + (rect.width() - width * scale) / 2 + anchor * scale)),
+            static_cast<int16_t>(std::lround(rect.t() + (rect.height() - height * scale) / 2 + (font.ascent - font.baseline) * scale)));
+        text.draw(DrawArgument(pos, pos, {}, scale, scale, tint, 0.0f));
     }
 }
