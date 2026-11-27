@@ -70,6 +70,7 @@ namespace jrc
         // Index of the selected character; the character count when there is none.
         size_t get_selected() const { return selected; }
         const CharSelectLayout& get_layout() const { return layout; }
+        bool has_free_slot() const { return characters.size() < slots; }
 
         const std::vector<int32_t>& get_channel_loads() const { return channel_loads; }
         uint8_t get_channel() const { return channel; }

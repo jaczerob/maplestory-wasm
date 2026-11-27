@@ -89,6 +89,8 @@ namespace jrc
         void draw_bar(const Rectangle<int16_t>& bounds, int16_t radius, float fraction, const Color& fill);
         // color across bounds, fading to transparent over the left and right percent (0..100) of the width.
         void draw_fade(const Rectangle<int16_t>& bounds, const Color& color, int left, int right);
+        // Soft ellipse filling bounds: color at the centre, clear at the rim, such as a shadow at a character's feet.
+        void draw_shadow(const Rectangle<int16_t>& bounds, const Color& color);
 
         // Anti-aliased coverage masks (one byte per pixel) behind the drawn shapes.
         std::vector<uint8_t> rounded_mask(int16_t width, int16_t height, int16_t radius, int16_t border);

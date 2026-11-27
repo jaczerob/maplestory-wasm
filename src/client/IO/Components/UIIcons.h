@@ -39,6 +39,8 @@ namespace jrc
             SWAP,
             // Checkbox mark.
             CHECK,
+            // Character creation's gender toggle.
+            MALE, FEMALE,
             COUNT
         };
 

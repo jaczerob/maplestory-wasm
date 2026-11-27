@@ -6,6 +6,7 @@
 #include "client/Character/Look/CharLook.h"
 #include "client/Configuration.h"
 #include "client/Constants.h"
+#include "client/Data/ItemData.h"
 #include "client/Graphics/GraphicsGL.h"
 #include "client/IO/UI.h"
 #include "client/IO/KeyAction.h"
@@ -31,6 +32,18 @@ namespace
     int returns_to_login = 0;
     int enables = 0;
     int disables = 0;
+    int dispatches = 0;
+    // The character select screen UI::get_element finds, if any.
+    UIElement* charselect_element = nullptr;
+
+    class EntryState : public UIStateNull
+    {
+    public:
+        UIElement* get(UIElement::Type type) override
+        {
+            return type == UIElement::CHARSELECT ? charselect_element : nullptr;
+        }
+    };
 
     template<class Element>
     class TestElement : public Element
@@ -39,6 +52,7 @@ namespace
         using Element::Element;
         auto button_bounds(uint16_t id) const { return this->buttons.at(id)->bounds(this->position); }
         Button::State button_state(uint16_t id) const { return this->buttons.at(id)->get_state(); }
+        bool has_button(uint16_t id) const { return this->buttons.count(id) > 0; }
 
         bool tap(uint16_t id)
         {
@@ -58,11 +72,7 @@ namespace
         Point<int16_t> location() const { return position; }
     };
 
-    class CharacterCreation : public TestElement<UICharcreation>
-    {
-    public:
-        Point<int16_t> location() const { return position; }
-    };
+    using CharacterCreation = TestElement<UICharcreation>;
 
     struct ResetView
     {
@@ -106,10 +116,10 @@ namespace jrc
     void GraphicsGL::drawtext(const DrawArgument&, const std::string& text, const Text::Layout&, Text::Font,
         Text::Color, Text::Background, const Range<int16_t>*) { drawn_texts.push_back(text); }
 
-    void OutPacket::dispatch() {}
+    void OutPacket::dispatch() { ++dispatches; }
     void return_to_login() { ++returns_to_login; }
 
-    UI::UI() : cursor_press_id(1), enabled(true), quitted(false) {}
+    UI::UI() : state(std::make_unique<EntryState>()), cursor_press_id(1), enabled(true), quitted(false) {}
     void UI::disable() { enabled = false; ++disables; }
     void UI::enable() { enabled = true; ++enables; }
     void UI::quit() { quitted = true; }
@@ -396,79 +406,229 @@ TEST_CASE("Character select shows the overall rank as Rank #N and hides an unkno
         [](const std::string& text) { return text.rfind("Rank", 0) == 0; }));
 }
 
-TEST_CASE("Character creation recenters its naming field and controls")
+namespace
 {
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    test_support::NxFile map("Map.nx", nl::nx::map);
-    test_support::NxFile etc("Etc.nx", nl::nx::etc);
-    test_support::NxFile characters("Character.nx", nl::nx::character);
-    test_support::NxFile strings("String.nx", nl::nx::string);
-    using namespace jrc;
+    using Category = CharCreateOptions::Category;
+    // Button ids of UICharcreation: Create, Back, Random, Reset, the gender toggle, then two arrows per row
+    // and SWATCH_STRIDE swatches per swatch row.
+    constexpr uint16_t BT_CREATE = 0, BT_RANDOM = 2, BT_RESET = 3, BT_MALE = 4, BT_FEMALE = 5;
+    constexpr uint16_t BT_ARROW0 = 8, BT_SWATCH0 = 24, SWATCH_STRIDE = 32;
 
-    ResetView reset_view;
-    Constants::set_viewsize(800, 600);
-    CharLook::init();
-    BodyDrawinfo anchors;
-    anchors.init();
+    struct CreationAssets : EntryAssets
+    {
+        test_support::NxFile etc{"Etc.nx", nl::nx::etc};
+    };
 
-    CharacterCreation creation;
-    const size_t nameboard_id = ui.root()["Login.img"]["NewChar"]["charName"].get_bitmap().id();
-    test_support::draws.clear();
-    creation.draw(1.0f);
-    auto board = find_bitmap(nameboard_id);
-    REQUIRE(board != test_support::draws.end());
-    const auto original_board = board->bounds;
-
-    CHECK(creation.location() == Point<int16_t>(0, 0));
-    Constants::set_viewsize(1200, 800);
-    creation.update_screen(1200, 800);
-    CHECK(creation.location() == Point<int16_t>(200, 100));
-    CHECK_FALSE(creation.send_cursor(true, {500, 220}).handled);
-    CHECK(creation.send_cursor(true, {700, 320}).handled);
-    REQUIRE(focused_textfield != nullptr);
-    focused_textfield->add_string("Kitty");
-    CHECK(focused_textfield->get_text() == "Kitty");
-    CHECK(focused_textfield->get_bounds().getlt() == Point<int16_t>(690, 319));
-    auto* namefield = focused_textfield;
-
-    test_support::draws.clear();
-    creation.draw(1.0f);
-    board = find_bitmap(nameboard_id);
-    REQUIRE(board != test_support::draws.end());
-    CHECK(board->bounds.l() - original_board.l() == 200);
-    CHECK(board->bounds.t() - original_board.t() == 100);
-
-    const auto resized_ok = creation.button_bounds(0);
-    creation.send_naming_result(false);
-    auto named_ok = creation.button_bounds(0);
-    CHECK(named_ok.l() - resized_ok.l() == 4);
-    CHECK(named_ok.t() - resized_ok.t() == 153);
-    CHECK(namefield->get_text() == "Kitty");
-
-    creation.update_screen(1000, 700);
-    CHECK(creation.location() == Point<int16_t>(100, 50));
-    named_ok = creation.button_bounds(0);
-    CHECK(named_ok.l() == 586);
-    CHECK(named_ok.t() == 495);
-    CHECK(namefield->get_text() == "Kitty");
-
-    landscape();
-    creation.update_screen(Constants::viewwidth(), Constants::viewheight());
-    for (uint16_t id = 0; id < 20; ++id)
-        CHECK(inside(creation.button_bounds(id)));
-    CHECK(creation.tap(1));
-    CHECK(creation.is_active());
-
-    landscape(93);
-    creation.update_screen(Constants::viewwidth(), Constants::viewheight());
-    CHECK(inside(namefield->get_bounds()));
-    CHECK(inside(creation.button_bounds(0)));
-    CHECK(inside(creation.button_bounds(1)));
-    CHECK(namefield->get_browser_input() == Textfield::BrowserInput::Text);
-    creation.send_naming_result(true);
-    CHECK(namefield->get_text() == "Kitty");
+    size_t option_count(const CharacterCreation& creation, size_t row)
+    {
+        return creation.get_options().options(static_cast<Category>(row)).size();
+    }
 }
 
+TEST_CASE("Character creation previews the look on the town's ground and changes it from the card")
+{
+    CreationAssets assets;
+    CharacterCreation creation;
+    creation.update();
+    const auto& options = creation.get_options();
+    for (size_t row = 0; row < CharCreateOptions::COUNT; ++row)
+    {
+        CAPTURE(row);
+        REQUIRE(option_count(creation, row) > 0);
+        CHECK(options.selected(static_cast<Category>(row)) == 0);
+    }
+    CHECK_FALSE(options.is_female());
+
+    // The preview stands on the ground at 70 % of the screen, left of the card.
+    const auto& layout = creation.get_layout();
+    const auto screen = Constants::screen_ui();
+    CHECK(std::abs(layout.ground - (screen.t() + 0.7 * screen.height())) <= 1);
+    CHECK(layout.preview_x < layout.card.l());
+    CHECK(layout.male.t() > layout.ground);
+    CHECK(layout.name.t() > layout.male.b());
+
+    // Item names come from String.nx.
+    drawn_texts.clear();
+    creation.draw(1.0f);
+    CHECK(drew_text("Appearance"));
+    CHECK(drew_text("Create character"));
+    for (auto category : {Category::TOP, Category::BOTTOM, Category::SHOES, Category::WEAPON})
+    {
+        const std::string& name = ItemData::get(options.id(category)).get_name();
+        CAPTURE(name);
+        CHECK_FALSE(name.empty());
+        CHECK(drew_text(name));
+    }
+
+    for (bool female : {false, true})
+    {
+        CAPTURE(female);
+        CHECK(creation.tap(female ? BT_FEMALE : BT_MALE));
+        CHECK(options.is_female() == female);
+        CHECK(options.id(Category::FACE) / 1000 == (female ? 21 : 20));
+        // Every carousel wraps at both ends.
+        for (size_t row = CharCreateLayout::SWATCH_ROWS; row < CharCreateLayout::ROWS; ++row)
+        {
+            CAPTURE(row);
+            const auto category = static_cast<Category>(row);
+            const size_t count = option_count(creation, row);
+            CHECK(creation.tap(BT_RESET));
+            CHECK(creation.tap(BT_ARROW0 + 2 * row));
+            CHECK(options.selected(category) == count - 1);
+            CHECK(creation.tap(BT_ARROW0 + 2 * row + 1));
+            CHECK(options.selected(category) == 0);
+            for (size_t i = 0; i < count; ++i) CHECK(creation.tap(BT_ARROW0 + 2 * row + 1));
+            CHECK(options.selected(category) == 0);
+        }
+        // Swatches pick their option; there is none past the last.
+        for (size_t row = 0; row < CharCreateLayout::SWATCH_ROWS; ++row)
+        {
+            CAPTURE(row);
+            const size_t last = option_count(creation, row) - 1;
+            CHECK(creation.tap(BT_SWATCH0 + row * SWATCH_STRIDE + last));
+            CHECK(options.selected(static_cast<Category>(row)) == last);
+            CHECK_FALSE(creation.has_button(BT_SWATCH0 + row * SWATCH_STRIDE + last + 1));
+        }
+    }
+
+    // Random stays within each list; Reset returns to the first options.
+    for (int roll = 0; roll < 40; ++roll)
+    {
+        CHECK(creation.tap(BT_RANDOM));
+        for (size_t row = 0; row < CharCreateLayout::ROWS; ++row)
+            CHECK(options.selected(static_cast<Category>(row)) < option_count(creation, row));
+    }
+    CHECK(creation.tap(BT_RESET));
+    for (size_t row = 0; row < CharCreateLayout::ROWS; ++row)
+        CHECK(options.selected(static_cast<Category>(row)) == 0);
+    CHECK(options.is_female());
+
+    // Up and Down pick a row, clamped; Left and Right change it.
+    for (int i = 0; i < 20; ++i) creation.send_key(KeyAction::UP, true, false);
+    CHECK(creation.get_focus_row() == 0);
+    for (int i = 0; i < 3; ++i) creation.send_key(KeyAction::DOWN, true, false);
+    CHECK(creation.get_focus_row() == 3);
+    creation.send_key(KeyAction::LEFT, true, false);
+    CHECK(options.selected(Category::HAIR) == option_count(creation, Category::HAIR) - 1);
+    creation.send_key(KeyAction::RIGHT, true, false);
+    CHECK(options.selected(Category::HAIR) == 0);
+    creation.send_key(KeyAction::RIGHT, false, false);
+    CHECK(options.selected(Category::HAIR) == 0);
+    for (int i = 0; i < 20; ++i) creation.send_key(KeyAction::DOWN, true, false);
+    CHECK(creation.get_focus_row() == CharCreateLayout::ROWS - 1);
+    for (int i = 0; i < 20; ++i) creation.send_key(KeyAction::UP, true, false);
+    creation.send_key(KeyAction::RIGHT, true, false);
+    CHECK(options.selected(Category::SKIN) == 1);
+}
+
+TEST_CASE("Character creation checks the name inline, then creates, and goes back on Escape")
+{
+    CreationAssets assets;
+    CharacterSelection selection({hero("Kitty", 7, 10, 100000000)}, 1, 3, 2, {0}, 0);
+    charselect_element = &selection;
+    CharacterCreation creation;
+    creation.update();
+    REQUIRE(focused_textfield != nullptr);
+    Textfield& field = *focused_textfield;
+    CHECK(field.get_limit() == CharCreateOptions::MAX_NAME_LENGTH);
+    CHECK(field.get_browser_input() == Textfield::BrowserInput::Text);
+    dispatches = disables = 0;
+
+    // Rejected locally: nothing is sent.
+    const std::pair<const char*, const char*> invalid[] = {
+        {"", "Enter a name."}, {"abc", "Names need at least 4 characters."},
+        {"abcdefghijklm", "Names can have at most 12 characters."}, {"ab d", "Use only letters and numbers."},
+        {"abc!", "Use only letters and numbers."}};
+    for (const auto& entry : invalid)
+    {
+        CAPTURE(entry.first);
+        field.change_text(entry.first);
+        creation.send_key(KeyAction::RETURN, true, false);
+        CHECK(creation.get_error() == entry.second);
+    }
+    CHECK(dispatches == 0);
+    drawn_texts.clear();
+    creation.draw(1.0f);
+    CHECK(drew_text("Use only letters and numbers."));
+
+    // A taken name shows inline and allows another try.
+    field.change_text("Kitty");
+    CHECK(creation.tap(BT_CREATE));
+    CHECK(dispatches == 1);
+    CHECK(disables == 1);
+    CHECK(creation.get_error().empty());
+    creation.send_naming_result(true);
+    CHECK(creation.get_error() == "That name is already taken.");
+    CHECK(dispatches == 1);
+
+    // A free name goes on to creation once; a stray answer and a second press change nothing.
+    field.change_text("Kitty2");
+    creation.send_key(KeyAction::RETURN, true, false);
+    CHECK(dispatches == 2);
+    creation.send_naming_result(false);
+    CHECK(dispatches == 3);
+    creation.send_naming_result(false);
+    creation.send_key(KeyAction::RETURN, true, false);
+    CHECK(dispatches == 3);
+    CHECK(creation.get_error().empty());
+
+    // The server refuses: the error shows inline once.
+    CHECK(creation.creation_refused());
+    CHECK(creation.get_error() == "The server could not create this character.");
+    CHECK_FALSE(creation.creation_refused());
+    creation.send_naming_result(false);
+    CHECK(dispatches == 3);
+
+    // Every slot used: nothing is sent.
+    selection.add_character(hero("Two", 8, 1, 100000000));
+    selection.add_character(hero("Three", 9, 1, 100000000));
+    REQUIRE_FALSE(selection.has_free_slot());
+    creation.send_key(KeyAction::RETURN, true, false);
+    CHECK(creation.get_error() == "All character slots are full.");
+    CHECK(dispatches == 3);
+
+    selection.deactivate();
+    creation.send_key(0, true, true);
+    CHECK_FALSE(creation.is_active());
+    CHECK(selection.is_active());
+    charselect_element = nullptr;
+}
+
+TEST_CASE("Character creation fits a phone's safe area and scrolls its card above the keyboard")
+{
+    CreationAssets assets;
+    landscape();
+    CharacterCreation creation;
+    creation.update();
+    const auto check_inside = [&]() {
+        const auto& layout = creation.get_layout();
+        for (const auto& rect : {layout.card, layout.create, layout.name, layout.error, layout.male, layout.female})
+            CHECK(inside(rect));
+        for (uint16_t id : {BT_CREATE, BT_RANDOM, BT_RESET, BT_MALE, BT_FEMALE})
+            CHECK(inside(creation.button_bounds(id)));
+        CHECK(layout.card.b() < layout.create.t());
+        CHECK(layout.name.r() < layout.card.l());
+    };
+    check_inside();
+    CHECK(creation.get_layout().visible == CharCreateLayout::ROWS);
+
+    // The keyboard leaves 150 CSS px: some rows show, the wheel scrolls to the last and stops there.
+    landscape(150);
+    creation.update_screen(Constants::viewwidth(), Constants::viewheight());
+    check_inside();
+    const size_t visible = creation.get_layout().visible;
+    CHECK(visible < CharCreateLayout::ROWS);
+    CHECK_FALSE(creation.has_button(BT_ARROW0 + 2 * (CharCreateLayout::ROWS - 1)));
+    for (int i = 0; i < 20; ++i) creation.send_scroll(-1);
+    CHECK(creation.get_layout().first + creation.get_layout().visible == CharCreateLayout::ROWS);
+    CHECK(creation.has_button(BT_ARROW0 + 2 * (CharCreateLayout::ROWS - 1)));
+    CHECK_FALSE(creation.has_button(BT_SWATCH0));
+    check_inside();
+    // Up past the first shown row scrolls back.
+    for (int i = 0; i < 20; ++i) creation.send_key(KeyAction::UP, true, false);
+    CHECK(creation.get_layout().first == 0);
+    CHECK(creation.has_button(BT_SWATCH0));
+}
 TEST_CASE("The original PIC keypad fits the touch safe area and keeps its minimum length")
 {
     test_support::NxFile ui("UI.nx", nl::nx::ui);

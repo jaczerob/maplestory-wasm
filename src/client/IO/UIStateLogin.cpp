@@ -199,8 +199,10 @@ namespace jrc
         }
     }
 
-    void UIStateLogin::send_scroll(Point<int16_t>, double)
+    void UIStateLogin::send_scroll(Point<int16_t> pos, double yoffset)
     {
+        if (UIElement* front = get_front(pos))
+            front->send_scroll(yoffset);
     }
 
     void UIStateLogin::send_close()

@@ -2,6 +2,8 @@
 
 #include "client/Configuration.h"
 #include "client/Graphics/ScreenTransform.h"
+#include "client/IO/Components/CharCreateLayout.h"
+#include "client/IO/Components/CharCreateOptions.h"
 #include "client/IO/Components/CharSelectLayout.h"
 #include "client/IO/Components/MapPrefetch.h"
 #include "client/IO/Components/TownBackdrop.h"
@@ -327,4 +329,274 @@ TEST_CASE("Settings survive a save and load round trip without passwords")
     std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return std::tolower(c); });
     CHECK(lower.find("pass") == std::string::npos);
     CHECK(lower.find("pic") == std::string::npos);
+}
+
+namespace
+{
+    CharCreateLayout creation(const Rect& canvas, const Rect* usable = nullptr, size_t first = 0)
+    {
+        return CharCreateLayout::compute(canvas, usable ? *usable : canvas, canvas.t() + 0.7f * canvas.height(), first);
+    }
+
+    // The card 250 u wide pinned 8 u from the right and top, Create 250 x 34 u under it, rows inside the card,
+    // and the preview's block centred left of the card inside usable.
+    void check_creation(const CharCreateLayout& result, const Rect& usable)
+    {
+        const double u = result.unit;
+        CHECK(std::abs(result.card.r() - (usable.r() - 8 * u)) <= 1);
+        CHECK(std::abs(result.card.t() - (usable.t() + 8 * u)) <= 1);
+        CHECK(std::abs(result.card.width() - 250 * u) <= 1);
+        CHECK(std::abs(result.create.width() - 250 * u) <= 1);
+        CHECK(std::abs(result.create.height() - 34 * u) <= 1);
+        CHECK(std::abs(result.create.b() - (usable.b() - 8 * u)) <= 1);
+        CHECK(result.create.r() == result.card.r());
+        CHECK(result.card.b() < result.create.t());
+        CHECK(inside(result.card, result.heading));
+        CHECK(inside(result.heading, result.random));
+        CHECK(inside(result.heading, result.reset));
+        CHECK(result.random.r() < result.reset.l());
+        for (size_t row = result.first; row < result.first + result.visible; ++row)
+        {
+            CAPTURE(row);
+            const Rect& bounds = result.rows[row];
+            CHECK(inside(result.card, bounds));
+            CHECK(bounds.t() >= result.heading.b());
+            if (row + 1 < result.first + result.visible) CHECK(bounds.b() < result.rows[row + 1].t());
+            if (row < CharCreateLayout::SWATCH_ROWS)
+                for (size_t i = 0; i < 8; ++i)
+                    CHECK(inside(bounds, result.swatch(row, i)));
+            else
+            {
+                CHECK(inside(bounds, result.arrow(row, false)));
+                CHECK(inside(bounds, result.arrow(row, true)));
+                CHECK(result.arrow(row, false).r() < result.arrow(row, true).l());
+                CHECK(result.item(row).r() < result.arrow(row, false).l());
+                CHECK(result.item(row).width() > 100 * u);
+            }
+        }
+        for (size_t row = 0; row < CharCreateLayout::ROWS; ++row)
+            if (row < result.first || row >= result.first + result.visible) CHECK(result.rows[row].empty());
+
+        const double left = usable.l() + 8 * u, right = result.card.l() - 8 * u;
+        CHECK(std::abs(result.preview_x - (left + right) / 2) <= 1);
+        CHECK(std::abs((result.shadow.l() + result.shadow.r()) / 2.0 - result.preview_x) <= 1);
+        CHECK(std::abs((result.male.r() + result.female.l()) / 2.0 - result.preview_x) <= 1);
+        CHECK(result.male.r() < result.female.l());
+        CHECK(std::abs((result.name.l() + result.name.r()) / 2.0 - result.preview_x) <= 1);
+        CHECK(result.name.t() > result.male.b());
+        CHECK(result.error.t() >= result.name.b());
+        for (const Rect& rect : {result.male, result.female, result.name, result.error})
+        {
+            CHECK(inside(usable, rect));
+            CHECK(rect.r() < result.card.l());
+        }
+        CHECK(inside(usable, result.back));
+        CHECK(result.title.l() > result.back.r());
+    }
+
+    // MakeCharInfo-like lists: female tops have one more option and females have no hair colours.
+    CharCreateOptions sample_options()
+    {
+        using C = CharCreateOptions;
+        CharCreateOptions options;
+        const std::pair<C::Category, std::vector<int32_t>> male[] = {{C::SKIN, {0, 1, 2, 3}},
+            {C::HAIR_COLOR, {0, 7, 3, 2}}, {C::FACE, {20000, 20001, 20002}}, {C::HAIR, {30030, 30020, 30000}},
+            {C::TOP, {1040002, 1040006, 1040010}}, {C::BOTTOM, {1060002, 1060006}},
+            {C::SHOES, {1072001, 1072005, 1072037, 1072038}}, {C::WEAPON, {1302000, 1322005, 1312004}}};
+        for (const auto& [category, ids] : male)
+            for (int32_t id : ids)
+            {
+                options.add(false, category, id);
+                if (category != C::HAIR_COLOR)
+                    options.add(true, category, category == C::FACE ? id + 1000 : id);
+            }
+        options.add(true, C::TOP, 1041011);
+        return options;
+    }
+}
+
+TEST_CASE("Character creation lays out its card and preview at 640 x 360 u")
+{
+    const auto result = creation(WIDE);
+    CHECK(result.unit == 1.25);
+    check_creation(result, WIDE);
+    // The card hugs its rows: 9 + 14 + 2 x (5 + 16) + 6 x (5 + 18) + 9 = 212 u.
+    CHECK(result.card == Rect(478, 790, 0, 265));
+    CHECK(result.create == Rect(478, 790, 388, 430));
+    CHECK(result.first == 0);
+    CHECK(result.visible == CharCreateLayout::ROWS);
+    CHECK(result.scrollbar.empty());
+    // The preview stands on the ground at 70 %, centred between 8 u and the card's 8 u margin.
+    CHECK(result.ground == 305);
+    CHECK(result.preview_x == 239);
+    CHECK(result.shadow == Rect(204, 274, 300, 310));
+    CHECK(result.male.t() == 313);
+    CHECK(std::abs(result.name.width() - 150 * 1.25) <= 1);
+}
+
+TEST_CASE("Character creation keeps the card on 4:3, 21:9, a phone and inside safe-area insets")
+{
+    for (const Rect& canvas : {IPAD, ULTRA, PHONE, screen(640, 360), screen(1434, 600)})
+    {
+        CAPTURE(canvas.width());
+        CAPTURE(canvas.height());
+        const auto result = creation(canvas);
+        check_creation(result, canvas);
+        CHECK(result.visible == CharCreateLayout::ROWS);
+        // The card keeps its height; extra width goes to the scene.
+        CHECK(std::abs(result.card.height() - 212 * result.unit) <= 2);
+    }
+    CHECK(creation(ULTRA).preview_x > creation(WIDE).preview_x);
+
+    // A notched phone: 47 px insets left and right and a 21 px home indicator.
+    const Rect usable(47, 663, -10, 369);
+    const auto inset = creation(PHONE, &usable);
+    check_creation(inset, usable);
+    CHECK(inset.visible == CharCreateLayout::ROWS);
+}
+
+TEST_CASE("Character creation scrolls card rows on a short usable area and keeps the name block visible")
+{
+    // The on-screen keyboard leaves 150 px: the card shows what fits and the name block rises above it.
+    const Rect usable(0, 710, -10, 140);
+    const auto top = creation(PHONE, &usable);
+    check_creation(top, usable);
+    CHECK(top.first == 0);
+    CHECK(top.visible > 0);
+    CHECK(top.visible < CharCreateLayout::ROWS);
+    CHECK_FALSE(top.scrollbar.empty());
+    CHECK(inside(top.card, top.scrollbar));
+
+    // Scrolling stops once the last row shows, whatever the request.
+    for (size_t first : {size_t{1}, size_t{3}, size_t{7}, size_t{100}})
+    {
+        CAPTURE(first);
+        const auto scrolled = creation(PHONE, &usable, first);
+        check_creation(scrolled, usable);
+        CHECK(scrolled.first <= first);
+        CHECK(scrolled.first + scrolled.visible <= CharCreateLayout::ROWS);
+    }
+    const auto end = creation(PHONE, &usable, 100);
+    CHECK(end.first + end.visible == CharCreateLayout::ROWS);
+    CHECK(creation(PHONE, &usable, end.first + 1).first == end.first);
+    // A screen that fits every row ignores the request.
+    CHECK(creation(WIDE, nullptr, 5).first == 0);
+}
+
+TEST_CASE("Creation options cycle and wrap at both ends of every list for each gender")
+{
+    auto options = sample_options();
+    for (bool female : {false, true})
+    {
+        CAPTURE(female);
+        options.set_female(female);
+        options.reset();
+        for (size_t c = 0; c < CharCreateOptions::COUNT; ++c)
+        {
+            const auto category = static_cast<CharCreateOptions::Category>(c);
+            CAPTURE(c);
+            const size_t size = options.options(category).size();
+            if (size == 0)
+            {
+                // No options: cycling stays put and the id is 0.
+                options.cycle(category, 1);
+                options.cycle(category, -1);
+                CHECK(options.selected(category) == 0);
+                CHECK(options.id(category) == 0);
+                continue;
+            }
+            options.cycle(category, -1);
+            CHECK(options.selected(category) == size - 1);
+            CHECK(options.id(category) == options.options(category).back());
+            options.cycle(category, 1);
+            CHECK(options.selected(category) == 0);
+            CHECK(options.id(category) == options.options(category).front());
+            options.cycle(category, static_cast<int>(size));
+            CHECK(options.selected(category) == 0);
+            options.cycle(category, -static_cast<int>(3 * size + 1));
+            CHECK(options.selected(category) == size - 1);
+            options.cycle(category, 0);
+            CHECK(options.selected(category) == size - 1);
+        }
+    }
+    CHECK(options.options(CharCreateOptions::HAIR_COLOR).empty());
+    CHECK(options.options(CharCreateOptions::TOP).size() == 4);
+}
+
+TEST_CASE("Switching gender keeps each selection, wrapped into the other lists")
+{
+    auto options = sample_options();
+    options.cycle(CharCreateOptions::TOP, 2);
+    options.cycle(CharCreateOptions::SKIN, 3);
+    options.set_female(true);
+    CHECK(options.is_female());
+    CHECK(options.selected(CharCreateOptions::TOP) == 2);
+    CHECK(options.selected(CharCreateOptions::SKIN) == 3);
+    CHECK(options.id(CharCreateOptions::FACE) == 21000);
+    options.cycle(CharCreateOptions::TOP, 1);
+    CHECK(options.id(CharCreateOptions::TOP) == 1041011);
+    // Index 3 has no male top: it wraps to the first.
+    options.set_female(false);
+    CHECK(options.selected(CharCreateOptions::TOP) == 0);
+    CHECK(options.id(CharCreateOptions::FACE) == 20000);
+}
+
+TEST_CASE("Random picks valid options and Reset returns to the first")
+{
+    auto options = sample_options();
+    for (bool female : {false, true})
+    {
+        options.set_female(female);
+        // Rolls at, past and below the end of each list stay inside it.
+        for (size_t roll : {size_t{0}, size_t{1}, size_t{3}, size_t{4}, size_t{1000}})
+        {
+            CAPTURE(roll);
+            options.randomize([roll](size_t) { return roll; });
+            for (size_t c = 0; c < CharCreateOptions::COUNT; ++c)
+            {
+                const auto category = static_cast<CharCreateOptions::Category>(c);
+                const auto& ids = options.options(category);
+                if (ids.empty()) CHECK(options.selected(category) == 0);
+                else CHECK(options.selected(category) == std::min(roll, ids.size() - 1));
+            }
+        }
+        // Each roll sees its list's size; empty lists are not rolled.
+        std::vector<size_t> sizes;
+        options.randomize([&sizes](size_t size) { sizes.push_back(size); return size - 1; });
+        CHECK(sizes.size() == (female ? 7u : 8u));
+        options.reset();
+        for (size_t c = 0; c < CharCreateOptions::COUNT; ++c)
+            CHECK(options.selected(static_cast<CharCreateOptions::Category>(c)) == 0);
+        CHECK(options.is_female() == female);
+    }
+}
+
+TEST_CASE("MakeCharInfo list numbers map to the card's categories")
+{
+    using C = CharCreateOptions;
+    const C::Category expected[] = {C::FACE, C::HAIR, C::HAIR_COLOR, C::SKIN, C::TOP, C::BOTTOM, C::SHOES, C::WEAPON};
+    for (int number = 0; number < 8; ++number)
+        CHECK(C::from_info(number) == expected[number]);
+    for (int number : {-1, 8, 99})
+        CHECK(C::from_info(number) == C::COUNT);
+    // Unknown lists are dropped.
+    CharCreateOptions options;
+    options.add(false, C::COUNT, 5);
+    for (size_t c = 0; c < C::COUNT; ++c)
+        CHECK(options.options(static_cast<C::Category>(c)).empty());
+}
+
+TEST_CASE("Character names need 4 to 12 letters or digits")
+{
+    using E = CharCreateOptions::NameError;
+    const std::pair<std::string, E> cases[] = {
+        {"", E::EMPTY}, {"a", E::SHORT}, {"abc", E::SHORT}, {"abcd", E::NONE}, {"Kitty123", E::NONE},
+        {"abcdefghijkl", E::NONE}, {"abcdefghijklm", E::LONG}, {std::string(40, 'x'), E::LONG},
+        {"ab cd", E::CHARACTERS}, {" abcd", E::CHARACTERS}, {"abc!", E::CHARACTERS}, {"abc_d", E::CHARACTERS},
+        {"ab\tcd", E::CHARACTERS}, {"caf\xC3\xA9s", E::CHARACTERS}, {"1234", E::NONE}};
+    for (const auto& entry : cases)
+    {
+        CAPTURE(entry.first);
+        CHECK(CharCreateOptions::check_name(entry.first) == entry.second);
+    }
 }
