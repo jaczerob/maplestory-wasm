@@ -88,6 +88,8 @@ namespace jrc
             PLAYERSTATUS,
             HUDBUTTONS,
             ACTIONBAR,
+            PARTYBUTTON,
+            AUTOBATTLE,
             NUM_TYPES
         };
 

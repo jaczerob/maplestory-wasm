@@ -28,8 +28,6 @@ namespace jrc
         using UIIcons::Glyph;
 
         constexpr double PI = 3.14159265358979323846;
-        constexpr double SHADOW_ALPHA = 0.55;
-        constexpr double SHADOW_RGB[] = {10, 18, 34};
 
         // Shapes use unit coordinates: x right, y down, the glyph square spans 0..1.
         struct P { double x, y; };
@@ -185,6 +183,80 @@ namespace jrc
                 return capsule(p, {0.2, 0.5}, {0.8, 0.5}, 0.075);
             case Glyph::CLOSE:
                 return capsule(p, {0.24, 0.24}, {0.76, 0.76}, 0.075) || capsule(p, {0.76, 0.24}, {0.24, 0.76}, 0.075);
+            case Glyph::LOCK:
+                return (box(p, 0.22, 0.46, 0.78, 0.88, 0.08) && !disc(p, {0.5, 0.64}, 0.07) &&
+                    !box(p, 0.47, 0.64, 0.53, 0.78)) || (p.y <= 0.48 && ring(p, {0.5, 0.40}, 0.20, 0.07));
+            case Glyph::CHEVRON_UP:
+                return inside(Glyph::CHEVRON_LEFT, {p.y, p.x});
+            case Glyph::CHEVRON_DOWN:
+                return inside(Glyph::CHEVRON_UP, {p.x, 1 - p.y});
+            case Glyph::FACE:
+                return ring(p, {0.5, 0.5}, 0.38, 0.07) || disc(p, {0.38, 0.42}, 0.055) || disc(p, {0.62, 0.42}, 0.055) ||
+                    (p.y > 0.56 && ring(p, {0.5, 0.5}, 0.22, 0.06));
+            case Glyph::SIT:
+                return box(p, 0.26, 0.14, 0.36, 0.62, 0.03) || box(p, 0.26, 0.50, 0.76, 0.60, 0.03) ||
+                    box(p, 0.26, 0.58, 0.34, 0.88) || box(p, 0.68, 0.58, 0.76, 0.88);
+            case Glyph::CROWN:
+                return polygon(p, {{0.14, 0.74}, {0.14, 0.34}, {0.33, 0.52}, {0.5, 0.24}, {0.67, 0.52}, {0.86, 0.34},
+                    {0.86, 0.74}}) || box(p, 0.14, 0.78, 0.86, 0.86, 0.02) || disc(p, {0.14, 0.30}, 0.06) ||
+                    disc(p, {0.5, 0.19}, 0.06) || disc(p, {0.86, 0.30}, 0.06);
+            case Glyph::SORT:
+                // Three bars shortening downwards beside a down arrow.
+                return capsule(p, {0.16, 0.28}, {0.54, 0.28}, 0.055) || capsule(p, {0.16, 0.5}, {0.44, 0.5}, 0.055) ||
+                    capsule(p, {0.16, 0.72}, {0.34, 0.72}, 0.055) || capsule(p, {0.72, 0.16}, {0.72, 0.66}, 0.055) ||
+                    polygon(p, {{0.56, 0.62}, {0.88, 0.62}, {0.72, 0.86}});
+            case Glyph::CAP:
+                return (p.y <= 0.60 && ellipse(p, {0.5, 0.60}, 0.32, 0.40)) || box(p, 0.12, 0.60, 0.88, 0.72, 0.05);
+            case Glyph::GLASSES:
+                return ring(p, {0.29, 0.54}, 0.17, 0.065) || ring(p, {0.71, 0.54}, 0.17, 0.065) ||
+                    capsule(p, {0.44, 0.48}, {0.56, 0.48}, 0.035);
+            case Glyph::EARRING:
+                return ring(p, {0.5, 0.24}, 0.12, 0.05) || capsule(p, {0.5, 0.36}, {0.5, 0.50}, 0.035) ||
+                    disc(p, {0.5, 0.70}, 0.15) || polygon(p, {{0.5, 0.46}, {0.37, 0.64}, {0.63, 0.64}});
+            case Glyph::PANTS:
+                return polygon(p, {{0.24, 0.14}, {0.76, 0.14}, {0.84, 0.88}, {0.58, 0.88}, {0.5, 0.42}, {0.42, 0.88},
+                    {0.16, 0.88}});
+            case Glyph::SHOES:
+                return box(p, 0.28, 0.16, 0.56, 0.70, 0.04) || box(p, 0.28, 0.54, 0.86, 0.82, 0.12);
+            case Glyph::GLOVE:
+                // A mitten with its thumb out and a cuff.
+                return box(p, 0.30, 0.14, 0.72, 0.72, 0.18) || capsule(p, {0.34, 0.56}, {0.17, 0.40}, 0.07) ||
+                    box(p, 0.28, 0.76, 0.74, 0.88, 0.03);
+            case Glyph::CAPE:
+                return polygon(p, {{0.36, 0.16}, {0.64, 0.16}, {0.84, 0.86}, {0.5, 0.78}, {0.16, 0.86}}) ||
+                    capsule(p, {0.30, 0.16}, {0.70, 0.16}, 0.045);
+            case Glyph::SHIELD:
+                return polygon(p, {{0.5, 0.12}, {0.82, 0.24}, {0.78, 0.56}, {0.5, 0.88}, {0.22, 0.56}, {0.18, 0.24}});
+            case Glyph::RING:
+                return ring(p, {0.5, 0.60}, 0.27, 0.08) || polygon(p, {{0.5, 0.12}, {0.63, 0.24}, {0.5, 0.36}, {0.37, 0.24}});
+            case Glyph::PENDANT:
+                return capsule(p, {0.22, 0.14}, {0.5, 0.48}, 0.03) || capsule(p, {0.78, 0.14}, {0.5, 0.48}, 0.03) ||
+                    disc(p, {0.5, 0.68}, 0.15) || polygon(p, {{0.5, 0.44}, {0.37, 0.62}, {0.63, 0.62}});
+            case Glyph::MEDAL:
+                return polygon(p, {{0.26, 0.10}, {0.44, 0.10}, {0.56, 0.44}, {0.42, 0.48}}) ||
+                    polygon(p, {{0.74, 0.10}, {0.56, 0.10}, {0.44, 0.44}, {0.58, 0.48}}) ||
+                    ring(p, {0.5, 0.66}, 0.22, 0.06) || disc(p, {0.5, 0.66}, 0.10);
+            case Glyph::BELT:
+            {
+                // A strap through a square buckle.
+                const bool buckle = box(p, 0.36, 0.28, 0.64, 0.72, 0.04);
+                return (buckle && !box(p, 0.44, 0.38, 0.56, 0.62)) || (!buckle && box(p, 0.08, 0.40, 0.92, 0.60, 0.04));
+            }
+            case Glyph::POTION:
+                return box(p, 0.36, 0.10, 0.64, 0.19, 0.03) || box(p, 0.41, 0.17, 0.59, 0.40) || disc(p, {0.5, 0.62}, 0.27);
+            case Glyph::BOX:
+                // A crate under a wider lid, with a hand slot.
+                return box(p, 0.12, 0.20, 0.88, 0.36, 0.04) ||
+                    (box(p, 0.17, 0.40, 0.83, 0.86, 0.04) && !box(p, 0.40, 0.50, 0.60, 0.58, 0.04));
+            case Glyph::SWAP:
+            {
+                // Two arrows chasing each other round a circle: the upper arc ends in a down arrow on the left.
+                const auto half = [](P q) {
+                    return (ring(q, {0.5, 0.5}, 0.30, 0.08) && q.y < 0.46 && q.x < 0.66) ||
+                        polygon(q, {{0.06, 0.44}, {0.34, 0.44}, {0.20, 0.64}});
+                };
+                return half(p) || half({1 - p.x, 1 - p.y});
+            }
             case Glyph::COUNT:
                 break;
             }
@@ -201,38 +273,37 @@ namespace jrc
     std::vector<uint8_t> UIIcons::glyph_rgba(Glyph glyph, int16_t size)
     {
         const auto mask = glyph_mask(glyph, size);
-        const int offset = std::max(1, size / 16);
-        std::vector<uint8_t> rgba(mask.size() * 4, 0);
-        for (int y = 0; y < size; ++y)
-            for (int x = 0; x < size; ++x)
-            {
-                const size_t i = static_cast<size_t>(y) * size + x;
-                const double front = mask[i] / 255.0;
-                const double shadow = x >= offset && y >= offset ?
-                    SHADOW_ALPHA * mask[i - static_cast<size_t>(offset) * size - offset] / 255.0 : 0.0;
-                const double behind = shadow * (1 - front);
-                const double alpha = front + behind;
-                if (alpha <= 0) continue;
-                for (int c = 0; c < 3; ++c)
-                    rgba[i * 4 + c] = static_cast<uint8_t>(std::lround((255 * front + SHADOW_RGB[c] * behind) / alpha));
-                rgba[i * 4 + 3] = static_cast<uint8_t>(std::lround(255 * alpha));
-            }
+        std::vector<uint8_t> rgba(mask.size() * 4, 255);
+        for (size_t i = 0; i < mask.size(); ++i) rgba[i * 4 + 3] = mask[i];
         return rgba;
     }
 
-    Rectangle<int16_t> UIIcons::glyph_bounds(const Rectangle<int16_t>& bounds)
+    Rectangle<int16_t> UIIcons::centered_square(const Rectangle<int16_t>& bounds, int16_t size)
     {
-        const auto size = static_cast<int16_t>(std::max(0, std::min(bounds.width(), bounds.height()) * PERCENT / 100));
+        size = static_cast<int16_t>(std::clamp<int>(size, 0, std::min(bounds.width(), bounds.height())));
         const auto left = static_cast<int16_t>(bounds.l() + (bounds.width() - size) / 2);
         const auto top = static_cast<int16_t>(bounds.t() + (bounds.height() - size) / 2);
         return {left, static_cast<int16_t>(left + size), top, static_cast<int16_t>(top + size)};
     }
 
-    void UIIcons::draw_glyph(Glyph glyph, const Rectangle<int16_t>& bounds, const Color& color)
+    Rectangle<int16_t> UIIcons::glyph_bounds(const Rectangle<int16_t>& bounds, int percent)
     {
-        const auto square = glyph_bounds(bounds);
-        UIStyle::draw_generated(static_cast<int>(glyph), square, color,
-            [glyph, size = square.width()]() { return glyph_rgba(glyph, size); });
+        return centered_square(bounds, static_cast<int16_t>(std::min(bounds.width(), bounds.height()) * percent / 100));
+    }
+
+    void UIIcons::draw_glyph_in(Glyph glyph, const Rectangle<int16_t>& square, const Color& color, bool shadow)
+    {
+        const auto make = [glyph, size = square.width()]() { return glyph_rgba(glyph, size); };
+        const Point<int16_t> offset(1, 1);
+        if (shadow)
+            UIStyle::draw_generated(static_cast<int>(glyph), {square.getlt() + offset, square.getrb() + offset},
+                UIStyle::SHADOW, make);
+        UIStyle::draw_generated(static_cast<int>(glyph), square, color, make);
+    }
+
+    void UIIcons::draw_glyph(Glyph glyph, const Rectangle<int16_t>& bounds, const Color& color, bool shadow)
+    {
+        draw_glyph_in(glyph, glyph_bounds(bounds), color, shadow);
     }
 
     GlyphButton::GlyphButton(UIIcons::Glyph icon) : glyph(icon)
@@ -244,12 +315,11 @@ namespace jrc
     void GlyphButton::draw(Point<int16_t> parentpos) const
     {
         if (!active) return;
-        const auto circle = bounds(parentpos);
-        const bool idle = state != MOUSEOVER && state != PRESSED;
-        UIStyle::draw_circle(circle, state == PRESSED ? UIStyle::BUTTON_PRESSED :
-            state == MOUSEOVER ? UIStyle::BUTTON_HOVER : UIStyle::PANEL);
-        UIStyle::draw_ring(circle, UIStyle::BORDER, idle ? UIStyle::PANEL_BORDER : UIStyle::ACCENT);
-        UIIcons::draw_glyph(glyph, circle);
+        const auto area = bounds(parentpos);
+        if (state == MOUSEOVER || state == PRESSED)
+            UIStyle::draw_circle(area, state == PRESSED ? UIStyle::HUD_STRONG : UIStyle::HUD_FILL);
+        UIIcons::draw_glyph_in(glyph, glyph_size > 0 ? UIIcons::centered_square(area, glyph_size) :
+            UIIcons::glyph_bounds(area), Color::WHITE, true);
     }
 
     Rectangle<int16_t> GlyphButton::bounds(Point<int16_t> parentpos) const
@@ -257,9 +327,10 @@ namespace jrc
         return {area.getlt() + parentpos, area.getrb() + parentpos};
     }
 
-    void GlyphButton::place(const Rectangle<int16_t>& new_area)
+    void GlyphButton::place(const Rectangle<int16_t>& new_area, int16_t new_glyph_size)
     {
         area = new_area;
+        glyph_size = new_glyph_size;
         active = area.width() > 0 && area.height() > 0;
     }
 }

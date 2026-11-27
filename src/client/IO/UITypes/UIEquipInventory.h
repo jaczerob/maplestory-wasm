@@ -18,52 +18,42 @@
 #pragma once
 #include "../Components/EquipInventoryLayout.h"
 #include "../Components/Icon.h"
-#include "../Components/PanelShell.h"
 
 #include "../../Character/Inventory/Inventory.h"
+#include "../../Graphics/Text.h"
 #include "../../Template/EnumMap.h"
+
+#include <memory>
+#include <vector>
 
 namespace jrc
 {
-    class CharLook;
-
-    // Equipment tab of the Character panel: slots around the character preview.
-    // The Stats tab hands over to UIStatsinfo.
-    class UIEquipInventory : public UIPanel
+    // Equipped slots of the Bag (UIItemInventory): two columns on each side of the character preview. An empty
+    // slot shows a faint outline of its item type.
+    // Owned by the Bag; inventory packets reach it through UIItemInventory::get_equips.
+    class UIEquipInventory
     {
     public:
-        static constexpr Type TYPE = EQUIPINVENTORY;
-        static constexpr bool FOCUSED = false;
-        static constexpr bool TOGGLED = true;
+        explicit UIEquipInventory(const Inventory& inventory);
 
-        // The preview is skipped without a look.
-        UIEquipInventory(const Inventory& inventory, const CharLook* look = nullptr);
-
-        void update() override;
-        void toggle_active() override;
-        void doubleclick(Point<int16_t> position) override;
-        void send_icon(const Icon& icon, Point<int16_t> position) override;
+        // Lays the slots out in area (screen pixels).
+        void layout(const Rectangle<int16_t>& area, int16_t cell, int16_t gap);
+        // Reloads the icons after a change, dropping any drag first.
+        void update();
+        // Marks the slots at the EQUIPPED addresses selected and hovered (0 for none).
+        void draw(int16_t selected, int16_t hovered) const;
 
         // Equipped slots changed; icons reload on the next update.
         void modify(int16_t pos, int8_t mode, int16_t arg);
-
-    protected:
-        enum Buttons : uint16_t { BT_CASH };
-
-        void close() override;
-        void layout_content() override;
-        void draw_content(float alpha) const override;
-        void tab_changed(size_t tab) override;
-        Button::State button_pressed(uint16_t buttonid) override;
-        CursorResult send_window_cursor(bool pressed, Point<int16_t> position) override;
-
-        const EquipInventoryLayout& slots() const { return layout; }
+        // Swaps between the normal and the cash layer.
+        void toggle_cash();
         bool showing_cash() const { return cash; }
 
-    private:
-        void clear_tooltip();
-        void load_icons();
+        const EquipInventoryLayout& slots() const { return grid; }
+        // Worn item's drag icon, or null.
+        Icon* icon(Equipslot::Id slot) const;
 
+    private:
         class EquipIcon : public Icon::Type
         {
         public:
@@ -78,12 +68,19 @@ namespace jrc
             const Inventory& inventory;
         };
 
-        const Inventory& inventory;
-        const CharLook* look;
+        struct Worn
+        {
+            std::unique_ptr<Icon> icon;
+            Texture texture;
+        };
 
-        EquipInventoryLayout layout;
-        std::vector<Text> labels;
-        EnumMap<Equipslot::Id, std::unique_ptr<Icon>> icons;
+        const Inventory& inventory;
+        EquipInventoryLayout grid;
+        Rectangle<int16_t> area;
+        int16_t cell = 0;
+        int16_t gap = 0;
+        EnumMap<Equipslot::Id, Worn> worn;
+        Text no_count;
         bool cash = false;
         bool stale = true;
     };

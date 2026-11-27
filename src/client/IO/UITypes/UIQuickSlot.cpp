@@ -1,6 +1,7 @@
 #include "UIQuickSlot.h"
 
 #include "../UI.h"
+#include "../Components/TextFit.h"
 #include "../Components/UIStyle.h"
 
 #include "../../Constants.h"
@@ -14,30 +15,19 @@ namespace jrc
     namespace
     {
         constexpr int COLUMNS = 6;
-
-        uint8_t label_key(uint8_t key)
-        {
-            switch (key)
-            {
-            case 85: return 29;
-            case 86: return 42;
-            case 87: return 56;
-            default: return key;
-            }
-        }
     }
 
     UIQuickSlot::UIQuickSlot(Keyboard& in_keyboard)
         : UIPanel("Quick Slots"), keyboard(in_keyboard), staged_keys(keyboard.get_quickslots()),
-          hint(Text::A12M, Text::LEFT, Text::WHITE, "Select a slot, then press a key.")
+          hint(Text::A12M, Text::LEFT, Text::SLATE, "Select a slot, then press a key.")
     {
         dirty = keyboard.get_quickslots_needs_save();
         for (size_t i = staged_keys.size(); i < Keyboard::DEFAULT_QUICKSLOTS.size(); ++i)
             staged_keys.push_back(Keyboard::DEFAULT_QUICKSLOTS[i]);
 
-        buttons[DEFAULT] = std::make_unique<PanelButton>(PanelButton::TAB, "Default");
-        buttons[CANCEL] = std::make_unique<PanelButton>(PanelButton::TAB, "Cancel");
-        buttons[OK] = std::make_unique<PanelButton>(PanelButton::TAB, "OK");
+        buttons[DEFAULT] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Default", PanelButton::SECONDARY);
+        buttons[CANCEL] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Cancel", PanelButton::SECONDARY);
+        buttons[OK] = std::make_unique<PanelButton>(PanelButton::BUTTON, "OK");
 
         for (int key = 1; key < 256; ++key)
         {
@@ -46,7 +36,7 @@ namespace jrc
 
             const std::string name = Keyboard::display_name(static_cast<uint8_t>(key));
             if (!name.empty())
-                key_labels.emplace(static_cast<uint8_t>(key), Text(Text::A11M, Text::CENTER, Text::WHITE, name));
+                key_labels.emplace(static_cast<uint8_t>(key), Text(Text::A11M, Text::CENTER, Text::SLATE, name));
         }
         update_screen(Constants::viewwidth(), Constants::viewheight());
     }
@@ -94,10 +84,10 @@ namespace jrc
         {
             const auto& cell = slots[slot];
             const bool selected = static_cast<int>(slot) == selected_slot;
-            UIStyle::draw_panel(cell, UIStyle::CELL_RADIUS, UIStyle::CELL, selected ? UIStyle::ACCENT : UIStyle::PANEL_BORDER);
+            UIStyle::draw_rounded(cell, UIStyle::SLOT_RADIUS, UIStyle::SLOT);
+            if (selected) UIStyle::draw_outline(cell, UIStyle::SLOT_RADIUS, 2, UIStyle::ORANGE);
             if (auto label = key_labels.find(staged_keys[slot]); label != key_labels.end())
-                label->second.draw({cell.get_horizontal().center(),
-                    static_cast<int16_t>(cell.get_vertical().center() - label->second.height() / 2)});
+                draw_text_in(label->second, cell, Text::CENTER);
         }
     }
 
@@ -110,16 +100,7 @@ namespace jrc
         if (!key)
             return false;
 
-        *key = label_key(*key);
-
-        const uint8_t previous = staged_keys[selected_slot];
-        for (size_t slot = 0; slot < SLOTS; ++slot)
-        {
-            if (slot != static_cast<size_t>(selected_slot) && staged_keys[slot] == *key)
-                staged_keys[slot] = previous;
-        }
-
-        staged_keys[selected_slot] = *key;
+        Keyboard::place_quickslot_key(staged_keys, static_cast<size_t>(selected_slot), *key);
         selected_slot = -1;
         dirty = keyboard.get_quickslots_needs_save() || staged_keys != keyboard.get_quickslots();
         return true;

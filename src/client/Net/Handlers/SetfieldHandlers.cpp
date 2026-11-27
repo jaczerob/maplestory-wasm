@@ -54,7 +54,7 @@ namespace jrc
 
     void SetfieldHandler::handle(InPacket& recv) const
     {
-        recv.read_int(); // channel
+        const auto channel = static_cast<uint8_t>(recv.read_int());
         int8_t  mode1   = recv.read_byte();
         int8_t  mode2   = recv.read_byte();
 
@@ -66,6 +66,7 @@ namespace jrc
         {
             set_field(recv);
         }
+        Stage::get().get_player().get_stats().set_channel(channel);
     }
 
     void SetfieldHandler::change_map(InPacket& recv) const

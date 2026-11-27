@@ -72,6 +72,7 @@ namespace jrc
         // Send key input to the stage.
         void send_key(KeyType::Id keytype, int32_t keycode, bool pressed);
         bool toggle_autobattle();
+        bool autobattle_active() const { return autobattle.active(); }
         void set_foreground(bool value);
         bool accepts_touch_actions() const;
         bool can_talk_to_nearby_npc() const;
@@ -111,6 +112,7 @@ namespace jrc
         void handle_held_actions();
         void handle_directional_context(KeyAction::Id action, bool down);
         void update_directional_context();
+        // Auto-loot: request a drop the living player overlaps.
         void check_drops();
         void update_intro_warp();
         bool is_intro_input_locked() const;
@@ -130,8 +132,6 @@ namespace jrc
         Optional<Playable> playable;
         State state;
         int32_t mapid;
-
-        uint64_t last_pickup_time;
 
         MapInfo mapinfo;
         MapTilesObjs tilesobjs;

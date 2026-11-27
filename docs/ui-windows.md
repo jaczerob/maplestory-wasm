@@ -27,39 +27,62 @@ coordinate indicates that the window should use its initial layout anchor.
 
 ## Panel shell
 
-In-game panels use `UIPanel` (`IO/Components/PanelShell.h`), a `UIWindow` with
-the unified style: a rounded navy body, title, optional tab strip, round close
-button, and a content rectangle. Menu, Game Options, the Quick Slot editor,
-Character, Inventory, Skills, Key Config, NPC Shop, and Storage use it. Quests, World Map and Party also use the shell.
+In-game panels use `UIPanel` (`IO/Components/PanelShell.h`), a `UIWindow` drawn
+as the window card from [the unified UI spec](mobile-ui/unified-ui.md#revision-3)
+over a `BACKDROP` dim: a `HEADER` band with the title and a bare Close glyph,
+optional left navigation or underline tabs, and a light `BODY`. Menu, Game Options, the Quick Slot editor,
+Character, Inventory, Skills, Key Config, NPC Shop, Storage, Quests, World map,
+and Party use it.
 
-- **Sizing:** full height of `UnifiedHudLayout::panel`, at most 640 CSS px wide,
-  centered. Metrics are CSS pixels converted with `Constants::ui_pixels`, so the
-  panel scales with the UI. The close button and tabs are 44 CSS px targets.
-  Panels do not drag and ignore saved positions.
+- **Sizing:** every panel is a square-cornered card centred in
+  `Constants::usable_ui()`: height `H − 2 × 2% H`, width
+  `min(W − 2 × 5% W, 1.78 × height)`. `PanelFrame::compute` owns the rects inside
+  the card: header 11.5% of its height (at least 40), Close a header-height square
+  with a 20 px glyph, navigation 17% of its width (at least 96) with rows 12% of
+  its height (at least 40), and a 40 px tab strip (44 on touch). The menu drawer
+  overrides `centred_card()` to keep the frame on the whole usable rect. Metrics are
+  CSS pixels converted with `Constants::ui_pixels` (ratio `Constants::ui_per_css()`).
+  In game the UI zooms as if the CSS viewport were at most 640 × 360, so a
+  1920 × 1080 desktop lays out 800 × 450 UI pixels and a 568 × 320 phone
+  710 × 400, both at 1.25 UI pixels per CSS pixel. Size content from the rects
+  you get. Panels do not drag and ignore saved positions.
 - **One panel:** constructing a panel or toggling one on closes the open panel
   through its `close()`. Activate panels with `emplace`, `toggle_active`, or the
   protected `open()` (used by packet-opened panels), not `makeactive`. Toggling a
   panel off does not call `close()`.
 - **Input:** the shell handles the close button and tabs, then `UIWindow` input
-  and the `buttons` map. Escape press calls `close()`. Panels claim pointer input
-  inside their bounds. Gameplay keys keep their existing routing.
+  and the `buttons` map. Escape press calls `close()`. A panel's bounds cover the
+  canvas: the backdrop claims every press outside the card and closes nothing, so
+  nothing beneath (HUD, touch controls, world) receives it. Gameplay keys keep
+  their existing routing.
+- **Type:** `TypeRole` (Revision 3) draws A13B labels scaled to a glyph box of
+  17 CSS px for window and dialog titles and 12 for navigation, buttons, and tabs,
+  shrunk to fit their rect. `draw_text_scaled_in` takes an alignment for this. A
+  `NAV` row's caption (`set_tab_caption`, such as a locked row's "Lv. 30") sits
+  above its label; a `TAB` caption is the count after the label.
 - **Close button:** the code-drawn `UIIcons::Glyph::CLOSE`; the shell reads no NX
   art itself, so any target linking `PanelShell.cpp` also links `UIIcons.cpp`.
 
 To adopt the shell:
 
-1. Derive from `UIPanel` and pass the title and tab labels to its constructor.
-   End the constructor with `update_screen(Constants::viewwidth(),
-   Constants::viewheight())`.
-2. Place controls in `layout_content()` inside `content()`, which is in screen
-   coordinates. `buttons` keep window-relative positions; `place_button(id,
-   screen_rect)` converts for you. Use `PanelButton` for 44 px targets: `ROUND`
-   icon cells with the label below, `CIRCLE` with the label inside, `TAB` text
-   buttons, and `PILL` action buttons. `PanelButton::place_row` lines buttons up
-   right to left at their `natural_width()` (or split evenly with `fill`);
-   `set_enabled` shows an unavailable action without hiding it; `set_glyph`
-   draws a `UIIcons` glyph instead of texture art. `paired_content(min_width)`
-   splits the content into two views side by side, stacked when narrower.
+1. Derive from `UIPanel` and pass the title, tab labels, and `UNDERLINE` or
+   `NAVIGATION` to its constructor. End the constructor with
+   `update_screen(Constants::viewwidth(), Constants::viewheight())`.
+2. Place controls in `layout_content()` inside `content()` (the body inset by
+   12 px) or `body()` (edge to edge), both in screen coordinates; `panes({55, 45})`
+   splits the body into columns and `header_actions()` is the header strip before
+   Close. `buttons` keep window-relative positions; `place_button(id,
+   screen_rect)` converts for you. `PanelButton` shapes: `BUTTON` (primary,
+   secondary, or tertiary), `ROUND` glyph or icon circles with an optional label
+   below, `TAB`, `NAV`, `TOGGLE` (on while selected), and bare `GLYPH`.
+   `PanelButton::place_row` lines buttons up right to left at their
+   `natural_width()` (or split evenly with `fill`); `set_enabled` shows an
+   unavailable action without hiding it. `paired_content(min_width)` splits the
+   content into two views side by side, stacked when narrower. Small controls
+   (stepper, segmented control, section band, item slot, chips, key chips) are in
+   `PanelControls.h`; list cards are `PanelList` rows; `DialogFrame` lays out
+   modal cards. Labels go through `draw_text_in` (`TextFit.h`), which centres the
+   font's glyph box in a rect.
 3. Draw in `draw_content()`. `UIPanel::draw` is final and draws the chrome,
    the content, and then `buttons`.
 4. Read NX art in `load_art()`, which runs once from the first `update()`.
@@ -73,34 +96,54 @@ To adopt the shell:
    removes a tab and reflows the strip; `set_tab_enabled(i, false)` keeps it
    drawn but ignores presses.
 
-NPC Shop and Storage pair two `PanelList` views (`IO/Components/PanelList.h`):
-scrollable item rows with icon, name, detail, and count. Shop puts the merchant's
-stock with Buy beside the player's inventory with its own tabs, Sell, and
-Recharge (stars and bullets on the Use tab). Storage uses the shell tabs for both
-views, with Take, Sort, Take Mesos, Store, and Store Mesos. Packets only store
-ids; names and icons load in the next `update()`. A tap selects a row; on desktop
-a second click or a right click acts as before. Closing either panel sends its
-leave packet.
+Menu is a right drawer, not a full-screen frame: `UIMainMenu` overrides `draw_frame()`
+and lays a `HUD_STRONG` drawer (`clamp(40% of W, 300, 520)` CSS px) over the right of the
+usable rect, with Cash Shop and Trade glyphs beside Close, a four-column tile grid with key
+chips (desktop), and Options, Keys, and Quit glyphs along the bottom. A tap outside the
+drawer closes it. Options (`UIGameOptions`) and Key Config (`UIKeyConfig`) share the
+navigation Game, Keys, Quick Slots, Hotkeys, Chat Keys, and Sound (`options_sections()`).
+Game and Sound are section bands with full-width slider and toggle rows. The four key groups
+are Key Config: two columns of action rows with key buttons. Select a key button, then press
+a key (`UI::send_key` routes it to `assign_key`); the key's previous action loses it, Escape
+cancels, and fixed keys (arrows, Enter, Escape) refuse. Quick Slots rows set each action-bar
+cell's key (`Keyboard::place_quickslot_key`). Reset and Delete All stage defaults or an
+empty keymap; Save sends the keymap and quickslot packets. Picking a key group in Options
+commits it and sends `KEYCONFIG`; picking Game or Sound in Key Config closes it (asking to
+save) and opens Options at that section. Looting is automatic, so there is no Pick Up row or
+default key; a Pick Up binding in a saved keymap is kept and does nothing.
 
-NPC dialogue (`UINpcTalk`) and notices (`UINotice`) are `UIWindow`s drawn in the
-same style, not shell panels. NPC dialogue sits across the bottom of
-`UnifiedHudLayout::panel` (`NpcDialogLayout::compute`), at most 60% of its height,
-with a circular NPC portrait and name plate, scrolling text, tappable `#L` rows,
-and pill buttons. Packets store the page; the next `update()` loads the portrait,
-expands macros, and lays it out. Enter confirms, Up and Down move through `#L`
-options, and Escape ends the chat. Notices are small centered modals with a
-message, an optional field row, and pill buttons; they read no NX data.
+NPC Shop pairs merchant `PanelList` cards, each with its own Buy, with the Bag's tabs and a
+`SlotGrid` (`IO/Components/SlotGrid.h`) with Sell and Recharge (stars and bullets on the Use
+tab). Storage uses the shell tabs for a storage grid with Retrieve and Sort and a Bag grid
+with Store, with mesos chips and Withdraw and Deposit above each grid. Packets only store
+ids; names and icons load in the next `update()`. A tap selects; on desktop a second click
+or a right click acts as before. Closing either panel sends its leave packet.
 
-Quests (`UIQuestLog`), World map (`UIWorldMap`), and Party (`UIParty`) use the
-shell. Quest and party packets call `refresh()` and the `set_*` methods, which
-only cache data; assets load in `update()`. Quests and Party place their list and
-details (or controls) side by side from 460 CSS px of content width and stacked
-below that. `ActionButton` (`IO/Components/ActionButton.h`) is the round,
-labelled glyph button for panel actions; actions that do not apply (Create in a
-party, Kick for a non-leader, Back at the world map root) are hidden and inert.
-The world map's region art keeps its aspect inside the content rect, and the
-non-functional search box and Auto-fly/Navi buttons were dropped. Covered by
-`quest_map_party_panels_test`.
+NPC dialogue (`UINpcTalk`) and notices (`UINotice`) are `UIWindow`s, not shell panels. NPC
+dialogue is a full-width band across the bottom of `Constants::usable_ui()`, sized to its
+content up to 60% of the height (`NpcDialogLayout::compute`), with a short fade above a solid
+`HUD_STRONG` region that holds every part: the NPC sprite stands on
+a centred name plate in a left column, text and `#L` choice rows scroll beside it, the
+affirmative button (Next, OK, Yes, Accept) is primary at the bottom right with Prev, No, or
+Decline secondary on its left, and End Chat is a chip at the top right. Packets store the
+page; the next `update()` loads the sprite, expands macros, and lays it out. Enter confirms,
+Up and Down move through `#L` options, and Escape ends the chat. Notices are `DialogFrame`
+cards over a backdrop with a primary button (and a secondary on its left) and a header Close;
+`UIEnterNumber` is the quantity dialog (item, `Stepper` with a typed value, Cancel, and the
+action) and `UIYesNo` takes button labels and a title (party invites use Accept and Decline).
+Item data loads in `update()`.
+
+Quests (`UIQuestLog`), World map (`UIWorldMap`), and Party (`UIParty`) use the shell.
+Quests has In Progress, Available, and Completed navigation, quest cards (an "[Area]" tag over
+the bold title, progress at the right, `SELECTED` fill when chosen), and a 35% detail pane: the
+character, a title band, "Starting Lv.", reward tiles (EXP, mesos, and items from `Act.img`; the
+last tile counts any that do not fit), the scrolling description, and Forfeit and Track. World map lists the world and its regions
+in the navigation (read on the first update), draws the region art on a card with code-drawn
+markers, and shows the selected map's name, NPCs, and monsters in a right pane. Party shows
+selectable member cards; the leader gets Kick and Make Leader on a selected member, and
+`UIParty::show_invite` opens the received-invite dialog. Quest and party packets call
+`refresh()` and the `set_*` methods, which only cache data; assets load in `update()`.
+Covered by `quest_map_party_panels_test`.
 
 ## Tests
 
@@ -118,18 +161,36 @@ resizing. Compile-time assertions verify that floating windows inherit `UIWindow
 while docked HUD elements do not.
 
 `./scripts/run_tests.sh -- -R panel_shell` covers the shell's sizing, close,
-tab, and one-panel rules without assets. The Menu, Game Options, and Quick
+tab, and one-panel rules without assets. `-R cursor_router` covers game pointer
+routing: one hover sound per button entry, and a press that closes a window
+never reaching the HUD beneath it. The Menu, Game Options, and Quick
 Slot cases are in the asset suites `hud_menu` and `quickslot_ui`; the Character
-and Inventory panels are in `character_stats`, `equip_inventory`, and
-`item_inventory`; Skills and Key Config are in `skill_key_panels`; Shop,
-Storage, and notices are in `npc_shop_storage`; NPC dialogue is in `npc_chat`
-and `npc_dialog`.
+and Bag windows are in `character_stats` and `item_inventory`; Skills and Key
+Config are in `skill_key_panels`; Shop, Storage, and notices are in
+`npc_shop_storage`; NPC dialogue is in `npc_chat` and `npc_dialog`.
 
-Character is two classes sharing one tab strip: `UIEquipInventory` (Equipment
-tab, opened by `EQUIPS`) and `UIStatsinfo` (Stats tab, opened by `CHARSTATS`).
-Selecting the other tab sends that menu action, which closes this half and opens
-the other. `PanelScroll` (`IO/Components/PanelScroll.h`) is the shared row
-scroll and bar for panels with long lists.
+The Bag (`UIItemInventory`, opened by `INVENTORY`, `EQUIPS`, and the HUD Bag
+button) draws the equipped slots of its `UIEquipInventory` member on the left,
+under an Equipment | Cash switch for the cash layer, and the inventory grid on the
+right over a footer with the used-slot chip, Sort (enabled by Gather's response),
+and Gather; equipped-inventory packets reach the member
+through `get_equips()`. A click or tap on a slot opens the item popup
+(`ItemCard`, `IO/Components/ItemCard.h`) with Drop and Use, Equip, or Unequip;
+stacks drop through `UIEnterNumber`. Desktop double-click and drag still work.
+`UIStatsinfo` is the Character Stats window (an AP chip in the header; Abilities,
+Attack, Defense, and Other category buttons; the selected category's striped table,
+with `+` buttons on HP, MP, STR, DEX, INT, and LUK while AP remains; and a character card) and
+`UISkillbook` the Skills window: locked job tiers show their unlock level, and a
+well over a Skill Points box holds the quickslot cells (desktop: three rows of four
+in quickslot order with key chips; touch: the HUD's attack outline and skill arc
+from `UnifiedHudLayout::compute`, scaled into the well and paged over all 12 cells
+by its page dots). Skill cards expand in place with the description and a current
+to next level table; on narrow cards the levels share a line and the buttons sit
+under it. Its
+Equip button and the quickslot cells' unbind badge save through
+`UIKeyConfig::assign_quickslot_mapping` (an empty mapping clears a key).
+`PanelScroll` (`IO/Components/PanelScroll.h`) is the shared row scroll and bar
+for panels with long lists.
 
 The case also runs in the default suite and native-test CI. When the local
 toolchain is unavailable, use:

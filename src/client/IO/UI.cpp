@@ -21,6 +21,7 @@
 #include "UIStateLogin.h"
 #include "UIStateGame.h"
 #include "UITypes/UIActionBar.h"
+#include "UITypes/UIKeyConfig.h"
 #include "UITypes/UIQuickSlot.h"
 #include "UITypes/UINotice.h"
 #include "UITypes/UIWorldMap.h"
@@ -100,7 +101,8 @@ namespace jrc
         remove_textfield();
         is_key_down.clear();
 #ifdef MS_PLATFORM_WASM
-        if (Constants::fit_shop_ui(id == CASHSHOP))
+        const bool shop_changed = Constants::fit_shop_ui(id == CASHSHOP);
+        if (Constants::zoom_game_ui(id == GAME) || shop_changed)
             GraphicsGL::get().set_screensize(Constants::viewwidth(), Constants::viewheight());
 #endif
         switch (id)
@@ -439,12 +441,18 @@ namespace jrc
 
         if (pressed)
         {
-            if (auto quickslot = get_element<UIQuickSlot>(); quickslot && quickslot->is_active() &&
-                state->get_front(std::list<UIElement::Type>{UIElement::NOTICE, UIElement::QUICKSLOTCONFIG}) == quickslot.get())
+            // The quick slot editor and a key config row waiting for a key take the press.
+            const auto front = state->get_front(
+                std::list<UIElement::Type>{UIElement::NOTICE, UIElement::QUICKSLOTCONFIG, UIElement::KEYCONFIG});
+            auto quickslot = get_element<UIQuickSlot>();
+            auto keyconfig = get_element<UIKeyConfig>();
+            const bool to_quickslot = quickslot && quickslot->is_active() && front == quickslot.get();
+            if (to_quickslot || (keyconfig && keyconfig->is_capturing() && front == keyconfig.get()))
             {
                 if (!is_key_down[keycode])
                 {
-                    quickslot->assign_key(keycode);
+                    if (to_quickslot) quickslot->assign_key(keycode);
+                    else keyconfig->assign_key(keycode);
                     quickslot_keys_down.insert(keycode);
                 }
                 is_key_down[keycode] = true;

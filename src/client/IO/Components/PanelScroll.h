@@ -75,12 +75,12 @@ namespace jrc
         {
             if (!scrollable()) return;
             const int16_t width = area.width();
-            UIStyle::draw_panel(area, width / 2, UIStyle::CELL, UIStyle::PANEL_BORDER);
+            UIStyle::draw_rounded(area, width / 2, UIStyle::DIVIDER);
             const auto thumb_height = std::max<int>(2 * width, static_cast<int>(area.height() * visible / total));
             const auto travel = std::max<int>(0, area.height() - thumb_height);
             const auto top = static_cast<int16_t>(area.t() + static_cast<int>(travel * first_row / max_first()));
-            UIStyle::draw_panel({area.l(), area.r(), top, static_cast<int16_t>(top + thumb_height)},
-                width / 2, UIStyle::ACCENT, UIStyle::ACCENT);
+            UIStyle::draw_rounded({area.l(), area.r(), top, static_cast<int16_t>(top + thumb_height)},
+                width / 2, UIStyle::TEXT_MUTED);
         }
 
     private:

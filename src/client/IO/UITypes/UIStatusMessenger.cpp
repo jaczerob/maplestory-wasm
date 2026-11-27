@@ -19,8 +19,13 @@ namespace jrc
     namespace
     {
         constexpr int16_t PAD = 8;
-        constexpr int16_t TOAST_PAD_X = 10;
-        constexpr int16_t TOAST_PAD_Y = 4;
+        // Toast bubble padding, corner radius, and shadow drop in CSS px.
+        constexpr double TOAST_PAD_X = 16;
+        constexpr double TOAST_PAD_Y = 8;
+        constexpr double TOAST_RADIUS = 12;
+        constexpr double TOAST_DROP = 2;
+        // The soft shadow under a bubble: black at 18 %.
+        constexpr Color TOAST_SHADOW{0x0000002Eu};
         constexpr int16_t GAP = 4;
         constexpr int16_t TITLE_HEIGHT = 18;
         constexpr int16_t MESSAGE_HEIGHT = 14;
@@ -33,8 +38,8 @@ namespace jrc
         }
     }
 
-    StatusInfo::StatusInfo(const std::string& str, Text::Color color)
-        : full(str), text(Text::A12M, Text::LEFT, color, str)
+    StatusInfo::StatusInfo(const std::string& str, Text::Color)
+        : full(str), text(Text::A12M, Text::LEFT, Text::WHITE, str)
     {
         opacity.set(1.0f);
     }
@@ -44,33 +49,38 @@ namespace jrc
         if (max_width == fitted) return;
         fitted = max_width;
         text.change_text(full);
-        fit_text(text, static_cast<int16_t>(max_width - 2 * TOAST_PAD_X));
+        fit_text(text, static_cast<int16_t>(max_width - 2 * Constants::ui_pixels(TOAST_PAD_X)));
     }
 
     int16_t StatusInfo::width() const
     {
-        return static_cast<int16_t>(text.width() + 2 * TOAST_PAD_X);
+        return static_cast<int16_t>(text.width() + 2 * Constants::ui_pixels(TOAST_PAD_X));
     }
 
     int16_t StatusInfo::height() const
     {
-        return static_cast<int16_t>(text.height() + 2 * TOAST_PAD_Y);
+        return static_cast<int16_t>(text.height() + 2 * Constants::ui_pixels(TOAST_PAD_Y) +
+            Constants::ui_pixels(TOAST_DROP));
     }
 
     void StatusInfo::draw(Point<int16_t> position, float alpha) const
     {
         if (text.empty()) return;
         const float interopc = opacity.get(alpha);
-        UIStyle::draw_panel({position, position + Point<int16_t>(width(), height())}, UIStyle::CELL_RADIUS,
-            faded(UIStyle::PANEL, interopc), faded(UIStyle::PANEL_BORDER, interopc));
-        text.draw({position + Point<int16_t>(TOAST_PAD_X, TOAST_PAD_Y), interopc});
+        const int16_t drop = Constants::ui_pixels(TOAST_DROP), radius = Constants::ui_pixels(TOAST_RADIUS);
+        const Rectangle<int16_t> bubble(position, position + Point<int16_t>(width(), height() - drop));
+        UIStyle::draw_rounded({bubble.l(), bubble.r(), static_cast<int16_t>(bubble.t() + drop),
+            static_cast<int16_t>(bubble.b() + drop)}, radius, faded(TOAST_SHADOW, interopc));
+        UIStyle::draw_rounded(bubble, radius, faded(UIStyle::CARD, interopc));
+        draw_text_in(text, bubble, Text::CENTER, faded(UIStyle::TEXT, interopc));
     }
 
     bool StatusInfo::update()
     {
         constexpr float FADE_STEP = Constants::TIMESTEP * 1.0f / FADE_DURATION;
 
-        opacity -= FADE_STEP;
+        age += Constants::TIMESTEP;
+        opacity -= age > HOLD_DURATION ? FADE_STEP : 0.0f;
         return opacity.last() < FADE_STEP;
     }
 
@@ -228,11 +238,6 @@ namespace jrc
             }
         }
 
-        if (auto party_window = UI::get().get_element<UIParty>())
-        {
-            party_window->clear_pending_party_invite();
-        }
-
         return Button::PRESSED;
     }
 
@@ -272,7 +277,7 @@ namespace jrc
 
     void UIStatusMessenger::draw_party_invite() const
     {
-        UIStyle::draw_panel(get_bounds(), UIStyle::PANEL_RADIUS, UIStyle::PANEL, UIStyle::PANEL_BORDER);
+        UIStyle::draw_rounded(get_bounds(), UIStyle::CARD_RADIUS, UIStyle::HUD_STRONG);
         invite_title.draw(position + Point<int16_t>(PAD, PAD));
         invite_message.draw(position + Point<int16_t>(PAD, PAD + TITLE_HEIGHT));
 
@@ -286,11 +291,9 @@ namespace jrc
         if (!button->is_active()) return;
         const auto face = button->bounds(position);
         const auto state = button->get_state();
-        UIStyle::draw_panel(face, UIStyle::CELL_RADIUS,
-            state == Button::PRESSED ? UIStyle::BUTTON_PRESSED : state == Button::MOUSEOVER ? UIStyle::BUTTON_HOVER :
-                UIStyle::CELL, id == BT_ACCEPT ? UIStyle::ACCENT : UIStyle::PANEL_BORDER);
-        const auto& label = button_labels.at(id);
-        label.draw({face.get_horizontal().center(),
-            static_cast<int16_t>(face.get_vertical().center() - label.height() / 2)});
+        const Color base = id == BT_ACCEPT ? UIStyle::ORANGE : UIStyle::STEEL;
+        UIStyle::draw_rounded(face, UIStyle::CARD_RADIUS, state == Button::PRESSED ? UIStyle::shade(base, -0.10f) :
+            state == Button::MOUSEOVER ? UIStyle::shade(base, 0.06f) : base);
+        draw_text_in(button_labels.at(id), face, Text::CENTER);
     }
 }

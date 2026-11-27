@@ -3,6 +3,8 @@
 #include "../UI.h"
 
 #include "../Components/AreaButton.h"
+#include "../Components/TextFit.h"
+#include "../Components/UIIcons.h"
 #include "../Components/UIStyle.h"
 #include "../Components/UnifiedHudLayout.h"
 
@@ -10,6 +12,7 @@
 #include "../../Net/Packets/MessagingPackets.h"
 #include "../../Gameplay/Stage.h"
 
+#include "UIAutoBattleButton.h"
 #include "UIParty.h"
 #include "UIStatusMessenger.h"
 
@@ -24,6 +27,7 @@ namespace jrc
     namespace
     {
         constexpr int16_t MIN_TEXT_WIDTH = 40;
+        constexpr Color HUD_DIVIDER{0xFFFFFF4Du};
         constexpr const char* TAB_LABELS[] = {"All", "Party", "Buddy", "Guild", "Ally", "Squad"};
         constexpr UIChatbar::ChatTarget TAB_ORDER[] = {UIChatbar::CHT_ALL, UIChatbar::CHT_PARTY, UIChatbar::CHT_BUDDY,
             UIChatbar::CHT_GUILD, UIChatbar::CHT_ALLIANCE, UIChatbar::CHT_SQUAD};
@@ -122,7 +126,7 @@ namespace jrc
             }
 
             if (AutoBattle::command(msg))
-                send_line(Stage::get().toggle_autobattle() ? "Auto-battle enabled." : "Auto-battle disabled (requires a living character on a ground map).", YELLOW);
+                send_line(Stage::get().toggle_autobattle() ? "Auto-battle enabled." : UIAutoBattleButton::REJECTED, YELLOW);
             else if (!handle_party_command(msg))
             {
                 send_chat_message(msg);
@@ -183,48 +187,53 @@ namespace jrc
     void UIChatbar::draw_preview() const
     {
         if (launcher.empty()) return;
-        UIStyle::draw_panel(launcher, launcher.height() / 2, UIStyle::CELL, UIStyle::PANEL_BORDER);
-
-        const auto inset = preview_inset();
-        if (preview.empty() || launcher.width() < 2 * inset + MIN_TEXT_WIDTH)
+        // The open glyph in a square at the left, a divider, then the latest line or the placeholder.
+        const auto area = bar();
+        const Rectangle<int16_t> glyph(area.l(), static_cast<int16_t>(area.l() + std::min(area.height(), area.width())),
+            area.t(), area.b());
+        UIStyle::draw_rounded(area, UIStyle::SLOT_RADIUS, UIStyle::HUD_FILL);
+        const auto inset = static_cast<int16_t>(area.height() / 4);
+        UIStyle::draw_rounded({glyph.r(), static_cast<int16_t>(glyph.r() + 1),
+            static_cast<int16_t>(area.t() + inset), static_cast<int16_t>(area.b() - inset)}, 0, HUD_DIVIDER);
+        if (const auto text = preview_area(); text.width() >= MIN_TEXT_WIDTH)
         {
-            empty_label.draw({launcher.get_horizontal().center(),
-                static_cast<int16_t>(launcher.get_vertical().center() - empty_label.height() / 2)});
+            if (lines.empty()) draw_text_in(empty_label, text, Text::LEFT, UIStyle::NAV_TEXT);
+            else draw_text_in(latest, text, Text::LEFT, Color::WHITE, true);
         }
-        else
-        {
-            const auto top = static_cast<int16_t>(launcher.get_vertical().center() - preview.size() * CHATROWHEIGHT / 2);
-            for (size_t i = 0; i < preview.size(); ++i)
-            {
-                const auto y = static_cast<int16_t>(top + i * CHATROWHEIGHT);
-                preview[i].draw_clipped({static_cast<int16_t>(launcher.l() + inset), y}, {y, static_cast<int16_t>(y + CHATROWHEIGHT)});
-            }
-        }
-
+        UIIcons::draw_glyph_in(UIIcons::Glyph::CHEVRON_UP, UIIcons::glyph_bounds(glyph, 40), Color::WHITE, true);
         if (unread)
         {
             const auto dot = std::max<int16_t>(6, Constants::ui_pixels(8));
-            const Point<int16_t> corner(static_cast<int16_t>(launcher.r() - dot - 2), static_cast<int16_t>(launcher.t() + 2));
-            UIStyle::draw_circle({corner, corner + Point<int16_t>(dot, dot)}, UIStyle::HP_FILL);
+            const Point<int16_t> corner(static_cast<int16_t>(area.r() - dot - 2), static_cast<int16_t>(area.t() + 2));
+            UIStyle::draw_circle({corner, corner + Point<int16_t>(dot, dot)}, UIStyle::HP);
         }
+    }
+
+    Rectangle<int16_t> UIChatbar::bar() const
+    {
+        return face;
+    }
+
+    Rectangle<int16_t> UIChatbar::preview_area() const
+    {
+        const auto pad = Constants::ui_pixels(8);
+        const auto area = bar();
+        const auto left = static_cast<int16_t>(area.l() + area.height() + pad);
+        return {left, std::max(left, static_cast<int16_t>(area.r() - pad)), area.t(), area.b()};
     }
 
     void UIChatbar::draw_tray() const
     {
         if (tray.empty()) return;
-        UIStyle::draw_panel(tray, UIStyle::PANEL_RADIUS, UIStyle::PANEL, UIStyle::PANEL_BORDER);
+        UIStyle::draw_rounded(tray, UIStyle::SLOT_RADIUS, UIStyle::HUD_FILL);
 
+        UIIcons::draw_glyph_in(UIIcons::Glyph::CHEVRON_DOWN, UIIcons::glyph_bounds(close_area, 40), Color::WHITE, true);
         for (size_t tab = 0; tab < NUM_TABS; ++tab)
         {
             const bool selected = TAB_ORDER[tab] == chattarget;
-            UIStyle::draw_panel(tabs[tab], UIStyle::CELL_RADIUS, selected ? UIStyle::BUTTON_HOVER : UIStyle::CELL,
-                selected ? UIStyle::ACCENT : UIStyle::CELL);
-            tab_labels[tab].draw({tabs[tab].get_horizontal().center(),
-                static_cast<int16_t>(tabs[tab].get_vertical().center() - tab_labels[tab].height() / 2)});
+            UIStyle::draw_rounded(tabs[tab], UIStyle::SLOT_RADIUS, selected ? UIStyle::HUD_TAB : UIStyle::HUD_FILL);
+            draw_text_in(tab_labels[tab], tabs[tab], Text::CENTER);
         }
-        UIStyle::draw_circle(close_area, UIStyle::CELL);
-        close_label.draw({close_area.get_horizontal().center(),
-            static_cast<int16_t>(close_area.get_vertical().center() - close_label.height() / 2)});
 
         // Newest line sits at the bottom; older rows stack upward and are clipped at the top.
         auto y = history.b();
@@ -236,17 +245,16 @@ namespace jrc
         }
         if (const auto bar = thumb(); !bar.empty())
         {
-            UIStyle::draw_panel(scrollbar, scrollbar.width() / 2, UIStyle::BAR_TRACK, UIStyle::BAR_TRACK);
-            UIStyle::draw_panel(bar, scrollbar.width() / 2, UIStyle::ACCENT, UIStyle::ACCENT);
+            UIStyle::draw_rounded(scrollbar, scrollbar.width() / 2, UIStyle::TRACK);
+            UIStyle::draw_rounded(bar, scrollbar.width() / 2, UIStyle::NAV_TEXT);
         }
 
-        UIStyle::draw_panel(field, UIStyle::CELL_RADIUS, UIStyle::CELL,
-            chatfield.get_state() == Textfield::FOCUSED ? UIStyle::ACCENT : UIStyle::BAR_BORDER);
+        UIStyle::draw_rounded(field, UIStyle::SLOT_RADIUS, chatfield.get_state() == Textfield::FOCUSED ?
+            UIStyle::shade(UIStyle::HUD_FILL, 0.1f) : UIStyle::HUD_FILL);
         // The field's bounds span the whole composer so taps anywhere focus it; center the text.
         chatfield.draw(position + Point<int16_t>(0, static_cast<int16_t>(std::max(0, field.height() - CHATROWHEIGHT) / 2)));
-        UIStyle::draw_circle(send_area, UIStyle::ACCENT);
-        send_label.draw({send_area.get_horizontal().center(),
-            static_cast<int16_t>(send_area.get_vertical().center() - send_label.height() / 2)});
+        UIStyle::draw_rounded(send_area, UIStyle::SLOT_RADIUS, UIStyle::ORANGE);
+        draw_text_in(send_label, send_area, Text::CENTER);
     }
 
     void UIChatbar::update()
@@ -262,11 +270,6 @@ namespace jrc
         refresh_text();
     }
 
-    int16_t UIChatbar::preview_inset() const
-    {
-        return std::max(Constants::ui_pixels(10), static_cast<int16_t>(launcher.height() / 2));
-    }
-
     void UIChatbar::refresh_text()
     {
         const auto width = row_width();
@@ -278,13 +281,11 @@ namespace jrc
         for (size_t i = rows.size(); i < lines.size(); ++i)
             rows.emplace_back(Text::A12M, Text::LEFT, line_color(lines[i].type), lines[i].text, width);
 
-        const auto text_width = static_cast<uint16_t>(std::max<int>(MIN_TEXT_WIDTH, launcher.width() - 2 * preview_inset()));
-        const size_t wanted = std::min<size_t>(lines.size(), launcher.height() >= 2 * CHATROWHEIGHT + 4 ? 2 : 1);
-        if (preview.size() != wanted || preview_lines != lines.size() || preview_width != text_width)
+        const auto text_width = preview_area().width();
+        if (!lines.empty() && (preview_lines != lines.size() || preview_width != text_width))
         {
-            preview.clear();
-            for (size_t i = lines.size() - wanted; i < lines.size(); ++i)
-                preview.emplace_back(Text::A12M, Text::LEFT, line_color(lines[i].type), lines[i].text, text_width);
+            latest.change_text(lines.back().text);
+            fit_text(latest, text_width);
             preview_lines = lines.size();
             preview_width = text_width;
         }
@@ -292,6 +293,7 @@ namespace jrc
 
     void UIChatbar::set_layout(const UnifiedHudLayout& layout)
     {
+        face = layout.chat_face;
         if (launcher == layout.chat && tray == layout.chat_tray) return;
 
         launcher = layout.chat;
@@ -311,11 +313,11 @@ namespace jrc
                 static_cast<int16_t>(t), static_cast<int16_t>(std::max(t, b)));
         };
 
-        close_area = rect(right - head, right, head_top, head_bottom);
-        const auto tab_width = std::max(0, close_area.l() - pad - left) / static_cast<int>(NUM_TABS);
+        close_area = rect(left, left + head, head_top, head_bottom);
+        const auto tab_width = std::max(0, right - close_area.r() - pad) / static_cast<int>(NUM_TABS);
         for (size_t tab = 0; tab < NUM_TABS; ++tab)
         {
-            const int tab_left = left + static_cast<int>(tab) * tab_width;
+            const int tab_left = close_area.r() + pad + static_cast<int>(tab) * tab_width;
             tabs[tab] = rect(tab_left, tab_left + tab_width - 2, head_top, head_bottom);
             place_button(BT_TAB + tab, tabs[tab]);
         }
@@ -516,11 +518,6 @@ namespace jrc
     {
         pending_party_invite_id = -1;
         pending_party_inviter.clear();
-
-        if (auto party_window = UI::get().get_element<UIParty>())
-        {
-            party_window->clear_pending_party_invite();
-        }
 
         if (auto messenger = UI::get().get_element<UIStatusMessenger>())
         {

@@ -10,6 +10,7 @@
 #include "client/IO/UITypes/UIHudButtons.h"
 
 #include <algorithm>
+#include <string>
 #include <vector>
 
 using namespace jrc;
@@ -50,6 +51,24 @@ namespace
         });
     }
 
+    // The square an icon's glyph fills: the layout's touch glyph size, else the default share of the button.
+    Rectangle<int16_t> glyph(const UnifiedHudLayout& layout, size_t i)
+    {
+        const auto& area = layout.icon_buttons[i];
+        return layout.icon_glyph > 0 ? UIIcons::centered_square(area, layout.icon_glyph) : UIIcons::glyph_bounds(area);
+    }
+
+    bool drew_glyph_in(UIIcons::Glyph glyph, const Rectangle<int16_t>& square)
+    {
+        const auto before = test_support::rgba_draws;
+        UIIcons::draw_glyph_in(glyph, square);
+        const auto expected = test_support::rgba_draws.back();
+        test_support::rgba_draws = before;
+        return std::any_of(before.begin(), before.end(), [&](const auto& draw) {
+            return draw.id == expected.id && draw.bounds == expected.bounds;
+        });
+    }
+
     bool drawn_with(UIHudButtons& buttons, const Color& color)
     {
         test_support::rgba_draws.clear();
@@ -63,7 +82,7 @@ namespace jrc
     void UI::send_menu(KeyAction::Id action) { menu_actions.push_back(action); }
 }
 
-TEST_CASE("Icon buttons are round targets of at least 44 CSS px that dispatch their action once")
+TEST_CASE("Icon buttons dispatch their action once from anywhere in 44 px desktop targets or the 32 px touch pitch")
 {
     Fixture fixture;
     const KeyAction::Id expected[] = {KeyAction::MAINMENU, KeyAction::INVENTORY, KeyAction::QUESTLOG,
@@ -76,8 +95,8 @@ TEST_CASE("Icon buttons are round targets of at least 44 CSS px that dispatch th
         for (size_t i = 0; i < layout.icon_buttons.size(); ++i)
         {
             const auto area = layout.icon_buttons[i];
-            CHECK(area.width() >= Constants::ui_pixels(44));
-            CHECK(area.height() >= Constants::ui_pixels(44));
+            CHECK(area.width() == (touch ? Constants::ui_pixels(32) - 1 : Constants::hud_pixels(44)));
+            CHECK(area.height() == Constants::hud_pixels(touch ? 38 : 44));
             CHECK(buttons.is_in_range(center(area)));
             menu_actions.clear();
             click(buttons, center(area));
@@ -91,7 +110,7 @@ TEST_CASE("Icon buttons are round targets of at least 44 CSS px that dispatch th
     }
 }
 
-TEST_CASE("Each icon button draws its own glyph inside its circle")
+TEST_CASE("Each icon button draws its own glyph inside its circle, 30 px tall on touch")
 {
     using UIIcons::Glyph;
     Fixture fixture;
@@ -106,8 +125,9 @@ TEST_CASE("Each icon button draws its own glyph inside its circle")
         for (size_t i = 0; i < layout.icon_buttons.size(); ++i)
         {
             CAPTURE(i);
-            CHECK(test_support::drew_glyph(expected[i], layout.icon_buttons[i]));
-            CHECK_FALSE(test_support::drew_glyph(expected[(i + 1) % 4], layout.icon_buttons[i]));
+            CHECK(drew_glyph_in(expected[i], glyph(layout, i)));
+            CHECK_FALSE(drew_glyph_in(expected[(i + 1) % 4], glyph(layout, i)));
+            if (touch) CHECK_FALSE(test_support::drew_glyph(expected[i], layout.icon_buttons[i]));
         }
     }
 }
@@ -130,7 +150,7 @@ TEST_CASE("A held press dispatches once and presses outside every button dispatc
     const auto first = layout.icon_buttons[0];
     const auto second = layout.icon_buttons[1];
     const Point<int16_t> gap{static_cast<int16_t>((first.r() + second.l()) / 2), center(first).y()};
-    const Point<int16_t> away{center(layout.minimap).x(), center(layout.minimap).y()};
+    const Point<int16_t> away{center(layout.map_row).x(), center(layout.map_row).y()};
     menu_actions.clear();
     for (const auto point : {gap, away, Point<int16_t>{0, 0}})
     {
@@ -149,27 +169,27 @@ TEST_CASE("Buttons show hover and pressed states and return to normal")
     const auto at = center(layout.icon_buttons[UnifiedHudLayout::INVENTORY]);
     const auto away = Point<int16_t>{0, 0};
 
-    CHECK_FALSE(drawn_with(buttons, UIStyle::BUTTON_HOVER));
-    CHECK_FALSE(drawn_with(buttons, UIStyle::BUTTON_PRESSED));
+    CHECK_FALSE(drawn_with(buttons, UIStyle::HUD_FILL));
+    CHECK_FALSE(drawn_with(buttons, UIStyle::HUD_STRONG));
     buttons.send_cursor(false, at);
-    CHECK(drawn_with(buttons, UIStyle::BUTTON_HOVER));
-    CHECK_FALSE(drawn_with(buttons, UIStyle::BUTTON_PRESSED));
+    CHECK(drawn_with(buttons, UIStyle::HUD_FILL));
+    CHECK_FALSE(drawn_with(buttons, UIStyle::HUD_STRONG));
 
     ++test_support::cursor_press_id;
     buttons.send_cursor(true, at);
-    CHECK(drawn_with(buttons, UIStyle::BUTTON_PRESSED));
+    CHECK(drawn_with(buttons, UIStyle::HUD_STRONG));
     buttons.send_cursor(false, at);
-    CHECK(drawn_with(buttons, UIStyle::BUTTON_HOVER));
-    CHECK_FALSE(drawn_with(buttons, UIStyle::BUTTON_PRESSED));
+    CHECK(drawn_with(buttons, UIStyle::HUD_FILL));
+    CHECK_FALSE(drawn_with(buttons, UIStyle::HUD_STRONG));
 
     buttons.send_cursor(false, away);
-    CHECK_FALSE(drawn_with(buttons, UIStyle::BUTTON_HOVER));
+    CHECK_FALSE(drawn_with(buttons, UIStyle::HUD_FILL));
 
     ++test_support::cursor_press_id;
     buttons.send_cursor(true, at);
-    CHECK(drawn_with(buttons, UIStyle::BUTTON_PRESSED));
+    CHECK(drawn_with(buttons, UIStyle::HUD_STRONG));
     buttons.remove_cursor(false, away);
-    CHECK_FALSE(drawn_with(buttons, UIStyle::BUTTON_PRESSED));
+    CHECK_FALSE(drawn_with(buttons, UIStyle::HUD_STRONG));
 }
 
 TEST_CASE("Buttons follow the layout and vanish when it has no room")
@@ -179,7 +199,7 @@ TEST_CASE("Buttons follow the layout and vanish when it has no room")
     UIHudButtons buttons;
     const auto menu = UnifiedHudLayout::current().icon_buttons[UnifiedHudLayout::MENU];
     CHECK(buttons.is_in_range(center(menu)));
-    CHECK(drawn_with(buttons, UIStyle::PANEL));
+    CHECK(drawn_with(buttons, UIStyle::SHADOW));
 
     screen(568, 320, true);
     buttons.update_screen(568, 320);
@@ -192,7 +212,60 @@ TEST_CASE("Buttons follow the layout and vanish when it has no room")
     Constants::set_usable_ui(17, 5, 559, 134, true, false, true);
     buttons.update();
     CHECK_FALSE(buttons.is_in_range(center(moved)));
-    CHECK_FALSE(drawn_with(buttons, UIStyle::PANEL));
+    CHECK_FALSE(drawn_with(buttons, UIStyle::SHADOW));
     click(buttons, center(moved));
     CHECK(menu_actions.empty());
+}
+
+TEST_CASE("The icon row draws only its glyphs, without key chips, on desktop and touch")
+{
+    Fixture fixture;
+    for (const bool touch : {false, true})
+    {
+        CAPTURE(touch);
+        screen(1280, 800, touch);
+        UIHudButtons buttons;
+        test_support::rgba_draws.clear();
+        test_support::drawn_text.clear();
+        buttons.draw(1.0f);
+        CHECK(test_support::drawn_text.empty());
+        const auto layout = UnifiedHudLayout::current();
+        for (const auto& draw : test_support::rgba_draws)
+        {
+            // Chips were opaque HUD_FILL plates; the glyphs draw white with a dark shadow.
+            CHECK_FALSE((draw.color.a() > 0.85f && draw.color.r() == UIStyle::HUD_FILL.r() &&
+                draw.color.g() == UIStyle::HUD_FILL.g()));
+            CHECK((draw.bounds == layout.band || std::any_of(layout.icon_buttons.begin(), layout.icon_buttons.end(),
+                [&](const auto& area) { return area.contains(draw.bounds.getlt()); })));
+        }
+        CHECK_FALSE(test_support::rgba_draws.empty());
+    }
+}
+
+TEST_CASE("Touch draws the icon row on a HUD_FILL band first; desktop draws no band")
+{
+    Fixture fixture;
+    for (const bool touch : {false, true})
+    {
+        CAPTURE(touch);
+        screen(844, 390, touch);
+        UIHudButtons buttons;
+        const auto layout = UnifiedHudLayout::current();
+        test_support::rgba_draws.clear();
+        buttons.draw(1.0f);
+        REQUIRE_FALSE(test_support::rgba_draws.empty());
+        const auto& first = test_support::rgba_draws.front();
+        const bool band = first.bounds == layout.band && first.color.r() == UIStyle::HUD_FILL.r() &&
+            first.color.a() == doctest::Approx(UIStyle::HUD_FILL.a());
+        CHECK(band == touch);
+        CHECK(std::count_if(test_support::rgba_draws.begin(), test_support::rgba_draws.end(),
+            [&](const auto& draw) { return draw.bounds == layout.band; }) == (touch ? 1 : 0));
+    }
+    // The band follows the layout and leaves with it when the keyboard leaves no room.
+    Constants::set_viewport_metrics(568, 320, 2);
+    Constants::set_usable_ui(17, 5, 559, 134, true, false, true);
+    UIHudButtons buttons;
+    test_support::rgba_draws.clear();
+    buttons.draw(1.0f);
+    CHECK(test_support::rgba_draws.empty());
 }

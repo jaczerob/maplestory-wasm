@@ -30,12 +30,16 @@ namespace test_support
     inline std::vector<std::string> drawn_text;
     // Draw positions matching drawn_text, recorded by the hud_doubles Text.
     inline std::vector<jrc::Point<int16_t>> text_positions;
+    // Draw scales matching drawn_text.
+    inline std::vector<float> text_scales;
     // Tooltip requests as "skill:<id>:<level>", "item:<id>", or "clear".
     inline std::vector<std::string> tooltips;
     inline std::vector<std::pair<uint8_t, jrc::Keyboard::Mapping>> bound_quickslots;
     inline std::set<int32_t> hp_potions;
     inline std::set<int32_t> mp_potions;
     inline uint64_t cursor_press_id = 1;
+    // Sound::Name of every played sound.
+    inline std::vector<size_t> played_sounds;
 
     // Clears every recorder and data table; tests construct one per case.
     struct HudFixture
@@ -51,11 +55,13 @@ namespace test_support
             sent_actions.clear();
             drawn_text.clear();
             text_positions.clear();
+            text_scales.clear();
             tooltips.clear();
             bound_quickslots.clear();
             hp_potions.clear();
             mp_potions.clear();
             cursor_press_id = 1;
+            played_sounds.clear();
         }
     };
 

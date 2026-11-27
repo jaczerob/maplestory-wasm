@@ -22,6 +22,7 @@
 #include "../../Graphics/Animation.h"
 
 #include <array>
+#include <map>
 #include <queue>
 
 namespace jrc
@@ -48,7 +49,7 @@ namespace jrc
         // Remove all drops.
         void clear();
 
-        // Find a drop which can be picked up at the specified position.
+        // Claim the closest lootable drop at the position without a pending request, at most once per interval.
         using Loot = std::pair<int32_t, Point<int16_t>>;
         Loot find_loot_at(Point<int16_t> playerpos);
 
@@ -64,7 +65,10 @@ namespace jrc
             NUM_ICONS
         };
         std::array<Animation, NUM_ICONS> mesoicons;
-        bool lootenabled;
+        // Milliseconds of updates; requests map each claimed oid to the time its request lapses.
+        uint64_t elapsed = 0;
+        uint64_t next_request = 0;
+        std::map<int32_t, uint64_t> requests;
 
         std::queue<DropSpawn> spawns;
     };

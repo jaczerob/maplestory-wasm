@@ -26,10 +26,5 @@ namespace jrc
     {
     public:
         ActionButton(UIIcons::Glyph glyph, const std::string& label);
-
-        void draw(Point<int16_t> parentpos) const override;
-
-    private:
-        UIIcons::Glyph glyph;
     };
 }

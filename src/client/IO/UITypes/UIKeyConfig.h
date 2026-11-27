@@ -5,19 +5,24 @@
 
 #include "../Keyboard.h"
 #include "../KeyConfig.h"
+#include "../Components/PanelScroll.h"
 #include "../Components/PanelShell.h"
+#include "UIGameOptions.h"
 
 #include "../../Character/Inventory/Inventory.h"
 #include "../../Character/SkillBook.h"
 
-#include <array>
 #include <map>
-#include <memory>
+#include <optional>
 #include <set>
+#include <string>
+#include <tuple>
+#include <vector>
 
 namespace jrc
 {
-    // Key binding editor: keyboard, action palette, and skill/item drops, staged until saved.
+    // Options key groups: two columns of action rows with key buttons. Select a key button, then press a key.
+    // Edits are staged until saved.
     class UIKeyConfig : public UIPanel
     {
     public:
@@ -27,99 +32,102 @@ namespace jrc
 
         UIKeyConfig(const Inventory& inventory, const Skillbook& skillbook);
 
+        void update() override;
         void send_icon(const Icon& icon, Point<int16_t> cursorpos) override;
+        void send_scroll(double yoffset) override;
+        // Escape cancels a key selection before it closes the panel.
+        void send_key(int32_t keycode, bool pressed, bool escape) override;
 
+        // Gives the selected row a GLFW key; false when no row is selected or the key cannot be bound.
+        bool assign_key(int32_t glfw_key);
+        bool is_capturing() const { return selected >= 0; }
+        // Shows a key group (KEYS to CHAT).
+        void show_section(OptionsSection section) { select_tab(static_cast<size_t>(section)); }
+
+        // Stages a dropped mapping on the quick slot row under the cursor.
         void stage_mapping(Point<int16_t> cursorposition, Keyboard::Mapping mapping);
         void unstage_mapping(Keyboard::Mapping mapping);
+        // Binds a skill or item to a quickslot key and saves it; an empty mapping clears the key.
         static void assign_quickslot_mapping(uint8_t key, Keyboard::Mapping mapping);
 
     protected:
-        enum Buttons : uint16_t
-        {
-            CANCEL,
-            DEFAULT,
-            DELETE,
-            KEYSETTING,
-            OK,
-            BUTTON_COUNT
-        };
+        enum Buttons : uint16_t { RESET, DELETE_ALL, SAVE, BUTTON_COUNT };
 
         // Asks to save unsaved changes before closing.
         void close() override;
-        void load_art() override;
         void layout_content() override;
         void draw_content(float alpha) const override;
+        // A key group switches the rows; Game or Sound closes this panel (asking to save) and opens Options there.
+        void tab_changed(size_t tab) override;
         Button::State button_pressed(uint16_t buttonid) override;
         CursorResult send_window_cursor(bool clicked, Point<int16_t> cursorpos) override;
+        bool remove_window_cursor(bool clicked, Point<int16_t> cursorpos) override;
 
         void reset_to_defaults();
         void clear_bindings();
         // Runs the answer to the save prompt shown by close().
         void finish_close(bool save);
-        bool has_unsaved_changes() const { return dirty; }
+        bool has_unsaved_changes() const;
         Keyboard::Mapping staged_mapping(int32_t key) const;
-        // Screen rectangles of the scaled keyboard art and of one key cap.
-        Rectangle<int16_t> art_rect() const;
-        Rectangle<int16_t> key_rect(KeyConfig::Key key) const;
-        // Screen rectangle of an unbound palette action; empty when bound or absent.
-        Rectangle<int16_t> palette_rect(int32_t action) const;
+        const Keyboard::Quickslots& staged_quickslots() const { return staged_slots; }
+
+        // Rows of the shown group; screen rectangles are empty when scrolled out.
+        size_t row_count() const;
+        const std::string& row_label(size_t row) const;
+        // The row's key name, empty when unbound.
+        std::string key_label(size_t row) const;
+        bool fixed(size_t row) const;
+        int selected_row() const { return selected; }
+        Rectangle<int16_t> row_bounds(size_t row) const;
+        Rectangle<int16_t> key_bounds(size_t row) const;
 
     private:
-        class KeyIcon : public Icon::Type
+        using Updates = std::vector<std::tuple<int32_t, uint8_t, int32_t>>;
+
+        // An action row, or a fixed key (no mapping) shown by name or glyph.
+        struct Control
         {
-        public:
-            explicit KeyIcon(Keyboard::Mapping in_mapping) : mapping(in_mapping) {}
-
-            void drop_on_stage() const override;
-            void drop_on_equips(Equipslot::Id) const override {}
-            void drop_on_items(InventoryType::Id, Equipslot::Id, int16_t, bool) const override {}
-            void drop_on_bindings(Point<int16_t> cursorposition, bool remove) const override;
-            Keyboard::Mapping get_key_mapping() const override { return mapping; }
-
-        private:
+            std::string label;
             Keyboard::Mapping mapping;
+            std::string fixed_key;
+            std::optional<UIIcons::Glyph> glyph;
         };
 
-        void load_key_bounds();
-        void load_action_icons();
-        void load_unbound_action_positions();
+        // The action rows of a key group; quick slot rows come from the staged quickslots.
+        static const std::vector<Control>& controls(OptionsSection section);
 
-        void rebuild_dynamic_icons();
-        void rebuild_bound_actions();
+        void build_rows();
+        void update_keys();
+        // Stages mapping on key and its left/right twin; the mapping leaves its other keys.
+        void stage_key(uint8_t key, Keyboard::Mapping mapping);
+        // Keymap packet entries that would make the keyboard match the staged mappings.
+        Updates pending_updates() const;
         void apply_staged_mappings();
         void reset_from_keyboard();
         void sync_quickslot_mapping(const std::set<uint8_t>& keys, Keyboard::Mapping mapping);
+        void select(int row);
+        // Closes the panel, then opens the Options section chosen in the navigation, if any.
+        void leave();
+        int row_at(Point<int16_t> cursorpos) const;
+        bool quickslot_rows() const;
 
-        Icon* icon_for_mapping(const Keyboard::Mapping& mapping) const;
-        Point<int16_t> key_icon_position(KeyConfig::Key key) const;
-        Point<int16_t> scaled(Point<int16_t> point) const;
-        Point<int16_t> authored_position(Point<int16_t> cursorpos) const;
-        KeyConfig::Key key_by_position(Point<int16_t> cursorpos) const;
-        int32_t unbound_action_by_position(Point<int16_t> cursorpos) const;
-
-        bool is_action_mapping(const Keyboard::Mapping& mapping) const;
-        static KeyType::Id action_type(int32_t action);
-
-        const Inventory& inventory;
-        const Skillbook& skillbook;
         Keyboard* keyboard;
-
         std::map<int32_t, Keyboard::Mapping> staged_mappings;
-
-        nl::node icon;
-        std::map<KeyConfig::Key, Rectangle<int16_t>> key_bounds;
-
-        std::map<int32_t, std::unique_ptr<Icon>> action_icons;
-        std::map<int32_t, Point<int16_t>> unbound_action_pos;
-        std::map<int32_t, std::unique_ptr<Icon>> skill_icons;
-        std::map<int32_t, std::unique_ptr<Icon>> item_icons;
-        std::set<int32_t> bound_actions;
-
-        bool dirty;
-
-        std::array<Texture, 3> keyboard_art;
-        Point<int16_t> native_size;
-        Point<int16_t> origin;
-        float scale = 1.0f;
+        Keyboard::Quickslots staged_slots;
+        std::vector<Control> rows;
+        std::vector<Text> labels;
+        std::vector<Text> keys;
+        PanelScroll scroll;
+        Rectangle<int16_t> grid;
+        Text hint;
+        int16_t row_height = 0;
+        int16_t gap = 0;
+        size_t visible_lines = 0;
+        size_t shown = static_cast<size_t>(OptionsSection::KEYS);
+        int selected = -1;
+        int hovered = -1;
+        uint64_t row_press = 0;
+        bool dirty = false;
+        std::optional<OptionsSection> leave_to;
     };
 }

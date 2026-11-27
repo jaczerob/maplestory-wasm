@@ -73,6 +73,10 @@ namespace jrc
     {
         shapes.push_back(rect);
     }
+    void draw_solid(const Rectangle<int16_t>& rect, const Color&)
+    {
+        shapes.push_back(rect);
+    }
     Cursor::Cursor() : state(IDLE), hide_counter(0) {}
     ScrollingNotice::ScrollingNotice() : active(false) {}
     Sound::Sound(Name) : id(0) {}
@@ -101,10 +105,13 @@ TEST_CASE("quick slot editor captures keys, swaps duplicates, and applies change
     CHECK(drawn("PgUp"));
     for (const auto& label : {"Default", "Cancel", "OK"})
         CHECK(drawn(label));
-    for (const auto& shape : shapes)
+    // The backdrop dims usable first; everything else stays on the panel.
+    REQUIRE_FALSE(shapes.empty());
+    CHECK(shapes.front() == Constants::usable_ui());
+    for (size_t i = 1; i < shapes.size(); ++i)
     {
-        CHECK(editor.panel_bounds().contains(shape.getlt()));
-        CHECK(editor.panel_bounds().contains(shape.getrb()));
+        CHECK(editor.panel_bounds().contains(shapes[i].getlt()));
+        CHECK(editor.panel_bounds().contains(shapes[i].getrb()));
     }
     for (int slot = 0; slot < 12; ++slot)
     {
@@ -199,8 +206,10 @@ TEST_CASE("quick slot editor discards staged keys on Escape or X and ignores dro
     ProbeQuickSlot closed(keyboard);
     closed.select_slot(3);
     REQUIRE(closed.assign_key(GLFW_KEY_W));
-    const auto close_button = closed.panel_bounds().getlt() +
-        Point<int16_t>(static_cast<int16_t>(closed.panel_bounds().width() - Constants::ui_pixels(26)), Constants::ui_pixels(26));
+    // Close is at the top right of the window card.
+    const auto card = jrc::PanelFrame::compute(jrc::Constants::usable_ui(), jrc::Constants::ui_per_css(), false, false, jrc::Constants::touch_first()).card;
+    const Point<int16_t> close_button(static_cast<int16_t>(card.r() - Constants::ui_pixels(26)),
+        static_cast<int16_t>(card.t() + Constants::ui_pixels(26)));
     CHECK(closed.click(close_button));
     CHECK_FALSE(closed.is_active());
     CHECK(keyboard.get_quickslots() == saved);

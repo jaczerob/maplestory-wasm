@@ -27,14 +27,21 @@ namespace jrc
 {
     namespace
     {
-        // CSS pixel metrics; item icons are 32 UI pixels.
-        constexpr double ROW = 44;
-        constexpr double GAP = 4;
-        constexpr double BAR = 16;
-        constexpr double PAD = 6;
-        constexpr int16_t ICON = 32;
+        // CSS pixel metrics of a list card: padding, a 48 px icon well, and 16 px text lines.
+        constexpr double ROW = 68;
+        constexpr double GAP = 6;
+        constexpr double BAR = 12;
+        constexpr double PAD = 10;
+        constexpr double WELL = 48;
+        constexpr double LINE = 16;
 
         int16_t px(double css) { return Constants::ui_pixels(css); }
+
+        Rectangle<int16_t> make_rect(int l, int r, int t, int b)
+        {
+            if (r <= l || b <= t) return {};
+            return {static_cast<int16_t>(l), static_cast<int16_t>(r), static_cast<int16_t>(t), static_cast<int16_t>(b)};
+        }
     }
 
     std::vector<InventoryItem> inventory_items(const Inventory& inventory, InventoryType::Id tab)
@@ -60,9 +67,10 @@ namespace jrc
         return text + " mesos";
     }
 
-    void PanelList::set_area(const Rectangle<int16_t>& area)
+    void PanelList::set_area(const Rectangle<int16_t>& area, int16_t row, bool show_wells)
     {
-        row_height = px(ROW);
+        row_height = row > 0 ? row : px(ROW);
+        wells = show_wells;
         gap = px(GAP);
         const int16_t bar = px(BAR);
         list = {area.l(), static_cast<int16_t>(area.r() - bar - gap), area.t(), area.b()};
@@ -84,17 +92,38 @@ namespace jrc
 
     void PanelList::build_lines()
     {
-        const int16_t text_width = std::max<int16_t>(0, list.width() - ICON - 3 * px(PAD));
+        const int well = wells ? px(WELL) + px(PAD) : 0;
+        const int text_width = std::max(0, list.width() - well - 2 * px(PAD) - action_width);
         lines.clear();
         lines.reserve(rows.size());
         for (const auto& row : rows)
         {
-            Line line{{Text::A11M, Text::LEFT, Text::WHITE, row.name}, {Text::A11M, Text::LEFT, Text::YELLOW, row.detail},
-                {Text::A11M, Text::RIGHT, Text::WHITE, row.count > 1 ? std::to_string(row.count) : ""}};
-            fit_text(line.name, text_width);
-            fit_text(line.detail, text_width);
+            Line line{{row.tag.empty() ? Text::A12M : Text::A13B, Text::LEFT, Text::WHITE, row.name},
+                {Text::A11B, Text::LEFT, Text::WHITE, row.detail}, {Text::A11M, Text::LEFT, Text::WHITE, row.note},
+                {Text::A11M, Text::LEFT, Text::WHITE, row.description},
+                {Text::A11B, Text::LEFT, Text::WHITE, row.count > 1 ? std::to_string(row.count) : ""},
+                {Text::A12M, Text::LEFT, Text::WHITE, row.tag}};
+            fit_text(line.tag, static_cast<int16_t>(text_width));
+            fit_text(line.name, static_cast<int16_t>(text_width));
+            fit_text(line.detail, static_cast<int16_t>(text_width));
+            fit_text(line.note, static_cast<int16_t>(std::max(0, text_width - line.detail.width() - px(PAD))));
+            fit_text(line.description, static_cast<int16_t>(text_width));
             lines.push_back(std::move(line));
         }
+    }
+
+    void PanelList::set_action_width(int16_t width)
+    {
+        action_width = std::max<int16_t>(0, width);
+        build_lines();
+    }
+
+    Rectangle<int16_t> PanelList::action_bounds(size_t index) const
+    {
+        const auto card = row_bounds(index);
+        if (card.width() <= 0 || action_width <= 0) return {};
+        const int pad = px(PAD);
+        return make_rect(card.r() - pad - action_width, card.r() - pad, card.t() + pad, card.b() - pad);
     }
 
     void PanelList::select(int index)
@@ -126,25 +155,53 @@ namespace jrc
 
     void PanelList::draw() const
     {
-        const int16_t pad = px(PAD);
+        const int pad = px(PAD), well = px(WELL), line = px(LINE);
         for (size_t i = scroll.first(); i < rows.size() && i < scroll.first() + visible_rows; ++i)
         {
-            const auto row = row_bounds(i);
+            const auto card = row_bounds(i);
             const bool chosen = static_cast<int>(i) == selection;
-            UIStyle::draw_panel(row, UIStyle::CELL_RADIUS, UIStyle::CELL, chosen ? UIStyle::ACCENT : UIStyle::PANEL_BORDER);
+            UIStyle::draw_rounded(make_rect(card.l(), card.r(), card.t() + 1, card.b() + 1), UIStyle::CARD_RADIUS,
+                chosen ? UIStyle::shade(UIStyle::SELECTED, -0.2f) : UIStyle::DIVIDER);
+            UIStyle::draw_rounded(card, UIStyle::CARD_RADIUS, chosen ? UIStyle::SELECTED : UIStyle::CARD);
 
-            const Point<int16_t> icon(static_cast<int16_t>(row.l() + pad),
-                static_cast<int16_t>(row.t() + (row.height() - ICON) / 2));
-            if (rows[i].icon.is_valid())
-                rows[i].icon.draw(icon + rows[i].icon.get_origin());
-            const auto& line = lines[i];
-            line.count.draw({static_cast<int16_t>(icon.x() + ICON), static_cast<int16_t>(icon.y() + ICON - line.count.height())});
+            const auto& text = lines[i];
+            int left = card.l() + pad;
+            if (wells)
+            {
+                const int top = card.t() + (card.height() - well) / 2;
+                const auto icon_well = make_rect(left, left + well, top, top + well);
+                UIStyle::draw_rounded(icon_well, UIStyle::SLOT_RADIUS, UIStyle::WELL);
+                if (rows[i].icon.is_valid())
+                    rows[i].icon.draw(Point<int16_t>(icon_well.get_horizontal().center(),
+                        icon_well.get_vertical().center()) - rows[i].icon.get_dimensions() / 2 + rows[i].icon.get_origin());
+                draw_text_in(text.count, make_rect(icon_well.l(), icon_well.r() - 2, icon_well.b() - line,
+                    icon_well.b() - 1), Text::RIGHT, Color::WHITE, true);
+                left = icon_well.r() + pad;
+            }
 
-            const int16_t text_height = line.name.height() + (line.detail.empty() ? 0 : line.detail.height());
-            const Point<int16_t> text(static_cast<int16_t>(icon.x() + ICON + pad),
-                static_cast<int16_t>(row.t() + (row.height() - text_height) / 2));
-            line.name.draw(text);
-            line.detail.draw(text + Point<int16_t>(0, line.name.height()));
+            // Tag, title, the meta line, and the description, stacked and centred beside the well.
+            const int count = !text.tag.empty() + 1 + (!text.detail.empty() || !text.note.empty()) +
+                !text.description.empty();
+            const int right = card.r() - pad - action_width;
+            int y = card.t() + (card.height() - count * line) / 2;
+            if (!text.tag.empty())
+            {
+                draw_text_in(text.tag, make_rect(left, right, y, y + line), Text::LEFT, UIStyle::TEXT_MUTED);
+                y += line;
+            }
+            draw_text_in(text.name, make_rect(left, right, y, y + line), Text::LEFT, UIStyle::TEXT);
+            if (!text.detail.empty() || !text.note.empty())
+            {
+                y += line;
+                draw_text_in(text.detail, make_rect(left, right, y, y + line), Text::LEFT, UIStyle::ORANGE);
+                const int note = left + text.detail.width() + (text.detail.empty() ? 0 : pad);
+                draw_text_in(text.note, make_rect(note, right, y, y + line), Text::LEFT, UIStyle::TEXT);
+            }
+            if (!text.description.empty())
+            {
+                y += line;
+                draw_text_in(text.description, make_rect(left, right, y, y + line), Text::LEFT, UIStyle::TEXT_MUTED);
+            }
         }
         scroll.draw();
     }

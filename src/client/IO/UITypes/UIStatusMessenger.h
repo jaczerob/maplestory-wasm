@@ -11,10 +11,11 @@
 
 namespace jrc
 {
-    // One fading status message drawn as a rounded translucent toast.
+    // One status message: TEXT on a white rounded bubble with a soft shadow; the bubble fades after 3 s.
     class StatusInfo
     {
     public:
+        // The colour is ignored: every toast uses TEXT.
         StatusInfo(const std::string& str, Text::Color color);
 
         // Shorten the message to a toast of at most max_width; the full text is kept for later resizes.
@@ -28,10 +29,12 @@ namespace jrc
         std::string full;
         Text text;
         Linear<float> opacity;
+        int64_t age = 0;
         int16_t fitted = -1;
 
-        // 8 seconds.
-        static constexpr int64_t FADE_DURATION = 8'000;
+        // Fully shown for 3 seconds, then fades out over one.
+        static constexpr int64_t HOLD_DURATION = 3'000;
+        static constexpr int64_t FADE_DURATION = 1'000;
     };
 
 

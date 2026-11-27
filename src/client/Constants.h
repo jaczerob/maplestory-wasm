@@ -54,6 +54,9 @@ namespace jrc
         inline bool runtime_touch_first = false;
         inline bool runtime_portrait_blocked = false;
         inline bool runtime_fit_shop = false;
+        inline bool runtime_zoom_game = false;
+        // CSS pixels per layout CSS pixel; above 1 only while the game UI zooms.
+        inline double runtime_ui_zoom = 1.0;
         inline bool runtime_editor_open = false;
 
         inline int16_t viewwidth()
@@ -79,7 +82,8 @@ namespace jrc
             runtime_usable_css = {0, runtime_css_width, 0, runtime_css_height};
             runtime_layout_css = runtime_usable_css;
             runtime_touch_first = runtime_portrait_blocked = false;
-            runtime_fit_shop = runtime_editor_open = false;
+            runtime_fit_shop = runtime_zoom_game = runtime_editor_open = false;
+            runtime_ui_zoom = 1.0;
             ++runtime_viewport_revision;
         }
 
@@ -93,18 +97,53 @@ namespace jrc
         inline double uiscale() { return runtime_ui_scale; }
         inline double worldscale() { return runtime_world_scale; }
         inline const Rectangle<int16_t>& usable_ui() { return runtime_usable_ui; }
+        // The whole canvas in UI pixels; UI y = 0 sits VIEWYOFFSET below the canvas top.
+        inline Rectangle<int16_t> screen_ui()
+        {
+            return {0, runtime_view_width, static_cast<int16_t>(-VIEWYOFFSET),
+                static_cast<int16_t>(runtime_view_height - VIEWYOFFSET)};
+        }
         inline uint32_t viewport_revision() { return runtime_viewport_revision; }
         inline bool touch_first() { return runtime_touch_first; }
         inline bool portrait_blocked() { return runtime_portrait_blocked; }
 
-        inline double ui_scale_for(double width, double height)
+        // In-game zoom: the UI lays out as if the CSS viewport were at most 640 x 360.
+        inline double ui_zoom_for(double width, double height)
         {
-            return std::clamp(std::min(width / VIEWWIDTH, height / VIEWHEIGHT), 0.8, 1.5);
+            return std::max(1.0, std::min(width / 640, height / 360));
+        }
+
+        // UI scale for a CSS viewport laid out at 1 / zoom of its size.
+        inline double ui_scale_for(double width, double height, double zoom = 1.0)
+        {
+            return zoom * std::clamp(std::min(width / zoom / VIEWWIDTH, height / zoom / VIEWHEIGHT), 0.8, 1.5);
+        }
+
+        inline double ui_zoom() { return runtime_ui_zoom; }
+
+        // UI pixels per CSS pixel of a layout metric; grows with the in-game zoom.
+        inline double ui_per_css()
+        {
+            return viewwidth() * runtime_ui_zoom / csswidth();
         }
 
         inline int16_t ui_pixels(double css_pixels)
         {
-            return static_cast<int16_t>(std::ceil(css_pixels * viewwidth() / csswidth()));
+            return static_cast<int16_t>(std::ceil(css_pixels * ui_per_css()));
+        }
+
+        // Desktop draws the HUD smaller than its touch metrics; touch keeps 44 px targets.
+        constexpr double DESKTOP_HUD_SCALE = 0.8;
+
+        inline double hud_scale() { return touch_first() ? 1.0 : DESKTOP_HUD_SCALE; }
+
+        // UI pixels of a HUD metric given in CSS pixels.
+        inline int16_t hud_pixels(double css_pixels) { return ui_pixels(css_pixels * hud_scale()); }
+
+        // Draw scale that keeps CSS-sized art, such as the cursor, at its unzoomed on-screen size.
+        inline double unzoomed_scale()
+        {
+            return runtime_ui_zoom > 1.0 ? ui_scale_for(csswidth(), cssheight()) / uiscale() : 1.0;
         }
 
         inline std::pair<int16_t, int16_t> ui_pointer(double x, double y, bool backing_pixels)
@@ -150,7 +189,8 @@ namespace jrc
                 return;
             }
             double world_scale = std::min({2.0, css_width / VIEWWIDTH, css_height / VIEWHEIGHT});
-            double ui_scale = ui_scale_for(css_width, css_height);
+            const double zoom = runtime_zoom_game ? ui_zoom_for(css_width, css_height) : 1.0;
+            double ui_scale = ui_scale_for(css_width, css_height, zoom);
             if (world_scale <= 0 || ui_scale <= 0) return;
             if (css_width / world_scale > 32767 || css_height / world_scale > 32767 ||
                 css_width / ui_scale > 32767 || css_height / ui_scale > 32767) return;
@@ -162,6 +202,7 @@ namespace jrc
             if (density <= 0 || !std::isfinite(density)) return;
             runtime_world_scale = world_scale;
             runtime_ui_scale = ui_scale;
+            runtime_ui_zoom = zoom;
             runtime_world_width = static_cast<int16_t>(std::lround(css_width / world_scale));
             runtime_world_height = static_cast<int16_t>(std::lround(css_height / world_scale));
             runtime_view_width = static_cast<int16_t>(std::lround(css_width / ui_scale));
@@ -186,31 +227,49 @@ namespace jrc
             runtime_usable_css = {left, right, top, bottom};
             runtime_editor_open = editor_open;
             if (!editor_open) runtime_layout_css = runtime_usable_css;
-            const double normal_scale = ui_scale_for(csswidth(), cssheight());
+            const double zoom = runtime_zoom_game ? ui_zoom_for(csswidth(), cssheight()) : 1.0;
+            const double normal_scale = ui_scale_for(csswidth(), cssheight(), zoom);
             const double fitting_scale = std::min({normal_scale, runtime_layout_css.width() / VIEWWIDTH,
                 runtime_layout_css.height() / (VIEWHEIGHT + VIEWYOFFSET)});
             const double scale = runtime_fit_shop ? fitting_scale : normal_scale;
             if (csswidth() / scale <= 32767 && cssheight() / scale <= 32767)
             {
                 runtime_ui_scale = scale;
+                runtime_ui_zoom = runtime_fit_shop ? 1.0 : zoom;
                 runtime_view_width = static_cast<int16_t>(std::lround(csswidth() / scale));
                 runtime_view_height = static_cast<int16_t>(std::lround(cssheight() / scale));
             }
             const auto [l, t] = ui_pointer(left, top, false);
             const auto [r, b] = ui_pointer(right, bottom, false);
-            if (l < r && std::max<int16_t>(0, t) < b)
-                runtime_usable_ui = {l, r, std::max<int16_t>(0, t), b};
+            // The canvas top is UI y = -VIEWYOFFSET: touch keeps it, desktop starts at 0.
+            const auto usable_top = touch ? t : std::max<int16_t>(0, t);
+            if (l < r && usable_top < b)
+                runtime_usable_ui = {l, r, usable_top, b};
             runtime_touch_first = touch;
             runtime_portrait_blocked = touch && portrait;
             ++runtime_viewport_revision;
+        }
+
+        inline void reapply_usable_ui()
+        {
+            const auto bounds = runtime_usable_css;
+            set_usable_ui(bounds.l(), bounds.t(), bounds.r(), bounds.b(), touch_first(), portrait_blocked(), runtime_editor_open);
         }
 
         inline bool fit_shop_ui(bool fit)
         {
             if (fit == runtime_fit_shop) return false;
             runtime_fit_shop = fit;
-            const auto bounds = runtime_usable_css;
-            set_usable_ui(bounds.l(), bounds.t(), bounds.r(), bounds.b(), touch_first(), portrait_blocked(), runtime_editor_open);
+            reapply_usable_ui();
+            return true;
+        }
+
+        // Turns the in-game zoom (ui_zoom_for) on or off; returns whether it changed.
+        inline bool zoom_game_ui(bool zoom)
+        {
+            if (zoom == runtime_zoom_game) return false;
+            runtime_zoom_game = zoom;
+            reapply_usable_ui();
             return true;
         }
     }

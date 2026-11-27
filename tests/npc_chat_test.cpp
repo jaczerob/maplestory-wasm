@@ -23,6 +23,7 @@
 
 #include <memory>
 #include <algorithm>
+#include <cstdlib>
 #include <stdexcept>
 #include <vector>
 
@@ -43,6 +44,7 @@ namespace
         jrc::Rectangle<int16_t> button_bounds(uint16_t id) const { return buttons.at(id)->bounds(position); }
         bool shown(uint16_t id) const { return buttons.at(id)->is_active(); }
         jrc::Rectangle<int16_t> bounds() const { return get_bounds(); }
+        using jrc::UINpcTalk::dialog_layout;
         jrc::Point<int16_t> field_point() const
         {
             const auto confirm = button_bounds(ButtonId::OK);
@@ -81,6 +83,9 @@ namespace
 
     std::vector<int8_t> packet(const jrc::OutPacket& out) { return out.data(); }
 
+    // UI pixels per CSS pixel, as the dialog lays itself out.
+    double ui_scale() { return jrc::Constants::viewwidth() / jrc::Constants::csswidth(); }
+
     const TextDraw* find_text(const std::string& text)
     {
         auto found = std::find_if(text_draws.begin(), text_draws.end(), [&](const TextDraw& draw) { return draw.text == text; });
@@ -111,6 +116,8 @@ namespace jrc
     bool Text::empty() const { return text.empty(); }
     uint16_t Text::advance(size_t index) const { return static_cast<uint16_t>(std::min(index, text.size()) * 6); }
     const std::string& Text::get_text() const { return text; }
+    Text::Alignment Text::get_alignment() const { return alignment; }
+    Text::Metrics Text::metrics() const { return {12, 4, 12}; }
     void Text::draw(const DrawArgument& args) const
     {
         text_draws.push_back({text, args.getpos(), -32768, 32767, color});
@@ -218,7 +225,7 @@ TEST_CASE("NPC menu resize preserves selection and clamps scrolling to the new l
         REQUIRE(last);
         CHECK(last->position.y() >= last->clip_top);
         CHECK(last->position.y() + 16 <= last->clip_bottom);
-        CHECK(talk.bounds().b() <= UnifiedHudLayout::current().panel.b());
+        CHECK(talk.bounds().b() <= Constants::usable_ui().b());
     }
 
     // Arrow keys move the highlight and scroll it back into view.
@@ -317,10 +324,26 @@ TEST_CASE("Each NPC dialog type shows its buttons and answers once per press")
             CHECK(talk.shown(id) == expected);
             if (!expected) continue;
             const auto area = talk.button_bounds(id);
-            CHECK(area.height() >= Constants::ui_pixels(44));
+            CHECK(area.height() >= Constants::ui_pixels(id == END ? 28 : 36));
             CHECK(talk.bounds().contains(area.getlt()));
             CHECK(talk.bounds().contains(area.getrb()));
         }
+        // Roles: the affirmative button sits at the bottom right with the negative or back one on its left;
+        // End Chat sits alone at the band's top right.
+        for (uint16_t negative : {PREV, NO})
+            for (uint16_t affirmative : {NEXT, OK, YES})
+                if (talk.shown(negative) && talk.shown(affirmative))
+                    CHECK(talk.button_bounds(negative).r() < talk.button_bounds(affirmative).l());
+        for (uint16_t affirmative : {NEXT, OK, YES})
+            if (talk.shown(affirmative))
+            {
+                CHECK(talk.button_bounds(affirmative).r() == talk.bounds().r() - Constants::ui_pixels(12));
+                CHECK(talk.button_bounds(affirmative).b() == talk.bounds().b() - Constants::ui_pixels(12));
+                CHECK(talk.button_bounds(END).b() < talk.button_bounds(affirmative).t());
+            }
+        CHECK(talk.button_bounds(END).r() == talk.bounds().r() - Constants::ui_pixels(12));
+        CHECK(talk.button_bounds(END).t() >= talk.dialog_layout().solid.t());
+        CHECK(talk.button_bounds(END).t() < talk.dialog_layout().solid.t() + Constants::ui_pixels(12));
         // Two down events in one press answer once.
         const auto area = talk.button_bounds(page.pressed);
         const Point<int16_t> at(area.get_horizontal().center(), area.get_vertical().center());
@@ -342,6 +365,25 @@ TEST_CASE("Each NPC dialog type shows its buttons and answers once per press")
     CHECK(find_text("Accept"));
     CHECK(find_text("Decline"));
     CHECK(find_text("End Chat"));
+
+    // On touch every button, End Chat included, is a 44 px target.
+    Constants::set_viewport_metrics(568, 320, 1);
+    Constants::set_usable_ui(0, 0, 568, 320, true, false);
+    for (const auto& page : pages)
+    {
+        Dialog talk;
+        talk.makeactive();
+        talk.change_text(2000, page.type, page.style, page.flags, 0, "Hello");
+        talk.update();
+        for (uint16_t id : page.buttons)
+        {
+            CAPTURE(id);
+            CHECK(talk.button_bounds(id).height() >= Constants::ui_pixels(44));
+            CHECK(talk.button_bounds(id).width() >= Constants::ui_pixels(44));
+        }
+    }
+    Constants::set_viewport_metrics(1280, 720, 1);
+    Constants::set_usable_ui(0, 0, 1280, 720, false, false);
 }
 
 TEST_CASE("NPC #L options are tappable rows and keyboard choices")
@@ -408,7 +450,7 @@ TEST_CASE("Long NPC text scrolls to its last line by wheel and by the bar")
     talk.makeactive();
     talk.change_text(2000, 0, 0, false, 0, text);
     talk.update();
-    CHECK(talk.bounds().height() <= UnifiedHudLayout::current().panel.height() * 6 / 10);
+    CHECK(talk.bounds().height() <= Constants::usable_ui().height() * 6 / 10 + 1);
 
     const auto visible = [&](const std::string& line) {
         text_draws.clear();
@@ -425,9 +467,8 @@ TEST_CASE("Long NPC text scrolls to its last line by wheel and by the bar")
     CHECK(visible("Line0"));
 
     // Dragging the bar to its bottom reaches the end as well.
-    const auto bounds = talk.bounds();
-    const Point<int16_t> top(static_cast<int16_t>(bounds.r() - Constants::ui_pixels(18)),
-        static_cast<int16_t>(bounds.t() + Constants::ui_pixels(14)));
+    const auto bar = talk.dialog_layout().bar;
+    const Point<int16_t> top(bar.get_horizontal().center(), static_cast<int16_t>(bar.t() + 2));
     // Past the bar's end clamps to the last line; releasing there presses nothing.
     const Point<int16_t> bottom(top.x(), static_cast<int16_t>(talk.button_bounds(OK).t() + Constants::ui_pixels(10)));
     sent_packets.clear();
@@ -458,34 +499,50 @@ TEST_CASE("Escape ends a server chat once and only closes client menus")
     CHECK(sent_packets.size() == 1);
 }
 
-TEST_CASE("NPC dialog sits across the bottom with a portrait at 568x320 and 1280x720")
+TEST_CASE("NPC dialogue is a bottom band with a sprite column and a centred name plate at three sizes")
 {
     Assets assets;
     using namespace jrc;
-    for (const auto& size : {Point<int16_t>(568, 320), Point<int16_t>(1280, 720)})
+    for (const auto& size : {Point<int16_t>(568, 320), Point<int16_t>(1280, 720), Point<int16_t>(1920, 1080)})
     {
         CAPTURE(size.x());
         Dialog talk;
         talk.makeactive();
         talk.change_text(2000, 0, 0x0100, true, 0, "Hello there");
         talk.resize(size.x(), size.y(), size.x() == 568);
-        const auto panel = UnifiedHudLayout::current().panel;
+        const auto usable = Constants::usable_ui();
         const auto bounds = talk.bounds();
-        CHECK(bounds.b() == panel.b());
-        CHECK(bounds.t() > panel.t());
-        CHECK(bounds.height() <= panel.height() * 6 / 10 + 1);
-        CHECK(bounds.width() <= Constants::ui_pixels(760));
-        CHECK(std::abs((bounds.l() - panel.l()) - (panel.r() - bounds.r())) <= 1);
+        // Full width, sized to its short page, on the bottom edge.
+        CHECK(bounds.b() == usable.b());
+        CHECK(bounds.l() == usable.l());
+        CHECK(bounds.r() == usable.r());
+        CHECK(bounds.height() <= usable.height() * 6 / 10 + 1);
+        CHECK(talk.dialog_layout().solid.b() == bounds.b());
+
+        const auto layout = talk.dialog_layout();
+        const int column = std::min<int>(usable.width() / 4, Constants::ui_pixels(220));
+        CHECK(layout.portrait.l() == usable.l());
+        CHECK(layout.portrait.width() == column);
+        CHECK(layout.portrait.t() < bounds.t());
+        CHECK(layout.name.height() == Constants::ui_pixels(32));
+        CHECK(layout.name.width() <= Constants::ui_pixels(160));
+        CHECK(std::abs(layout.name.get_horizontal().center() - layout.portrait.get_horizontal().center()) <= 1);
+        CHECK(layout.name.t() >= layout.portrait.b());
+        CHECK(layout.text.l() > layout.portrait.r());
+        CHECK(layout.text.width() <= usable.width() * 70 / 100);
 
         text_draws.clear();
         test_support::rgba_draws.clear();
         talk.draw(1.0f);
         const auto* hello = find_text("Hello");
         REQUIRE(hello);
-        // The portrait column pushes the text right of the dialog edge.
-        CHECK(hello->position.x() > bounds.l() + Constants::ui_pixels(80));
-        const auto* name = find_text(nl::nx::string["Npc.img"]["2000"]["name"].get_string());
+        CHECK(hello->position.x() >= layout.text.l());
+        // The name is centred on its plate.
+        const std::string npc_name = nl::nx::string["Npc.img"]["2000"]["name"].get_string();
+        const auto* name = find_text(npc_name);
         REQUIRE(name);
+        const int name_center = name->position.x() + static_cast<int>(npc_name.size()) * 3;
+        CHECK(std::abs(name_center - layout.name.get_horizontal().center()) <= 1);
         CHECK(name->position.x() < hello->position.x());
         CHECK_FALSE(test_support::rgba_draws.empty());
         for (const auto& draw : test_support::rgba_draws)
@@ -494,6 +551,59 @@ TEST_CASE("NPC dialog sits across the bottom with a portrait at 568x320 and 1280
             CHECK(bounds.contains(draw.bounds.getrb()));
         }
     }
+
+    // A speaker that is not the NPC drops the column and its plate; the text starts at the band's edge.
+    Dialog player;
+    player.makeactive();
+    player.change_text(2000, 0, 0x0100, true, 1, "Me");
+    player.resize(1280, 720);
+    const auto layout = NpcDialogLayout::compute(Constants::usable_ui(), ui_scale(), false, 0, false);
+    CHECK(layout.portrait.empty());
+    CHECK(layout.name.empty());
+    CHECK(layout.text.l() == Constants::usable_ui().l() + Constants::ui_pixels(12));
+    // Without buttons the text runs to the band's bottom.
+    CHECK(NpcDialogLayout::compute(Constants::usable_ui(), ui_scale(), true, 0, false, false).footer.empty());
+}
+
+TEST_CASE("NPC text starts inside the solid band below the fade for any page length and choice count")
+{
+    Assets assets;
+    using namespace jrc;
+    for (const auto& size : {Point<int16_t>(568, 320), Point<int16_t>(1280, 800), Point<int16_t>(1920, 1080)})
+        for (int lines : {1, 3, 6})
+            for (int choices = 0; choices <= 4; ++choices)
+            {
+                CAPTURE(size.x());
+                CAPTURE(lines);
+                CAPTURE(choices);
+                std::string page;
+                for (int i = 0; i < lines; ++i)
+                    page += "Para" + std::to_string(i) + "\r\n";
+                for (int i = 0; i < choices; ++i)
+                    page += "#L" + std::to_string(i) + "#Pick" + std::to_string(i) + "#l\r\n";
+                Dialog talk;
+                talk.makeactive();
+                talk.change_text(2000, choices > 0 ? 4 : 0, 0x0100, choices == 0, 0, page);
+                talk.resize(size.x(), size.y(), size.x() == 568);
+                const auto& layout = talk.dialog_layout();
+                const auto usable = Constants::usable_ui();
+                CHECK(layout.solid.b() == usable.b());
+                CHECK(layout.dialog.t() >= usable.t());
+                CHECK(layout.solid.t() - layout.dialog.t() <= Constants::ui_pixels(32));
+                CHECK(talk.bounds().height() <= usable.height() * 6 / 10 + 1);
+
+                text_draws.clear();
+                talk.draw(1.0f);
+                const auto* first = find_text("Para0");
+                REQUIRE(first);
+                CHECK(first->position.y() - layout.solid.t() >= Constants::ui_pixels(12));
+                // End Chat and the buttons sit in the solid region too.
+                CHECK(talk.button_bounds(END).t() >= layout.solid.t());
+                if (choices == 0) CHECK(talk.button_bounds(NEXT).t() >= layout.solid.t());
+                // A short page fits without scrolling.
+                if (lines + choices <= 4 && size.y() >= 800)
+                    CHECK(layout.max_scroll == 0);
+            }
 }
 
 TEST_CASE("Short landscape NPC input retains its editor and footer across resize")

@@ -79,6 +79,8 @@ namespace jrc
         bool set_quickslots(const Quickslots& keys);
         bool set_quickslots_from_server(const Quickslots& keys);
         void acknowledge_quickslots(const Quickslots& keys);
+        // Puts key (right modifiers count as left) on keys[slot]; a slot already using it takes the slot's old key.
+        static void place_quickslot_key(Quickslots& keys, size_t slot, uint8_t key);
 
     private:
         std::map<int32_t, Mapping> keymap;

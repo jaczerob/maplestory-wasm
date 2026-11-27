@@ -18,6 +18,7 @@
 #pragma once
 #include "../Components/PanelList.h"
 #include "../Components/PanelShell.h"
+#include "../Components/SlotGrid.h"
 
 #include "../../Character/Inventory/Inventory.h"
 #include "../../Character/Inventory/InventoryType.h"
@@ -30,7 +31,8 @@
 
 namespace jrc
 {
-    // NPC storage: stored items with Take beside the player's items with Store; one tab strip for both.
+    // NPC storage: the storage grid with Retrieve and Sort beside the Bag grid with Store, mesos chips with Withdraw
+    // and Deposit above each grid, and one tab strip for both.
     class UIStorage : public UIPanel
     {
     public:
@@ -71,8 +73,10 @@ namespace jrc
         bool remove_window_cursor(bool down, Point<int16_t> cursorpos) override;
 
         InventoryType::Id current_tab() const { return ITEM_TABS[selected_tab()]; }
-        PanelList stored;
-        PanelList carried;
+        // Storage pane, Bag pane.
+        const std::array<Rectangle<int16_t>, 2>& storage_panes() const { return views; }
+        SlotGrid stored;
+        SlotGrid carried;
 
     private:
         void clear_tooltip();
@@ -90,7 +94,9 @@ namespace jrc
 
         Text storage_label;
         Text inventory_label;
-        // Storage and inventory views.
+        Text storage_mesos;
+        Text carried_mesos;
+        Text slots_label;
         std::array<Rectangle<int16_t>, 2> views;
         Point<int16_t> last_cursor;
         uint64_t row_press = 0;

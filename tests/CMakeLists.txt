@@ -133,7 +133,7 @@ client_test(player_status_test unit test_hud_doubles test_inventory_stub)
 target_sources(player_status_test PRIVATE "${CLIENT}/IO/Keyboard.cpp" "${CLIENT}/IO/UITypes/UIPlayerStatus.cpp"
     "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp"
     "${CLIENT}/IO/Components/UIStyle.cpp" "${CLIENT}/Character/ExpTable.cpp"
-    "${CLIENT}/Character/CharStats.cpp" "${CLIENT}/Character/MapleStat.cpp")
+    "${CLIENT}/Character/CharStats.cpp" "${CLIENT}/Character/MapleStat.cpp" "${CLIENT}/Util/Misc.cpp")
 client_test(hud_buttons_test unit test_hud_doubles test_inventory_stub)
 target_sources(hud_buttons_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/IO/UITypes/UIHudButtons.cpp"
     "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/MapleButton.cpp" "${CLIENT}/IO/Components/Button.cpp")
@@ -172,8 +172,10 @@ if(TEST_ASSETS)
     add_library(test_graphics_headers INTERFACE)
     target_link_libraries(test_graphics_headers INTERFACE Freetype::Freetype)
     client_test(font_glyph_test assets test_graphics_headers)
-    target_sources(font_glyph_test PRIVATE "${CLIENT}/IO/Keyboard.cpp")
-    target_compile_definitions(font_glyph_test PRIVATE TEST_FONT_PATH="${CLIENT}/fonts/Arial/Arial.ttf")
+    target_sources(font_glyph_test PRIVATE "${CLIENT}/IO/Keyboard.cpp" "${CLIENT}/Graphics/TextLayout.cpp"
+        "${CLIENT}/Graphics/Text.cpp")
+    target_compile_definitions(font_glyph_test PRIVATE TEST_FONT_PATH="${CLIENT}/fonts/Arial/Arial.ttf"
+        TEST_BOLD_FONT_PATH="${CLIENT}/fonts/Arial/Arial-Bold.ttf")
     # The WASM GLEW shim needs native GL declarations when capturing draw calls.
     if(APPLE)
         target_compile_options(test_graphics_headers INTERFACE -include OpenGL/gl3.h)
@@ -225,6 +227,11 @@ if(TEST_ASSETS)
     endforeach()
     client_test(reactor_assets_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(reactor_assets_test PRIVATE "${CLIENT}/Gameplay/Spawn.cpp"
+        "${CLIENT}/Gameplay/Physics/Physics.cpp" "${CLIENT}/Gameplay/Physics/FootholdTree.cpp")
+    client_test(map_drops_test assets test_texture_capture test_asset_client test_asset_support)
+    target_sources(map_drops_test PRIVATE "${CLIENT}/Gameplay/Spawn.cpp" "${CLIENT}/Gameplay/MapleMap/MapDrops.cpp"
+        "${CLIENT}/Gameplay/MapleMap/MapObjects.cpp" "${CLIENT}/Gameplay/MapleMap/Drop.cpp"
+        "${CLIENT}/Gameplay/MapleMap/ItemDrop.cpp" "${CLIENT}/Gameplay/MapleMap/MesoDrop.cpp"
         "${CLIENT}/Gameplay/Physics/Physics.cpp" "${CLIENT}/Gameplay/Physics/FootholdTree.cpp")
     client_test(mob_animation_assets_test assets test_texture_capture test_asset_client test_asset_support)
     client_test(mob_lifecycle_test assets test_texture_capture test_asset_client test_asset_support)
@@ -281,9 +288,9 @@ if(TEST_ASSETS)
         "${CLIENT}/IO/UITypes/UILogin.cpp" "${CLIENT}/IO/UITypes/UILoginWait.cpp"
         "${CLIENT}/IO/UITypes/UILoginNotice.cpp" "${CLIENT}/IO/UITypes/UISoftKey.cpp"
         "${CLIENT}/IO/UITypes/UIWorldSelect.cpp")
-    client_test(edge_hud_test assets test_texture_capture test_asset_client test_asset_support)
+    client_test(edge_hud_test assets test_texture_capture test_asset_client test_asset_support test_rgba_stub)
     target_sources(edge_hud_test PRIVATE
-        "${CLIENT}/IO/UITypes/UIBuffList.cpp" "${CLIENT}/IO/Components/IconCover.cpp"
+        "${CLIENT}/IO/UITypes/UIBuffList.cpp" "${CLIENT}/IO/Components/UIStyle.cpp"
         "${CLIENT}/Data/SkillData.cpp")
     client_test(tooltip_layout_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(tooltip_layout_test PRIVATE
@@ -318,7 +325,7 @@ target_sources(panel_shell_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/IO/Compo
     "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
 if(TEST_ASSETS)
     target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/Components/PanelShell.cpp"
-        "${CLIENT}/IO/UITypes/UIQuickSlot.cpp")
+        "${CLIENT}/IO/Components/ActionButton.cpp" "${CLIENT}/IO/UITypes/UIQuickSlot.cpp")
     target_sources(quickslot_ui_test PRIVATE "${CLIENT}/IO/Components/PanelShell.cpp"
         "${CLIENT}/IO/Components/UIStyle.cpp")
 endif()
@@ -327,9 +334,11 @@ endif()
 set(UI_ICONS_SOURCE "${CLIENT}/IO/Components/UIIcons.cpp")
 client_test(ui_icons_test unit test_hud_doubles test_inventory_stub)
 target_sources(ui_icons_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/IO/Components/Button.cpp")
-foreach(name touch_controls_test action_bar_test hud_buttons_test)
+foreach(name touch_controls_test action_bar_test hud_buttons_test chat_test)
     target_sources(${name} PRIVATE ${UI_ICONS_SOURCE})
 endforeach()
+target_sources(action_bar_test PRIVATE "${CLIENT}/IO/Components/PanelControls.cpp")
+target_sources(hud_buttons_test PRIVATE "${CLIENT}/IO/Components/PanelControls.cpp")
 if(TEST_ASSETS)
     target_sources(hud_menu_test PRIVATE ${UI_ICONS_SOURCE})
 endif()
@@ -339,13 +348,15 @@ if(TEST_ASSETS)
     add_library(test_panel_doubles OBJECT support/panel_doubles.cpp)
     target_link_libraries(test_panel_doubles PUBLIC test_asset_support test_graphics_headers)
     set(PANEL_SHELL_SOURCES "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/UIStyle.cpp"
-        "${CLIENT}/Graphics/Geometry.cpp")
-    foreach(name character_stats equip_inventory item_inventory)
+        "${CLIENT}/IO/Components/ActionButton.cpp" "${CLIENT}/Graphics/Geometry.cpp")
+    foreach(name character_stats item_inventory)
         client_test(${name}_test assets test_core test_panel_doubles test_texture_capture test_asset_client test_asset_support)
         target_sources(${name}_test PRIVATE ${PANEL_SHELL_SOURCES})
     endforeach()
-    target_sources(equip_inventory_test PRIVATE "${CLIENT}/IO/UITypes/UIEquipInventory.cpp")
+    target_sources(character_stats_test PRIVATE "${CLIENT}/IO/Components/PanelControls.cpp")
     target_sources(item_inventory_test PRIVATE "${CLIENT}/IO/UITypes/UIItemInventory.cpp"
+        "${CLIENT}/IO/UITypes/UIEquipInventory.cpp" "${CLIENT}/IO/Components/ItemCard.cpp"
+        "${CLIENT}/IO/Components/PanelControls.cpp"
         "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp")
 endif()
 
@@ -356,14 +367,17 @@ if(TEST_ASSETS)
         "${CLIENT}/IO/UITypes/UISkillBook.cpp" "${CLIENT}/IO/UITypes/UIKeyConfig.cpp"
         "${CLIENT}/IO/UITypes/UIQuickSlot.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp"
         "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/UIStyle.cpp"
+        "${CLIENT}/IO/Components/ActionButton.cpp"
         "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/Keyboard.cpp"
-        "${CLIENT}/Data/SkillData.cpp" "${CLIENT}/Data/JobData.cpp" "${CLIENT}/Character/SkillBook.cpp")
+        "${CLIENT}/Data/SkillData.cpp" "${CLIENT}/Data/JobData.cpp" "${CLIENT}/Character/SkillBook.cpp"
+        "${CLIENT}/IO/Components/PanelList.cpp" "${CLIENT}/IO/Components/PanelControls.cpp"
+        "${CLIENT}/IO/Components/QuickslotModel.cpp")
 endif()
 
 # Slice 7: shop, storage, NPC dialogue, and notices. The shell's close button is a UIIcons glyph.
 target_sources(panel_shell_test PRIVATE ${UI_ICONS_SOURCE})
 if(TEST_ASSETS)
-    foreach(name quickslot_ui_test character_stats_test equip_inventory_test item_inventory_test skill_key_panels_test)
+    foreach(name quickslot_ui_test character_stats_test item_inventory_test skill_key_panels_test)
         target_sources(${name} PRIVATE ${UI_ICONS_SOURCE})
     endforeach()
     set(SLICE7_STYLE_SOURCES "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/UIStyle.cpp"
@@ -384,4 +398,34 @@ if(TEST_ASSETS)
         "${CLIENT}/IO/Components/UIIcons.cpp" "${CLIENT}/IO/Components/ActionButton.cpp"
         "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Textfield.cpp"
         "${CLIENT}/IO/Keyboard.cpp")
+endif()
+
+# Unified UI foundation: text centring, window frame, and the small window controls.
+client_test(text_fit_test unit test_hud_doubles test_inventory_stub)
+target_sources(text_fit_test PRIVATE ${HUD_MODEL_SOURCES})
+client_test(panel_controls_test unit test_hud_doubles test_inventory_stub)
+target_sources(panel_controls_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE}
+    "${CLIENT}/IO/Components/PanelControls.cpp")
+
+# Unified HUD: party button and menu, auto-battle button.
+client_test(hud_party_autobattle_test unit test_hud_doubles test_inventory_stub)
+target_sources(hud_party_autobattle_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE}
+    "${CLIENT}/IO/UITypes/UIPartyButton.cpp" "${CLIENT}/IO/UITypes/UIAutoBattleButton.cpp"
+    "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
+
+# Cursor routing: one hover sound per button entry, and a press that closes a window reaches nothing beneath it.
+client_test(cursor_router_test unit test_hud_doubles test_inventory_stub)
+target_sources(cursor_router_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/IO/CursorRouter.cpp"
+    "${CLIENT}/IO/UITypes/UIHudButtons.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
+    "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
+
+# Unified UI R2c: dialogs, Options, Quests, World map, Party, Shop, and Storage use the small controls; Key Config
+# opens Options sections.
+if(TEST_ASSETS)
+    foreach(name hud_menu_test npc_shop_storage_test item_inventory_test skill_key_panels_test
+        quest_map_party_panels_test)
+        target_sources(${name} PRIVATE "${CLIENT}/IO/Components/PanelControls.cpp")
+    endforeach()
+    target_sources(quest_map_party_panels_test PRIVATE "${CLIENT}/IO/Components/PanelList.cpp")
+    target_sources(skill_key_panels_test PRIVATE "${CLIENT}/IO/UITypes/UIGameOptions.cpp" "${CLIENT}/Configuration.cpp")
 endif()

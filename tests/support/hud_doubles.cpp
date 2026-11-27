@@ -32,6 +32,11 @@ namespace jrc
     {
         test_support::rgba_draws.push_back({id, width, height, rect, color});
     }
+    // Solid fills record as id 0 with the rectangle's size.
+    void draw_solid(const Rectangle<int16_t>& rect, const Color& color)
+    {
+        test_support::rgba_draws.push_back({0, rect.width(), rect.height(), rect, color});
+    }
 
     // Every texture is a 16x16 placeholder so buttons and icons have bounds.
     Texture::Texture(nl::node) : dimensions(16, 16) {}
@@ -59,6 +64,7 @@ namespace jrc
     {
         test_support::drawn_text.push_back(text);
         test_support::text_positions.push_back(args.getpos());
+        test_support::text_scales.push_back(args.get_xscale());
     }
     void Text::draw_clipped(const DrawArgument& args, Range<int16_t>) const { draw(args); }
     void Text::change_text(const std::string& value) { text = value; }
@@ -66,6 +72,9 @@ namespace jrc
     int16_t Text::width() const { return static_cast<int16_t>(text.size() * 6); }
     int16_t Text::height() const { return text.empty() ? 0 : 12; }
     const std::string& Text::get_text() const { return text; }
+    Text::Alignment Text::get_alignment() const { return alignment; }
+    // The double's 12 px glyph box starts at the draw position.
+    Text::Metrics Text::metrics() const { return {9, 3, 9}; }
 
     ColorBox::ColorBox(int16_t w, int16_t h, Geometry::Color c, float o) : width(w), height(h), color(c), opacity(o) {}
     ColorBox::ColorBox() : ColorBox(0, 0, Geometry::BLACK, 0.0f) {}
@@ -121,6 +130,6 @@ namespace jrc
     Cursor::Cursor() : state(IDLE), hide_counter(0) {}
     Animation::Animation() {}
     ScrollingNotice::ScrollingNotice() : active(false) {}
-    Sound::Sound(Name) : id(0) {}
-    void Sound::play() const {}
+    Sound::Sound(Name name) : id(name) {}
+    void Sound::play() const { test_support::played_sounds.push_back(id); }
 }

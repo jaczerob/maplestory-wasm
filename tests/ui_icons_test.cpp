@@ -36,7 +36,7 @@ namespace
             [&](const auto& draw) { return same_color(draw.color, color); });
     }
 
-    // Writes every glyph at 24, 48, and 96 px over the panel navy as a PPM contact sheet.
+    // Writes every glyph at 24, 48, and 96 px over HUD_TILE as a PPM contact sheet.
     void write_contact_sheet(const std::string& path)
     {
         constexpr int sizes[] = {24, 48, 96};
@@ -46,11 +46,11 @@ namespace
         std::vector<uint8_t> image(static_cast<size_t>(width) * height * 3);
         for (size_t i = 0; i < image.size(); i += 3)
         {
-            image[i] = UIStyle::PANEL.r() * 255;
-            image[i + 1] = UIStyle::PANEL.g() * 255;
-            image[i + 2] = UIStyle::PANEL.b() * 255;
+            image[i] = UIStyle::HUD_TILE.r() * 255;
+            image[i + 1] = UIStyle::HUD_TILE.g() * 255;
+            image[i + 2] = UIStyle::HUD_TILE.b() * 255;
         }
-        const float tint[] = {UIStyle::GLYPH.r(), UIStyle::GLYPH.g(), UIStyle::GLYPH.b()};
+        const float tint[] = {1.0f, 1.0f, 1.0f};
         for (int index = 0; index < GLYPH_COUNT; ++index)
             for (int band = 0; band < 3; ++band)
             {
@@ -120,39 +120,78 @@ TEST_CASE("Glyphs are distinct and the chevrons mirror each other")
     CHECK(left[16 * 32 + 11] > right[16 * 32 + 11]);
 }
 
-TEST_CASE("Glyph pixels are white over a darker offset shadow")
+TEST_CASE("Item-type glyphs are centred in their square and keep enough ink to read faintly in a slot")
+{
+    for (int index = static_cast<int>(Glyph::CAP); index < static_cast<int>(Glyph::BOX) + 1; ++index)
+    {
+        CAPTURE(index);
+        const int16_t size = 32;
+        const auto mask = UIIcons::glyph_mask(glyph_at(index), size);
+        double ink = 0, x = 0, y = 0;
+        for (int row = 0; row < size; ++row)
+            for (int column = 0; column < size; ++column)
+            {
+                const double alpha = mask[row * size + column] / 255.0;
+                ink += alpha;
+                x += alpha * (column + 0.5);
+                y += alpha * (row + 0.5);
+            }
+        REQUIRE(ink > 0);
+        CHECK(x / ink / size > 0.35);
+        CHECK(x / ink / size < 0.65);
+        CHECK(y / ink / size > 0.3);
+        CHECK(y / ink / size < 0.7);
+        CHECK(coverage(UIIcons::glyph_mask(glyph_at(index), 24)) > 0.10);
+    }
+    // The item types sit after the older glyphs, so existing indices keep their meaning.
+    CHECK(static_cast<int>(Glyph::CAP) == static_cast<int>(Glyph::SORT) + 1);
+    CHECK(static_cast<int>(Glyph::SWAP) == static_cast<int>(Glyph::BOX) + 1);
+    CHECK(static_cast<int>(Glyph::SWAP) + 1 == GLYPH_COUNT);
+}
+
+TEST_CASE("Glyph pixels are white with the coverage as alpha")
 {
     const int16_t size = 48;
     const auto mask = UIIcons::glyph_mask(Glyph::MENU, size);
     const auto rgba = UIIcons::glyph_rgba(Glyph::MENU, size);
     REQUIRE(rgba.size() == mask.size() * 4);
-    size_t white = 0, shadow = 0;
     for (size_t i = 0; i < mask.size(); ++i)
     {
-        const uint8_t* pixel = &rgba[i * 4];
-        if (mask[i] == 255)
-        {
-            CHECK(pixel[0] == 255);
-            CHECK(pixel[3] == 255);
-            ++white;
-        }
-        else if (mask[i] == 0 && pixel[3] > 0)
-        {
-            CHECK(pixel[0] < 64);
-            CHECK(pixel[3] < 255);
-            ++shadow;
-        }
-        else if (mask[i] == 0)
-            CHECK(pixel[3] == 0);
+        CAPTURE(i);
+        CHECK(rgba[i * 4] == 255);
+        CHECK(rgba[i * 4 + 1] == 255);
+        CHECK(rgba[i * 4 + 2] == 255);
+        CHECK(rgba[i * 4 + 3] == mask[i]);
     }
-    CHECK(white > 0);
-    CHECK(shadow > 0);
 }
 
-TEST_CASE("Glyph bounds are a centered square of the shorter side")
+TEST_CASE("Shadowed glyphs draw a 1 px SHADOW copy down and right, then the glyph")
+{
+    test_support::HudFixture hud;
+    const Rectangle<int16_t> square{10, 34, 20, 44};
+    UIIcons::draw_glyph_in(Glyph::CLOSE, square, Color::WHITE, true);
+    const auto& draws = test_support::rgba_draws;
+    REQUIRE(draws.size() == 2);
+    CHECK(draws[0].bounds == Rectangle<int16_t>(11, 35, 21, 45));
+    CHECK(same_color(draws[0].color, UIStyle::SHADOW));
+    CHECK(draws[1].bounds == square);
+    CHECK(same_color(draws[1].color, Color::WHITE));
+    CHECK(draws[0].id == draws[1].id);
+
+    test_support::rgba_draws.clear();
+    UIIcons::draw_glyph_in(Glyph::CLOSE, square, UIStyle::TEXT);
+    REQUIRE(draws.size() == 1);
+    CHECK(same_color(draws[0].color, UIStyle::TEXT));
+}
+
+TEST_CASE("Glyph squares are centred, sized by percent or pixels, and clamped to the bounds")
 {
     CHECK(UIIcons::glyph_bounds({0, 100, 0, 100}) == Rectangle<int16_t>(20, 80, 20, 80));
     CHECK(UIIcons::glyph_bounds({10, 110, 0, 50}) == Rectangle<int16_t>(45, 75, 10, 40));
+    CHECK(UIIcons::glyph_bounds({0, 100, 0, 100}, 55) == Rectangle<int16_t>(22, 77, 22, 77));
+    CHECK(UIIcons::centered_square({0, 64, 0, 40}, 22) == Rectangle<int16_t>(21, 43, 9, 31));
+    CHECK(UIIcons::centered_square({0, 64, 0, 40}, 99) == Rectangle<int16_t>(12, 52, 0, 40));
+    CHECK(UIIcons::centered_square({0, 64, 0, 40}, -3).width() == 0);
     const auto none = UIIcons::glyph_bounds({5, 5, 5, 5});
     CHECK(none.width() == 0);
     CHECK(none.height() == 0);
@@ -172,7 +211,7 @@ TEST_CASE("Glyph textures are generated once per glyph and size, then reused")
     CHECK(draws[0].id != draws[3].id);
     CHECK(draws[0].bounds == UIIcons::glyph_bounds({0, 50, 0, 50}));
     CHECK(draws[0].width == 30);
-    CHECK(same_color(draws[0].color, UIStyle::GLYPH));
+    CHECK(same_color(draws[0].color, Color::WHITE));
     CHECK(test_support::drew_glyph(Glyph::SWORD, {200, 250, 100, 150}));
     CHECK_FALSE(test_support::drew_glyph(Glyph::JUMP, {200, 250, 100, 150}));
     CHECK_FALSE(test_support::drew_glyph(Glyph::SWORD, {300, 350, 100, 150}));
@@ -195,7 +234,7 @@ TEST_CASE("Glyph textures are generated once per glyph and size, then reused")
     CHECK(made == 2);
 }
 
-TEST_CASE("Glyph buttons draw their circle, state colors, and glyph only while placed")
+TEST_CASE("Glyph buttons draw a bare shadowed glyph and a HUD_FILL circle only on hover or press")
 {
     test_support::HudFixture hud;
     GlyphButton button(Glyph::OPTIONS);
@@ -208,20 +247,19 @@ TEST_CASE("Glyph buttons draw their circle, state colors, and glyph only while p
     CHECK(button.is_active());
     CHECK(button.bounds({5, 5}) == Rectangle<int16_t>(15, 59, 25, 69));
     button.draw({});
-    CHECK(draws_in(UIStyle::PANEL) == 1);
-    CHECK(draws_in(UIStyle::PANEL_BORDER) == 1);
+    CHECK(draws_in(UIStyle::HUD_FILL) == 0);
+    CHECK(draws_in(UIStyle::SHADOW) == 1);
     CHECK(test_support::drew_glyph(Glyph::OPTIONS, area));
     CHECK_FALSE(test_support::drew_glyph(Glyph::QUIT, area));
 
-    for (const auto& [state, fill] : {std::pair{Button::MOUSEOVER, UIStyle::BUTTON_HOVER},
-         std::pair{Button::PRESSED, UIStyle::BUTTON_PRESSED}})
+    for (const auto& [state, fill] : {std::pair{Button::MOUSEOVER, UIStyle::HUD_FILL},
+         std::pair{Button::PRESSED, UIStyle::HUD_STRONG}})
     {
         test_support::rgba_draws.clear();
         button.set_state(state);
         button.draw({});
         CHECK(draws_in(fill) == 1);
-        CHECK(draws_in(UIStyle::ACCENT) == 1);
-        CHECK(draws_in(UIStyle::PANEL_BORDER) == 0);
+        CHECK(test_support::drew_glyph(Glyph::OPTIONS, area));
     }
 
     button.place({});

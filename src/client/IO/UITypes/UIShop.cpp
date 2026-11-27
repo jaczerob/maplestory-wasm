@@ -19,6 +19,7 @@
 #include "UINotice.h"
 
 #include "../UI.h"
+#include "../Components/PanelControls.h"
 
 #include "../../Constants.h"
 #include "../../Data/ItemData.h"
@@ -28,12 +29,21 @@ namespace jrc
 {
     namespace
     {
+        using Rect = Rectangle<int16_t>;
+
         // CSS pixel metrics; Constants::ui_pixels scales them with the UI.
         constexpr double TARGET = 44;
+        constexpr double PAD = 12;
         constexpr double GAP = 8;
-        constexpr double MIN_VIEW = 220;
+        constexpr double CHIP = 28;
 
         int16_t px(double css) { return Constants::ui_pixels(css); }
+
+        Rect make_rect(int l, int r, int t, int b)
+        {
+            if (r <= l || b <= t) return {};
+            return {static_cast<int16_t>(l), static_cast<int16_t>(r), static_cast<int16_t>(t), static_cast<int16_t>(b)};
+        }
 
         bool rechargeable(int32_t id)
         {
@@ -42,14 +52,13 @@ namespace jrc
     }
 
     UIShop::UIShop(const CharLook&, const Inventory& in_inventory)
-        : UIPanel("Shop"), inventory(in_inventory), mesolabel(Text::A11M, Text::LEFT, Text::WHITE),
-          merchant_title(Text::A12M, Text::LEFT, Text::WHITE, "Merchant")
+        : UIPanel("Shop"), inventory(in_inventory), mesolabel(Text::A11B, Text::LEFT, Text::WHITE)
     {
-        buttons[BUY] = std::make_unique<PanelButton>(PanelButton::PILL, "Buy");
-        buttons[SELL] = std::make_unique<PanelButton>(PanelButton::PILL, "Sell");
-        buttons[RECHARGE] = std::make_unique<PanelButton>(PanelButton::PILL, "Recharge");
+        buttons[SELL] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Sell");
+        buttons[RECHARGE] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Recharge", PanelButton::SECONDARY);
         for (size_t i = 0; i < ITEM_TABS.size(); ++i)
             buttons[TAB0 + i] = std::make_unique<PanelButton>(PanelButton::TAB, ITEM_TAB_LABELS[i]);
+        buttons[BUY0] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Buy", PanelButton::SECONDARY);
         change_tab(InventoryType::EQUIP);
         active = false;
         update_screen(Constants::viewwidth(), Constants::viewheight());
@@ -57,38 +66,57 @@ namespace jrc
 
     void UIShop::layout_content()
     {
-        const int16_t target = px(TARGET), gap = px(GAP);
-        const auto rel = [this](int l, int r, int t, int b) {
-            return Rectangle<int16_t>(static_cast<int16_t>(l - position.x()), static_cast<int16_t>(r - position.x()),
-                static_cast<int16_t>(t - position.y()), static_cast<int16_t>(b - position.y()));
-        };
-        views = paired_content(px(MIN_VIEW));
+        const int target = px(TARGET), pad = px(PAD), gap = px(GAP);
+        const auto rel = [this](const Rect& screen) { return Rect(screen.getlt() - position, screen.getrb() - position); };
+        const auto columns = panes({55, 45});
+        views = {columns[0], columns[1]};
         const auto& left = views[0];
         const auto& right = views[1];
 
-        merchant.set_area({left.l(), left.r(), static_cast<int16_t>(left.t() + target + gap),
-            static_cast<int16_t>(left.b() - target - gap)});
-        footer = {left.l(), left.r(), static_cast<int16_t>(left.b() - target), left.b()};
-        PanelButton::place_row({static_cast<PanelButton*>(buttons[BUY].get())},
-            rel(footer.l(), footer.r(), footer.t(), footer.b()));
+        merchant.set_action_width(static_cast<PanelButton&>(*buttons[BUY0]).natural_width());
+        merchant.set_area(make_rect(left.l() + pad, left.r() - pad, left.t() + pad, left.b() - pad));
+        place_buy_buttons();
 
+        // Bag pane: the tab strip, the slot grid, and Sell and Recharge at the bottom right.
+        const int strip = px(Constants::touch_first() ? TARGET : 40);
         std::vector<PanelButton*> tabs;
         for (size_t i = ITEM_TABS.size(); i-- > 0;)
             tabs.push_back(static_cast<PanelButton*>(buttons[TAB0 + i].get()));
-        PanelButton::place_row(tabs, rel(right.l(), right.r(), right.t(), right.t() + target), true);
-        owned.set_area({right.l(), right.r(), static_cast<int16_t>(right.t() + target + gap),
-            static_cast<int16_t>(right.b() - target - gap)});
+        PanelButton::place_row(tabs, rel(make_rect(right.l(), right.r(), right.t(), right.t() + strip)), true);
+        const int footer = right.b() - pad - target;
+        owned.set_area(make_rect(right.l() + pad, right.r() - pad, right.t() + strip + pad, footer - gap));
         PanelButton::place_row({static_cast<PanelButton*>(buttons[SELL].get()),
-            static_cast<PanelButton*>(buttons[RECHARGE].get())}, rel(right.l(), right.r(), right.b() - target, right.b()));
+            static_cast<PanelButton*>(buttons[RECHARGE].get())}, rel(make_rect(right.l() + pad, right.r() - pad, footer,
+            footer + target)));
+    }
+
+    void UIShop::place_buy_buttons()
+    {
+        for (uint16_t row = 0; row < merchant.visible() || buttons.count(BUY0 + row); ++row)
+        {
+            auto& slot = buttons[BUY0 + row];
+            if (!slot) slot = std::make_unique<PanelButton>(PanelButton::BUTTON, "Buy", PanelButton::SECONDARY);
+            const auto area = merchant.action_bounds(merchant.first() + row);
+            auto& button = static_cast<PanelButton&>(*slot);
+            button.set_active(!area.empty());
+            button.set_area(Rect(area.getlt() - position, area.getrb() - position));
+        }
     }
 
     void UIShop::draw_content(float) const
     {
-        const auto& left = views[0];
-        merchant_title.draw({left.l(), static_cast<int16_t>(left.t() + (px(TARGET) - merchant_title.height()) / 2)});
+        const auto& right = views[1];
+        UIStyle::draw_rounded(right, 0, UIStyle::CARD);
+        const int strip = px(Constants::touch_first() ? TARGET : 40);
+        UIStyle::draw_rounded(make_rect(right.l(), right.r(), right.t() + strip - 1, right.t() + strip), 0,
+            UIStyle::DIVIDER);
         merchant.draw();
         owned.draw();
-        mesolabel.draw({footer.l(), static_cast<int16_t>(footer.get_vertical().center() - mesolabel.height() / 2)});
+
+        const auto header = header_actions();
+        const int chip = px(CHIP), width = chip_width(mesolabel, false), top = header.get_vertical().center() - chip / 2;
+        draw_chip(make_rect(std::max<int>(header.l(), header.r() - px(PAD) - width), header.r() - px(PAD), top,
+            top + chip), mesolabel, {}, true);
     }
 
     void UIShop::update()
@@ -101,11 +129,11 @@ namespace jrc
             for (const auto& offer : offers)
                 rows.push_back(PanelList::item(offer.id, 0, PanelList::mesos(offer.price)));
             merchant.set_rows(rows);
-            rows.clear();
+            std::vector<SlotGrid::Slot> slots;
             for (const auto& item : items)
-                rows.push_back(PanelList::item(item.id, tab == InventoryType::EQUIP ? 0 : item.count,
-                    PanelList::mesos(ItemData::get(item.id).get_price())));
-            owned.set_rows(rows);
+                slots.push_back({ItemData::get(item.id).get_icon(false), tab == InventoryType::EQUIP ? 0 : item.count});
+            owned.set_slots(slots);
+            place_buy_buttons();
             refresh_actions();
         }
 
@@ -116,7 +144,6 @@ namespace jrc
 
     void UIShop::refresh_actions()
     {
-        static_cast<PanelButton&>(*buttons[BUY]).set_enabled(merchant.selected() >= 0);
         static_cast<PanelButton&>(*buttons[SELL]).set_enabled(owned.selected() >= 0);
         buttons[RECHARGE]->set_active(can_recharge());
     }
@@ -124,11 +151,14 @@ namespace jrc
     Button::State UIShop::button_pressed(uint16_t buttonid)
     {
         clear_tooltip();
+        if (is_buy(buttonid))
+        {
+            merchant.select(static_cast<int>(merchant.first() + buttonid - BUY0));
+            buy();
+            return Button::NORMAL;
+        }
         switch (buttonid)
         {
-        case BUY:
-            buy();
-            return merchant.selected() >= 0 ? Button::NORMAL : Button::DISABLED;
         case SELL:
             sell();
             return owned.selected() >= 0 ? Button::NORMAL : Button::DISABLED;
@@ -145,21 +175,24 @@ namespace jrc
     UIElement::CursorResult UIShop::send_window_cursor(bool pressed, Point<int16_t> cursorpos)
     {
         last_cursor = cursorpos;
-        for (auto* list : {&merchant, &owned})
-            if (list->cursor(cursorpos, pressed))
-            {
-                clear_tooltip();
-                return {pressed ? Cursor::CLICKING : Cursor::CANCLICK, true};
-            }
+        if (merchant.cursor(cursorpos, pressed) || owned.cursor(cursorpos, pressed))
+        {
+            clear_tooltip();
+            place_buy_buttons();
+            return {pressed ? Cursor::CLICKING : Cursor::CANCLICK, true};
+        }
+        // Buy buttons sit on the cards and take the press first.
+        for (const auto& [id, button] : buttons)
+            if (is_buy(id) && button->is_active() && button->bounds(position).contains(cursorpos))
+                return UIPanel::send_window_cursor(pressed, cursorpos);
 
         for (const bool merchant_side : {true, false})
         {
-            auto& list = merchant_side ? merchant : owned;
-            const int row = list.row_at(cursorpos);
-            if (row < 0) continue;
+            const int index = merchant_side ? merchant.row_at(cursorpos) : owned.slot_at(cursorpos);
+            if (index < 0) continue;
             if (!pressed)
             {
-                show_item(row, merchant_side);
+                show_item(index, merchant_side);
                 return {Cursor::CANCLICK, true};
             }
             if (const uint64_t press = UI::get().get_cursor_press_id(); press != row_press)
@@ -167,8 +200,9 @@ namespace jrc
                 // A second click on the selection confirms on desktop; touch requires Buy or Sell.
                 row_press = press;
                 clear_tooltip();
-                const bool again = row == list.selected();
-                list.select(row);
+                const bool again = index == (merchant_side ? merchant.selected() : owned.selected());
+                if (merchant_side) merchant.select(index);
+                else owned.select(index);
                 refresh_actions();
                 if (again && !Constants::touch_first())
                     merchant_side ? buy() : sell();
@@ -194,16 +228,17 @@ namespace jrc
             merchant.scroll_wheel(yoffset);
         else if (views[1].contains(last_cursor))
             owned.scroll_wheel(yoffset);
+        place_buy_buttons();
     }
 
     void UIShop::rightclick(Point<int16_t> cursorpos)
     {
         if (Constants::touch_first()) return;
 
-        const int row = owned.row_at(cursorpos);
-        if (row < 0) return;
+        const int slot = owned.slot_at(cursorpos);
+        if (slot < 0) return;
         clear_tooltip();
-        owned.select(row);
+        owned.select(slot);
         refresh_actions();
         sell();
     }
@@ -284,7 +319,8 @@ namespace jrc
             auto onenter = [slot, itemid](int32_t qty) {
                 NpcShopActionPacket(slot, itemid, qty, true).dispatch();
             };
-            UI::get().emplace<UIEnterNumber>("How many would you like to buy?", onenter, 1, offer.buyable, 1);
+            UI::get().emplace<UIEnterNumber>("How many would you like to buy?", onenter, 1, offer.buyable, 1, itemid,
+                "Buy");
         }
         else if (offer.buyable > 0)
         {
@@ -310,7 +346,8 @@ namespace jrc
             auto onenter = [itemid, slot](int32_t qty) {
                 NpcShopActionPacket(slot, itemid, qty, false).dispatch();
             };
-            UI::get().emplace<UIEnterNumber>("How many would you like to sell?", onenter, 1, item.count, 1);
+            UI::get().emplace<UIEnterNumber>("How many would you like to sell?", onenter, 1, item.count, 1, itemid,
+                "Sell");
         }
         else if (item.count > 0)
         {

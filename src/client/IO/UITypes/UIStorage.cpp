@@ -19,9 +19,11 @@
 #include "UINotice.h"
 
 #include "../UI.h"
+#include "../Components/PanelControls.h"
 #include "../Components/TextFit.h"
 
 #include "../../Constants.h"
+#include "../../Data/ItemData.h"
 #include "../../Net/Packets/NpcInteractionPackets.h"
 
 #include <algorithm>
@@ -32,29 +34,47 @@ namespace jrc
 {
     namespace
     {
+        using Rect = Rectangle<int16_t>;
+
         // CSS pixel metrics; Constants::ui_pixels scales them with the UI.
         constexpr double TARGET = 44;
+        constexpr double PAD = 12;
         constexpr double GAP = 8;
-        constexpr double HEADER = 20;
-        constexpr double MIN_VIEW = 220;
+        constexpr double CHIP = 28;
 
         int16_t px(double css) { return Constants::ui_pixels(css); }
+
+        Rect make_rect(int l, int r, int t, int b)
+        {
+            if (r <= l || b <= t) return {};
+            return {static_cast<int16_t>(l), static_cast<int16_t>(r), static_cast<int16_t>(t), static_cast<int16_t>(b)};
+        }
 
         std::vector<std::string> labels()
         {
             return {ITEM_TAB_LABELS.begin(), ITEM_TAB_LABELS.end()};
         }
+
+        // Chip of label's width at the right of a row, vertically centred.
+        Rect chip_at(const Rect& row, int right, const Text& label)
+        {
+            const int chip = px(CHIP), top = row.get_vertical().center() - chip / 2;
+            return make_rect(std::max<int>(row.l(), right - chip_width(label, false)), right, top, top + chip);
+        }
     }
 
     UIStorage::UIStorage(const Inventory& in_inventory)
         : UIPanel("Storage", labels()), inventory(in_inventory),
-          storage_label(Text::A11M, Text::LEFT, Text::WHITE), inventory_label(Text::A11M, Text::LEFT, Text::WHITE)
+          storage_label(Text::A12B, Text::LEFT, Text::WHITE, "Storage"),
+          inventory_label(Text::A12B, Text::LEFT, Text::WHITE, "Bag"),
+          storage_mesos(Text::A11B, Text::LEFT, Text::WHITE), carried_mesos(Text::A11B, Text::LEFT, Text::WHITE),
+          slots_label(Text::A11B, Text::LEFT, Text::WHITE)
     {
-        buttons[TAKE] = std::make_unique<PanelButton>(PanelButton::PILL, "Take");
-        buttons[SORT] = std::make_unique<PanelButton>(PanelButton::PILL, "Sort");
-        buttons[TAKE_MESOS] = std::make_unique<PanelButton>(PanelButton::PILL, "Take Mesos");
-        buttons[STORE] = std::make_unique<PanelButton>(PanelButton::PILL, "Store");
-        buttons[STORE_MESOS] = std::make_unique<PanelButton>(PanelButton::PILL, "Store Mesos");
+        buttons[TAKE] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Retrieve");
+        buttons[SORT] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Sort", PanelButton::TERTIARY);
+        buttons[TAKE_MESOS] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Withdraw", PanelButton::SECONDARY);
+        buttons[STORE] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Store");
+        buttons[STORE_MESOS] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Deposit", PanelButton::SECONDARY);
         refresh_inventory_tab();
         active = false;
         update_screen(Constants::viewwidth(), Constants::viewheight());
@@ -62,31 +82,43 @@ namespace jrc
 
     void UIStorage::layout_content()
     {
-        const int16_t target = px(TARGET), gap = px(GAP), header = px(HEADER);
-        const auto rel = [this](const Rectangle<int16_t>& screen) {
-            return Rectangle<int16_t>(screen.getlt() - position, screen.getrb() - position);
-        };
-        const auto row = [this](uint16_t id) { return static_cast<PanelButton*>(buttons[id].get()); };
-        views = paired_content(px(MIN_VIEW));
-        PanelList* lists[] = {&stored, &carried};
+        const int target = px(TARGET), pad = px(PAD), gap = px(GAP);
+        const auto rel = [this](const Rect& screen) { return Rect(screen.getlt() - position, screen.getrb() - position); };
+        const auto button = [this](uint16_t id) { return static_cast<PanelButton*>(buttons[id].get()); };
+        const auto columns = panes({50, 50});
+        views = {columns[0], columns[1]};
+        SlotGrid* grids[] = {&stored, &carried};
         for (size_t i = 0; i < views.size(); ++i)
         {
-            const auto& view = views[i];
-            lists[i]->set_area({view.l(), view.r(), static_cast<int16_t>(view.t() + header + gap / 2),
-                static_cast<int16_t>(view.b() - target - gap)});
-            const Rectangle<int16_t> footer(view.l(), view.r(), static_cast<int16_t>(view.b() - target), view.b());
-            if (i == 0) PanelButton::place_row({row(TAKE), row(SORT), row(TAKE_MESOS)}, rel(footer));
-            else PanelButton::place_row({row(STORE), row(STORE_MESOS)}, rel(footer));
+            // A mesos row with its button, the grid, and a footer of item actions.
+            const auto inner = make_rect(views[i].l() + pad, views[i].r() - pad, views[i].t() + pad, views[i].b() - pad);
+            const auto top = make_rect(inner.l(), inner.r(), inner.t(), inner.t() + target);
+            const auto footer = make_rect(inner.l(), inner.r(), inner.b() - target, inner.b());
+            PanelButton::place_row({button(i == 0 ? TAKE_MESOS : STORE_MESOS)}, rel(top));
+            grids[i]->set_area(make_rect(inner.l(), inner.r(), top.b() + gap, footer.t() - gap));
+            if (i == 0) PanelButton::place_row({button(TAKE), button(SORT)}, rel(footer));
+            else PanelButton::place_row({button(STORE)}, rel(footer));
         }
     }
 
     void UIStorage::draw_content(float) const
     {
-        const auto header = [](const Text& label, const Rectangle<int16_t>& view) {
-            label.draw({view.l(), static_cast<int16_t>(view.t() + (px(HEADER) - label.height()) / 2)});
-        };
-        header(storage_label, views[0]);
-        header(inventory_label, views[1]);
+        UIStyle::draw_rounded(views[1], 0, UIStyle::CARD);
+        UIStyle::draw_rounded(make_rect(views[1].l(), views[1].l() + 1, views[1].t(), views[1].b()), 0, UIStyle::DIVIDER);
+        const int target = px(TARGET), pad = px(PAD), gap = px(GAP);
+        const uint16_t mesos_buttons[] = {TAKE_MESOS, STORE_MESOS};
+        const Text* titles[] = {&storage_label, &inventory_label};
+        const Text* mesos[] = {&storage_mesos, &carried_mesos};
+        for (size_t i = 0; i < views.size(); ++i)
+        {
+            const auto row = make_rect(views[i].l() + pad, views[i].r() - pad, views[i].t() + pad,
+                views[i].t() + pad + target);
+            draw_text_in(*titles[i], row, Text::LEFT, UIStyle::TEXT);
+            draw_chip(chip_at(row, buttons.at(mesos_buttons[i])->bounds(position).l() - gap, *mesos[i]), *mesos[i]);
+        }
+        const auto footer = make_rect(views[0].l() + pad, views[0].r() - pad, views[0].b() - pad - target,
+            views[0].b() - pad);
+        draw_chip(chip_at(footer, footer.l() + chip_width(slots_label, false), slots_label), slots_label);
         stored.draw();
         carried.draw();
     }
@@ -98,27 +130,26 @@ namespace jrc
         if (stale)
         {
             stale = false;
-            std::vector<PanelList::Row> rows;
+            std::vector<SlotGrid::Slot> slots_shown;
             for (const auto& entry : storage_items[tab])
-                rows.push_back(PanelList::item(entry.itemid, tab == InventoryType::EQUIP ? 0 : entry.count));
-            stored.set_rows(rows);
-            rows.clear();
+                slots_shown.push_back({ItemData::get(entry.itemid).get_icon(false),
+                    tab == InventoryType::EQUIP ? 0 : entry.count});
+            stored.set_slots(slots_shown);
+            slots_shown.clear();
             for (const auto& item : carried_items)
-                rows.push_back(PanelList::item(item.id, tab == InventoryType::EQUIP ? 0 : item.count));
-            carried.set_rows(rows);
+                slots_shown.push_back({ItemData::get(item.id).get_icon(false), tab == InventoryType::EQUIP ? 0 : item.count});
+            carried.set_slots(slots_shown);
         }
 
         size_t used = 0;
         for (auto type : ITEM_TABS)
             used += storage_items[type].size();
-        const auto show = [](Text& label, const std::string& text, int16_t width) {
-            if (label.get_text() == text) return;
-            label.change_text(text);
-            fit_text(label, width);
+        const auto show = [](Text& label, const std::string& text) {
+            if (label.get_text() != text) label.change_text(text);
         };
-        show(storage_label, "Storage  " + std::to_string(used) + "/" + std::to_string(slots) + "   " +
-            PanelList::mesos(storage_meso), views[0].width());
-        show(inventory_label, "Inventory   " + PanelList::mesos(inventory.get_meso()), views[1].width());
+        show(slots_label, std::to_string(used) + " / " + std::to_string(slots));
+        show(storage_mesos, PanelList::mesos(storage_meso));
+        show(carried_mesos, PanelList::mesos(inventory.get_meso()));
         refresh_actions();
     }
 
@@ -134,8 +165,8 @@ namespace jrc
     UIElement::CursorResult UIStorage::send_window_cursor(bool pressed, Point<int16_t> cursorpos)
     {
         last_cursor = cursorpos;
-        for (auto* list : {&stored, &carried})
-            if (list->cursor(cursorpos, pressed))
+        for (auto* grid : {&stored, &carried})
+            if (grid->cursor(cursorpos, pressed))
             {
                 clear_tooltip();
                 return {pressed ? Cursor::CLICKING : Cursor::CANCLICK, true};
@@ -143,21 +174,21 @@ namespace jrc
 
         for (const bool storage_side : {true, false})
         {
-            auto& list = storage_side ? stored : carried;
-            const int row = list.row_at(cursorpos);
-            if (row < 0) continue;
+            auto& grid = storage_side ? stored : carried;
+            const int slot = grid.slot_at(cursorpos);
+            if (slot < 0) continue;
             if (!pressed)
             {
-                show_item(row, storage_side);
+                show_item(slot, storage_side);
                 return {Cursor::CANCLICK, true};
             }
             if (const uint64_t press = UI::get().get_cursor_press_id(); press != row_press)
             {
-                // A second click on the selection confirms on desktop; touch requires Take or Store.
+                // A second click on the selection confirms on desktop; touch requires Retrieve or Store.
                 row_press = press;
                 clear_tooltip();
-                const bool again = row == list.selected();
-                list.select(row);
+                const bool again = slot == grid.selected();
+                grid.select(slot);
                 (storage_side ? carried : stored).select(-1);
                 refresh_actions();
                 if (again && !Constants::touch_first())
@@ -192,10 +223,10 @@ namespace jrc
 
         for (const bool storage_side : {true, false})
         {
-            auto& list = storage_side ? stored : carried;
-            const int row = list.row_at(cursorpos);
-            if (row < 0) continue;
-            list.select(row);
+            auto& grid = storage_side ? stored : carried;
+            const int slot = grid.slot_at(cursorpos);
+            if (slot < 0) continue;
+            grid.select(slot);
             (storage_side ? carried : stored).select(-1);
             storage_side ? request_take_selected() : request_store_selected();
             return;
@@ -333,7 +364,8 @@ namespace jrc
                 if (Constants::touch_first()) carried.select(-1);
                 StorageActionPacket(entry.slot, entry.id, quantity).dispatch();
             };
-            UI::get().emplace<UIEnterNumber>("How many would you like to store?", on_enter, 1, max_quantity, 1);
+            UI::get().emplace<UIEnterNumber>("How many would you like to store?", on_enter, 1, max_quantity, 1, entry.id,
+                "Store");
             return;
         }
 
@@ -362,6 +394,6 @@ namespace jrc
         };
         UI::get().emplace<UIEnterNumber>(
             store_to_storage ? "How many mesos would you like to store?" : "How many mesos would you like to take out?",
-            on_enter, 1, max_value, 1);
+            on_enter, 1, max_value, 1, 0, store_to_storage ? "Deposit" : "Withdraw");
     }
 }

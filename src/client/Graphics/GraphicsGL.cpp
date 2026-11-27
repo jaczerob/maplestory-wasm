@@ -25,6 +25,7 @@
 #include "../Console.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <vector>
 
@@ -106,6 +107,13 @@ namespace jrc
             "    float br = texture2D(texture, b).r;"
             "    return mix(mix(tl, tr, f.x), mix(bl, br, f.x), f.y);"
             "}"
+            // Averages four taps over the pixel's footprint so a shrunk glyph raster does not alias;
+            // the spread stays inside each glyph's one-texel padding.
+            "float font_coverage(vec2 p) {"
+            "    vec2 d = clamp((footprint - vec2(1.0)) * 0.5, 0.0, 0.75);"
+            "    return 0.25 * (font_alpha(p - d) + font_alpha(p + d) +"
+            "        font_alpha(p + vec2(d.x, -d.y)) + font_alpha(p + vec2(-d.x, d.y)));"
+            "}"
             // Keep transparent texels from darkening filtered edges under straight-alpha blending.
             "vec4 bitmap_sample(vec2 p) {"
             "    vec4 c = texture2D(texture, clamp(p, texbounds.xy, texbounds.zw) / atlassize);"
@@ -125,7 +133,7 @@ namespace jrc
             "    if (texpos.y == 0.0) {"
             "        gl_FragColor = colormod;"
             "    } else if (texpos.y <= float(fontregion)) {"
-            "        gl_FragColor = vec4(1.0, 1.0, 1.0, font_alpha(texpos)) * colormod;"
+            "        gl_FragColor = vec4(1.0, 1.0, 1.0, font_coverage(texpos)) * colormod;"
             "    } else {"
             "        gl_FragColor = bitmap_color(texpos) * colormod;"
             "    }"
@@ -188,8 +196,6 @@ namespace jrc
             GL_RGBA, GL_UNSIGNED_BYTE, nullptr
         );
 
-        fontborder.set_y(1);
-
         constexpr const char* FALLBACK_FONT_NORMAL = "/fonts/Arial/Arial.ttf";
         constexpr const char* FALLBACK_FONT_BOLD = "/fonts/Arial/Arial-Bold.ttf";
         std::string font_normal = Setting<FontPathNormal>().get().load();
@@ -245,7 +251,7 @@ namespace jrc
         load_font(font_bold,   FALLBACK_FONT_BOLD,   Text::A13B, 0, 13);
         load_font(font_normal, FALLBACK_FONT_NORMAL, Text::A18M, 0, 18);
 
-        fontymax += fontborder.y();
+        fontymax = static_cast<GLshort>(fontrows.bottom());
 
         leftovers = QuadTree<size_t, Leftover>([](const Leftover& first, const Leftover& second) {
             bool wcomp = first.width() >= second.width();
@@ -284,7 +290,6 @@ namespace jrc
             ~FaceGuard() { FT_Done_Face(face); }
         } guard{face};
 
-        // shortcut: 4x covers the supported density and world zoom caps; raise it if either cap increases.
         auto loaded = FontGlyph::load(face, pixelw, pixelh);
         if (!loaded) return false;
         const FontGlyph::Font& raster = *loaded;
@@ -292,26 +297,12 @@ namespace jrc
         int width = 0;
         for (const FontGlyph::Glyph& glyph : raster.glyphs)
             width += glyph.padded_width;
-        int height = raster.raster_height + 2;
-        if (width > ATLASW || height > ATLASH) return false;
+        const auto corner = fontrows.place(width, raster.raster_height + 2, ATLASW, ATLASH);
+        if (!corner) return false;
+        const auto [x, y] = *corner;
 
-        int x = fontborder.x();
-        int y = fontborder.y();
-        int row_height = fontymax;
-        if (x + width > ATLASW)
-        {
-            x = 0;
-            y += row_height;
-            row_height = 0;
-        }
-        row_height = std::max(row_height, height);
-        if (y + row_height > ATLASH) return false;
-
-        fontborder.set_x(static_cast<GLshort>(x + width));
-        fontborder.set_y(static_cast<GLshort>(y));
-        fontymax = static_cast<GLshort>(row_height);
-
-        fonts[id] = Font(static_cast<GLshort>(width), static_cast<GLshort>(raster.line_height));
+        fonts[id] = Font(static_cast<GLshort>(width), static_cast<GLshort>(raster.line_height),
+            static_cast<int16_t>(raster.ascent), static_cast<int16_t>(raster.descent));
 
         GLshort ox = static_cast<GLshort>(x);
         GLshort oy = static_cast<GLshort>(y);
@@ -331,7 +322,8 @@ namespace jrc
 #endif
 
             Offset offset = Offset(ox + 1, oy + 1, glyph.width, glyph.height);
-            fonts[id].chars[i + 32] = { glyph.advance_x, glyph.advance_y,
+            fonts[id].advances[i + 32] = glyph.advance_x;
+            fonts[id].chars[i + 32] = {
                 static_cast<GLfloat>(glyph.width) / TextDensity::RASTER_SCALE,
                 static_cast<GLfloat>(glyph.height) / TextDensity::RASTER_SCALE,
                 glyph.left, glyph.top, offset };
@@ -633,213 +625,11 @@ namespace jrc
     }
 
     Text::Layout GraphicsGL::createlayout(const std::string& text, Text::Font id,
-        Text::Alignment alignment, int16_t maxwidth, bool formatted) {
-
-        size_t length = text.length();
-        if (length == 0)
-        {
-            return {};
-        }
-
-        LayoutBuilder builder(fonts[id], alignment, maxwidth, formatted);
-
-        const char* p_text = text.c_str();
-
-        size_t first = 0;
-        size_t offset = 0;
-        while (offset < length)
-        {
-            size_t last = text.find_first_of(" \\#\n\r", offset + 1);
-            if (last == std::string::npos)
-                last = length;
-
-            first = builder.add(p_text, first, offset, last);
-            offset = last;
-        }
-
-        return builder.finish(first, offset);
-    }
-
-
-    GraphicsGL::LayoutBuilder::LayoutBuilder(const Font& f, Text::Alignment a, int16_t mw, bool fm)
-        : font(f), alignment(a), maxwidth(mw), formatted(fm)
+        Text::Alignment alignment, int16_t maxwidth, bool formatted)
     {
-
-        fontid = Text::NUM_FONTS;
-        color  = Text::NUM_COLORS;
-        ax     = 0;
-        ay     = font.linespace();
-        width  = 0;
-        endy   = 0;
-        if (maxwidth == 0)
-        {
-            maxwidth = 800;
-        }
+        const Font& font = fonts[id];
+        return TextLayout::build(text, font.advances, font.linespace(), alignment, maxwidth, formatted);
     }
-
-    size_t GraphicsGL::LayoutBuilder::add(const char* text, size_t prev, size_t first, size_t last)
-    {
-        if (first == last)
-        {
-            return prev;
-        }
-
-        Text::Font  last_font  = fontid;
-        Text::Color last_color = color;
-        // Plain dialog text uses real newlines; Maple's escaped formatting remains optional.
-        bool linebreak = text[first] == '\n' || text[first] == '\r';
-        size_t skip = linebreak ? 1 : 0;
-        if (formatted)
-        {
-            switch (text[first])
-            {
-            case '\\':
-                if (first + 1 < last)
-                {
-                    switch (text[first + 1])
-                    {
-                    case 'n':
-                        linebreak = true;
-                        break;
-                    case 'r':
-                        linebreak = ax > 0;
-                        break;
-                    }
-                    skip++;
-                }
-                skip++;
-                break;
-            case '#':
-                if (first + 1 < last)
-                {
-                    switch (text[first + 1])
-                    {
-                    case 'k':
-                        color = Text::DARKGREY;
-                        break;
-                    case 'b':
-                        color = Text::BLUE;
-                        break;
-                    case 'r':
-                        color = Text::RED;
-                        break;
-                    case 'c':
-                        color = Text::ORANGE;
-                        break;
-                    }
-                    skip++;
-                }
-                skip++;
-                break;
-            }
-        }
-
-        int16_t wordwidth = 0;
-        if (!linebreak)
-        {
-            for (size_t i = first; i < last; ++i)
-            {
-                wordwidth += font.glyph(text[i]).ax;
-
-                if (wordwidth > maxwidth)
-                {
-                    if (last - first == 1)
-                    {
-                        return last;
-                    }
-                    else
-                    {
-                        // Split after at least one glyph so a glyph wider than maxwidth cannot recurse forever.
-                        const size_t split = std::max(i, first + 1);
-                        prev = add(text, prev, first, split);
-                        return add(text, prev, split, last);
-                    }
-                }
-            }
-        }
-
-        bool newword = skip > 0;
-        bool newline = linebreak || ax + wordwidth > maxwidth;
-        if (newword || newline)
-        {
-            add_word(prev, first, last_font, last_color);
-        }
-        if (newline)
-        {
-            add_line();
-
-            endy = ay;
-            ax = 0;
-            ay += font.linespace();
-        }
-
-        for (size_t pos = first; pos < last; ++pos)
-        {
-            char c = text[pos];
-            const Font::Char& ch = font.glyph(c);
-
-            advances.push_back(ax);
-
-            if (pos < first + skip || (newline && c == ' '))
-                continue;
-
-            ax += ch.ax;
-
-            if (width < ax)
-            {
-                width = ax;
-            }
-        }
-
-        if (newword || newline)
-        {
-            return first + skip;
-        }
-        else
-        {
-            return prev;
-        }
-    }
-
-    Text::Layout GraphicsGL::LayoutBuilder::finish(size_t first, size_t last)
-    {
-        add_word(first, last, fontid, color);
-        add_line();
-
-        advances.push_back(ax);
-        return { lines, advances, width, ay, ax, endy };
-    }
-
-    void GraphicsGL::LayoutBuilder::add_word(
-        size_t      word_first,
-        size_t      word_last,
-        Text::Font  word_font,
-        Text::Color word_color
-    ) {
-
-        words.push_back({ word_first, word_last, word_font, word_color });
-    }
-
-    void GraphicsGL::LayoutBuilder::add_line()
-    {
-        int16_t line_x = 0;
-        int16_t line_y = ay;
-        switch (alignment)
-        {
-        case Text::CENTER:
-            line_x -= ax / 2;
-            break;
-        case Text::RIGHT:
-            line_x -= ax;
-            break;
-        default:
-            break;
-        }
-
-        lines.push_back({ words, { line_x, line_y } });
-        words.clear();
-    }
-
 
     void GraphicsGL::drawtext(const DrawArgument& args, const std::string& text,
         const Text::Layout& layout, Text::Font id, Text::Color colorid, Text::Background background,
@@ -861,6 +651,8 @@ namespace jrc
 
         GLshort x = args.getpos().x();
         GLshort y = args.getpos().y();
+        // Glyphs scale about the draw point; mirrored arguments still draw readable text.
+        const GLfloat sx = std::abs(args.get_xscale()), sy = std::abs(args.get_yscale());
         GLshort w = layout.width();
         GLshort h = layout.height();
 
@@ -906,7 +698,11 @@ namespace jrc
             { 0.25f, 0.25f, 0.25f }, // Darkgrey
             { 1.0f,  0.5f,  0.0f  }, // Orange
             { 0.0f,  0.75f, 1.0f  }, // Mediumblue
-            { 0.5f,  0.0f,  0.5f  }  // Violet
+            { 0.5f,  0.0f,  0.5f  }, // Violet
+            { 0x3A / 255.0f, 0x42 / 255.0f, 0x52 / 255.0f }, // Slate #3A4252
+            { 0x7A / 255.0f, 0x81 / 255.0f, 0x8B / 255.0f }, // Muted #7A818B
+            { 0xEE / 255.0f, 0x75 / 255.0f, 0x46 / 255.0f }, // Accent #EE7546
+            { 0xC6 / 255.0f, 0xF0 / 255.0f, 0x7A / 255.0f }  // ExpGreen #C6F07A
         };
 
         for (const Text::Layout::Line& line : layout)
@@ -915,7 +711,7 @@ namespace jrc
 
             for (const Text::Layout::Word& word : line.words)
             {
-                GLshort ax = position.x() + layout.advance(word.first);
+                GLfloat ax = position.x() + layout.exact_advance(word.first);
                 GLshort ay = position.y();
 
                 const GLfloat* wordcolor;
@@ -934,17 +730,17 @@ namespace jrc
                     const char c = text[pos];
                     const Font::Char& ch = font.glyph(c);
 
-                    GLfloat chx = x + ax + ch.bl;
-                    GLfloat chy = y + ay - ch.bt;
-                    GLfloat chw = ch.bw;
-                    GLfloat chh = ch.bh;
+                    GLfloat chx = x + (ax + ch.bl) * sx;
+                    GLfloat chy = y + (ay - ch.bt) * sy;
+                    GLfloat chw = ch.bw * sx;
+                    GLfloat chh = ch.bh * sy;
 
                     if (ax == 0 && c == ' ')
                     {
                         continue;
                     }
 
-                    ax += ch.ax;
+                    ax += TextLayout::advance(font.advances, c);
 
                     if (chw <= 0 || chh <= 0)
                     {
@@ -1085,5 +881,11 @@ namespace jrc
         const Rectangle<int16_t>& rect, const Color& color)
     {
         GraphicsGL::get().draw_rgba(id, width, height, pixels, rect, color);
+    }
+
+    void draw_solid(const Rectangle<int16_t>& rect, const Color& color)
+    {
+        GraphicsGL::get().drawrectangle(rect.l(), rect.t(), rect.width(), rect.height(),
+            color.r(), color.g(), color.b(), color.a());
     }
 }

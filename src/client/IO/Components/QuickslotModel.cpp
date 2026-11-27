@@ -16,18 +16,49 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #include "QuickslotModel.h"
+#include "UIStyle.h"
 
 #include "../../Character/Inventory/Inventory.h"
 #include "../../Data/ItemData.h"
 #include "../../Data/SkillData.h"
 #include "../UITypes/UIKeyConfig.h"
 
-#include "nlnx/nx.hpp"
-
 #include <algorithm>
 
 namespace jrc
 {
+    std::optional<UIIcons::Glyph> binding_glyph(Keyboard::Mapping mapping)
+    {
+        using Glyph = UIIcons::Glyph;
+        if (mapping.type == KeyType::FACE) return Glyph::FACE;
+        if (mapping.type != KeyType::ACTION && mapping.type != KeyType::MENU) return std::nullopt;
+        switch (mapping.action)
+        {
+        case KeyAction::ATTACK: return Glyph::SWORD;
+        case KeyAction::JUMP: return Glyph::JUMP;
+        case KeyAction::PICKUP: return Glyph::PICKUP;
+        case KeyAction::SIT: return Glyph::SIT;
+        case KeyAction::NPCCHAT: case KeyAction::MESSAGE: case KeyAction::CHATALL: case KeyAction::WHISPER:
+        case KeyAction::CHATPT: case KeyAction::CHATBUDDY: case KeyAction::CHATWINDOW: case KeyAction::CHATGUILD:
+        case KeyAction::CHATSPOUSE: case KeyAction::CHATALLIANCE: case KeyAction::CHATSQUAD:
+            return Glyph::TALK;
+        case KeyAction::EQUIPS: return Glyph::EQUIPMENT;
+        case KeyAction::INVENTORY: return Glyph::INVENTORY;
+        case KeyAction::CHARSTATS: return Glyph::CHARACTER;
+        case KeyAction::SKILLBOOK: return Glyph::SKILLS;
+        case KeyAction::WORLDMAP: case KeyAction::MINIMAP: return Glyph::WORLD_MAP;
+        case KeyAction::QUESTLOG: return Glyph::QUESTS;
+        case KeyAction::KEYCONFIG: return Glyph::KEY_CONFIG;
+        case KeyAction::TOGGLEQS: return Glyph::QUICK_SLOTS;
+        case KeyAction::BUDDYLIST: case KeyAction::PARTY: case KeyAction::GUILD: case KeyAction::PARTYSEARCH:
+        case KeyAction::FAMILY:
+            return Glyph::PARTY;
+        case KeyAction::CASHSHOP: return Glyph::CASH_SHOP;
+        case KeyAction::MTS: return Glyph::TRADE;
+        default: return Glyph::MENU;
+        }
+    }
+
     QuickslotModel::QuickslotModel(const Keyboard& in_keyboard, const Inventory* in_inventory, Cooldown cooldown)
         : keyboard(in_keyboard), inventory(in_inventory), skill_cooldown(std::move(cooldown))
     {
@@ -43,6 +74,8 @@ namespace jrc
             auto& entry = slots[slot];
             const auto mapping = keyboard.get_maple_mapping(keys[slot]);
             if (entry.key == keys[slot] && entry.mapping == mapping) continue;
+            if (entry.key != keys[slot])
+                entry.label = {Text::A11B, Text::LEFT, Text::WHITE, Keyboard::display_name(keys[slot])};
             entry.key = keys[slot];
             entry.mapping = mapping;
             entry.icon.reset();
@@ -69,6 +102,12 @@ namespace jrc
         return slot < slots.size() ? slots[slot].key : 0;
     }
 
+    const Text& QuickslotModel::key_label(size_t slot) const
+    {
+        static const Text none;
+        return slot < slots.size() ? slots[slot].label : none;
+    }
+
     Keyboard::Mapping QuickslotModel::mapping(size_t slot) const
     {
         return slot < slots.size() ? slots[slot].mapping : Keyboard::Mapping();
@@ -88,12 +127,6 @@ namespace jrc
         else if (mapping.type == KeyType::ITEM && mapping.action > 0)
         {
             if (const auto& item = ItemData::get(mapping.action)) texture = item.get_icon(false);
-        }
-        else if ((mapping.type == KeyType::MENU || mapping.type == KeyType::ACTION || mapping.type == KeyType::FACE) &&
-            mapping.action >= 0 && mapping.action <= 106)
-        {
-            if (nl::node art = nl::nx::ui["UIWindow.img"]["KeyConfig"]["icon"][std::to_string(mapping.action)])
-                texture = Texture(art);
         }
         if (texture.is_valid())
             entry.icon = std::make_unique<Icon>(std::make_unique<Icon::NullType>(), texture, -1);
@@ -142,20 +175,6 @@ namespace jrc
         }
     }
 
-    int QuickslotModel::potion_slot() const
-    {
-        int mp_potion = -1;
-        for (size_t slot = 0; slot < slots.size(); ++slot)
-        {
-            const auto binding = slots[slot].mapping;
-            if (binding.type != KeyType::ITEM || binding.action <= 0) continue;
-            const auto& item = ItemData::get(binding.action);
-            if (item.restores_hp()) return static_cast<int>(slot);
-            if (mp_potion < 0 && item.restores_mp()) mp_potion = static_cast<int>(slot);
-        }
-        return mp_potion;
-    }
-
     bool QuickslotModel::activate(size_t slot, const Send& send) const
     {
         if (!usable(slot)) return false;
@@ -172,14 +191,14 @@ namespace jrc
         return true;
     }
 
-    void QuickslotPager::refresh(const QuickslotModel& model, size_t size, int excluded)
+    void QuickslotPager::refresh(const QuickslotModel& model, size_t size, const std::vector<int>& excluded)
     {
         page_size = std::max<size_t>(1, size);
         order.clear();
         size_t index = first;
         for (size_t slot = 0; slot < model.size(); ++slot)
         {
-            if (static_cast<int>(slot) == excluded) continue;
+            if (std::count(excluded.begin(), excluded.end(), static_cast<int>(slot))) continue;
             if (first_key && model.key(slot) == *first_key) index = order.size();
             order.push_back(static_cast<int>(slot));
         }
@@ -216,5 +235,19 @@ namespace jrc
     size_t QuickslotPager::page_count() const
     {
         return std::max<size_t>(1, (order.size() + page_size - 1) / page_size);
+    }
+
+    void QuickslotPager::draw_dots(const Rectangle<int16_t>& strip, int16_t size) const
+    {
+        constexpr Color IDLE_DOT{0xFFFFFFB3u};
+        const auto count = static_cast<int>(page_count());
+        int left = (strip.l() + strip.r() - (2 * count - 1) * size) / 2;
+        for (int page = 0; page < count; ++page, left += 2 * size)
+        {
+            const Rectangle<int16_t> dot(static_cast<int16_t>(left), static_cast<int16_t>(left + size), strip.t(),
+                static_cast<int16_t>(strip.t() + size));
+            UIStyle::draw_circle({dot.getlt() + Point<int16_t>(1, 1), dot.getrb() + Point<int16_t>(1, 1)}, UIStyle::SHADOW);
+            UIStyle::draw_circle(dot, static_cast<size_t>(page) == this->page() ? UIStyle::ORANGE : IDLE_DOT);
+        }
     }
 }

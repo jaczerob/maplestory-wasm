@@ -35,7 +35,12 @@ namespace jrc
     {
         test_support::rendered_text.push_back(text);
     }
-    void draw_rgba(size_t, int16_t, int16_t, const uint8_t*, const Rectangle<int16_t>& rect, const Color&)
+    void draw_rgba(size_t id, int16_t, int16_t, const uint8_t*, const Rectangle<int16_t>& rect, const Color& color)
+    {
+        test_support::shapes.push_back(rect);
+        test_support::texture_draws.push_back({id, rect, color});
+    }
+    void draw_solid(const Rectangle<int16_t>& rect, const Color&)
     {
         test_support::shapes.push_back(rect);
     }

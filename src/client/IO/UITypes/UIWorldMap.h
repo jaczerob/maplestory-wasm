@@ -1,24 +1,7 @@
-//////////////////////////////////////////////////////////////////////////////
-// This file is part of the Journey MMORPG client                           //
-// Copyright © 2015-2016 Daniel Allendorf                                   //
-//                                                                          //
-// This program is free software: you can redistribute it and/or modify     //
-// it under the terms of the GNU Affero General Public License as           //
-// published by the Free Software Foundation, either version 3 of the       //
-// License, or (at your option) any later version.                          //
-//                                                                          //
-// This program is distributed in the hope that it will be useful,          //
-// but WITHOUT ANY WARRANTY; without even the implied warranty of           //
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the            //
-// GNU Affero General Public License for more details.                      //
-//                                                                          //
-// You should have received a copy of the GNU Affero General Public License //
-// along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
-//////////////////////////////////////////////////////////////////////////////
 #pragma once
 #include "../Components/PanelShell.h"
 
-#include "../../Graphics/Animation.h"
+#include "../../Graphics/Text.h"
 #include "../../Graphics/Texture.h"
 
 #include <map>
@@ -27,7 +10,8 @@
 
 namespace jrc
 {
-    // World map panel: the region art scaled into the content area, with markers, region links, and Back.
+    // World map: region navigation, the region art on a card with code-drawn markers and region links, and a pane
+    // with the selected map's name, description, NPCs, and monsters.
     class UIWorldMap : public UIPanel
     {
     public:
@@ -43,64 +27,88 @@ namespace jrc
 
     protected:
         static constexpr size_t MAX_LINKS = 10;
-        enum Buttons : uint16_t { BT_BACK, BT_LINK0 };
+        // Navigation rows: the whole world, then the regions it links to.
+        static constexpr size_t MAX_REGIONS = 12;
+        enum Buttons : uint16_t { BT_LINK0 };
 
         void close() override;
         void load_art() override;
         void layout_content() override;
         void draw_content(float alpha) const override;
+        void tab_changed(size_t tab) override;
         Button::State button_pressed(uint16_t id) override;
         CursorResult send_window_cursor(bool down, Point<int16_t> cursorpos) override;
         bool remove_window_cursor(bool down, Point<int16_t> cursorpos) override;
 
         bool at_root() const { return parent_map.empty(); }
+        const std::string& shown_map() const { return current_map; }
+        size_t region_count() const { return region_maps.size(); }
         size_t marker_count() const { return map_spots.size(); }
         size_t link_count() const { return link_maps.size(); }
-        bool has_current_marker() const { return current_spot() != nullptr; }
-        // Screen rectangle of the scaled region art.
+        bool has_current_marker() const { return current_spot() >= 0; }
+        int selected_marker() const { return selected_spot; }
+        // Screen rectangles of the map card, the scaled region art, and the info pane.
+        Rectangle<int16_t> card_rect() const { return map_card; }
         Rectangle<int16_t> map_rect() const;
+        Rectangle<int16_t> info_rect() const { return info_pane; }
         // Screen center of a marker.
         Point<int16_t> marker_center(size_t index) const;
         float map_scale() const { return scale; }
+        // Info pane lines: the selected map's NPC and monster names.
+        const std::vector<Text>& npc_lines() const { return npcs; }
+        const std::vector<Text>& mob_lines() const { return mobs; }
 
     private:
-        static constexpr uint8_t MAPSPOT_TYPE_MAX = 4u;
-
         struct MapSpot
         {
             std::string description;
             Texture path;
             std::string title;
-            uint8_t type;
-            Texture marker;
             bool bolded;
             std::vector<int32_t> map_ids;
         };
 
-        void update_world(const std::string& parent_map);
+        void update_world(const std::string& world);
+        // Selects the navigation row of the shown region, or of its parent.
+        void sync_navigation();
+        void build_info();
         void release();
-        const MapSpot* current_spot() const;
+        int current_spot() const;
+        int spot_at(Point<int16_t> cursorpos) const;
         Point<int16_t> scaled(Point<int16_t> point) const;
         DrawArgument map_draw(Point<int16_t> point = {}) const;
 
         bool loaded = false;
         bool reset_region = true;
+        bool syncing = false;
         bool show_path_img = false;
         int32_t mapid = -1;
+        std::string current_map;
         std::string parent_map;
         std::string user_map;
 
-        Texture frame;
         Texture base_img;
         Texture path_img;
 
-        Animation cur_pos;
-        Animation npc_pos[MAPSPOT_TYPE_MAX];
-
+        std::vector<std::string> region_maps;
+        std::vector<std::string> region_names;
+        Text region_label;
         std::map<uint16_t, Texture> link_images;
         std::map<uint16_t, std::string> link_maps;
         std::vector<std::pair<Point<int16_t>, MapSpot>> map_spots;
+        int selected_spot = -1;
+        int info_spot = -2;
+        uint64_t marker_press = 0;
 
+        Text info_title;
+        Text info_description;
+        Text npc_heading;
+        Text mob_heading;
+        std::vector<Text> npcs;
+        std::vector<Text> mobs;
+
+        Rectangle<int16_t> map_card;
+        Rectangle<int16_t> info_pane;
         Point<int16_t> logical_size{1, 1};
         Point<int16_t> base_position;
         Point<int16_t> origin;

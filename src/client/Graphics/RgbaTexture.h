@@ -28,4 +28,6 @@ namespace jrc
     // Draw generated RGBA pixels through GraphicsGL::draw_rgba without its OpenGL and FreeType headers.
     void draw_rgba(size_t id, int16_t width, int16_t height, const uint8_t* pixels,
         const Rectangle<int16_t>& rect, const Color& color);
+    // Draw a solid rectangle through GraphicsGL::drawrectangle.
+    void draw_solid(const Rectangle<int16_t>& rect, const Color& color);
 }

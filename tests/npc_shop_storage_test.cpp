@@ -5,6 +5,7 @@
 #include "client/Constants.h"
 #include "client/Data/ItemData.h"
 #include "client/IO/UI.h"
+#include "client/IO/Components/PanelControls.h"
 #include "client/IO/Components/PanelShell.h"
 #include "client/IO/UITypes/UINotice.h"
 #include "client/IO/UITypes/UIShop.h"
@@ -12,6 +13,8 @@
 #include "client/Net/Packets/NpcInteractionPackets.h"
 #include "nlnx/nx.hpp"
 
+#include <algorithm>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -102,21 +105,22 @@ namespace
     class Shop : public UIShop
     {
     public:
-        using UIShop::BUY;
+        using UIShop::BUY0;
         using UIShop::RECHARGE;
         using UIShop::SELL;
         using UIShop::TAB0;
         using UIShop::change_tab;
-        using UIShop::content;
         using UIShop::merchant;
         using UIShop::owned;
         using UIShop::sell_tab;
+        using UIShop::shop_panes;
 
         Shop(const CharLook& look, const Inventory& inventory) : UIShop(look, inventory) {}
 
         Rectangle<int16_t> action(uint16_t id) const { return buttons.at(id)->bounds(position); }
         const Button& control(uint16_t id) const { return *buttons.at(id); }
         void select_row(PanelList& list, size_t index) { tap(*this, center(list.row_bounds(index))); }
+        void select_slot(size_t index) { tap(*this, center(owned.slot_bounds(index))); }
         void press(uint16_t id) { tap(*this, center(action(id))); }
     };
 
@@ -131,14 +135,26 @@ namespace
         using UIStorage::carried;
         using UIStorage::current_tab;
         using UIStorage::select_tab;
+        using UIStorage::storage_panes;
         using UIStorage::stored;
 
         explicit Storage(const Inventory& inventory) : UIStorage(inventory) {}
 
         Rectangle<int16_t> action(uint16_t id) const { return buttons.at(id)->bounds(position); }
         const Button& control(uint16_t id) const { return *buttons.at(id); }
-        void select_row(PanelList& list, size_t index) { tap(*this, center(list.row_bounds(index))); }
+        void select_slot(SlotGrid& grid, size_t index) { tap(*this, center(grid.slot_bounds(index))); }
         void press(uint16_t id) { tap(*this, center(action(id))); }
+    };
+
+    // The quantity dialog's stepper.
+    class Quantity : public UIEnterNumber
+    {
+    public:
+        using UIEnterNumber::UIEnterNumber;
+        using UIEnterNumber::item_row;
+        using UIEnterNumber::stepper;
+
+        void press(Stepper::Control control) { tap(*this, center(stepper().control_bounds(control))); }
     };
 
     std::vector<int8_t> leave_shop() { return NpcShopActionPacket().data(); }
@@ -173,84 +189,72 @@ TEST_CASE("Shop packets open and fill the shop without loading art until the nex
 
     shop.update();
     REQUIRE(shop.merchant.size() == 2);
+    CHECK(shop.owned.size() == 1);
     rendered_text.clear();
     shop.draw(1.0f);
-    CHECK(drawn("Merchant"));
+    CHECK(drawn("Shop"));
     CHECK(drawn(ItemData::get(RED_POTION).get_name()));
     CHECK(drawn("50 mesos"));
     CHECK(drawn("1,000 mesos"));
-    CHECK(drawn(ItemData::get(TOP).get_name()));
+    CHECK(drawn("Buy"));
     CHECK(packets.empty());
 }
 
-TEST_CASE("Shop views sit side by side with 44 px targets at 568x320 and 1280x720")
+TEST_CASE("Shop panes pair merchant cards with Buy and the Bag grid at 568x320, 1280x720, and 1920x1080")
 {
     Assets assets;
     const CharLook look;
     Inventory inventory;
     stock(inventory);
-    for (const auto& size : {Point<int16_t>(568, 320), Point<int16_t>(1280, 720)})
+    for (const auto& size : {Point<int16_t>(568, 320), Point<int16_t>(1280, 720), Point<int16_t>(1920, 1080)})
     {
         CAPTURE(size.x());
-        viewport(size.x(), size.y(), size.x() == 568);
+        const bool touch = size.x() == 568;
+        viewport(size.x(), size.y(), touch);
         Shop shop(look, inventory);
         shop.reset(0);
-        for (int i = 0; i < 12; ++i)
+        for (int i = 0; i < 20; ++i)
             shop.add_item(RED_POTION, 50, 0, 0, 100);
         shop.update();
         const auto bounds = shop.get_bounds();
+        const auto& panes = shop.shop_panes();
         const int16_t target = Constants::ui_pixels(44);
+        CHECK(panes[0].r() <= panes[1].l());
+        CHECK(panes[0].width() > panes[1].width());
         const auto merchant_row = shop.merchant.row_bounds(0);
-        const auto owned_row = shop.owned.row_bounds(0);
-        CHECK(merchant_row.r() < owned_row.l());
-        CHECK(merchant_row.t() == owned_row.t());
+        const auto owned_slot = shop.owned.slot_bounds(0);
+        check_inside(panes[0], merchant_row);
+        check_inside(panes[1], owned_slot);
+        CHECK(owned_slot.width() == Constants::ui_pixels(52));
         CHECK(merchant_row.height() >= target);
-        CHECK(merchant_row.width() >= Constants::ui_pixels(160));
         CHECK(shop.merchant.visible() >= 2);
-        CHECK(shop.merchant.visible() < 12);
-        check_inside(bounds, merchant_row);
-        check_inside(bounds, shop.merchant.row_bounds(shop.merchant.visible() - 1));
-        for (uint16_t id : {Shop::BUY, Shop::SELL})
+        CHECK(shop.merchant.visible() < 20);
+
+        // One Buy per visible card, inside it.
+        for (uint16_t row = 0; row < shop.merchant.visible(); ++row)
+        {
+            CAPTURE(row);
+            REQUIRE(shop.control(Shop::BUY0 + row).is_active());
+            const auto buy = shop.action(Shop::BUY0 + row);
+            CHECK(buy.height() >= target);
+            check_inside(shop.merchant.row_bounds(row), buy);
+        }
+        for (uint16_t id : {static_cast<uint16_t>(Shop::SELL), static_cast<uint16_t>(Shop::TAB0)})
         {
             const auto area = shop.action(id);
-            CHECK(area.height() >= target);
-            CHECK(area.width() >= target);
+            CHECK(area.height() >= (touch ? target : Constants::ui_pixels(36)));
+            check_inside(panes[1], area);
             check_inside(bounds, area);
         }
-        for (uint16_t tab = 0; tab < 5; ++tab)
+        for (uint16_t tab = 1; tab < 5; ++tab)
         {
-            const auto area = shop.action(Shop::TAB0 + tab);
-            CHECK(area.height() >= target);
-            CHECK(area.width() >= target);
-            CHECK(area.b() <= owned_row.t());
-            if (tab > 0) CHECK(area.l() > shop.action(Shop::TAB0 + tab - 1).r());
+            CHECK(shop.action(Shop::TAB0 + tab).b() <= owned_slot.t());
+            CHECK(shop.action(Shop::TAB0 + tab).l() >= shop.action(Shop::TAB0 + tab - 1).r());
         }
-        CHECK_FALSE(shop.action(Shop::BUY).overlaps(shop.action(Shop::SELL)));
     }
 }
 
-TEST_CASE("Shop stacks its views when the panel is too narrow for two")
-{
-    Assets assets;
-    Constants::set_viewport_metrics(400, 480, 1);
-    Constants::set_usable_ui(0, 0, 400, 480, true, false);
-    const CharLook look;
-    Inventory inventory;
-    stock(inventory);
-    Shop shop(look, inventory);
-    shop.reset(0);
-    shop.add_item(RED_POTION, 50, 0, 0, 100);
-    shop.update();
-    const auto merchant_row = shop.merchant.row_bounds(0);
-    shop.change_tab(InventoryType::USE);
-    shop.update();
-    const auto owned_row = shop.owned.row_bounds(0);
-    CHECK(merchant_row.b() < owned_row.t());
-    CHECK(merchant_row.l() == owned_row.l());
-    CHECK_FALSE(shop.action(Shop::BUY).overlaps(shop.action(Shop::TAB0)));
-}
-
-TEST_CASE("Touch shop requires Buy after selection and rejects out of range quantities")
+TEST_CASE("Touch shop buys from a card's Buy and rejects out of range quantities")
 {
     Assets assets;
     viewport(568, 320, true);
@@ -262,22 +266,18 @@ TEST_CASE("Touch shop requires Buy after selection and rejects out of range quan
     shop.add_item(RED_POTION, 10, 0, 0, 5);
     shop.update();
 
-    // Buy without a selection is disabled and opens nothing.
-    CHECK(shop.control(Shop::BUY).get_state() == Button::DISABLED);
-    shop.press(Shop::BUY);
-    CHECK_FALSE(UI::get().get_element<UIEnterNumber>());
-
+    // Tapping a card twice only selects it on touch.
     shop.select_row(shop.merchant, 0);
     shop.select_row(shop.merchant, 0);
     CHECK(shop.merchant.selected() == 0);
     CHECK_FALSE(UI::get().get_element<UIEnterNumber>());
     CHECK(packets.empty());
 
-    shop.press(Shop::BUY);
+    shop.press(Shop::BUY0);
     auto dialog = UI::get().get_element<UIEnterNumber>();
     REQUIRE(dialog);
     REQUIRE(focused_field);
-    for (const std::string value : {"6", "0", "abc"})
+    for (const std::string value : {"6", "0", "abc", ""})
     {
         focused_field->change_text(value);
         dialog->send_key(KeyAction::RETURN, true, false);
@@ -288,7 +288,7 @@ TEST_CASE("Touch shop requires Buy after selection and rejects out of range quan
     CHECK_FALSE(dialog->is_active());
     CHECK(packets.empty());
 
-    shop.press(Shop::BUY);
+    shop.press(Shop::BUY0);
     dialog = UI::get().get_element<UIEnterNumber>();
     REQUIRE(dialog);
     REQUIRE(focused_field);
@@ -314,19 +314,18 @@ TEST_CASE("Shop single items confirm with Yes or No and buy exactly once")
     shop.update();
 
     // Unbuyable stock opens no prompt.
-    shop.select_row(shop.merchant, 2);
-    shop.press(Shop::BUY);
+    shop.press(Shop::BUY0 + 2);
     CHECK_FALSE(UI::get().get_element<UIYesNo>());
 
-    shop.select_row(shop.merchant, 1);
-    shop.press(Shop::BUY);
+    shop.press(Shop::BUY0 + 1);
     auto confirm = UI::get().get_element<UIYesNo>();
     REQUIRE(confirm);
+    CHECK(shop.merchant.selected() == 1);
     Controls::press(*confirm, 1);
     CHECK_FALSE(confirm->is_active());
     CHECK(packets.empty());
 
-    shop.press(Shop::BUY);
+    shop.press(Shop::BUY0 + 1);
     confirm = UI::get().get_element<UIYesNo>();
     REQUIRE(confirm);
     Controls::press(*confirm, 0);
@@ -356,17 +355,17 @@ TEST_CASE("Desktop shop buys on a second click and sells on right click")
 
     // Right click on the Equip tab item sells it after a confirmation.
     packets.clear();
-    shop.rightclick(center(shop.owned.row_bounds(0)));
+    shop.rightclick(center(shop.owned.slot_bounds(0)));
     auto confirm = UI::get().get_element<UIYesNo>();
     REQUIRE(confirm);
     confirm->send_key(KeyAction::RETURN, true, false);
     REQUIRE(packets.size() == 1);
     CHECK(packets.front() == NpcShopActionPacket(3, TOP, 1, false).data());
 
-    // Hovering shows the stock tooltip and an equipment tooltip by inventory slot.
+    // Hovering shows the stock tooltip and an equipment tooltip by inventory slot; empty grid space shows none.
     tooltips.clear();
     shop.send_cursor(false, center(shop.merchant.row_bounds(0)));
-    shop.send_cursor(false, center(shop.owned.row_bounds(0)));
+    shop.send_cursor(false, center(shop.owned.slot_bounds(0)));
     CHECK((tooltips == std::vector<std::string>{"item:" + std::to_string(TOP), "equip:3"}));
 }
 
@@ -391,7 +390,7 @@ TEST_CASE("Shop sells stacks by quantity, single items by confirmation, and swit
     shop.press(Shop::SELL);
     CHECK_FALSE(UI::get().get_element<UIEnterNumber>());
 
-    shop.select_row(shop.owned, 0);
+    shop.select_slot(0);
     shop.press(Shop::SELL);
     auto amount = UI::get().get_element<UIEnterNumber>();
     REQUIRE(amount);
@@ -404,7 +403,7 @@ TEST_CASE("Shop sells stacks by quantity, single items by confirmation, and swit
     REQUIRE(packets.size() == 1);
     CHECK(packets.back() == NpcShopActionPacket(1, RED_POTION, 20, false).data());
 
-    shop.select_row(shop.owned, 1);
+    shop.select_slot(1);
     shop.press(Shop::SELL);
     auto confirm = UI::get().get_element<UIYesNo>();
     REQUIRE(confirm);
@@ -415,7 +414,7 @@ TEST_CASE("Shop sells stacks by quantity, single items by confirmation, and swit
     REQUIRE(packets.size() == 2);
     CHECK(packets.back() == NpcShopActionPacket(2, SINGLE_POTION, 1, false).data());
 
-    // An inventory change on the shown tab refreshes the list and clears the selection.
+    // An inventory change on the shown tab refreshes the grid and clears the selection.
     inventory.modify(InventoryType::USE, 2, Inventory::REMOVE, 0, Inventory::MOVE_INTERNAL);
     shop.modify(InventoryType::USE);
     shop.update();
@@ -437,9 +436,9 @@ TEST_CASE("Recharge appears only for stars and bullets on the Use tab and sends 
 
     shop.press(Shop::TAB0 + 1);
     shop.update();
-    shop.select_row(shop.owned, 0);
+    shop.select_slot(0);
     CHECK_FALSE(shop.control(Shop::RECHARGE).is_active());
-    shop.select_row(shop.owned, 2);
+    shop.select_slot(2);
     REQUIRE(shop.control(Shop::RECHARGE).is_active());
     CHECK_FALSE(shop.action(Shop::RECHARGE).overlaps(shop.action(Shop::SELL)));
     shop.press(Shop::RECHARGE);
@@ -467,7 +466,7 @@ TEST_CASE("Shop leaves once through the close button, Escape, or another panel o
     CHECK(packets.size() == 1);
 
     shop.reset(0);
-    const auto bounds = shop.get_bounds();
+    const auto bounds = jrc::PanelFrame::compute(jrc::Constants::usable_ui(), jrc::Constants::ui_per_css(), false, false, jrc::Constants::touch_first()).card;
     tap(shop, {static_cast<int16_t>(bounds.r() - Constants::ui_pixels(24)),
         static_cast<int16_t>(bounds.t() + Constants::ui_pixels(24))});
     CHECK_FALSE(shop.is_active());
@@ -501,7 +500,7 @@ TEST_CASE("Storage takes and stores the selected item and moves mesos within lim
     REQUIRE(storage.stored.size() == 2);
     REQUIRE(storage.carried.size() == 1);
 
-    // Take and Store need a selection; empty storage mesos disable Take Mesos.
+    // Retrieve and Store need a selection; empty storage mesos disable Withdraw.
     for (uint16_t id : {Storage::TAKE, Storage::STORE, Storage::TAKE_MESOS})
     {
         CHECK(storage.control(id).get_state() == Button::DISABLED);
@@ -510,13 +509,13 @@ TEST_CASE("Storage takes and stores the selected item and moves mesos within lim
     CHECK(packets.empty());
     CHECK_FALSE(UI::get().get_element<UIEnterNumber>());
 
-    storage.select_row(storage.stored, 1);
+    storage.select_slot(storage.stored, 0);
     storage.press(Storage::TAKE);
     storage.press(Storage::TAKE);
     REQUIRE(packets.size() == 1);
-    CHECK(packets.back() == StorageActionPacket(InventoryType::EQUIP, 1).data());
+    CHECK(packets.back() == StorageActionPacket(InventoryType::EQUIP, 0).data());
 
-    storage.select_row(storage.carried, 0);
+    storage.select_slot(storage.carried, 0);
     CHECK(storage.stored.selected() == -1);
     storage.press(Storage::STORE);
     REQUIRE(packets.size() == 2);
@@ -528,7 +527,7 @@ TEST_CASE("Storage takes and stores the selected item and moves mesos within lim
     CHECK(storage.current_tab() == InventoryType::USE);
     CHECK(storage.stored.size() == 1);
     REQUIRE(storage.carried.size() == 3);
-    storage.select_row(storage.carried, 0);
+    storage.select_slot(storage.carried, 0);
     storage.press(Storage::STORE);
     auto amount = UI::get().get_element<UIEnterNumber>();
     REQUIRE(amount);
@@ -541,7 +540,7 @@ TEST_CASE("Storage takes and stores the selected item and moves mesos within lim
     REQUIRE(packets.size() == 3);
     CHECK(packets.back() == StorageActionPacket(1, RED_POTION, 7).data());
 
-    // Mesos: store up to the carried amount, sent as a negative change.
+    // Mesos: deposit up to the carried amount, sent as a negative change.
     storage.press(Storage::STORE_MESOS);
     amount = UI::get().get_element<UIEnterNumber>();
     REQUIRE(amount);
@@ -568,7 +567,7 @@ TEST_CASE("Storage takes and stores the selected item and moves mesos within lim
     CHECK(packets.back() == StorageActionPacket::sort().data());
 }
 
-TEST_CASE("Storage without carried mesos offers no deposit and shows its slot use")
+TEST_CASE("Storage without carried mesos offers no deposit and shows its slot use and mesos")
 {
     Assets assets;
     viewport(1280, 720, false);
@@ -584,55 +583,69 @@ TEST_CASE("Storage without carried mesos offers no deposit and shows its slot us
     CHECK_FALSE(UI::get().get_element<UIEnterNumber>());
     rendered_text.clear();
     storage.draw(1.0f);
-    CHECK(drawn("Storage  2/2   5 mesos"));
-    CHECK(drawn("Inventory   0 mesos"));
+    CHECK(drawn("2 / 2"));
+    CHECK(drawn("5 mesos"));
+    CHECK(drawn("0 mesos"));
+    CHECK(drawn("Storage"));
+    CHECK(drawn("Bag"));
 
     // Full storage is the server's to reject: Store still sends one request.
-    storage.select_row(storage.carried, 0);
+    storage.select_slot(storage.carried, 0);
     storage.press(Storage::STORE);
     REQUIRE(packets.size() == 1);
     CHECK(packets.back() == StorageActionPacket(3, TOP, 1).data());
 
     // Desktop: a second click takes the item, right click stores.
-    storage.select_row(storage.stored, 0);
-    storage.select_row(storage.stored, 0);
+    storage.select_slot(storage.stored, 0);
+    storage.select_slot(storage.stored, 0);
     REQUIRE(packets.size() == 2);
     CHECK(packets.back() == StorageActionPacket(InventoryType::EQUIP, 0).data());
-    storage.rightclick(center(storage.carried.row_bounds(0)));
+    storage.rightclick(center(storage.carried.slot_bounds(0)));
     REQUIRE(packets.size() == 3);
     CHECK(packets.back() == StorageActionPacket(3, TOP, 1).data());
 }
 
-TEST_CASE("Storage scrolling keeps the selection and its layout fits both sizes")
+TEST_CASE("Storage panes, scrolling, and selection fit 568x320, 1280x720, and 1920x1080")
 {
     Assets assets;
     Inventory inventory;
     stock(inventory);
-    for (const auto& size : {Point<int16_t>(568, 320), Point<int16_t>(1280, 720)})
+    for (const auto& size : {Point<int16_t>(568, 320), Point<int16_t>(1280, 720), Point<int16_t>(1920, 1080)})
     {
         CAPTURE(size.x());
         viewport(size.x(), size.y(), true);
         Storage storage(inventory);
-        storage.open(0, 24, 0);
-        storage.set_items_for_tab(InventoryType::EQUIP, std::vector<UIStorage::ItemEntry>(20, {TOP, 1}));
+        storage.open(0, 250, 0);
+        storage.set_items_for_tab(InventoryType::EQUIP, std::vector<UIStorage::ItemEntry>(250, {TOP, 1}));
         storage.update();
         const auto bounds = storage.get_bounds();
+        const auto& panes = storage.storage_panes();
         const int16_t target = Constants::ui_pixels(44);
+        CHECK(panes[0].r() <= panes[1].l());
+        for (uint16_t id : {Storage::TAKE, Storage::SORT, Storage::TAKE_MESOS})
+            check_inside(panes[0], storage.action(id));
+        for (uint16_t id : {Storage::STORE, Storage::STORE_MESOS})
+            check_inside(panes[1], storage.action(id));
         for (uint16_t id : {Storage::TAKE, Storage::SORT, Storage::TAKE_MESOS, Storage::STORE, Storage::STORE_MESOS})
         {
             CHECK(storage.action(id).height() >= target);
             check_inside(bounds, storage.action(id));
         }
-        CHECK(storage.stored.row_bounds(0).r() < storage.carried.row_bounds(0).l());
-        CHECK(storage.stored.visible() >= 2);
-        storage.select_row(storage.stored, 1);
-        storage.send_cursor(false, center(storage.stored.row_bounds(0)));
+        check_inside(panes[0], storage.stored.slot_bounds(0));
+        check_inside(panes[1], storage.carried.slot_bounds(0));
+        CHECK_FALSE(storage.stored.slot_bounds(0).overlaps(storage.action(Storage::TAKE_MESOS)));
+        CHECK_FALSE(storage.stored.slot_bounds(0).overlaps(storage.action(Storage::TAKE)));
+
+        // A row scrolls by the wheel; the selection stays.
+        storage.select_slot(storage.stored, 0);
+        storage.send_cursor(false, center(storage.stored.slot_bounds(0)));
         storage.send_scroll(-1);
-        CHECK(storage.stored.first() == 1);
-        CHECK(storage.stored.selected() == 1);
+        CHECK(storage.stored.first_row() == 1);
+        CHECK(storage.stored.selected() == 0);
+        CHECK(storage.stored.slot_bounds(0).empty());
         storage.press(Storage::TAKE);
         REQUIRE(packets.size() == 1);
-        CHECK(packets.back() == StorageActionPacket(InventoryType::EQUIP, 1).data());
+        CHECK(packets.back() == StorageActionPacket(InventoryType::EQUIP, 0).data());
         // Touch clears the selection after a request.
         CHECK(storage.stored.selected() == -1);
     }
@@ -653,7 +666,7 @@ TEST_CASE("Storage leaves once through Escape or the close button")
     CHECK(packets.back() == StorageActionPacket::leave().data());
 
     storage.open(0, 4, 0);
-    const auto bounds = storage.get_bounds();
+    const auto bounds = jrc::PanelFrame::compute(jrc::Constants::usable_ui(), jrc::Constants::ui_per_css(), false, false, jrc::Constants::touch_first()).card;
     tap(storage, {static_cast<int16_t>(bounds.r() - Constants::ui_pixels(24)),
         static_cast<int16_t>(bounds.t() + Constants::ui_pixels(24))});
     CHECK_FALSE(storage.is_active());
@@ -683,9 +696,13 @@ TEST_CASE("Yes/No and OK notices call back exactly once per choice")
     UIYesNo other_key("Proceed?", [&](bool yes) { answers.push_back(yes); });
     other_key.send_key(KeyAction::UP, true, false);
     CHECK(other_key.is_active());
-    CHECK((answers == std::vector<bool>{true, false, true, false}));
+    // The header Close declines.
+    UIYesNo closed("Proceed?", [&](bool yes) { answers.push_back(yes); });
+    Controls::press(closed, 100);
+    CHECK((answers == std::vector<bool>{true, false, true, false, false}));
     CHECK_FALSE(yes_click.is_active());
     CHECK_FALSE(no_click.is_active());
+    CHECK_FALSE(closed.is_active());
 
     int oks = 0;
     UIOk button("Done.", [&] { ++oks; });
@@ -694,8 +711,22 @@ TEST_CASE("Yes/No and OK notices call back exactly once per choice")
     key.send_key(KeyAction::RETURN, true, false);
     UIOk escaped("Done.", [&] { ++oks; });
     escaped.send_key(0, true, true);
-    CHECK(oks == 3);
+    UIOk close("Done.", [&] { ++oks; });
+    Controls::press(close, 100);
+    CHECK(oks == 4);
     CHECK_FALSE(button.is_active());
+
+    // Invites answer with Accept (primary, right) and Decline (secondary, left).
+    UIYesNo invite("Robin invited you to a party.", [&](bool yes) { answers.push_back(yes); }, "Accept", "Decline",
+        "Party Invite");
+    rendered_text.clear();
+    invite.draw(1.0f);
+    CHECK(drawn("Accept"));
+    CHECK(drawn("Decline"));
+    CHECK(drawn("Party Invite"));
+    CHECK(Controls::bounds(invite, 1).r() < Controls::bounds(invite, 0).l());
+    Controls::press(invite, 0);
+    CHECK(answers.back());
 }
 
 TEST_CASE("Number notice accepts values within bounds and cancels without calling back")
@@ -711,9 +742,18 @@ TEST_CASE("Number notice accepts values within bounds and cancels without callin
     CHECK(focused_field == nullptr);
 
     UIEnterNumber invalid_ok("How many?", [&](int32_t value) { values.push_back(value); }, 1, 10, 3);
-    focused_field->change_text("11");
-    Controls::press(invalid_ok, 0);
+    for (const std::string value : {"11", "0", "2x", ""})
+    {
+        focused_field->change_text(value);
+        Controls::press(invalid_ok, 0);
+        CHECK(invalid_ok.is_active());
+    }
+    invalid_ok.send_key(0, true, true);
     CHECK_FALSE(invalid_ok.is_active());
+
+    UIEnterNumber closed("How many?", [&](int32_t value) { values.push_back(value); }, 1, 10, 3);
+    Controls::press(closed, 100);
+    CHECK_FALSE(closed.is_active());
 
     UIEnterNumber accept("How many?", [&](int32_t value) { values.push_back(value); }, -5, 10, 0);
     CHECK(focused_field->get_browser_input() == Textfield::BrowserInput::Text);
@@ -723,41 +763,107 @@ TEST_CASE("Number notice accepts values within bounds and cancels without callin
     CHECK((values == std::vector<int32_t>{-5}));
 }
 
-TEST_CASE("Notices are small centered modals with 44 px buttons at 568x320 and 1280x720")
+TEST_CASE("Quantity stepper stays within its range, Max fills it, and Cancel sends nothing")
 {
     Assets assets;
-    for (const auto& size : {Point<int16_t>(568, 320), Point<int16_t>(1280, 720)})
+    viewport(1280, 720, false);
+    std::vector<int32_t> values;
+    Quantity quantity("How many would you like to sell?", [&](int32_t value) { values.push_back(value); }, 1, 25, 1,
+        RED_POTION, "Sell");
+    REQUIRE(focused_field);
+    CHECK(quantity.stepper().value() == 1);
+
+    quantity.press(Stepper::MINUS);
+    quantity.press(Stepper::MINUS_TEN);
+    CHECK(quantity.stepper().value() == 1);
+    CHECK(focused_field->get_text() == "1");
+    quantity.press(Stepper::PLUS);
+    quantity.press(Stepper::PLUS_TEN);
+    CHECK(quantity.stepper().value() == 12);
+    CHECK(focused_field->get_text() == "12");
+    quantity.press(Stepper::PLUS_TEN);
+    quantity.press(Stepper::PLUS_TEN);
+    CHECK(quantity.stepper().value() == 25);
+    quantity.press(Stepper::MINUS_TEN);
+    CHECK(focused_field->get_text() == "15");
+    quantity.press(Stepper::MAX);
+    CHECK(focused_field->get_text() == "25");
+
+    // A typed value is the base for the next step.
+    focused_field->change_text("7");
+    quantity.press(Stepper::PLUS);
+    CHECK(focused_field->get_text() == "8");
+    CHECK(values.empty());
+
+    // The item shows above the stepper; the primary action is labelled and sends the value once.
+    quantity.update();
+    rendered_text.clear();
+    quantity.draw(1.0f);
+    CHECK(drawn(ItemData::get(RED_POTION).get_name()));
+    CHECK(drawn("Sell"));
+    CHECK(drawn("Cancel"));
+    CHECK(quantity.item_row().b() <= quantity.stepper().control_bounds(Stepper::MINUS).t());
+    Controls::press(quantity, 0);
+    CHECK((values == std::vector<int32_t>{8}));
+    CHECK_FALSE(quantity.is_active());
+
+    Quantity cancelled("How many?", [&](int32_t value) { values.push_back(value); }, 1, 25, 1, RED_POTION, "Drop");
+    cancelled.press(Stepper::MAX);
+    Controls::press(cancelled, 1);
+    CHECK_FALSE(cancelled.is_active());
+    CHECK(values.size() == 1);
+}
+
+TEST_CASE("Dialogs are centred cards over a backdrop with 44 px touch buttons at 568x320, 1280x720, and 1920x1080")
+{
+    Assets assets;
+    for (const auto& size : {Point<int16_t>(568, 320), Point<int16_t>(1280, 720), Point<int16_t>(1920, 1080)})
     {
         CAPTURE(size.x());
-        viewport(size.x(), size.y(), size.x() == 568);
+        const bool touch = size.x() == 568;
+        viewport(size.x(), size.y(), touch);
         UIYesNo question("A fairly long question that needs to wrap onto more than one line here?", [](bool) {});
-        UIEnterNumber number("How many?", [](int32_t) {}, 1, 5, 1);
-        const int16_t target = Constants::ui_pixels(44);
-        for (const UIElement* notice : {static_cast<const UIElement*>(&question), static_cast<const UIElement*>(&number)})
+        Quantity number("How many?", [](int32_t) {}, 1, 5, 1, RED_POTION, "Drop");
+        UIOk notice("Done.", [] {});
+        const auto usable = Constants::usable_ui();
+        for (const UIElement* dialog : {static_cast<const UIElement*>(&question), static_cast<const UIElement*>(&number),
+                 static_cast<const UIElement*>(&notice)})
         {
-            const auto bounds = static_cast<const UIWindow*>(notice)->get_bounds();
-            CHECK(bounds.width() <= Constants::ui_pixels(320));
-            const auto usable = Constants::usable_ui();
+            const auto bounds = static_cast<const UIWindow*>(dialog)->get_bounds();
+            CHECK(bounds.width() <= std::min<int>(usable.width() * 8 / 10, Constants::ui_pixels(720)));
+            check_inside(usable, bounds);
             CHECK(std::abs((bounds.l() + bounds.r()) - (usable.l() + usable.r())) <= 1);
             CHECK(std::abs((bounds.t() + bounds.b()) - (usable.t() + usable.b())) <= 1);
-            const auto right = Controls::bounds(*notice, 0), left = Controls::bounds(*notice, 1);
-            CHECK(right.height() >= target);
-            CHECK(left.width() >= target);
-            CHECK(left.r() < right.l());
-            check_inside(bounds, left);
-            check_inside(bounds, right);
+            const auto primary = Controls::bounds(*dialog, 0);
+            CHECK(primary.height() >= Constants::ui_pixels(touch ? 44 : 34));
+            CHECK(primary.width() >= Constants::ui_pixels(96));
+            check_inside(bounds, primary);
+            check_inside(bounds, Controls::bounds(*dialog, 100));
+            if (dialog == &notice) continue;
+            const auto secondary = Controls::bounds(*dialog, 1);
+            CHECK(secondary.r() < primary.l());
+            check_inside(bounds, secondary);
+        }
+        for (int control = 0; control < Stepper::NUM_CONTROLS; ++control)
+        {
+            const auto area = number.stepper().control_bounds(static_cast<Stepper::Control>(control));
+            CHECK(area.height() >= Constants::ui_pixels(touch ? 44 : 36));
+            check_inside(number.get_bounds(), area);
         }
 
-        // The whole field row focuses the number field.
+        // The backdrop covers the canvas behind the card.
+        shapes.clear();
+        question.draw(1.0f);
+        CHECK(std::find(shapes.begin(), shapes.end(), Constants::screen_ui()) != shapes.end());
+
+        // The whole value field focuses the number field.
         Controls::press(number, 1);
-        UIEnterNumber again("How many?", [](int32_t) {}, 1, 5, 1);
+        Quantity again("How many?", [](int32_t) {}, 1, 5, 1);
         const auto field = focused_field;
         REQUIRE(field);
         field->set_state(Textfield::NORMAL);
-        CHECK(field->get_state() == Textfield::NORMAL);
-        const auto box = again.get_bounds();
-        tap(again, {static_cast<int16_t>(box.l() + Constants::ui_pixels(20)),
-            static_cast<int16_t>(Controls::bounds(again, 0).t() - Constants::ui_pixels(20))});
+        tap(again, {static_cast<int16_t>(again.stepper().value_bounds().l() + 2),
+            again.stepper().value_bounds().get_vertical().center()});
         CHECK(field->get_state() == Textfield::FOCUSED);
     }
 }

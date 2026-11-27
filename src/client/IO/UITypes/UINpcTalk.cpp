@@ -21,7 +21,6 @@
 #include "../Components/PanelShell.h"
 #include "../Components/TextFit.h"
 #include "../Components/UIStyle.h"
-#include "../Components/UnifiedHudLayout.h"
 #include "../UI.h"
 
 #include "../../Console.h"
@@ -47,7 +46,55 @@ namespace jrc
     {
         // CSS pixel metrics; Constants::ui_pixels scales them with the UI.
         constexpr double OPTION_PADDING = 12;
-        constexpr double OPTION_TARGET = 44;
+        constexpr double CHIP_HEIGHT = 24;
+        constexpr double CHIP_GLYPH = 12;
+        constexpr double FADE_STEP = 4;
+        constexpr Color NAME_PLATE{0x1F2641FFu};
+
+        // Choice rows: 36 CSS px, 44 on touch.
+        double option_target() { return Constants::touch_first() ? 44 : 36; }
+
+        // End Chat: a small HUD_FILL chip with a close glyph, right-aligned in a larger hit area.
+        class EndChip : public Button
+        {
+        public:
+            EndChip() : label(Text::A11M, Text::LEFT, Text::WHITE, "End Chat")
+            {
+                state = NORMAL;
+                active = true;
+            }
+
+            void draw(Point<int16_t> parentpos) const override
+            {
+                const auto box = bounds(parentpos);
+                if (!active || box.empty()) return;
+                const int16_t pad = Constants::ui_pixels(OPTION_PADDING) / 2, glyph = Constants::ui_pixels(CHIP_GLYPH);
+                const int16_t height = Constants::ui_pixels(CHIP_HEIGHT);
+                const auto width = static_cast<int16_t>(std::min<int>(box.width(), 3 * pad + glyph + label.width()));
+                const auto top = static_cast<int16_t>(box.get_vertical().center() - height / 2);
+                const Rectangle<int16_t> chip(static_cast<int16_t>(box.r() - width), box.r(), top,
+                    static_cast<int16_t>(top + height));
+                UIStyle::draw_rounded(chip, UIStyle::SLOT_RADIUS, state == MOUSEOVER || state == PRESSED ?
+                    UIStyle::HUD_STRONG : UIStyle::HUD_FILL);
+                const auto glyph_left = static_cast<int16_t>(chip.l() + pad);
+                const auto glyph_top = static_cast<int16_t>(chip.get_vertical().center() - glyph / 2);
+                UIIcons::draw_glyph_in(UIIcons::Glyph::CLOSE, {glyph_left, static_cast<int16_t>(glyph_left + glyph),
+                    glyph_top, static_cast<int16_t>(glyph_top + glyph)});
+                draw_text_in(label, {static_cast<int16_t>(glyph_left + glyph + pad), chip.r(), chip.t(), chip.b()},
+                    Text::LEFT);
+            }
+
+            Rectangle<int16_t> bounds(Point<int16_t> parentpos) const override
+            {
+                return {area.getlt() + parentpos, area.getrb() + parentpos};
+            }
+
+            void set_area(const Rectangle<int16_t>& value) { area = value; }
+
+        private:
+            Text label;
+            Rectangle<int16_t> area;
+        };
         constexpr double OPTION_GAP = 4;
         constexpr double INPUT_TEXT = 24;
         constexpr double MIN_TEXT_WIDTH = 40;
@@ -263,12 +310,13 @@ namespace jrc
         input.set_state(Textfield::DISABLED);
         input.set_key_callback(KeyAction::RETURN, [this] { submit_input(); });
 
-        buttons[OK] = std::make_unique<PanelButton>(PanelButton::PILL, "OK");
-        buttons[NEXT] = std::make_unique<PanelButton>(PanelButton::PILL, "Next");
-        buttons[PREV] = std::make_unique<PanelButton>(PanelButton::PILL, "Prev");
-        buttons[END] = std::make_unique<PanelButton>(PanelButton::PILL, "End Chat");
-        buttons[YES] = std::make_unique<PanelButton>(PanelButton::PILL, "Yes");
-        buttons[NO] = std::make_unique<PanelButton>(PanelButton::PILL, "No");
+        // Affirmative buttons are primary; negative and back buttons are secondary.
+        buttons[OK] = std::make_unique<PanelButton>(PanelButton::BUTTON, "OK");
+        buttons[NEXT] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Next");
+        buttons[PREV] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Prev", PanelButton::SECONDARY);
+        buttons[END] = std::make_unique<EndChip>();
+        buttons[YES] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Yes");
+        buttons[NO] = std::make_unique<PanelButton>(PanelButton::BUTTON, "No", PanelButton::SECONDARY);
 
         active = false;
     }
@@ -300,46 +348,56 @@ namespace jrc
 
     void UINpcTalk::draw(float inter) const
     {
-        UIStyle::draw_panel(layout.dialog, UIStyle::PANEL_RADIUS, UIStyle::PANEL, UIStyle::PANEL_BORDER);
-
-        if (layout.portrait.width() > 0)
+        // The band bleeds to the canvas edges: a fade from transparent above the solid region behind the content.
+        const auto screen = Constants::screen_ui();
+        const int16_t top = layout.dialog.t(), fade = static_cast<int16_t>(layout.solid.t() - top);
+        const int16_t step = std::max<int16_t>(1, Constants::ui_pixels(FADE_STEP));
+        const Color strong = UIStyle::HUD_STRONG;
+        for (int16_t y = 0; y < fade; y += step)
         {
-            UIStyle::draw_circle(layout.portrait, UIStyle::CELL);
-            UIStyle::draw_ring(layout.portrait, UIStyle::BORDER, UIStyle::PANEL_BORDER);
+            const float alpha = strong.a() * (y + step / 2.0f) / fade;
+            UIStyle::draw_rounded({screen.l(), screen.r(), static_cast<int16_t>(top + y),
+                static_cast<int16_t>(std::min<int>(top + y + step, top + fade))}, 0,
+                Color(strong.r(), strong.g(), strong.b(), alpha));
+        }
+        UIStyle::draw_rounded({screen.l(), screen.r(), layout.solid.t(), screen.b()}, 0, strong);
+
+        if (layout.name.width() > 0)
+        {
             if (speaker.is_valid() && speaker.width() > 0 && speaker.height() > 0)
             {
-                // Fit the sprite into the circle's inner square, never enlarged.
-                const float inner = layout.portrait.width() * 0.75f;
-                const float scale = std::min({1.0f, inner / speaker.width(), inner / speaker.height()});
+                // The sprite stands on the name plate, fitted to its column and never enlarged.
+                const auto& area = layout.portrait;
+                const float scale = std::min({1.0f, static_cast<float>(area.width()) / speaker.width(),
+                    static_cast<float>(area.height()) / speaker.height()});
                 const Point<int16_t> size(static_cast<int16_t>(speaker.width() * scale),
                     static_cast<int16_t>(speaker.height() * scale));
-                const Point<int16_t> center(layout.portrait.get_horizontal().center(),
-                    layout.portrait.get_vertical().center());
                 const auto origin = speaker.get_origin();
-                const Point<int16_t> anchor(static_cast<int16_t>(center.x() - size.x() / 2 + origin.x() * scale),
-                    static_cast<int16_t>(center.y() - size.y() / 2 + origin.y() * scale));
+                const Point<int16_t> anchor(
+                    static_cast<int16_t>(area.get_horizontal().center() - size.x() / 2 + origin.x() * scale),
+                    static_cast<int16_t>(area.b() - size.y() + origin.y() * scale));
                 speaker.draw(DrawArgument(anchor, scale, scale));
             }
-            UIStyle::draw_panel(layout.name, layout.name.height() / 2, UIStyle::CELL, UIStyle::PANEL_BORDER);
-            name.draw({layout.name.get_horizontal().center(),
-                static_cast<int16_t>(layout.name.get_vertical().center() - name.height() / 2)});
+            UIStyle::draw_rounded(layout.name, UIStyle::SLOT_RADIUS, NAME_PLATE);
+            draw_text_in(name, layout.name, Text::CENTER);
         }
 
         const Range<int16_t> clip(layout.text.t(), layout.text.b());
-        const int32_t top = layout.text.t() - static_cast<int32_t>(scroll.first());
-        text.draw_clipped({layout.text.l(), top}, clip);
+        const int32_t text_top = layout.text.t() - static_cast<int32_t>(scroll.first());
+        text.draw_clipped({layout.text.l(), text_top}, clip);
         const int16_t pad = Constants::ui_pixels(OPTION_PADDING);
         for (size_t i = 0; i < selection_labels.size(); ++i)
         {
-            const int32_t row_top = top + option_top(i), row_bottom = row_top + option_height(i);
+            const int32_t row_top = text_top + option_top(i), row_bottom = row_top + option_height(i);
             if (row_bottom <= clip.first() || row_top >= clip.second()) continue;
             const Rectangle<int16_t> row(layout.text.l(), layout.text.r(),
                 static_cast<int16_t>(std::max<int32_t>(row_top, clip.first())),
                 static_cast<int16_t>(std::min<int32_t>(row_bottom, clip.second())));
-            const bool chosen = static_cast<int32_t>(i) == selected;
-            UIStyle::draw_panel(row, UIStyle::CELL_RADIUS,
-                static_cast<int32_t>(i) == hovered_selection ? UIStyle::BUTTON_HOVER : UIStyle::CELL,
-                chosen ? UIStyle::ACCENT : UIStyle::PANEL_BORDER);
+            const bool hovered = static_cast<int32_t>(i) == hovered_selection;
+            UIStyle::draw_rounded(row, UIStyle::SLOT_RADIUS, hovered ? UIStyle::shade(UIStyle::HUD_TILE, 0.06f) :
+                UIStyle::HUD_TILE);
+            if (hovered || static_cast<int32_t>(i) == selected)
+                UIStyle::draw_rounded({row.l(), static_cast<int16_t>(row.l() + 2), row.t(), row.b()}, 0, UIStyle::ORANGE);
             const auto& label = selection_labels[i];
             label.draw_clipped({layout.text.l() + pad, row_top + (option_height(i) - label.height()) / 2}, clip);
         }
@@ -347,7 +405,7 @@ namespace jrc
 
         if (dialogue_mode == DialogueMode::INPUT)
         {
-            UIStyle::draw_panel(input_row(), UIStyle::CELL_RADIUS, UIStyle::CELL, UIStyle::ACCENT);
+            UIStyle::draw_rounded(input_row(), UIStyle::SLOT_RADIUS, UIStyle::HUD_FILL);
             input.draw(position);
         }
 
@@ -906,9 +964,13 @@ namespace jrc
             text_width = 0;
         }
 
-        const auto area = UnifiedHudLayout::current().panel;
-        const double scale = Constants::viewwidth() / Constants::csswidth();
-        const auto probe = NpcDialogLayout::compute(area, scale, npc_speaks, 0);
+        const auto area = Constants::usable_ui();
+        const double scale = Constants::ui_per_css();
+        const bool touch = Constants::touch_first();
+        bool footer = false;
+        for (auto id : {NEXT, OK, PREV, YES, NO})
+            footer = footer || buttons[id]->is_active();
+        const auto probe = NpcDialogLayout::compute(area, scale, npc_speaks, 0, touch, footer);
         const auto wrap = std::max<int16_t>(Constants::ui_pixels(MIN_TEXT_WIDTH), probe.text.width());
         if (wrap != text_width)
         {
@@ -916,7 +978,7 @@ namespace jrc
             rebuild_text();
         }
 
-        layout = NpcDialogLayout::compute(area, scale, npc_speaks, content_height());
+        layout = NpcDialogLayout::compute(area, scale, npc_speaks, content_height(), touch, footer);
         position = layout.dialog.getlt();
         dimension = {layout.dialog.width(), layout.dialog.height()};
         scroll.set_area(layout.bar);
@@ -927,30 +989,27 @@ namespace jrc
             scroll.scroll(content_height());
         }
 
-        name = {Text::A11M, Text::CENTER, Text::WHITE, speaker_name};
+        name = {Text::A13B, Text::LEFT, Text::WHITE, speaker_name};
         fit_text(name, static_cast<int16_t>(layout.name.width() - Constants::ui_pixels(OPTION_PADDING)));
         place_buttons();
     }
 
     void UINpcTalk::place_buttons()
     {
-        const auto& footer = layout.footer;
-        const auto button = [this](Buttons id) { return static_cast<PanelButton*>(buttons[id].get()); };
-        const Rectangle<int16_t> row(footer.getlt() - position, footer.getrb() - position);
+        const auto relative = [this](const Rectangle<int16_t>& screen) {
+            return Rectangle<int16_t>(screen.getlt() - position, screen.getrb() - position);
+        };
+        static_cast<EndChip&>(*buttons[END]).set_area(relative(layout.end));
+        // Right to left: the affirmative button at the right edge, then the negative or back button.
         std::vector<PanelButton*> right;
-        for (auto id : {NEXT, OK, PREV, YES, NO})
-            if (buttons[id]->is_active()) right.push_back(button(id));
-
-        const int16_t gap = Constants::ui_pixels(OPTION_PADDING) / 2;
-        const auto end_width = std::min<int16_t>(button(END)->natural_width(), row.width() / 2);
-        const auto end_right = static_cast<int16_t>(row.l() + end_width);
-        button(END)->set_area({row.l(), end_right, row.t(), row.b()});
-        PanelButton::place_row(right, {static_cast<int16_t>(end_right + gap), row.r(), row.t(), row.b()});
+        for (auto id : {NEXT, OK, YES, PREV, NO})
+            if (buttons[id]->is_active()) right.push_back(static_cast<PanelButton*>(buttons[id].get()));
+        PanelButton::place_row(right, relative(layout.footer));
 
         if (dialogue_mode == DialogueMode::INPUT)
         {
             const auto field = input_row();
-            const int16_t inset = gap, height = Constants::ui_pixels(INPUT_TEXT);
+            const int16_t inset = Constants::ui_pixels(OPTION_PADDING) / 2, height = Constants::ui_pixels(INPUT_TEXT);
             const auto top = static_cast<int16_t>(field.t() + (field.height() - height) / 2 - position.y());
             input.set_bounds({static_cast<int16_t>(field.l() + inset - position.x()),
                 static_cast<int16_t>(field.r() - inset - position.x()), top, static_cast<int16_t>(top + height)});
@@ -959,13 +1018,13 @@ namespace jrc
 
     Rectangle<int16_t> UINpcTalk::input_row() const
     {
-        const auto end = buttons.at(END)->bounds(position);
+        // The footer left of the buttons.
         int16_t right = layout.footer.r();
         for (auto id : {NEXT, OK, PREV, YES, NO})
             if (buttons.at(id)->is_active())
                 right = std::min(right, buttons.at(id)->bounds(position).l());
         const int16_t gap = Constants::ui_pixels(OPTION_PADDING) / 2;
-        return {static_cast<int16_t>(end.r() + gap), static_cast<int16_t>(std::max<int>(end.r() + gap, right - gap)),
+        return {layout.footer.l(), static_cast<int16_t>(std::max<int>(layout.footer.l(), right - gap)),
             layout.footer.t(), layout.footer.b()};
     }
 
@@ -1107,7 +1166,7 @@ namespace jrc
     int32_t UINpcTalk::option_height(size_t index) const
     {
         return std::max<int32_t>(selection_labels[index].height() + Constants::ui_pixels(OPTION_PADDING),
-            Constants::ui_pixels(OPTION_TARGET));
+            Constants::ui_pixels(option_target()));
     }
 
     int32_t UINpcTalk::option_top(size_t index) const

@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <functional>
 #include <map>
 #include <memory>
@@ -17,6 +18,7 @@
 #include "client/Constants.h"
 #include "client/Gameplay/Stage.h"
 #include "client/IO/UI.h"
+#include "client/IO/Components/UIIcons.h"
 #include "client/IO/Components/UIStyle.h"
 #include "client/IO/Components/UnifiedHudLayout.h"
 #include "client/IO/UITypes/UIChatBar.h"
@@ -76,6 +78,18 @@ namespace
         return std::count(test_support::drawn_text.begin(), test_support::drawn_text.end(), text) > 0;
     }
 
+    // True when the last draw recorded glyph filling square, as UIIcons::draw_glyph_in draws it.
+    bool drew_glyph_in(UIIcons::Glyph glyph, const Rectangle<int16_t>& square)
+    {
+        const auto before = test_support::rgba_draws;
+        UIIcons::draw_glyph_in(glyph, square);
+        const auto expected = test_support::rgba_draws.back();
+        test_support::rgba_draws = before;
+        return std::any_of(before.begin(), before.end(), [&](const auto& draw) {
+            return draw.id == expected.id && draw.bounds == expected.bounds;
+        });
+    }
+
     void redraw(const UIChatbar& chat)
     {
         test_support::drawn_text.clear();
@@ -125,7 +139,6 @@ namespace jrc
     bool AutoBattle::command(const std::string&) { return false; }
     Stage& Stage::get() { throw std::logic_error("unexpected stage access"); }
     bool Stage::toggle_autobattle() { return false; }
-    void UIParty::clear_pending_party_invite() {}
     void UIStatusMessenger::show_party_invite(int32_t, const std::string&) {}
     void UIStatusMessenger::clear_party_invite() {}
 }
@@ -298,7 +311,7 @@ TEST_CASE("Party state accessors round-trip")
     CHECK(chat.bar.get_party_members().empty());
 }
 
-TEST_CASE("The preview shows the latest two lines and an unread dot until the tray opens")
+TEST_CASE("The preview shows the latest line and an unread dot until the tray opens")
 {
     Fixture fixture;
     Chat chat(1280, 720, false);
@@ -310,12 +323,13 @@ TEST_CASE("The preview shows the latest two lines and an unread dot until the tr
     chat.bar.send_line("third", UIChatbar::YELLOW);
     chat.bar.update();
     redraw(chat.bar);
+    // The 28 px desktop bar holds one line.
     CHECK_FALSE(drawn("first"));
-    CHECK(drawn("second"));
+    CHECK_FALSE(drawn("second"));
     CHECK(drawn("third"));
     const auto dot = [] {
         return std::any_of(test_support::rgba_draws.begin(), test_support::rgba_draws.end(),
-            [](const auto& draw) { return draw.color.r() == UIStyle::HP_FILL.r() && draw.color.g() == UIStyle::HP_FILL.g(); });
+            [](const auto& draw) { return draw.color.r() == UIStyle::HP.r() && draw.color.g() == UIStyle::HP.g(); });
     };
     CHECK(dot());
 
@@ -336,14 +350,56 @@ TEST_CASE("A line arriving while the tray is open leaves no unread dot")
     CHECK(chat.bar.unread);
 }
 
-TEST_CASE("The tray draws tabs, history, and both round buttons")
+TEST_CASE("The tray draws a collapse chevron, tabs, history, and the Send button")
 {
     Fixture fixture;
     Chat chat(1280, 720, false, true);
     chat.lines(3);
     redraw(chat.bar);
-    for (const auto* label : {"All", "Party", "Buddy", "Guild", "Ally", "Squad", "X", "Send", "line 0", "line 2"})
+    for (const auto* label : {"All", "Party", "Buddy", "Guild", "Ally", "Squad", "Send", "line 0", "line 2"})
         CHECK(drawn(label));
+    CHECK_FALSE(drawn("X"));
+    CHECK(drew_glyph_in(UIIcons::Glyph::CHEVRON_DOWN, UIIcons::glyph_bounds(chat.bar.close_area, 40)));
+    // The collapse button leads the header row; the tabs follow it.
+    CHECK(chat.bar.close_area.l() < chat.bar.tabs[0].l());
+}
+
+TEST_CASE("The bar shows the open glyph at its left and a left-aligned placeholder or latest line")
+{
+    Fixture fixture;
+    for (const int16_t width : {1280, 568})
+    {
+        CAPTURE(width);
+        Chat chat(width, width == 1280 ? 720 : 320, false);
+        const auto bar = chat.layout.chat;
+        REQUIRE(bar.width() >= 3 * bar.height());
+        const auto text_left = static_cast<int16_t>(bar.l() + bar.height());
+
+        redraw(chat.bar);
+        REQUIRE(drawn("Chat"));
+        // The ^ glyph sits in the square at the left, never over the text.
+        CHECK(drew_glyph_in(UIIcons::Glyph::CHEVRON_UP,
+            UIIcons::glyph_bounds({bar.l(), text_left, bar.t(), bar.b()}, 40)));
+        const auto placeholder = test_support::text_positions.back();
+        CHECK(placeholder.x() > text_left);
+        CHECK(placeholder.x() < bar.get_horizontal().center());
+        // The double's 12 px glyph box is centred vertically in the bar.
+        CHECK(std::abs(placeholder.y() + 6 - bar.get_vertical().center()) <= 1);
+
+        chat.bar.send_line("hello there", UIChatbar::WHITE);
+        chat.bar.update();
+        redraw(chat.bar);
+        CHECK_FALSE(drawn("Chat"));
+        CHECK(drawn("hello there"));
+        // The latest line is shadowed: the shadow copy and the line share the placeholder's left edge.
+        CHECK(test_support::text_positions.back().x() == placeholder.x());
+        CHECK(test_support::text_positions.back().y() == placeholder.y());
+
+        chat.bar.send_line(std::string(300, 'w'), UIChatbar::WHITE);
+        chat.bar.update();
+        CHECK(chat.bar.latest.width() <= chat.bar.preview_area().width());
+        CHECK(chat.bar.latest.get_text().size() >= 3);
+    }
 }
 
 TEST_CASE("History wraps no narrower than 40 px")
@@ -416,7 +472,7 @@ TEST_CASE("Dragging the history moves it with the pointer and a release ends the
     CHECK(chat.bar.newest == 34);
 }
 
-TEST_CASE("A drag that continues outside the tray keeps scrolling; a press outside never starts one")
+TEST_CASE("A drag that continues outside the tray keeps scrolling, a press outside never starts one")
 {
     Fixture fixture;
     Chat chat(568, 320, true, true);
@@ -573,4 +629,53 @@ TEST_CASE("Taps inside the tray are claimed even on empty space")
     CHECK(tap(chat.bar, {static_cast<int16_t>(chat.bar.tray.l() + 1), static_cast<int16_t>(chat.bar.tray.t() + 1)}));
     CHECK(chat.bar.is_tray_open());
     CHECK_FALSE(tap(chat.bar, {static_cast<int16_t>(chat.bar.tray.r() + 5), chat.bar.tray.t()}));
+}
+
+TEST_CASE("Touch chat is a bottom bar 20 px tall at the foot of a 32 px target that shows the latest line and opens the tray")
+{
+    Fixture fixture;
+    for (const int16_t width : {568, 844})
+    {
+        CAPTURE(width);
+        Chat chat(width, width == 568 ? 320 : 390, true);
+        const auto target = chat.layout.chat;
+        REQUIRE(target.width() >= 2 * target.height());
+        REQUIRE(target.height() == Constants::ui_pixels(32));
+        const auto bar = chat.bar.bar();
+        CHECK(bar == chat.layout.chat_face);
+        CHECK(bar.height() == Constants::ui_pixels(20));
+        CHECK(bar.l() == target.l());
+        CHECK(bar.r() == target.r());
+        CHECK(bar.b() == target.b());
+
+        redraw(chat.bar);
+        CHECK(drawn("Chat"));
+        // The ^ glyph fills the visible bar's square at the left; no round launcher remains.
+        CHECK(drew_glyph_in(UIIcons::Glyph::CHEVRON_UP,
+            UIIcons::glyph_bounds({bar.l(), static_cast<int16_t>(bar.l() + bar.height()), bar.t(), bar.b()}, 40)));
+        CHECK_FALSE(drew_glyph_in(UIIcons::Glyph::CHEVRON_UP, UIIcons::glyph_bounds(target, 40)));
+        CHECK(chat.bar.preview_area().l() > bar.l() + bar.height());
+
+        chat.bar.send_line("hello", UIChatbar::WHITE);
+        chat.bar.update();
+        redraw(chat.bar);
+        CHECK(drawn("hello"));
+        CHECK_FALSE(drawn("Chat"));
+
+        // The whole 32 px target, above the bar too, opens the tray, which grows up from the bar's bottom.
+        CHECK(tap(chat.bar, {static_cast<int16_t>(target.l() + 1), static_cast<int16_t>(target.t() + 1)}));
+        CHECK(chat.bar.is_tray_open());
+        CHECK(chat.layout.chat_tray.b() == target.b());
+        CHECK(chat.layout.chat_tray.l() <= target.l());
+        chat.bar.dismiss_tray();
+        CHECK_FALSE(tap(chat.bar, {static_cast<int16_t>(target.l() - 1), target.get_vertical().center()}));
+        CHECK_FALSE(chat.bar.is_tray_open());
+    }
+}
+
+TEST_CASE("Desktop chat keeps its 28 px bar as both target and visible bar")
+{
+    Fixture fixture;
+    Chat chat(1280, 720, false);
+    CHECK(chat.bar.bar() == chat.layout.chat);
 }

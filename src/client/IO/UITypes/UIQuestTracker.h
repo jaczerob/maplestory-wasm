@@ -2,7 +2,6 @@
 #include "../UIDragElement.h"
 #include "../../Character/QuestLog.h"
 #include "../../Graphics/Text.h"
-#include "../../Graphics/Texture.h"
 
 #include <set>
 #include <vector>
@@ -11,8 +10,8 @@ namespace jrc
 {
     class Inventory;
 
-    // Tracked quest progress in the HUD quest rect. The header toggle or height pressure collapses it
-    // to a launcher (forced collapse opens a popover with the first quest's details).
+    // HUD quest tracker: a "Quests" tab chip and a collapse button, over fading rows of tracked quests.
+    // On short screens the rows open in the layout's quest popover instead, collapsed by default.
     class UIQuestTracker : public UIDragElement<PosQUESTHELPER>
     {
     public:
@@ -25,60 +24,50 @@ namespace jrc
         void update() override;
         void update_screen(int16_t new_width, int16_t new_height) override;
         bool is_in_range(Point<int16_t> cursorpos) const override;
+        // The tab row plus the shown rows.
         Rectangle<int16_t> get_bounds() const;
         UIElement::Type get_type() const override;
+        // Rebuilds the rows on the next update.
         void refresh();
         void toggle_quest(int16_t qid);
 
     protected:
-        Button::State button_pressed(uint16_t buttonid) override;
         CursorResult send_window_cursor(bool down, Point<int16_t> cursorpos) override;
+        bool remove_window_cursor(bool down, Point<int16_t> cursorpos) override;
         std::optional<Rectangle<int16_t>> draw_bounds() const override { return get_bounds(); }
 
     private:
         static constexpr size_t MAX_TRACKED = 5;
-        enum Buttons : uint16_t { BT_QUEST0, BT_TOGGLE = BT_QUEST0 + MAX_TRACKED };
-        struct TrackedQuest
+        struct Row
         {
             int16_t qid;
-            Text title;
-            Text objectives;
-            int16_t height;
+            Text region;
+            Text objective;
         };
-        void reanchor();
-        void open_journal(int16_t qid);
-        void refresh_collapsed_text();
-        void draw_collapsed() const;
-        void press_launcher();
-        Rectangle<int16_t> journal_button() const;
 
-        static constexpr int16_t HEADER = 24;
-        static constexpr int16_t PAD = 8;
-        static constexpr int16_t CELL_INSET = 3;
-        // Narrowest wrap width; Text layout cannot wrap below one glyph.
-        static constexpr int16_t MIN_TEXT_WIDTH = 40;
+        void reanchor();
+        void rebuild();
+        void open_journal(int16_t qid) const;
+        // Tab chip, collapse button hit box, and the visible rows (the first one even when empty).
+        Rectangle<int16_t> chip() const;
+        Rectangle<int16_t> toggle() const;
+        Rectangle<int16_t> row(size_t index) const;
+        size_t shown_rows() const;
+        int row_at(Point<int16_t> cursorpos) const;
 
         const Inventory& inventory;
         const Questlog& questlog;
         Rectangle<int16_t> area;
-        Rectangle<int16_t> popover;
-        bool collapsed = false;
+        Rectangle<int16_t> rows_area;
         bool forced = false;
-        bool user_collapsed = false;
-        bool expanded = false;
+        bool open = true;
+        bool stale = true;
+        int hover = -1;
         uint64_t last_press = 0;
-        int16_t body_height = 0;
         std::set<int16_t> excluded;
         std::vector<int16_t> preferred;
-        std::vector<TrackedQuest> tracked;
-        Text header;
+        std::vector<Row> tracked;
+        Text tab_label;
         Text empty;
-        Text more;
-        Text glyph_collapse;
-        Text glyph_expand;
-        Text summary_title;
-        Text summary_progress;
-        Text detail_title;
-        Text details;
     };
 }

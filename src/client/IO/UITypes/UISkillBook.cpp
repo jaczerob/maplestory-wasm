@@ -20,7 +20,10 @@
 #include "UIKeyConfig.h"
 
 #include "../UI.h"
+#include "../Components/PanelControls.h"
+#include "../Components/TextFit.h"
 #include "../Components/UIStyle.h"
+#include "../Components/UnifiedHudLayout.h"
 
 #include "../../Character/SkillId.h"
 #include "../../Constants.h"
@@ -36,36 +39,107 @@ namespace jrc
 {
     namespace
     {
-        // CSS pixel metrics; Constants::ui_pixels scales them with the UI.
-        constexpr double ROW_PITCH = 52;
-        constexpr double ROW_BOX = 48;
+        using Rect = Rectangle<int16_t>;
+
+        // CSS metrics; at the 450-tall UI (1.25 UI px per CSS px) cards are 76 px with a 60 px tile and 80 x 28
+        // buttons under a 45 px tab strip. Touch targets stay 44 CSS px.
+        constexpr double PAD = 8;
+        constexpr double GAP = 6;
+        // Between the grid's cells, as on the action bar.
+        constexpr double CELL_GAP = 4;
         constexpr double TARGET = 44;
-        constexpr double GAP = 8;
-        constexpr double INSET = 6;
-        constexpr double ICON = 32;
-        constexpr double ASSIGN_WIDTH = 88;
-        constexpr double SCROLL_WIDTH = 44;
-        constexpr double THUMB_WIDTH = 8;
-        constexpr double THUMB_MIN = 24;
+        constexpr double STRIP = 36;
+        constexpr double CARD = 61;
+        constexpr double TILE = 48;
+        constexpr double LINE = 15;
+        constexpr double ACTION_WIDTH = 64;
+        constexpr double ACTION_HEIGHT = 22.4;
+        constexpr double MIN_TEXT = 56;
+        constexpr double SP_BOX = 28;
+        constexpr double BADGE = 16;
+        constexpr double BADGE_TARGET = 24;
+        constexpr double BAR = 6;
+        constexpr double ARROW = 8;
+        constexpr double PILL_PADDING = 8;
+        constexpr double DOT = 6;
+        // Level each job tier opens at (Beginner, 1st to 4th).
+        constexpr std::array<int, 5> TIER_LEVELS{1, 10, 30, 70, 120};
+        // Share of a tile or cell its skill icon fills.
+        constexpr int TILE_ICON_PERCENT = 80;
+        constexpr float CELL_ICON_SHARE = 0.6f;
+        // Sampled from MSM's skill window.
+        constexpr Color DESCRIPTION{0x377500FFu};
+        constexpr Color PILL{0x68717AFFu};
+        constexpr Color PLUS_TINT{0xFFFFFF99u};
 
         int16_t px(double css) { return Constants::ui_pixels(css); }
 
-        // Shows full, or as much of it as fits limit followed by "...".
-        void fit(Text& text, const std::string& full, int16_t limit)
+        Rect make_rect(int l, int r, int t, int b)
         {
-            std::string shown = full;
-            text.change_text(shown);
-            while (text.width() > limit && shown.size() > 1)
-            {
-                shown.pop_back();
-                text.change_text(shown + "...");
-            }
+            if (r <= l || b <= t) return {};
+            return {static_cast<int16_t>(l), static_cast<int16_t>(r), static_cast<int16_t>(t), static_cast<int16_t>(b)};
         }
 
-        Point<int16_t> icon_topleft(const Rectangle<int16_t>& cell)
+        Rect inset(const Rect& box, int by)
         {
-            return {static_cast<int16_t>(cell.l() + (cell.width() - px(ICON)) / 2),
-                static_cast<int16_t>(cell.t() + (cell.height() - px(ICON)) / 2)};
+            return make_rect(box.l() + by, box.r() - by, box.t() + by, box.b() - by);
+        }
+
+        // Unbind badge on a cell's top-right corner, at most two fifths of the cell.
+        Rect badge(const Rect& cell)
+        {
+            const int size = std::min<int>(px(BADGE), cell.width() * 2 / 5);
+            const int x = cell.r() - cell.width() / 7, y = cell.t() + cell.height() / 7;
+            return make_rect(x - size / 2, x - size / 2 + size, y - size / 2, y - size / 2 + size);
+        }
+
+        // The text as one paragraph, without the "[Master Level : N]" line the card already shows.
+        std::string paragraph(std::string text)
+        {
+            for (const char* escape : {"\\n", "\\r"})
+                for (size_t at = text.find(escape); at != std::string::npos; at = text.find(escape, at))
+                    text.replace(at, 2, "\n");
+            std::string joined;
+            for (size_t start = 0; start < text.size();)
+            {
+                const size_t end = std::min(text.find_first_of("\r\n", start), text.size());
+                const std::string line = text.substr(start, end - start);
+                if (!line.empty() && line.rfind("[Master Level", 0) != 0)
+                    joined += (joined.empty() ? "" : " ") + line;
+                start = end + 1;
+            }
+            return joined;
+        }
+
+        // Stat rows (label, current, next) of a level and the next one; next is empty when unchanged or at max.
+        std::vector<std::array<std::string, 3>> stat_table(const SkillData& data, int32_t level, bool has_next)
+        {
+            const auto& now = data.get_stats(level);
+            const auto& next = data.get_stats(level + 1);
+            std::vector<std::array<std::string, 3>> table{{"Skill Lv.", "Lv. " + std::to_string(level),
+                has_next ? "Lv. " + std::to_string(level + 1) : ""}};
+            // A stat shows when either level exceeds floor (counts default to 1).
+            const auto add = [&](const char* label, int32_t a, int32_t b, const char* unit, int32_t floor = 0) {
+                if (std::max(a, has_next ? b : a) <= floor) return;
+                table.push_back({label, std::to_string(a) + unit, has_next && b != a ? std::to_string(b) + unit : ""});
+            };
+            add("MP Cost", now.mpcost, next.mpcost, "");
+            add("HP Cost", now.hpcost, next.hpcost, "");
+            add("Damage", std::lround(now.damage * 100), std::lround(next.damage * 100), "%");
+            add("Magic ATT", now.matk, next.matk, "");
+            add("Fixed Damage", now.fixdamage, next.fixdamage, "");
+            add("Attacks", now.attackcount, next.attackcount, "", 1);
+            add("Targets", now.mobcount, next.mobcount, "", 1);
+            add("Mastery", now.mastery, next.mastery, "%");
+            add("Duration", now.time, next.time, "s");
+            return table;
+        }
+
+        // Draws texture stretched to a square of size centred in box.
+        void draw_icon(const Texture& texture, const Rect& box, int size)
+        {
+            const Point<int16_t> lt(box.get_horizontal().center() - size / 2, box.get_vertical().center() - size / 2);
+            texture.draw(DrawArgument(lt + texture.get_origin(), Point<int16_t>(size, size)));
         }
 
         class SkillDragType : public Icon::Type
@@ -99,34 +173,37 @@ namespace jrc
         };
     }
 
-    UISkillbook::Row::Row(int32_t skill_id) : id(skill_id),
-        name(Text::A12M, Text::LEFT, Text::WHITE), level(Text::A11M, Text::RIGHT, Text::YELLOW),
-        desc(Text::A11M, Text::LEFT, Text::LIGHTGREY)
+    UISkillbook::Row::Row(int32_t skill_id)
+        : id(skill_id), name(Text::A13B, Text::LEFT, Text::WHITE), level(Text::A12M, Text::LEFT, Text::WHITE),
+          max(Text::A12M, Text::LEFT, Text::WHITE)
     {
         const SkillData& data = SkillData::get(id);
         passive = data.is_passive();
         data_masterlevel = data.get_masterlevel();
-        full_name = data.get_name();
-        full_desc = data.get_desc().substr(0, data.get_desc().find_first_of("\r\n"));
-        normal = data.get_icon(SkillData::NORMAL);
-        disabled = data.get_icon(SkillData::DISABLED);
-        drag_icon = std::make_unique<Icon>(std::make_unique<SkillDragType>(id), normal, -1);
+        drag_icon = std::make_unique<Icon>(std::make_unique<SkillDragType>(id), data.get_icon(SkillData::NORMAL), -1);
     }
 
     UISkillbook::UISkillbook(const CharStats& in_stats, const Skillbook& in_skillbook)
-        : UIPanel("Skills", {"Beginner", "1st", "2nd", "3rd", "4th"}),
+        : UIPanel("Skills", {"Beginner", "1st", "2nd", "3rd", "4th"}, NAVIGATION),
           stats(in_stats),
           skillbook(in_skillbook),
-          sp_label(Text::A12M, Text::RIGHT, Text::YELLOW),
-          message(Text::A11M, Text::RIGHT, Text::LIGHTGREY)
+          quickslots(UI::get().get_keyboard(), nullptr, {}),
+          sp_label(Text::A12M, Text::LEFT, Text::WHITE, "Skill Points"),
+          sp_value(Text::A13B, Text::LEFT, Text::WHITE),
+          equipped_label(Text::A11B, Text::LEFT, Text::WHITE, "Equipped"),
+          empty_label(Text::A12M, Text::LEFT, Text::WHITE),
+          message(Text::A11M, Text::LEFT, Text::WHITE)
     {
         for (uint16_t slot = 0; slot < MAX_ROWS; ++slot)
         {
-            buttons[SPUP0 + slot] = std::make_unique<PanelButton>(PanelButton::TAB, "+");
-            buttons[SPUP0 + slot]->set_active(false);
+            buttons[LEVEL0 + slot] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Level Up");
+            buttons[EQUIP0 + slot] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Equip", PanelButton::SECONDARY);
+            buttons[LEVEL0 + slot]->set_active(false);
+            buttons[EQUIP0 + slot]->set_active(false);
         }
-        buttons[ASSIGN] = std::make_unique<PanelButton>(PanelButton::TAB, "Assign");
-        buttons[ASSIGN]->set_active(false);
+        buttons[TAB_ACTIVE] = std::make_unique<PanelButton>(PanelButton::TAB, "Active");
+        buttons[TAB_PASSIVE] = std::make_unique<PanelButton>(PanelButton::TAB, "Passive");
+        static_cast<PanelButton&>(*buttons[TAB_ACTIVE]).set_selected(true);
 
         change_job(stats.get_stat(Maplestat::JOB));
         change_sp(stats.get_stat(Maplestat::SP));
@@ -136,6 +213,8 @@ namespace jrc
     void UISkillbook::update()
     {
         UIPanel::update();
+        quickslots.update();
+        pages.refresh(quickslots, shown);
         if (stale)
             refresh();
     }
@@ -143,7 +222,6 @@ namespace jrc
     void UISkillbook::close()
     {
         clear_tooltip();
-        scrolling = false;
         UIPanel::close();
     }
 
@@ -151,89 +229,235 @@ namespace jrc
     {
         stale = false;
         rows.clear();
+        std::array<size_t, 2> counts{};
         const auto joblevel = static_cast<Job::Level>(selected_tab());
+        // Text room beside the tile: the name leaves the Equipped pill; the levels leave the buttons or, stacked,
+        // share their line.
+        const int pad = px(PAD), text = list.width() - px(BAR) - px(GAP) - 3 * pad - px(TILE);
+        const int pill = equipped_label.width() + 2 * px(PILL_PADDING);
+        const auto levels = static_cast<int16_t>(stacked ? (text - px(GAP)) / 2 : text - action_width - px(GAP));
         for (int32_t skill_id : JobData::get(job.get_subjob(joblevel)).get_skills())
         {
-            const int32_t masterlevel = skillbook.get_masterlevel(skill_id);
-            if (masterlevel == 0 && SkillData::get(skill_id).is_invisible())
+            const SkillData& data = SkillData::get(skill_id);
+            if (skillbook.get_masterlevel(skill_id) == 0 && data.is_invisible())
+                continue;
+            ++counts[data.is_passive()];
+            if (data.is_passive() != passive)
                 continue;
 
             auto& row = rows.emplace_back(skill_id);
-            const int32_t max = masterlevel > 0 ? masterlevel : row.data_masterlevel;
-            const std::string level = std::to_string(skillbook.get_level(skill_id));
-            row.level.change_text(max > 0 ? level + "/" + std::to_string(max) : level);
+            const int32_t level = skillbook.get_level(skill_id), max = max_level(row);
+            row.icon = data.get_icon(level > 0 ? SkillData::NORMAL : SkillData::DISABLED);
+            row.name.change_text(data.get_name());
+            row.level.change_text("Lv. " + std::to_string(level));
+            row.max.change_text(max > 0 ? "Max Lv. " + std::to_string(max) : "");
+            fit_text(row.name, static_cast<int16_t>(text - pill - px(GAP)));
+            fit_text(row.level, levels);
+            fit_text(row.max, levels);
         }
-        offset = std::min(offset, max_offset());
+        if (selection >= static_cast<int>(rows.size()))
+            selection = -1;
+        static_cast<PanelButton&>(*buttons.at(TAB_ACTIVE)).set_caption(std::to_string(counts[0]));
+        static_cast<PanelButton&>(*buttons.at(TAB_PASSIVE)).set_caption(std::to_string(counts[1]));
+        empty_label.change_text(passive ? "No passive skills" : "No active skills");
         update_sp_label();
-        layout_list();
-        sync_buttons();
+        build_detail();
+        place_cards();
+    }
+
+    void UISkillbook::build_detail()
+    {
+        detail = {};
+        if (selection < 0)
+            return;
+        const Row& row = rows[selection];
+        const SkillData& data = SkillData::get(row.id);
+        const int32_t level = skillbook.get_level(row.id), max = max_level(row);
+        const int pad = px(PAD), gap = px(GAP);
+        const auto width = static_cast<uint16_t>(std::max(px(TILE), static_cast<int16_t>(list.width() - px(BAR) - gap - 2 * pad)));
+
+        detail.description = Text(Text::A12M, Text::LEFT, Text::WHITE, paragraph(data.get_desc()), width);
+        for (const auto& cells : stat_table(data, level, level < max))
+        {
+            auto& line = detail.stats.emplace_back();
+            for (size_t column = 0; column < cells.size(); ++column)
+            {
+                line[column] = Text(Text::A12M, Text::LEFT, Text::WHITE, cells[column]);
+                fit_text(line[column], static_cast<int16_t>(width * (column == 0 ? 50 : 22) / 100));
+            }
+        }
+        // Level 0 never has a description, so it gives the bundle's missing-description text.
+        const std::string& missing = data.get_level_desc(0);
+        for (int32_t at : {level, level + 1})
+            if (at >= 1 && at <= max && data.get_level_desc(at) != missing)
+                detail.levels.emplace_back(Text(Text::A12M, Text::LEFT, Text::WHITE,
+                    "Lv. " + std::to_string(at) + ": " + paragraph(data.get_level_desc(at)), width),
+                    at > level ? UIStyle::ORANGE : UIStyle::TEXT);
+
+        int height = 2 * pad + detail.description.height() + gap + static_cast<int>(detail.stats.size()) * px(LINE);
+        for (const auto& [text, color] : detail.levels)
+            height += gap + text.height();
+        detail.height = static_cast<int16_t>(height);
     }
 
     void UISkillbook::layout_content()
     {
-        layout_list();
-        sync_buttons();
+        const auto split = panes({43, 57});
+        const int pad = px(PAD), gap = px(GAP);
+        const bool touch = Constants::touch_first();
+
+        // Middle: a well holding the cells over the Skill Points box.
+        well = inset(split[0], gap);
+        const auto inner = inset(well, pad);
+        sp_box = make_rect(inner.l(), inner.r(), inner.b() - px(SP_BOX), inner.b());
+        const auto area = make_rect(inner.l(), inner.r(), inner.t(), sp_box.t() - gap);
+        if (!touch || !place_arc(area))
+            place_grid(area);
+        pages.refresh(quickslots, shown);
+
+        // Right: Active and Passive tabs over the cards and their scroll bar.
+        const auto& right = split[1];
+        strip = make_rect(right.l(), right.r(), right.t(), right.t() + px(touch ? TARGET : STRIP));
+        const int middle_x = strip.get_horizontal().center();
+        place_button(TAB_ACTIVE, make_rect(strip.l(), middle_x, strip.t(), strip.b()));
+        place_button(TAB_PASSIVE, make_rect(middle_x, strip.r(), strip.t(), strip.b()));
+        list = make_rect(right.l() + pad, right.r() - pad, strip.b() + pad, right.b() - pad);
+        scroll.set_area(make_rect(list.r() - px(BAR), list.r(), list.t(), list.b()));
+
+        // Cards fit a name line and the buttons beside the level lines, which keep their minimum width. Where that
+        // leaves a button narrower than a touch target, the levels share one line and the buttons go under it,
+        // across the text column.
+        const int button = px(touch ? TARGET : ACTION_HEIGHT), line = px(LINE);
+        const int text = list.width() - px(BAR) - gap - 3 * pad - px(TILE);
+        action_width = static_cast<int16_t>(std::clamp<int>(text - px(MIN_TEXT) - gap, 0, 2 * px(ACTION_WIDTH) + gap));
+        stacked = (action_width - gap) / 2 < px(TARGET);
+        if (stacked)
+            action_width = static_cast<int16_t>(text);
+        header_height = static_cast<int16_t>(stacked ? 2 * pad + 2 * line + gap + button :
+            std::max<int>(px(CARD), 2 * pad + line + gap + button));
+        stale = true;
+        place_cards();
     }
 
-    void UISkillbook::layout_list()
+    void UISkillbook::place_grid(const Rectangle<int16_t>& area)
     {
-        const auto area = content();
-        const int16_t pitch = px(ROW_PITCH);
-        const size_t fitting = area.height() >= px(ROW_BOX) ? (area.height() - px(ROW_BOX)) / pitch + 1 : 0;
-        const auto visible = static_cast<int16_t>(std::min<size_t>(MAX_ROWS, fitting));
-        const bool needs_track = rows.size() > static_cast<size_t>(visible);
-        const auto right = static_cast<int16_t>(area.r() - (needs_track ? px(SCROLL_WIDTH) + px(GAP) : 0));
-        const auto bottom = static_cast<int16_t>(area.t() + visible * pitch);
-        list = {area.l(), right, area.t(), bottom};
-        track = needs_track ? Rectangle<int16_t>(static_cast<int16_t>(right + px(GAP)), area.r(), area.t(), bottom)
-                            : Rectangle<int16_t>();
-
-        // Name and description share the column between the icon and the buttons.
-        text_left = static_cast<int16_t>(list.l() + px(INSET) + px(ICON) + px(GAP));
-        const int16_t reserved = px(INSET) + px(TARGET) + px(GAP) + px(ASSIGN_WIDTH) + px(GAP);
-        text_width = static_cast<int16_t>(std::max(0, list.r() - reserved - text_left));
-        for (auto& row : rows)
+        // Three rows of four in quickslot order, as large as the area allows, centred.
+        constexpr int COLUMNS = 4, ROWS = static_cast<int>(CELLS) / COLUMNS;
+        const int gap = px(CELL_GAP);
+        const int size = std::max(0, std::min((area.width() - (COLUMNS - 1) * gap) / COLUMNS,
+            (area.height() - (ROWS - 1) * gap) / ROWS));
+        const int left = area.l() + (area.width() - COLUMNS * size - (COLUMNS - 1) * gap) / 2;
+        const int top = area.t() + (area.height() - ROWS * size - (ROWS - 1) * gap) / 2;
+        for (size_t cell = 0; cell < CELLS; ++cell)
         {
-            fit(row.name, row.full_name, static_cast<int16_t>(text_width - row.level.width() - px(GAP)));
-            fit(row.desc, row.full_desc, text_width);
+            const int x = left + static_cast<int>(cell) % COLUMNS * (size + gap);
+            const int y = top + static_cast<int>(cell) / COLUMNS * (size + gap);
+            cells[cell] = make_rect(x, x + size, y, y + size);
         }
+        shown = CELLS;
+        attack = dots = {};
+    }
+
+    bool UISkillbook::place_arc(const Rectangle<int16_t>& area)
+    {
+        // The touch HUD's attack button and skill arc, scaled uniformly and centred above the page dots' target.
+        const auto hud = UnifiedHudLayout::compute(Constants::usable_ui(), Constants::ui_per_css(), true);
+        if (hud.skill_count == 0)
+            return false;
+        dots = make_rect(area.l(), area.r(), area.b() - px(TARGET), area.b());
+        const auto room = make_rect(area.l(), area.r(), area.t(), dots.t() - px(GAP));
+        int l = hud.attack.l(), r = hud.attack.r(), t = hud.attack.t(), b = hud.attack.b();
+        for (size_t cell = 0; cell < hud.skill_count; ++cell)
+        {
+            const auto& box = hud.skills[cell];
+            l = std::min<int>(l, box.l());
+            r = std::max<int>(r, box.r());
+            t = std::min<int>(t, box.t());
+            b = std::max<int>(b, box.b());
+        }
+        const double scale = std::min(static_cast<double>(room.width()) / (r - l),
+            static_cast<double>(room.height()) / (b - t));
+        const int x0 = room.l() + (room.width() - static_cast<int>((r - l) * scale)) / 2;
+        const int y0 = room.t() + (room.height() - static_cast<int>((b - t) * scale)) / 2;
+        // Each square keeps its centre's place and its size, scaled.
+        const auto map = [&](const Rect& box) {
+            const int size = static_cast<int>(box.width() * scale);
+            const int x = x0 + static_cast<int>(std::lround((box.get_horizontal().center() - l) * scale)) - size / 2;
+            const int y = y0 + static_cast<int>(std::lround((box.get_vertical().center() - t) * scale)) - size / 2;
+            return make_rect(x, x + size, y, y + size);
+        };
+        attack = map(hud.attack);
+        shown = hud.skill_count;
+        for (size_t cell = 0; cell < CELLS; ++cell)
+            cells[cell] = cell < shown ? map(hud.skills[cell]) : Rect();
+        return true;
+    }
+
+    int16_t UISkillbook::card_height(size_t index) const
+    {
+        const int expanded = static_cast<int>(index) == selection ? detail.height : 0;
+        return static_cast<int16_t>(std::min<int>(header_height + expanded, list.height()));
+    }
+
+    void UISkillbook::place_cards()
+    {
+        const int gap = px(GAP), width = list.width() - px(BAR) - gap;
+        // The scroll range ends where the last cards fill the list.
+        size_t last_first = rows.size();
+        for (int used = -gap; last_first > 0 && used + gap + card_height(last_first - 1) <= list.height(); --last_first)
+            used += gap + card_height(last_first - 1);
+        scroll.set_extent(rows.size(), rows.size() - last_first);
+
+        cards.assign(rows.size(), {});
+        int y = list.t();
+        for (size_t index = scroll.first(); index < rows.size() && y + card_height(index) <= list.b(); ++index)
+        {
+            cards[index] = make_rect(list.l(), list.l() + width, y, y + card_height(index));
+            y += card_height(index) + gap;
+        }
+        sync_buttons();
     }
 
     void UISkillbook::sync_buttons()
     {
-        const auto relative = [this](Rectangle<int16_t> screen) {
-            return Rectangle<int16_t>(screen.getlt() - position, screen.getrb() - position);
-        };
-        const int16_t target = px(TARGET);
-        const int16_t margin = px(INSET) / 2;
-        Rectangle<int16_t> assign_area;
-        bool assign_visible = false;
-        for (size_t slot = 0; slot < MAX_ROWS; ++slot)
+        const int pad = px(PAD), gap = px(GAP), width = (action_width - gap) / 2;
+        const int button = px(Constants::touch_first() ? TARGET : ACTION_HEIGHT);
+        for (uint16_t slot = 0; slot < MAX_ROWS; ++slot)
         {
-            auto& button = static_cast<PanelButton&>(*buttons.at(SPUP0 + slot));
-            const size_t index = offset + slot;
-            const bool shown = slot < visible_count() && index < rows.size();
-            button.set_active(shown);
+            auto& level = static_cast<PanelButton&>(*buttons.at(LEVEL0 + slot));
+            auto& equip_button = static_cast<PanelButton&>(*buttons.at(EQUIP0 + slot));
+            const size_t index = scroll.first() + slot;
+            const bool shown = index < cards.size() && !cards[index].empty();
+            level.set_active(shown);
+            equip_button.set_active(shown && !rows[index].passive);
             if (!shown)
                 continue;
 
-            const auto box = row_rect(slot);
-            const auto left = static_cast<int16_t>(box.r() - margin - target);
-            const auto top = static_cast<int16_t>(box.t() + (box.height() - target) / 2);
-            button.set_area(relative({left, static_cast<int16_t>(left + target), top, static_cast<int16_t>(top + target)}));
-            button.set_state(can_raise(rows[index]) ? Button::NORMAL : Button::DISABLED);
-
-            if (rows[index].id == selected_id && usable(rows[index]))
-            {
-                const auto assign_left = static_cast<int16_t>(left - px(GAP) - px(ASSIGN_WIDTH));
-                assign_area = relative({assign_left, static_cast<int16_t>(assign_left + px(ASSIGN_WIDTH)), top,
-                    static_cast<int16_t>(top + target)});
-                assign_visible = true;
-            }
+            // Bottom right of the card's top part: Equip, then Level Up.
+            const auto& card = cards[index];
+            const int bottom = card.t() + header_height - pad, right = card.r() - pad;
+            place_button(LEVEL0 + slot, make_rect(right - width, right, bottom - button, bottom));
+            place_button(EQUIP0 + slot, make_rect(right - 2 * width - gap, right - width - gap, bottom - button, bottom));
+            const Row& row = rows[index];
+            level.set_label(skillbook.get_level(row.id) >= max_level(row) ? "Max" : "Level Up");
+            level.set_enabled(can_raise(row));
+            equip_button.set_enabled(usable(row));
         }
-        auto& assign = static_cast<PanelButton&>(*buttons.at(ASSIGN));
-        assign.set_active(assign_visible);
-        assign.set_area(assign_area);
+    }
+
+    void UISkillbook::select_card(int index)
+    {
+        selection = index >= 0 && index < static_cast<int>(rows.size()) ? index : -1;
+        build_detail();
+        place_cards();
+        // Scroll the expanded card fully into view.
+        while (selection >= 0 && cards[selection].empty())
+        {
+            const size_t before = scroll.first();
+            scroll.scroll(1);
+            if (scroll.first() == before) break;
+            place_cards();
+        }
     }
 
     void UISkillbook::tab_changed(size_t tab)
@@ -244,119 +468,303 @@ namespace jrc
             return;
         }
         shown_tab = tab;
-        offset = 0;
-        scrolling = false;
+        scroll.reset();
+        selection = -1;
         stale = true;
         message.change_text("");
         clear_tooltip();
         update_sp_label();
     }
 
+    void UISkillbook::show_passive(bool value)
+    {
+        if (value == passive)
+            return;
+        passive = value;
+        static_cast<PanelButton&>(*buttons.at(TAB_ACTIVE)).set_selected(!passive);
+        static_cast<PanelButton&>(*buttons.at(TAB_PASSIVE)).set_selected(passive);
+        scroll.reset();
+        selection = -1;
+        stale = true;
+        message.change_text("");
+        clear_tooltip();
+    }
+
+    Rectangle<int16_t> UISkillbook::cell_bounds(size_t cell) const
+    {
+        return cell < shown ? cells[cell] : Rect();
+    }
+
+    Rectangle<int16_t> UISkillbook::unbind_bounds(size_t cell) const
+    {
+        const int slot = cell_slot(cell);
+        if (slot < 0 || cell_bounds(cell).empty() || quickslots.mapping(slot).type == KeyType::NONE)
+            return {};
+        const auto mark = badge(cells[cell]);
+        const int size = std::max<int>(mark.width(), px(Constants::touch_first() ? TARGET : BADGE_TARGET));
+        const int x = mark.get_horizontal().center() - size / 2, y = mark.get_vertical().center() - size / 2;
+        return make_rect(x, x + size, y, y + size);
+    }
+
+    Rectangle<int16_t> UISkillbook::card_bounds(size_t index) const
+    {
+        return index < cards.size() ? cards[index] : Rect();
+    }
+
+    Rectangle<int16_t> UISkillbook::icon_bounds(size_t index) const
+    {
+        const auto card = card_bounds(index);
+        if (card.empty()) return {};
+        const int tile = px(TILE), top = card.t() + (header_height - tile) / 2;
+        return make_rect(card.l() + px(PAD), card.l() + px(PAD) + tile, top, top + tile);
+    }
+
+    int UISkillbook::card_at(Point<int16_t> cursorpos) const
+    {
+        for (size_t index = 0; index < cards.size(); ++index)
+            if (cards[index].contains(cursorpos))
+                return static_cast<int>(index);
+        return -1;
+    }
+
+    bool UISkillbook::equipped(int32_t skill_id) const
+    {
+        for (size_t slot = 0; slot < quickslots.size(); ++slot)
+            if (quickslots.mapping(slot) == Keyboard::Mapping{ KeyType::SKILL, skill_id })
+                return true;
+        return false;
+    }
+
     void UISkillbook::draw_content(float) const
     {
-        for (size_t slot = 0; slot < visible_count() && offset + slot < rows.size(); ++slot)
+        draw_text_in(message, header_actions(), Text::RIGHT, UIStyle::NAV_TEXT);
+
+        // Middle well: the cells, and on touch the attack outline and the page dots on a dark pill.
+        UIStyle::draw_rounded(well, UIStyle::CARD_RADIUS, UIStyle::WELL);
+        if (!attack.empty())
         {
-            const Row& row = rows[offset + slot];
-            const auto box = row_rect(slot);
-            UIStyle::draw_panel(box, UIStyle::CELL_RADIUS, UIStyle::CELL,
-                row.id == selected_id ? UIStyle::ACCENT : UIStyle::PANEL_BORDER);
+            UIStyle::draw_ring(attack, px(2), UIStyle::TEXT_MUTED);
+            UIIcons::draw_glyph(*binding_glyph({KeyType::ACTION, KeyAction::ATTACK}), attack, UIStyle::TEXT_MUTED);
+        }
+        for (size_t cell = 0; cell < shown; ++cell)
+            draw_cell(cell, !attack.empty());
+        if (!dots.empty())
+        {
+            const int dot = px(DOT), width = (2 * static_cast<int>(pages.page_count()) + 1) * dot;
+            const int left = dots.get_horizontal().center() - width / 2, top = dots.get_vertical().center() - dot;
+            UIStyle::draw_rounded(make_rect(left, left + width, top, top + 2 * dot), dot, UIStyle::HUD_FILL);
+            pages.draw_dots(make_rect(left, left + width, top + dot / 2, top + dot / 2 + 1), static_cast<int16_t>(dot));
+        }
+        const int pad = px(PAD);
+        UIStyle::draw_rounded(sp_box, UIStyle::CARD_RADIUS, UIStyle::CARD);
+        draw_text_in(sp_label, inset(sp_box, pad), Text::LEFT, UIStyle::TEXT);
+        draw_text_in(sp_value, inset(sp_box, pad), Text::RIGHT, UIStyle::ORANGE);
 
-            const Texture& art = row.normal;
-            const float scale = static_cast<float>(px(ICON)) / std::max<int16_t>(1, art.get_dimensions().x());
-            const auto origin = art.get_origin();
-            const Point<int16_t> anchor = icon_topleft(icon_rect(slot)) +
-                Point<int16_t>(static_cast<int16_t>(std::lround(origin.x() * scale)),
-                    static_cast<int16_t>(std::lround(origin.y() * scale)));
-            if (skillbook.get_level(row.id) > 0)
-                row.drag_icon->draw_scaled(anchor, scale);
-            else
-                row.disabled.draw({anchor, scale, scale});
+        // Right: the tab strip over the cards.
+        UIStyle::draw_rounded(strip, 0, UIStyle::CARD);
+        UIStyle::draw_rounded(make_rect(strip.l(), strip.r(), strip.b() - 1, strip.b()), 0, UIStyle::DIVIDER);
+        for (size_t index = 0; index < cards.size(); ++index)
+            if (!cards[index].empty())
+                draw_card(index);
+        if (rows.empty())
+            draw_text_in(empty_label, list, Text::CENTER, UIStyle::TEXT_MUTED);
+        scroll.draw();
+    }
 
-            const auto top = static_cast<int16_t>(box.t() + px(INSET));
-            row.name.draw({text_left, top});
-            row.level.draw({static_cast<int16_t>(text_left + text_width), top});
-            row.desc.draw({text_left, static_cast<int16_t>(top + row.name.height() + px(2))});
+    void UISkillbook::draw_cell(size_t cell, bool round) const
+    {
+        // HUD_FILL like the HUD's cells: round on the arc, rounded squares in the grid.
+        const auto& box = cells[cell];
+        if (round)
+        {
+            UIStyle::draw_circle(box, UIStyle::HUD_FILL);
+            UIStyle::draw_ring(box, px(2), UIStyle::TRACK);
+        }
+        else
+            UIStyle::draw_rounded(box, UIStyle::CARD_RADIUS, UIStyle::HUD_FILL);
+        const int slot = cell_slot(cell);
+        if (slot < 0)
+            return;
+
+        // The icon, a binding glyph, or a plus; key chips on desktop (key names mean nothing on a phone); the badge.
+        if (const auto* icon = quickslots.icon(slot))
+        {
+            const float share = round ? CELL_ICON_SHARE : TILE_ICON_PERCENT / 100.0f;
+            const float scale = std::min(2.0f, box.width() * share / 32);
+            const auto half = static_cast<int16_t>(16 * scale);
+            icon->draw_scaled(Point<int16_t>(box.get_horizontal().center() - half, box.get_vertical().center() - half),
+                scale);
+        }
+        else if (const auto glyph = binding_glyph(quickslots.mapping(slot)))
+            UIIcons::draw_glyph(*glyph, box, Color::WHITE, true);
+        else
+            UIIcons::draw_glyph(UIIcons::Glyph::PLUS, box, PLUS_TINT);
+        if (!Constants::touch_first())
+            draw_key_chip(box, quickslots.key_label(slot), true);
+        if (!unbind_bounds(cell).empty())
+        {
+            const auto mark = badge(box);
+            UIStyle::draw_circle(mark, UIStyle::ORANGE);
+            UIIcons::draw_glyph(UIIcons::Glyph::CLOSE, mark);
+        }
+    }
+
+    void UISkillbook::draw_card(size_t index) const
+    {
+        const auto& card = cards[index];
+        const Row& row = rows[index];
+        const int pad = px(PAD), line = px(LINE);
+        UIStyle::draw_rounded(make_rect(card.l(), card.r(), card.t() + 1, card.b() + 1), UIStyle::CARD_RADIUS,
+            UIStyle::DIVIDER);
+        UIStyle::draw_rounded(card, UIStyle::CARD_RADIUS, UIStyle::CARD);
+
+        const auto tile = icon_bounds(index);
+        UIStyle::draw_rounded(tile, UIStyle::SLOT_RADIUS, UIStyle::SLOT);
+        draw_icon(row.icon, tile, tile.width() * TILE_ICON_PERCENT / 100);
+
+        // Name and the Equipped pill on top; the levels at the bottom of the top part beside the buttons or, stacked,
+        // on one line above them.
+        const int left = tile.r() + pad, right = card.r() - pad, bottom = card.t() + header_height - pad;
+        draw_text_in(row.name, make_rect(left, right, card.t() + pad, card.t() + pad + line), Text::LEFT, UIStyle::TEXT);
+        if (equipped(row.id))
+        {
+            const int width = equipped_label.width() + 2 * px(PILL_PADDING);
+            const auto pill = make_rect(right - width, right, card.t() + pad, card.t() + pad + line);
+            UIStyle::draw_rounded(pill, pill.height() / 2, PILL);
+            draw_text_in(equipped_label, pill, Text::CENTER);
+        }
+        if (stacked)
+        {
+            const auto levels = make_rect(left, right, card.t() + pad + line, card.t() + pad + 2 * line);
+            draw_text_in(row.level, levels, Text::LEFT, UIStyle::ORANGE);
+            draw_text_in(row.max, levels, Text::RIGHT, UIStyle::TEXT);
+        }
+        else
+        {
+            draw_text_in(row.level, make_rect(left, right, bottom - 2 * line, bottom - line), Text::LEFT,
+                UIStyle::ORANGE);
+            draw_text_in(row.max, make_rect(left, right, bottom - line, bottom), Text::LEFT, UIStyle::TEXT);
         }
 
-        if (scrollable())
-        {
-            const auto groove_left = static_cast<int16_t>(track.get_horizontal().center() - px(THUMB_WIDTH) / 2);
-            const Rectangle<int16_t> groove(groove_left, static_cast<int16_t>(groove_left + px(THUMB_WIDTH)),
-                track.t(), track.b());
-            UIStyle::draw_panel(groove, px(THUMB_WIDTH) / 2, UIStyle::CELL, UIStyle::PANEL_BORDER);
-            UIStyle::draw_panel(thumb_rect(), px(THUMB_WIDTH) / 2, UIStyle::ACCENT, UIStyle::ACCENT);
-        }
+        if (static_cast<int>(index) == selection)
+            draw_detail(make_rect(card.l(), card.r(), card.t() + header_height, card.b()));
+    }
 
-        // Remaining SP and the last Assign result sit in the header, left of the close button.
-        const auto right = static_cast<int16_t>(position.x() + dimension.x() - px(INSET) / 2 - px(TARGET) - px(GAP));
-        const auto header = static_cast<int16_t>(px(TARGET) + px(GAP));
-        sp_label.draw({right, static_cast<int16_t>(position.y() + (header - sp_label.height()) / 2)});
-        message.draw({static_cast<int16_t>(right - sp_label.width() - px(GAP)),
-            static_cast<int16_t>(position.y() + (header - message.height()) / 2)});
+    void UISkillbook::draw_detail(const Rectangle<int16_t>& area) const
+    {
+        if (area.empty()) return;
+        // A WELL panel with square top corners under the card's top part.
+        UIStyle::draw_rounded(area, UIStyle::CARD_RADIUS, UIStyle::WELL);
+        UIStyle::draw_rounded(make_rect(area.l(), area.r(), area.t(), area.t() + UIStyle::CARD_RADIUS), 0, UIStyle::WELL);
+
+        const int pad = px(PAD), gap = px(GAP), line = px(LINE);
+        const auto inner = inset(area, pad);
+        int y = inner.t();
+        // Rows that would cross the panel's bottom are left out.
+        const auto fits = [&](int height) { return y + height <= inner.b(); };
+        if (fits(detail.description.height()))
+            draw_text_in(detail.description, make_rect(inner.l(), inner.r(), y, y + line), Text::LEFT, DESCRIPTION);
+        y += detail.description.height() + gap;
+
+        // Label | current | arrow and next level in ORANGE.
+        const int now_x = inner.l() + inner.width() * 52 / 100, arrow_x = inner.l() + inner.width() * 74 / 100;
+        const int arrow = px(ARROW);
+        for (const auto& [label, now, next] : detail.stats)
+        {
+            if (!fits(line)) return;
+            draw_text_in(label, make_rect(inner.l(), now_x, y, y + line), Text::LEFT, UIStyle::TEXT);
+            draw_text_in(now, make_rect(now_x, arrow_x, y, y + line), Text::LEFT, UIStyle::TEXT);
+            if (!next.empty())
+            {
+                const int top = y + (line - arrow) / 2;
+                UIIcons::draw_glyph_in(UIIcons::Glyph::CHEVRON_RIGHT, make_rect(arrow_x, arrow_x + arrow, top, top + arrow),
+                    UIStyle::ORANGE);
+                draw_text_in(next, make_rect(arrow_x + arrow + gap, inner.r(), y, y + line), Text::LEFT, UIStyle::ORANGE);
+            }
+            y += line;
+        }
+        for (const auto& [text, color] : detail.levels)
+        {
+            y += gap;
+            if (!fits(text.height())) return;
+            draw_text_in(text, make_rect(inner.l(), inner.r(), y, y + line), Text::LEFT, color);
+            y += text.height();
+        }
     }
 
     UIElement::CursorResult UISkillbook::send_window_cursor(bool down, Point<int16_t> cursorpos)
     {
-        if (scrolling)
-        {
-            scroll_to_cursor(cursorpos.y());
-            scrolling = down;
-            return { down ? Cursor::CLICKING : Cursor::IDLE, true };
-        }
-
         if (CursorResult result = UIPanel::send_window_cursor(down, cursorpos))
         {
             clear_tooltip();
             return result;
         }
 
-        if (scrollable() && track.contains(cursorpos))
+        if (scroll.cursor(cursorpos, down))
         {
             clear_tooltip();
-            if (down)
-            {
-                scrolling = true;
-                scroll_to_cursor(cursorpos.y());
-            }
-            return { down ? Cursor::CLICKING : Cursor::CANGRAB, true };
+            place_cards();
+            return {down ? Cursor::CLICKING : Cursor::CANCLICK, true};
         }
 
-        const int slot = row_at(cursorpos);
-        if (slot < 0)
+        // A press on the page dots turns the page once.
+        if (dots.contains(cursorpos))
+        {
+            clear_tooltip();
+            if (down && UI::get().get_cursor_press_id() != page_press)
+            {
+                page_press = UI::get().get_cursor_press_id();
+                pages.step(quickslots, 1);
+            }
+            return {down ? Cursor::CLICKING : Cursor::CANCLICK, true};
+        }
+
+        for (size_t cell = 0; cell < shown; ++cell)
+            if (unbind_bounds(cell).contains(cursorpos))
+            {
+                clear_tooltip();
+                if (down)
+                    UIKeyConfig::assign_quickslot_mapping(quickslots.key(cell_slot(cell)), {});
+                return {down ? Cursor::CLICKING : Cursor::CANCLICK, true};
+            }
+
+        const int index = card_at(cursorpos);
+        if (index < 0)
         {
             clear_tooltip();
             return {};
         }
 
-        const Row& row = rows[offset + slot];
+        const Row& row = rows[index];
         show_skill(row.id);
-        const bool grabbable = usable(row) && icon_rect(slot).contains(cursorpos);
+        const auto tile = icon_bounds(index);
+        const bool grabbable = usable(row) && tile.contains(cursorpos);
         if (!down)
-            return { grabbable ? Cursor::CANGRAB : Cursor::IDLE, true };
+            return {grabbable ? Cursor::CANGRAB : Cursor::CANCLICK, true};
 
-        select(row);
-        if (!grabbable)
-            return { Cursor::CLICKING, true };
-
-        // A held press must start the drag once.
+        // A held press acts once: a usable skill's tile starts a drag, the rest of the card expands or collapses it.
         const uint64_t press = UI::get().get_cursor_press_id();
-        if (press != drag_press)
+        if (grabbable && press != drag_press)
         {
             drag_press = press;
-            const float scale = static_cast<float>(px(ICON)) / std::max<int16_t>(1, row.normal.get_dimensions().x());
-            const auto grab = cursorpos - icon_topleft(icon_rect(slot));
-            row.drag_icon->start_drag({static_cast<int16_t>(std::lround(grab.x() / scale)),
-                static_cast<int16_t>(std::lround(grab.y() / scale))});
+            // The dragged icon keeps its native 32 px size, centred where the tile shows it.
+            row.drag_icon->start_drag(cursorpos - Point<int16_t>(tile.get_horizontal().center() - 16,
+                tile.get_vertical().center() - 16));
             UI::get().drag_icon(row.drag_icon.get());
         }
-        return { Cursor::GRABBING, true };
+        else if (!grabbable && press != card_press)
+        {
+            card_press = press;
+            select_card(index == selection ? -1 : index);
+        }
+        return {grabbable ? Cursor::GRABBING : Cursor::CLICKING, true};
     }
 
     bool UISkillbook::remove_window_cursor(bool down, Point<int16_t> cursorpos)
     {
-        if (scrolling)
+        if (scroll.cursor(cursorpos, down))
         {
-            send_window_cursor(down, cursorpos);
+            place_cards();
             return down;
         }
         clear_tooltip();
@@ -365,25 +773,32 @@ namespace jrc
 
     void UISkillbook::send_scroll(double yoffset)
     {
-        if (yoffset > 0 && offset > 0)
-            scroll_to(offset - 1);
-        else if (yoffset < 0)
-            scroll_to(offset + 1);
+        scroll.scroll_wheel(yoffset);
+        place_cards();
+    }
+
+    void UISkillbook::send_icon(const Icon& icon, Point<int16_t> cursorpos)
+    {
+        for (size_t cell = 0; cell < shown; ++cell)
+            if (cell_slot(cell) >= 0 && cell_bounds(cell).contains(cursorpos))
+                quickslots.bind(cell_slot(cell), icon.get_key_mapping());
     }
 
     void UISkillbook::doubleclick(Point<int16_t> cursorpos)
     {
-        const int slot = row_at(cursorpos);
-        if (slot >= 0 && skillbook.get_level(rows[offset + slot].id) > 0)
-            UI::get().send_action(KeyType::SKILL, rows[offset + slot].id, true);
+        const int index = card_at(cursorpos);
+        if (index >= 0 && skillbook.get_level(rows[index].id) > 0)
+            UI::get().send_action(KeyType::SKILL, rows[index].id, true);
     }
 
     Button::State UISkillbook::button_pressed(uint16_t id)
     {
-        if (id == ASSIGN)
-            assign_selected();
-        else if (id >= SPUP0 && id < SPUP0 + MAX_ROWS)
-            send_spup(offset + id - SPUP0);
+        if (id == TAB_ACTIVE || id == TAB_PASSIVE)
+            show_passive(id == TAB_PASSIVE);
+        else if (id >= EQUIP0)
+            equip(scroll.first() + id - EQUIP0);
+        else
+            send_spup(scroll.first() + id - LEVEL0);
         return Button::NORMAL;
     }
 
@@ -415,6 +830,13 @@ namespace jrc
     {
         job.change_job(id);
         stale = true;
+        // Locked tiers show the level they open at.
+        for (size_t tier = Job::BEGINNER; tier <= Job::FOURTH; ++tier)
+        {
+            const bool open = tier <= job.get_level();
+            set_tab_enabled(tier, open);
+            set_tab_caption(tier, open ? "" : "Lv. " + std::to_string(TIER_LEVELS[tier]));
+        }
         select_tab(job.get_level());
     }
 
@@ -442,7 +864,13 @@ namespace jrc
     void UISkillbook::update_sp_label()
     {
         beginner_sp = get_beginner_sp();
-        sp_label.change_text("SP: " + std::to_string(get_available_sp()));
+        sp_value.change_text(std::to_string(get_available_sp()));
+    }
+
+    int32_t UISkillbook::max_level(const Row& row) const
+    {
+        const int32_t masterlevel = skillbook.get_masterlevel(row.id);
+        return masterlevel > 0 ? masterlevel : row.data_masterlevel;
     }
 
     bool UISkillbook::usable(const Row& row) const
@@ -454,9 +882,7 @@ namespace jrc
     {
         if (get_available_sp() <= 0 || row.id == SkillId::ANGEL_BLESSING)
             return false;
-
-        const int32_t masterlevel = skillbook.get_masterlevel(row.id);
-        return skillbook.get_level(row.id) < (masterlevel > 0 ? masterlevel : row.data_masterlevel);
+        return skillbook.get_level(row.id) < max_level(row);
     }
 
     void UISkillbook::send_spup(size_t index)
@@ -468,14 +894,13 @@ namespace jrc
         UI::get().disable();
     }
 
-    void UISkillbook::assign_selected()
+    void UISkillbook::equip(size_t index)
     {
-        const Row* row = selected_row();
-        if (!row || !usable(*row))
+        if (index >= rows.size() || !usable(rows[index]))
             return;
 
         Keyboard& keyboard = UI::get().get_keyboard();
-        const Keyboard::Mapping mapping{ KeyType::SKILL, row->id };
+        const Keyboard::Mapping mapping{ KeyType::SKILL, rows[index].id };
         std::optional<uint8_t> free_key;
         for (uint8_t key : keyboard.get_quickslots())
         {
@@ -497,16 +922,7 @@ namespace jrc
 
         UIKeyConfig::assign_quickslot_mapping(*free_key, mapping);
         message.change_text(keyboard.get_maple_mapping(*free_key) == mapping ?
-            "Assigned to " + Keyboard::display_name(*free_key) : "Cannot assign");
-    }
-
-    void UISkillbook::select(const Row& row)
-    {
-        if (selected_id == row.id)
-            return;
-        selected_id = row.id;
-        message.change_text("");
-        sync_buttons();
+            "Equipped on " + Keyboard::display_name(*free_key) : "Cannot equip");
     }
 
     void UISkillbook::show_skill(int32_t skill_id)
@@ -518,77 +934,5 @@ namespace jrc
     void UISkillbook::clear_tooltip()
     {
         UI::get().clear_tooltip(Tooltip::SKILLBOOK);
-    }
-
-    size_t UISkillbook::visible_count() const
-    {
-        return list.height() / px(ROW_PITCH);
-    }
-
-    size_t UISkillbook::max_offset() const
-    {
-        return rows.size() > visible_count() ? rows.size() - visible_count() : 0;
-    }
-
-    bool UISkillbook::scrollable() const
-    {
-        return rows.size() > visible_count();
-    }
-
-    void UISkillbook::scroll_to(size_t new_offset)
-    {
-        new_offset = std::min(new_offset, max_offset());
-        if (new_offset == offset)
-            return;
-        offset = new_offset;
-        clear_tooltip();
-        sync_buttons();
-    }
-
-    void UISkillbook::scroll_to_cursor(int16_t y)
-    {
-        const auto thumb = thumb_rect();
-        const int travel = track.height() - thumb.height();
-        if (travel <= 0)
-            return;
-        const double fraction = std::clamp(static_cast<double>(y - track.t() - thumb.height() / 2) / travel, 0.0, 1.0);
-        scroll_to(static_cast<size_t>(std::lround(fraction * max_offset())));
-    }
-
-    int UISkillbook::row_at(Point<int16_t> cursor) const
-    {
-        for (size_t slot = 0; slot < visible_count() && offset + slot < rows.size(); ++slot)
-            if (row_rect(slot).contains(cursor))
-                return static_cast<int>(slot);
-        return -1;
-    }
-
-    Rectangle<int16_t> UISkillbook::row_rect(size_t slot) const
-    {
-        const auto top = static_cast<int16_t>(list.t() + slot * px(ROW_PITCH));
-        return {list.l(), list.r(), top, static_cast<int16_t>(top + px(ROW_BOX))};
-    }
-
-    Rectangle<int16_t> UISkillbook::icon_rect(size_t slot) const
-    {
-        const auto box = row_rect(slot);
-        return {box.l(), static_cast<int16_t>(box.l() + px(TARGET)), box.t(), box.b()};
-    }
-
-    Rectangle<int16_t> UISkillbook::thumb_rect() const
-    {
-        const int height = std::clamp<int>(track.height() * visible_count() / std::max<size_t>(1, rows.size()),
-            std::min<int>(px(THUMB_MIN), track.height()), track.height());
-        const size_t last = max_offset();
-        const int top = track.t() + (last > 0 ? (track.height() - height) * offset / last : 0);
-        const auto left = static_cast<int16_t>(track.get_horizontal().center() - px(THUMB_WIDTH) / 2);
-        return {left, static_cast<int16_t>(left + px(THUMB_WIDTH)), static_cast<int16_t>(top),
-            static_cast<int16_t>(top + height)};
-    }
-
-    const UISkillbook::Row* UISkillbook::selected_row() const
-    {
-        const auto found = std::find_if(rows.begin(), rows.end(), [this](const Row& row) { return row.id == selected_id; });
-        return found == rows.end() ? nullptr : &*found;
     }
 }

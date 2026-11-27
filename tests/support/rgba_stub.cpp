@@ -10,4 +10,9 @@ namespace jrc
     {
         test_support::rgba_draws.push_back({id, width, height, rect, color});
     }
+
+    void draw_solid(const Rectangle<int16_t>& rect, const Color& color)
+    {
+        test_support::rgba_draws.push_back({0, rect.width(), rect.height(), rect, color});
+    }
 }

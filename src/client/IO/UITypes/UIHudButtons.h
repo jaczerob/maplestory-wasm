@@ -22,7 +22,8 @@
 
 namespace jrc
 {
-    // Top-right round buttons: Menu, Inventory, Quests, and Cash Shop.
+    // Top-right glyph buttons: Menu, Inventory, Quests, and Cash Shop, on a dark band on touch. No key chips: they
+    // would cover the glyphs.
     class UIHudButtons : public UIElement
     {
     public:
@@ -47,5 +48,6 @@ namespace jrc
         void update_layout();
 
         std::array<Rectangle<int16_t>, UnifiedHudLayout::ICON_BUTTONS> areas{};
+        Rectangle<int16_t> band;
     };
 }

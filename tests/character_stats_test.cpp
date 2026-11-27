@@ -38,17 +38,22 @@ namespace
     class Panel : public UIStatsinfo
     {
     public:
-        using UIStatsinfo::BT_DETAIL;
+        using UIStatsinfo::BT_CATEGORY;
         using UIStatsinfo::BT_DEX;
         using UIStatsinfo::BT_HP;
+        using UIStatsinfo::BT_MP;
         using UIStatsinfo::BT_INT;
         using UIStatsinfo::BT_LUK;
-        using UIStatsinfo::BT_MP;
         using UIStatsinfo::BT_STR;
-        using UIStatsinfo::content;
-        using UIStatsinfo::detail_shown;
-        using UIStatsinfo::first_row;
-        using UIStatsinfo::selected_tab;
+        using UIStatsinfo::ap_chip;
+        using UIStatsinfo::body;
+        using UIStatsinfo::header_actions;
+        using UIStatsinfo::category;
+        using UIStatsinfo::category_column;
+        using UIStatsinfo::character_card;
+        using UIStatsinfo::row_bounds;
+        using UIStatsinfo::row_count;
+        using UIStatsinfo::stat_area;
 
         explicit Panel(const CharStats& stats) : UIStatsinfo(stats)
         {
@@ -56,8 +61,16 @@ namespace
         }
 
         Button& button(uint16_t id) { return *buttons.at(id); }
+        bool selected(size_t category) const
+        {
+            return static_cast<const PanelButton&>(*buttons.at(static_cast<uint16_t>(BT_CATEGORY + category)))
+                .is_selected();
+        }
         Rectangle<int16_t> area(uint16_t id) const { return buttons.at(id)->bounds(position); }
-        Rectangle<int16_t> tab_area(size_t tab) const { return chrome.at(tab + 1)->bounds(position); }
+        Rectangle<int16_t> category_area(size_t category) const
+        {
+            return area(static_cast<uint16_t>(BT_CATEGORY + category));
+        }
         Rectangle<int16_t> close_area() const { return chrome.front()->bounds(position); }
 
         bool tap(Point<int16_t> at)
@@ -68,11 +81,9 @@ namespace
             return handled;
         }
 
-        bool tap_button(uint16_t id)
-        {
-            const auto box = area(id);
-            return tap({box.get_horizontal().center(), box.get_vertical().center()});
-        }
+        bool tap(const Rectangle<int16_t>& box) { return tap({box.get_horizontal().center(), box.get_vertical().center()}); }
+        bool tap_button(uint16_t id) { return tap(area(id)); }
+        bool pick(size_t category) { return tap(category_area(category)); }
 
         void render()
         {
@@ -80,14 +91,18 @@ namespace
             rendered_text.clear();
             draw_checked(1.0f);
         }
-
-        // Scrolls to the end of the list.
-        void scroll_to_end()
-        {
-            for (int i = 0; i < 100; ++i)
-                send_scroll(-1);
-        }
     };
+
+    constexpr size_t CATEGORIES = 4, ABILITIES = 0, ATTACK = 1;
+    // Rows of each category; every Abilities row (HP, MP, STR, DEX, INT, LUK) has a + button.
+    const std::vector<std::vector<std::string>> ROW_LABELS{
+        {"HP", "MP", "STR", "DEX", "INT", "LUK"},
+        {"Damage", "Attack", "Accuracy", "Crit rate", "Min crit", "Max crit", "Boss dmg", "Ignore DEF"},
+        {"W.DEF", "M.DEF", "Avoid", "Resist", "Stance"},
+        {"Speed", "Jump", "Honor"}};
+    const uint16_t PLUS_IDS[] = {Panel::BT_HP, Panel::BT_MP, Panel::BT_STR, Panel::BT_DEX, Panel::BT_INT,
+        Panel::BT_LUK};
+    constexpr size_t PLUS = 6;
 
     void viewport(double width, double height, bool touch = false)
     {
@@ -95,10 +110,25 @@ namespace
         Constants::set_usable_ui(0, 0, width, height, touch, false);
     }
 
+    // CSS viewports giving the UI sizes every device gets: 800x450, 800x500, 800x600, and a 710x400 phone.
+    struct View
+    {
+        double width, height;
+        bool touch;
+    };
+    constexpr View VIEWS[] = {{640, 360, false}, {640, 400, false}, {640, 480, false}, {568, 320, true}};
+
+    bool inside(const Rectangle<int16_t>& outer, const Rectangle<int16_t>& inner)
+    {
+        return !inner.empty() && inner.l() >= outer.l() && inner.r() <= outer.r() && inner.t() >= outer.t() &&
+            inner.b() <= outer.b();
+    }
+
     StatsEntry make_entry(uint16_t ap)
     {
         StatsEntry entry{};
         entry.name = "berry";
+        entry.stats[Maplestat::LEVEL] = 34;
         entry.stats[Maplestat::HP] = 157;
         entry.stats[Maplestat::MAXHP] = 176;
         entry.stats[Maplestat::MP] = entry.stats[Maplestat::MAXMP] = 105;
@@ -143,47 +173,70 @@ TEST_CASE("Monster contact deals damage with and without equipped defense")
     CHECK(stats.calculate_damage(20) == 12);
 }
 
-TEST_CASE("Stats tab is selected by default and draws live character stats")
+TEST_CASE("Each category button shows only its rows beside the AP chip and the character card")
 {
     NxFile ui("UI.nx", nl::nx::ui);
     reset_doubles();
-    viewport(1280, 720);
+    viewport(640, 360);
     CharStats stats(make_entry(0));
     stats.set_stat(Maplestat::FAME, static_cast<uint16_t>(-12));
     stats.set_total(Equipstat::STR, 60);
     stats.close_totalstats();
     Panel panel(stats);
-    CHECK(panel.selected_tab() == 1);
     CHECK(panel.is_active());
+    CHECK(panel.category() == ABILITIES);
 
     panel.update_all_stats();
-    panel.render();
-    for (const char* text : {"Character", "Equipment", "Stats", "berry", "Beginner", "157 / 176", "105 / 105",
-             "60 (53 + 7)", "-12"})
-        CHECK_MESSAGE(drawn(text), text);
-    // Detail rows stay hidden until requested.
-    CHECK_FALSE(drawn("Crit rate"));
+    for (size_t category = CATEGORIES; category-- > 0;)
+    {
+        CAPTURE(category);
+        CHECK(panel.pick(category));
+        CHECK(panel.category() == category);
+        for (size_t other = 0; other < CATEGORIES; ++other)
+            CHECK(panel.selected(other) == (other == category));
+        CHECK(panel.row_count() == ROW_LABELS[category].size());
+        CHECK(panel.row_bounds(panel.row_count()).empty());
+        panel.render();
+        for (const char* text : {"Character Stats", "Abilities", "Attack", "Defense", "Other", "AP 0", "berry",
+                 "Lv. 34", "Beginner", "Fame", "-12", "Damage"})
+            CHECK_MESSAGE(drawn(text), text);
+        for (size_t other = 0; other < CATEGORIES; ++other)
+            for (const auto& label : ROW_LABELS[other])
+                // Attack and Damage also label a category button and a card tile.
+                if (label != "Attack" && label != "Damage")
+                    CHECK_MESSAGE(drawn(label) == (other == category), label);
+    }
+    CHECK(panel.category() == ABILITIES);
+    CHECK(drawn("157 / 176"));
+    CHECK(drawn("105 / 105"));
+    CHECK(drawn("60 (53 + 7)"));
 
+    // Picking the selected category again keeps it; live stats redraw.
+    CHECK(panel.pick(ABILITIES));
+    CHECK(panel.category() == ABILITIES);
     stats.set_stat(Maplestat::HP, 100);
     panel.update_all_stats();
     panel.render();
     CHECK(drawn("100 / 176"));
     CHECK_FALSE(drawn("157 / 176"));
+
+    // A press on the backdrop changes nothing.
+    CHECK(panel.tap(Point<int16_t>(1, 1)));
+    CHECK(panel.is_active());
+    CHECK(panel.category() == ABILITIES);
     viewport(800, 600);
 }
 
-TEST_CASE("AP buttons are inert at zero AP and spend the right stat otherwise")
+TEST_CASE("+ buttons show on every Abilities row only while AP is available and each press spends once")
 {
     NxFile ui("UI.nx", nl::nx::ui);
     reset_doubles();
-    viewport(1280, 720);
+    viewport(640, 360);
     CharStats stats(make_entry(0));
     Panel panel(stats);
-    const uint16_t ids[] = {Panel::BT_HP, Panel::BT_MP, Panel::BT_STR, Panel::BT_DEX, Panel::BT_INT, Panel::BT_LUK};
-    for (uint16_t id : ids)
+    for (uint16_t id : PLUS_IDS)
     {
         CAPTURE(id);
-        CHECK(panel.button(id).is_visible());
         CHECK_FALSE(panel.button(id).is_active());
         panel.tap_button(id);
     }
@@ -192,55 +245,60 @@ TEST_CASE("AP buttons are inert at zero AP and spend the right stat otherwise")
 
     stats.set_stat(Maplestat::AP, 6);
     panel.update_all_stats();
+    panel.render();
+    CHECK(drawn("AP 6"));
+    // HP and MP raise their maximum.
     const uint32_t masks[] = {0x800, 0x2000, 0x40, 0x80, 0x100, 0x200};
-    for (size_t i = 0; i < 6; ++i)
+    for (size_t i = 0; i < PLUS; ++i)
     {
-        REQUIRE(panel.button(ids[i]).is_active());
-        CHECK(panel.tap_button(ids[i]));
+        CAPTURE(i);
+        REQUIRE(panel.button(PLUS_IDS[i]).is_active());
+        // Each button is a square at the right end of its row.
+        const auto row = panel.row_bounds(i), box = panel.area(PLUS_IDS[i]);
+        CHECK(box.r() == row.r());
+        CHECK(box.t() == row.t());
+        CHECK(box.b() == row.b());
+        CHECK(box.width() == box.height());
+        // A repeated down event of the same press does not send again.
+        const Point<int16_t> at(box.get_horizontal().center(), box.get_vertical().center());
+        ++press_id;
+        CHECK(panel.send_cursor(true, at).handled);
+        panel.send_cursor(true, at);
+        panel.send_cursor(false, at);
         REQUIRE(packets.size() == i + 1);
         CHECK(packets[i].size() == 10);
         CHECK(opcode(packets[i]) == 0x57);
-        // HP and MP raise their maximum.
         CHECK(spent_mask(packets[i]) == masks[i]);
     }
     CHECK(disables == 6);
 
+    // Other categories hide the buttons; their old places send nothing.
+    packets.clear();
+    std::vector<Rectangle<int16_t>> places;
+    for (uint16_t id : PLUS_IDS)
+        places.push_back(panel.area(id));
+    CHECK(panel.pick(ATTACK));
+    for (size_t i = 0; i < PLUS; ++i)
+    {
+        CHECK_FALSE(panel.button(PLUS_IDS[i]).is_active());
+        panel.tap(places[i]);
+    }
+    CHECK(packets.empty());
+    CHECK(panel.pick(ABILITIES));
+    for (uint16_t id : PLUS_IDS)
+        CHECK(panel.button(id).is_active());
+
     stats.set_stat(Maplestat::AP, 0);
     panel.update_all_stats();
-    for (uint16_t id : ids)
+    for (uint16_t id : PLUS_IDS)
         CHECK_FALSE(panel.button(id).is_active());
-    packets.clear();
-    panel.tap_button(Panel::BT_STR);
+    for (uint16_t id : PLUS_IDS)
+        panel.tap_button(id);
     CHECK(packets.empty());
     viewport(800, 600);
 }
 
-TEST_CASE("Detail toggle adds the detailed stats and hides them again")
-{
-    NxFile ui("UI.nx", nl::nx::ui);
-    reset_doubles();
-    viewport(1280, 720);
-    const CharStats stats(make_entry(0));
-    Panel panel(stats);
-    CHECK_FALSE(panel.detail_shown());
-    panel.render();
-    CHECK_FALSE(drawn("Honor"));
-
-    CHECK(panel.tap_button(Panel::BT_DETAIL));
-    CHECK(panel.detail_shown());
-    panel.scroll_to_end();
-    panel.render();
-    for (const char* text : {"Honor", "Jump", "Crit rate"})
-        CHECK_MESSAGE(drawn(text), text);
-
-    CHECK(panel.tap_button(Panel::BT_DETAIL));
-    CHECK_FALSE(panel.detail_shown());
-    panel.render();
-    CHECK_FALSE(drawn("Honor"));
-    viewport(800, 600);
-}
-
-TEST_CASE("Stat rows scroll within bounds and hide controls that scroll out")
+TEST_CASE("On a phone category buttons keep touch targets and the + rows grow as far as the table allows")
 {
     NxFile ui("UI.nx", nl::nx::ui);
     reset_doubles();
@@ -248,92 +306,30 @@ TEST_CASE("Stat rows scroll within bounds and hide controls that scroll out")
     CharStats stats(make_entry(5));
     Panel panel(stats);
     const int16_t target = Constants::ui_pixels(44);
-
-    // The compact panel shows only the first rows: HP is in view, LUK is not.
-    CHECK(panel.first_row() == 0);
-    CHECK(panel.button(Panel::BT_HP).is_visible());
-    CHECK_FALSE(panel.button(Panel::BT_LUK).is_visible());
-    CHECK_FALSE(panel.button(Panel::BT_LUK).is_active());
-    packets.clear();
-
-    panel.send_scroll(1);
-    CHECK(panel.first_row() == 0);
-    panel.send_scroll(-1);
-    CHECK(panel.first_row() == 1);
-    panel.scroll_to_end();
-    const size_t end = panel.first_row();
-    CHECK(end > 1);
-    panel.send_scroll(-1);
-    CHECK(panel.first_row() == end);
-    CHECK(panel.button(Panel::BT_LUK).is_visible());
-    CHECK_FALSE(panel.button(Panel::BT_HP).is_visible());
-    panel.tap_button(Panel::BT_LUK);
-    CHECK(packets.size() == 1);
-    CHECK(spent_mask(packets[0]) == 0x200);
-    for (uint16_t id : {Panel::BT_LUK, Panel::BT_INT})
+    for (size_t category = 0; category < CATEGORIES; ++category)
+        CHECK(panel.category_area(category).height() >= target);
+    // Touch has no category heading: the six + rows share the whole table height equally, up to a touch target.
+    const auto list = panel.stat_area();
+    const int16_t height = panel.row_bounds(0).height();
+    CHECK(panel.row_bounds(0).t() == list.t());
+    CHECK(height <= target);
+    CHECK(height > panel.body().height() * 7 / 100);
+    CHECK(panel.row_bounds(PLUS - 1).b() <= list.b());
+    CHECK(panel.row_bounds(PLUS - 1).b() + static_cast<int>(PLUS) > list.b());
+    for (size_t i = 0; i < PLUS; ++i)
     {
-        CHECK(panel.area(id).height() >= target);
-        CHECK(panel.area(id).width() >= target);
-        CHECK(panel.content().contains(panel.area(id).getlt()));
-        CHECK(panel.content().contains(panel.area(id).getrb()));
+        CAPTURE(i);
+        const auto box = panel.area(PLUS_IDS[i]);
+        REQUIRE(panel.button(PLUS_IDS[i]).is_active());
+        CHECK(box.height() == height);
+        CHECK(box.width() == height);
+        CHECK(inside(panel.row_bounds(i), box));
     }
-    viewport(800, 600);
-}
-
-TEST_CASE("Dragging the scroll bar jumps to the matching row and a stray release ends the drag")
-{
-    NxFile ui("UI.nx", nl::nx::ui);
-    reset_doubles();
-    viewport(568, 320, true);
-    const CharStats stats(make_entry(0));
-    Panel panel(stats);
-    const auto area = panel.content();
-    const int16_t pitch = Constants::ui_pixels(44) + Constants::ui_pixels(4);
-    const int16_t rows = (area.height() + Constants::ui_pixels(4)) / pitch;
-    // The bar spans the visible rows at the right edge of the content.
-    const Point<int16_t> bar_top(area.r() - 4, area.t() + 1);
-    const Point<int16_t> bar_bottom(area.r() - 4, area.t() + rows * pitch - Constants::ui_pixels(4) - 1);
-
-    ++press_id;
-    CHECK(panel.send_cursor(true, bar_bottom).handled);
-    const size_t end = panel.first_row();
-    CHECK(end > 0);
-    // Moving the pressed pointer outside the panel keeps dragging; releasing there stops it.
-    panel.remove_cursor(true, bar_top + Point<int16_t>(100, -50));
-    CHECK(panel.first_row() == 0);
-    panel.remove_cursor(false, bar_bottom);
-    CHECK(panel.first_row() == 0);
-    panel.send_cursor(false, bar_bottom);
-    CHECK(panel.first_row() == 0);
-    viewport(800, 600);
-}
-
-TEST_CASE("Equipment tab opens the equipment panel without leaving the stats tab selected")
-{
-    NxFile ui("UI.nx", nl::nx::ui);
-    reset_doubles();
-    viewport(1280, 720);
-    const CharStats stats(make_entry(0));
-    Panel panel(stats);
-    const int16_t target = Constants::ui_pixels(44);
-    REQUIRE(menus.empty());
-
-    // Tabs are full size touch targets below the title.
-    for (size_t tab = 0; tab < 2; ++tab)
-    {
-        CHECK(panel.tab_area(tab).height() >= target);
-        CHECK(panel.tab_area(tab).width() >= target);
-    }
-    const auto equipment = panel.tab_area(0);
-    CHECK(panel.tap({equipment.get_horizontal().center(), equipment.get_vertical().center()}));
-    REQUIRE(menus.size() == 1);
-    CHECK(menus[0] == KeyAction::EQUIPS);
-    CHECK(panel.selected_tab() == 1);
-
-    // Tapping the active tab changes nothing.
-    const auto current = panel.tab_area(1);
-    panel.tap({current.get_horizontal().center(), current.get_vertical().center()});
-    CHECK(menus.size() == 1);
+    CHECK(panel.tap_button(Panel::BT_MP));
+    CHECK(panel.tap_button(Panel::BT_LUK));
+    REQUIRE(packets.size() == 2);
+    CHECK(spent_mask(packets[0]) == 0x2000);
+    CHECK(spent_mask(packets[1]) == 0x200);
     viewport(800, 600);
 }
 
@@ -356,37 +352,89 @@ TEST_CASE("Close button and Escape close the panel, Escape release does not")
     REQUIRE(panel.is_active());
     const auto close = panel.close_area();
     CHECK(close.width() >= Constants::ui_pixels(44));
-    CHECK(panel.tap({close.get_horizontal().center(), close.get_vertical().center()}));
+    CHECK(panel.tap(close));
     CHECK_FALSE(panel.is_active());
     viewport(800, 600);
 }
 
-TEST_CASE("Stats layout uses two columns on wide panels, one on narrow ones, without layout warnings")
+TEST_CASE("Categories, the striped table and the character card fill the body without overlaps at every view")
 {
     NxFile ui("UI.nx", nl::nx::ui);
     reset_doubles();
     const CharStats stats(make_entry(3));
-    for (const auto& size : {Point<int16_t>(568, 320), Point<int16_t>(1280, 720), Point<int16_t>(360, 640)})
+    for (const auto& view : VIEWS)
     {
-        CAPTURE(size.x());
-        viewport(size.x(), size.y(), size.x() != 1280);
+        viewport(view.width, view.height, view.touch);
+        CAPTURE(Constants::viewheight());
         Panel panel(stats);
-        LogCapture log;
-        panel.render();
-        CHECK(log.str().empty());
-        const bool one_column = panel.content().width() < Constants::ui_pixels(420);
-        CHECK((size.x() == 360) == one_column);
-        // HP and MP share a row only in two columns.
-        const auto hp = panel.area(Panel::BT_HP), mp = panel.area(Panel::BT_MP);
-        CHECK((hp.t() == mp.t()) == !one_column);
-        for (uint16_t id : {Panel::BT_HP, Panel::BT_MP})
+
+        // Three columns side by side: categories, the table (42%) and the character card (35%).
+        const auto body = panel.body(), nav = panel.category_column(), list = panel.stat_area();
+        const auto side = panel.character_card();
+        for (const auto& column : {nav, list, side})
         {
-            const auto box = panel.area(id);
-            CHECK(panel.get_bounds().contains(box.getlt()));
-            CHECK(panel.get_bounds().contains(box.getrb()));
-            CHECK(box.height() >= Constants::ui_pixels(44));
+            CHECK(inside(body, column));
+            CHECK(column.height() * 10 >= body.height() * 9);
         }
-        snapshot(artifact("stats-" + std::to_string(size.x()) + ".ppm"), size.x(), size.y());
+        CHECK(nav.r() < list.l());
+        CHECK(list.r() < side.l());
+        CHECK(list.width() * 100 >= body.width() * 41);
+        CHECK(list.width() * 100 <= body.width() * 43);
+        CHECK(side.width() * 100 >= body.width() * 34);
+        CHECK(side.width() * 100 <= body.width() * 36);
+        CHECK(nav.width() * 100 >= body.width() * 15);
+
+        // The AP chip sits at the right of the header actions, before Close; the table starts under a category
+        // heading on desktop and at the top of its column on touch.
+        const auto chip = panel.ap_chip(), actions = panel.header_actions();
+        CHECK(inside(actions, chip));
+        CHECK(chip.r() == actions.r());
+        CHECK(chip.r() <= panel.close_area().l());
+        CHECK((panel.row_bounds(0).t() == list.t()) == view.touch);
+
+        // Category buttons stack inside their column without overlapping.
+        const int16_t target = Constants::ui_pixels(view.touch ? 44 : 34);
+        for (size_t category = 0; category < CATEGORIES; ++category)
+        {
+            const auto box = panel.category_area(category);
+            CHECK(inside(nav, box));
+            CHECK(box.width() == nav.width());
+            CHECK(box.height() >= target);
+            if (category > 0) CHECK(panel.category_area(category - 1).b() < box.t());
+        }
+
+        // Every category's rows run down the table's width, 7% of the body tall, without gaps or overlaps;
+        // on touch the + rows grow toward a touch target within the table.
+        const int row = body.height() * 7 / 100, target_row = Constants::ui_pixels(44);
+        for (size_t category = CATEGORIES; category-- > 0;)
+        {
+            CAPTURE(category);
+            REQUIRE(panel.pick(category));
+            LogCapture log;
+            panel.render();
+            CHECK_MESSAGE(log.str().empty(), log.str());
+            for (size_t i = 0; i < panel.row_count(); ++i)
+            {
+                CAPTURE(i);
+                const auto box = panel.row_bounds(i);
+                const bool plus = category == ABILITIES;
+                CHECK(inside(list, box));
+                CHECK(box.l() == list.l());
+                CHECK(box.r() == list.r());
+                if (plus && view.touch)
+                {
+                    CHECK(box.height() == panel.row_bounds(0).height());
+                    CHECK(box.height() >= row);
+                    CHECK(box.height() <= target_row);
+                }
+                else
+                    CHECK(box.height() == row);
+                if (i > 0) CHECK(panel.row_bounds(i - 1).b() == box.t());
+                if (plus) CHECK(inside(box, panel.area(PLUS_IDS[i])));
+            }
+        }
+        snapshot(artifact("stats-" + std::to_string(Constants::viewwidth()) + "x" +
+            std::to_string(Constants::viewheight()) + ".ppm"), Constants::viewwidth(), Constants::viewheight());
     }
     viewport(800, 600);
 }

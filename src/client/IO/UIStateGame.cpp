@@ -29,7 +29,6 @@
 #include "UITypes/UIStorage.h"
 #include "UITypes/UIStatsInfo.h"
 #include "UITypes/UIItemInventory.h"
-#include "UITypes/UIEquipInventory.h"
 #include "UITypes/UIParty.h"
 #include "UITypes/UIMiniMap.h"
 #include "UITypes/UISkillBook.h"
@@ -41,6 +40,8 @@
 #include "UITypes/UIPlayerStatus.h"
 #include "UITypes/UIHudButtons.h"
 #include "UITypes/UIActionBar.h"
+#include "UITypes/UIAutoBattleButton.h"
+#include "UITypes/UIPartyButton.h"
 #include "Components/UnifiedHudLayout.h"
 
 #include "../Constants.h"
@@ -87,7 +88,6 @@ namespace jrc
     UIStateGame::UIStateGame(bool cash_shop) : cash_shop(cash_shop)
     {
         focused       = UIElement::NONE;
-        cursor_captured = UIElement::NONE;
         tooltipparent = Tooltip::NONE;
         view_width    = Constants::viewwidth();
         view_height   = Constants::viewheight();
@@ -107,11 +107,21 @@ namespace jrc
 
         emplace<UIStatusMessenger>();
         emplace<UIStatusbar>();
-        emplace<UIPlayerStatus>(stats, &look);
+        emplace<UIPlayerStatus>(stats);
         emplace<UIHudButtons>();
         emplace<UIActionBar>(UI::get().get_keyboard(), &inventory, skill_cooldown,
             &Stage::get().get_player().get_skills());
         emplace<UIMiniMap>(stats);
+        emplace<UIPartyButton>([]() {
+            auto statusbar = UI::get().get_element<UIStatusbar>();
+            return statusbar && statusbar->get_party_id() > 0;
+        });
+        emplace<UIAutoBattleButton>([]() { return Stage::get().autobattle_active(); },
+            []() { return Stage::get().toggle_autobattle(); },
+            [](const std::string& message) {
+                if (auto messenger = UI::get().get_element<UIStatusMessenger>())
+                    messenger->show_status(Text::WHITE, message);
+            });
         emplace<UIBuffList>();
         emplace<UIQuestTracker>(
             inventory,
@@ -415,18 +425,17 @@ namespace jrc
                     break;
                 case KeyAction::CHARSTATS:
                     emplace<UIStatsinfo>(
-                        Stage::get().get_player().get_stats()
-                    );
-                    break;
-                case KeyAction::INVENTORY:
-                    emplace<UIItemInventory>(
-                        Stage::get().get_player().get_inventory()
-                    );
-                    break;
-                case KeyAction::EQUIPS:
-                    emplace<UIEquipInventory>(
-                        Stage::get().get_player().get_inventory(),
+                        Stage::get().get_player().get_stats(),
                         &Stage::get().get_player().get_look()
+                    );
+                    break;
+                // Inventory and Equipment both open the Bag.
+                case KeyAction::INVENTORY:
+                case KeyAction::EQUIPS:
+                    emplace<UIItemInventory>(
+                        Stage::get().get_player().get_inventory(),
+                        &Stage::get().get_player().get_look(),
+                        &Stage::get().get_player().get_stats()
                     );
                     break;
                 case KeyAction::SKILLBOOK:
@@ -439,7 +448,8 @@ namespace jrc
                     emplace<UIQuestLog>(
                         Stage::get().get_player().get_stats(),
                         Stage::get().get_player().get_inventory(),
-                        Stage::get().get_player().get_quests()
+                        Stage::get().get_player().get_quests(),
+                        &Stage::get().get_player().get_look()
                     );
                     break;
                 case KeyAction::KEYCONFIG:
@@ -536,105 +546,28 @@ namespace jrc
                 const auto type = modal->get_type();
                 const bool chat = type == UIElement::STATUSBAR;
                 const bool outside = chat ? !UnifiedHudLayout::current().chat_tray.contains(pos) : !modal->is_in_range(pos);
-                if (outside && cursor_captured != type &&
+                if (outside && router.captured != type &&
                     (chat || type == UIElement::MAINMENU || type == UIElement::SYSTEMMENU))
                 {
                     if (clicked)
                     {
                         if (chat) static_cast<UIStatusbar*>(modal)->dismiss_chat();
                         else modal->deactivate();
-                        cursor_captured = UIElement::NONE;
+                        router.captured = UIElement::NONE;
                     }
                     return Cursor::IDLE;
                 }
                 clear_cursors(clicked, pos, type);
                 const auto result = modal->send_cursor(clicked, pos);
-                cursor_captured = clicked && result.handled && touch_modal() == modal ? type : UIElement::NONE;
+                if (clicked && result.handled) router.hold(type);
+                else router.captured = UIElement::NONE;
                 return result.state;
             }
-            if (UIElement* capturedelement = get(cursor_captured))
-            {
-                if (capturedelement->is_active())
-                {
-                    clear_cursors(clicked, pos, cursor_captured);
-                    UIElement::CursorResult result = capturedelement->send_cursor(clicked, pos);
-                    if (!clicked)
-                    {
-                        cursor_captured = UIElement::NONE;
-                    }
-                    return result.state;
-                }
-
-                cursor_captured = UIElement::NONE;
-            }
-
-            if (UIElement* focusedelement = get(focused))
-            {
-                if (focusedelement->is_active())
-                {
-                    clear_cursors(clicked, pos, focused);
-                    UIElement::CursorResult result = focusedelement->send_cursor(clicked, pos);
-                    if (clicked && result.handled)
-                    {
-                        cursor_captured = focused;
-                    }
-                    return result.state;
-                }
-                else
-                {
-                    focused = UIElement::NONE;
-                    return mst;
-                }
-            }
-            else
-            {
-                UIElement*      front     = nullptr;
-                UIElement::Type fronttype = UIElement::NONE;
-
-                for (const auto& type : elementorder)
-                {
-                    auto& element = elements[type];
-                    if (element && element->is_active())
-                    {
-                        bool found =
-                            element->is_in_range(pos) ?
-                                true :
-                                element->remove_cursor(clicked, pos);
-                        if (found)
-                        {
-                            if (front)
-                            {
-                                element->remove_cursor(false, pos);
-                            }
-
-                            front     = element.get();
-                            fronttype = type;
-                        }
-                    }
-                }
-
-                if (front)
-                {
-                    if (clicked)
-                    {
-                        elementorder.remove(fronttype);
-                        elementorder.push_back(fronttype);
-                    }
-                    clear_cursors(clicked, pos, fronttype);
-                    UIElement::CursorResult result = front->send_cursor(clicked, pos);
-                    if (clicked && result.handled)
-                    {
-                        cursor_captured = fronttype;
-                    }
-                    return result.state;
-                }
-                else
-                {
-                    cursor_captured = UIElement::NONE;
-                    clear_cursors(clicked, pos, UIElement::NONE);
-                    return Stage::get().send_cursor(clicked, pos);
-                }
-            }
+            const auto clear = [&](UIElement::Type except) { clear_cursors(clicked, pos, except); };
+            if (const auto state = router.route(elements, elementorder, focused, mst, pos, clear))
+                return *state;
+            clear_cursors(clicked, pos, UIElement::NONE);
+            return Stage::get().send_cursor(clicked, pos);
         }
     }
 
@@ -806,7 +739,7 @@ namespace jrc
                 // A modal can open during an inventory click. Clear both the
                 // hover and capture so mouse-up cannot restore its old tooltip.
                 clear_tooltip(tooltipparent);
-                cursor_captured = UIElement::NONE;
+                router.captured = UIElement::NONE;
                 focused = type;
             }
 
@@ -821,9 +754,9 @@ namespace jrc
             focused = UIElement::NONE;
         }
 
-        if (type == cursor_captured)
+        if (type == router.captured)
         {
-            cursor_captured = UIElement::NONE;
+            router.captured = UIElement::NONE;
         }
 
         if (tooltip_parent_for_type(type) == tooltipparent)

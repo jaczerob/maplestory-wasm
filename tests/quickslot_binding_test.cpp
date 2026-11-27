@@ -87,10 +87,31 @@ TEST_CASE("Unsupported quickslot targets and mapping types leave bindings unchan
     packets.clear();
 
     UIKeyConfig::assign_quickslot_mapping(255, skill);
-    UIKeyConfig::assign_quickslot_mapping(30, {});
+    UIKeyConfig::assign_quickslot_mapping(255, {});
     UIKeyConfig::assign_quickslot_mapping(30, action);
 
     CHECK(keyboard.get_maple_mapping(30) == skill);
     CHECK(keyboard.get_maple_mapping(255) == Keyboard::Mapping{});
     CHECK(packets.empty());
+}
+
+TEST_CASE("An empty mapping clears a quickslot key, its modifier alias, and nothing else")
+{
+    using namespace jrc;
+    Keyboard& keyboard = UI::get().get_keyboard();
+    const Keyboard::Mapping item{ KeyType::ITEM, 2000000 };
+    const Keyboard::Mapping skill{ KeyType::SKILL, 1001000 };
+    UIKeyConfig::assign_quickslot_mapping(KeyConfig::LEFT_CONTROL, item);
+    keyboard.assign(30, skill.type, skill.action);
+    packets.clear();
+
+    UIKeyConfig::assign_quickslot_mapping(KeyConfig::RIGHT_CONTROL, {});
+    CHECK(keyboard.get_maple_mapping(KeyConfig::LEFT_CONTROL) == Keyboard::Mapping{});
+    CHECK(keyboard.get_maple_mapping(KeyConfig::RIGHT_CONTROL) == Keyboard::Mapping{});
+    CHECK(keyboard.get_maple_mapping(30) == skill);
+    CHECK(packets.size() == 1);
+
+    // Clearing an unbound key sends nothing.
+    UIKeyConfig::assign_quickslot_mapping(KeyConfig::RIGHT_CONTROL, {});
+    CHECK(packets.size() == 1);
 }

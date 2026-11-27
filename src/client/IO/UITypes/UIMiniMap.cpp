@@ -34,10 +34,9 @@ namespace jrc
 {
     namespace
     {
-        constexpr int16_t PAD = 6;
-        constexpr int16_t CELL_INSET = 3;
-        // Narrowest wrap width; Text layout cannot wrap below one glyph.
-        constexpr int16_t MIN_TEXT_WIDTH = 40;
+        // CSS pixel metrics: card inset and the card height without a map.
+        constexpr double INSET = 6;
+        constexpr double EMPTY_CARD = 64;
 
         Point<int16_t> scale_map_point(Point<int16_t> point, float scale)
         {
@@ -50,11 +49,6 @@ namespace jrc
             return {static_cast<int16_t>(l), static_cast<int16_t>(r), static_cast<int16_t>(t), static_cast<int16_t>(b)};
         }
 
-        Rectangle<int16_t> inset(const Rectangle<int16_t>& rect, int amount)
-        {
-            return make_rect(rect.l() + amount, rect.r() - amount, rect.t() + amount, rect.b() - amount);
-        }
-
         // Draw texture scaled into bounds.
         void draw_in(const Texture& texture, const Rectangle<int16_t>& bounds)
         {
@@ -63,24 +57,12 @@ namespace jrc
                 bounds.getrb() - bounds.getlt()).with_clip(bounds));
         }
 
-        int16_t centered(int start, int extent, int size)
+        // HUD_BUTTON circle with a shadowed glyph.
+        void draw_control(const Rectangle<int16_t>& circle, UIIcons::Glyph glyph)
         {
-            return static_cast<int16_t>(start + (extent - size) / 2);
-        }
-
-        // Header height; also the size of the round controls.
-        int header_height(const Rectangle<int16_t>& panel)
-        {
-            return std::min<int>(panel.height(), std::max<int>(Constants::ui_pixels(28), 22));
-        }
-
-        // Round control with a glyph.
-        void draw_control(const Rectangle<int16_t>& area, UIIcons::Glyph glyph)
-        {
-            if (area.empty()) return;
-            UIStyle::draw_circle(area, UIStyle::CELL);
-            UIStyle::draw_ring(area, UIStyle::BORDER, UIStyle::PANEL_BORDER);
-            UIIcons::draw_glyph(glyph, area);
+            if (circle.empty()) return;
+            UIStyle::draw_circle(circle, UIStyle::HUD_BUTTON);
+            UIIcons::draw_glyph(glyph, circle, Color::WHITE, true);
         }
     }
 
@@ -91,7 +73,7 @@ namespace jrc
           scale(1),
           stats(stats),
           title(Text::A12B, Text::LEFT, Text::WHITE),
-          collapsed_title(Text::A12B, Text::LEFT, Text::WHITE)
+          missing_map(Text::A11M, Text::LEFT, Text::WHITE, "No local map available.")
     {
         // Map entry constructs this inside packet handling, where an asset read must not suspend
         // (WASM Asyncify). Artwork and the map load in the first update(); until then hold the layout rect.
@@ -109,100 +91,56 @@ namespace jrc
         player_marker = Animation(marker_node["user"]);
     }
 
-    UIMiniMap::Parts UIMiniMap::parts(const Rectangle<int16_t>& panel) const
+    Rectangle<int16_t> UIMiniMap::card() const
     {
-        Parts result;
-        if (panel.empty()) return result;
-        const int header = header_height(panel);
-        result.name = make_rect(panel.l() + PAD, panel.r() - PAD, panel.t(), panel.t() + header);
-        result.canvas_box = make_rect(panel.l() + PAD, panel.r() - PAD, panel.t() + header + PAD / 2, panel.b() - PAD);
-
-        // The name keeps the whole header; small round controls float over the canvas's top-right corner.
-        const int size = std::min(header, panel.width() / 4);
-        const int right = panel.r() - PAD - CELL_INSET;
-        const int top = (result.canvas_box.empty() ? panel.t() : result.canvas_box.t()) + CELL_INSET;
-        result.toggle = make_rect(right - size, right, top, top + size);
-        if (panel.width() >= 3 * Constants::ui_pixels(44))
-            result.world = make_rect(right - 2 * size - CELL_INSET, right - size - CELL_INSET, top, top + size);
-        return result;
-    }
-
-    Rectangle<int16_t> UIMiniMap::expand_area() const
-    {
-        const int size = header_height(area);
-        const int top = centered(area.t(), area.height(), size);
-        return make_rect(area.r() - PAD - size, area.r() - PAD, top, top + size);
-    }
-
-    Rectangle<int16_t> UIMiniMap::open_panel() const
-    {
-        return collapsed ? popover : area;
-    }
-
-    Rectangle<int16_t> UIMiniMap::canvas(const Rectangle<int16_t>& panel) const
-    {
-        const auto box = parts(panel).canvas_box;
-        if (box.empty() || map_sprite.width() <= 0 || map_sprite.height() <= 0) return {};
+        if (!expanded || card_area.empty()) return {};
+        const int inset = 2 * Constants::hud_pixels(INSET);
         const auto size = scale_map_point(map_sprite.get_dimensions(), map_sprite_scale);
-        if (size.x() <= 0 || size.y() <= 0) return {};
-        const Point<int16_t> origin(centered(box.l(), box.width(), size.x()), centered(box.t(), box.height(), size.y()));
-        return {origin, origin + size};
+        if (size.x() <= 0 || size.y() <= 0)
+            return make_rect(card_area.l(), card_area.r(), card_area.t(),
+                card_area.t() + std::min<int>(card_area.height(), Constants::hud_pixels(EMPTY_CARD)));
+        return make_rect(card_area.r() - size.x() - inset, card_area.r(), card_area.t(), card_area.t() + size.y() + inset);
+    }
+
+    Rectangle<int16_t> UIMiniMap::canvas() const
+    {
+        const auto box = card();
+        const int inset = Constants::hud_pixels(INSET);
+        const auto size = scale_map_point(map_sprite.get_dimensions(), map_sprite_scale);
+        if (box.empty() || size.x() <= 0 || size.y() <= 0) return {};
+        return make_rect(box.l() + inset, box.l() + inset + size.x(), box.t() + inset, box.t() + inset + size.y());
     }
 
     void UIMiniMap::draw(float alpha) const
     {
-        if (area.empty()) return;
-        if (!collapsed)
+        if (row.empty()) return;
+        draw_text_in(title, name_area, Text::RIGHT, Color::WHITE, true);
+        draw_control(toggle_face, expanded ? UIIcons::Glyph::CLOSE : UIIcons::Glyph::QUICK_SLOTS);
+        draw_control(world_face, UIIcons::Glyph::WORLD_MAP);
+
+        const auto box = card();
+        if (box.empty()) return;
+        UIStyle::draw_rounded(box, UIStyle::CARD_RADIUS, UIStyle::HUD_STRONG);
+        if (const auto map = canvas(); !map.empty())
         {
-            draw_panel_contents(area, UIIcons::Glyph::MINUS, alpha);
-            return;
+            draw_in(map_sprite, map);
+            if (has_map) draw_map_markers(map.getlt(), map_sprite_scale, alpha, map);
         }
-        draw_launcher();
-        if (expanded && !popover.empty()) draw_panel_contents(popover, UIIcons::Glyph::CLOSE, alpha);
-    }
-
-    void UIMiniMap::draw_launcher() const
-    {
-        UIStyle::draw_panel(area, UIStyle::PANEL_RADIUS, UIStyle::PANEL, UIStyle::PANEL_BORDER);
-        collapsed_title.draw({static_cast<int16_t>(area.l() + PAD),
-            centered(area.t(), area.height(), collapsed_title.height())});
-        UIIcons::draw_glyph(UIIcons::Glyph::PLUS, expand_area());
-    }
-
-    void UIMiniMap::draw_panel_contents(const Rectangle<int16_t>& panel, UIIcons::Glyph toggle_glyph, float alpha) const
-    {
-        UIStyle::draw_panel(panel, UIStyle::PANEL_RADIUS, UIStyle::PANEL, UIStyle::PANEL_BORDER);
-        const auto part = parts(panel);
-        title.draw({part.name.l(), centered(part.name.t(), part.name.height(), title.height())});
-
-        if (!part.canvas_box.empty())
-        {
-            UIStyle::draw_panel(part.canvas_box, UIStyle::CELL_RADIUS, UIStyle::CELL, Color());
-            const auto map = canvas(panel);
-            if (!map.empty())
-            {
-                draw_in(map_sprite, map);
-                if (has_map) draw_map_markers(map.getlt(), map_sprite_scale, alpha, map);
-            }
-            else if (!has_map)
-                missing_map.draw({static_cast<int16_t>(part.canvas_box.l() + PAD),
-                    static_cast<int16_t>(part.canvas_box.t() + PAD)});
-        }
-        draw_control(part.world, UIIcons::Glyph::WORLD_MAP);
-        draw_control(part.toggle, toggle_glyph);
+        else
+            draw_text_in(missing_map, box, Text::CENTER);
     }
 
     Rectangle<int16_t> UIMiniMap::get_bounds() const
     {
-        if (!collapsed || !expanded || popover.empty()) return area;
-        return {std::min(area.l(), popover.l()), std::max(area.r(), popover.r()),
-            std::min(area.t(), popover.t()), std::max(area.b(), popover.b())};
+        const auto box = card();
+        if (box.empty()) return row;
+        return {std::min(row.l(), box.l()), std::max(row.r(), box.r()), std::min(row.t(), box.t()),
+            std::max(row.b(), box.b())};
     }
 
     bool UIMiniMap::is_in_range(Point<int16_t> cursorpos) const
     {
-        if (area.contains(cursorpos)) return true;
-        return collapsed && expanded && popover.contains(cursorpos);
+        return row.contains(cursorpos) || card().contains(cursorpos);
     }
 
     void UIMiniMap::update_screen(int16_t, int16_t)
@@ -240,26 +178,20 @@ namespace jrc
     void UIMiniMap::update_hud_layout()
     {
         const auto layout = UnifiedHudLayout::current();
-        const auto previous_area = area;
-        const auto previous_popover = popover;
-        const bool was_collapsed = collapsed;
-
-        forced = layout.minimap_collapsed;
-        collapsed = forced || user_collapsed;
-        area = layout.minimap;
-        popover = forced ? layout.minimap_panel : Rectangle<int16_t>();
-        if (collapsed && !forced && !area.empty())
-            area = make_rect(area.l(), area.r(), area.t(), area.t() + std::min<int>(area.height(), Constants::ui_pixels(44)));
-        if (!forced) expanded = false;
+        const auto previous = card_area;
+        const auto previous_name = name_area;
+        row = layout.map_row;
+        name_area = layout.map_name;
+        toggle_area = layout.minimap_button;
+        world_area = layout.worldmap_button;
+        toggle_face = layout.minimap_face;
+        world_face = layout.worldmap_face;
+        card_area = layout.minimap_card;
         dragarea = {};
-        position = area.getlt();
-        dimension = area.getrb() - area.getlt();
-
-        if (area != previous_area || popover != previous_popover || collapsed != was_collapsed)
-        {
-            fit_labels();
-            update_scale();
-        }
+        position = row.getlt();
+        dimension = row.getrb() - row.getlt();
+        if (card_area != previous) update_scale();
+        if (name_area != previous_name) fit_title();
     }
 
     bool UIMiniMap::remove_window_cursor(bool, Point<int16_t> cursorpos)
@@ -268,31 +200,9 @@ namespace jrc
         return false;
     }
 
-    void UIMiniMap::press_launcher()
-    {
-        if (forced)
-        {
-            expanded = !expanded;
-            return;
-        }
-        user_collapsed = false;
-        update_hud_layout();
-    }
-
-    void UIMiniMap::press_toggle()
-    {
-        if (collapsed)
-        {
-            expanded = false;
-            return;
-        }
-        user_collapsed = true;
-        update_hud_layout();
-    }
-
     void UIMiniMap::show_marker_tooltip(Point<int16_t> cursorpos) const
     {
-        const auto map = canvas(open_panel());
+        const auto map = canvas();
         if (!has_map || map.empty() || !map.contains(cursorpos))
         {
             UI::get().clear_tooltip(Tooltip::MINIMAP);
@@ -337,55 +247,40 @@ namespace jrc
 
     UIElement::CursorResult UIMiniMap::send_window_cursor(bool clicked, Point<int16_t> cursorpos)
     {
-        const bool launcher = collapsed && area.contains(cursorpos);
-        const auto open = collapsed ? (expanded ? popover : Rectangle<int16_t>()) : area;
-        const auto part = parts(open);
-        const bool on_world = part.world.contains(cursorpos);
-        const bool on_toggle = part.toggle.contains(cursorpos);
-        const bool control = launcher || on_world || on_toggle;
-        const bool claimed = is_in_range(cursorpos);
-
+        const bool on_toggle = toggle_area.contains(cursorpos);
+        const bool on_world = world_area.contains(cursorpos);
         const auto press = UI::get().get_cursor_press_id();
-        if (clicked && control && press != last_press)
+        if (clicked && (on_toggle || on_world) && press != last_press)
         {
             last_press = press;
-            if (launcher) press_launcher();
-            else if (on_world)
+            if (on_toggle) expanded = !expanded;
+            else
             {
                 expanded = false;
                 UI::get().emplace<UIWorldMap>();
             }
-            else press_toggle();
         }
-        else if (!control && open.contains(cursorpos))
+        else if (!on_toggle && !on_world && card().contains(cursorpos))
             show_marker_tooltip(cursorpos);
-        return {control ? Cursor::CANCLICK : Cursor::IDLE, claimed};
+        return {on_toggle || on_world ? Cursor::CANCLICK : Cursor::IDLE, is_in_range(cursorpos)};
     }
 
     void UIMiniMap::send_key(int32_t, bool pressed, bool)
     {
-        if (pressed && collapsed) press_launcher();
+        if (pressed) expanded = !expanded;
     }
 
     void UIMiniMap::update_text()
     {
         NxHelper::Map::MapInfo map_info = NxHelper::Map::get_map_info_by_id(mapid);
         area_name = map_info.name.empty() ? map_info.street_name : map_info.name;
-        fit_labels();
+        fit_title();
     }
 
-    void UIMiniMap::fit_labels()
+    void UIMiniMap::fit_title()
     {
-        const std::string text = area_name.empty() ? "Map" : area_name;
-        title.change_text(text);
-        fit_text(title, parts(open_panel()).name.width());
-        collapsed_title.change_text(text);
-        fit_text(collapsed_title, expand_area().l() - area.l() - 2 * PAD);
-
-        const auto box = parts(open_panel()).canvas_box;
-        missing_map = box.width() - 2 * PAD >= MIN_TEXT_WIDTH ?
-            Text(Text::A11M, Text::LEFT, Text::WHITE, "No local map available.",
-                static_cast<uint16_t>(box.width() - 2 * PAD), false) : Text();
+        title.change_text(area_name.empty() ? "Map" : area_name);
+        fit_text(title, name_area.width());
     }
 
     void UIMiniMap::update_canvas()
@@ -396,10 +291,11 @@ namespace jrc
 
     void UIMiniMap::update_scale()
     {
-        const auto box = parts(open_panel()).canvas_box;
+        const int inset = 2 * Constants::hud_pixels(INSET);
         const auto size = map_sprite.get_dimensions();
-        map_sprite_scale = box.empty() || size.x() <= 0 || size.y() <= 0 ? 1.0f :
-            std::min({1.0f, static_cast<float>(box.width()) / size.x(), static_cast<float>(box.height()) / size.y()});
+        map_sprite_scale = card_area.empty() || size.x() <= 0 || size.y() <= 0 ? 1.0f :
+            std::clamp(std::min(static_cast<float>(card_area.width() - inset) / size.x(),
+                static_cast<float>(card_area.height() - inset) / size.y()), 0.0f, 1.0f);
     }
 
     void UIMiniMap::draw_map_markers(Point<int16_t> origin, float ratio, float alpha,

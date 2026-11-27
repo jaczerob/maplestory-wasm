@@ -16,20 +16,21 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #pragma once
-#include "../Components/PanelScroll.h"
 #include "../Components/PanelShell.h"
 
 #include "../../Character/CharStats.h"
 #include "../../Graphics/Text.h"
 
 #include <array>
-#include <string>
 #include <vector>
 
 namespace jrc
 {
-    // Stats tab of the Character panel: stat rows, AP buttons, and a detail toggle.
-    // The Equipment tab hands over to UIEquipInventory.
+    class CharLook;
+
+    // Character Stats window: an AP chip in the header, Abilities, Attack, Defense and Other category buttons on the
+    // left, the selected category's striped stat table in the middle (+ buttons on the Abilities rows while AP is
+    // available), and a character card on the right. Spec: docs/mobile-ui/unified-ui.md#revision-3.
     class UIStatsinfo : public UIPanel
     {
     public:
@@ -37,74 +38,73 @@ namespace jrc
         static constexpr bool FOCUSED = false;
         static constexpr bool TOGGLED = true;
 
-        // Tab labels shared by both halves of the Character panel.
-        static inline const std::vector<std::string> TABS{"Equipment", "Stats"};
-
-        explicit UIStatsinfo(const CharStats& stats);
-
-        void send_scroll(double yoffset) override;
+        // The preview is left out without a look.
+        explicit UIStatsinfo(const CharStats& stats, const CharLook* look = nullptr);
 
         void update_all_stats();
         void update_stat(Maplestat::Id stat);
 
     protected:
-        enum Buttons : uint16_t { BT_HP, BT_MP, BT_STR, BT_DEX, BT_INT, BT_LUK, BT_DETAIL };
+        enum Buttons : uint16_t { BT_HP, BT_MP, BT_STR, BT_DEX, BT_INT, BT_LUK, BT_CATEGORY };
+        enum Category : size_t { ABILITIES, ATTACK, DEFENSE, OTHER, NUM_CATEGORIES };
 
         void layout_content() override;
         void draw_content(float alpha) const override;
-        void tab_changed(size_t tab) override;
         Button::State button_pressed(uint16_t buttonid) override;
-        CursorResult send_window_cursor(bool down, Point<int16_t> cursorpos) override;
-        bool remove_window_cursor(bool down, Point<int16_t> cursorpos) override;
 
-        bool detail_shown() const { return showdetail; }
-        size_t first_row() const { return scroll.first(); }
+        Category category() const { return current; }
+        void select_category(Category category);
+        // Screen rectangle of a row of the selected category, or empty.
+        Rectangle<int16_t> row_bounds(size_t row) const;
+        size_t row_count() const { return rows.size(); }
+        // The "AP N" chip at the right of the header actions strip.
+        Rectangle<int16_t> ap_chip() const;
+        Rectangle<int16_t> category_column() const { return nav; }
+        Rectangle<int16_t> stat_area() const { return list; }
+        Rectangle<int16_t> character_card() const { return side; }
 
     private:
-        static constexpr size_t NUMLABELS = 27;
-        enum StatLabel
+        enum StatLabel : size_t
         {
-            // Normal
-            NAME, JOB, GUILD, FAME, DAMAGE,
-            HP, MP, AP, STR, DEX, INT, LUK,
-            // Detailed
-            ATTACK, CRIT, MINCRIT, MAXCRIT,
+            NAME, JOB, FAME, AP, DAMAGE,
+            HP, MP, STR, DEX, INT, LUK,
+            WATK, CRIT, MINCRIT, MAXCRIT,
             BDM, IGNOREDEF, RESIST, STANCE,
             WDEF, MDEF, ACCURACY, AVOID,
             SPEED, JUMP, HONOR,
-            // The detail toggle cell has no value.
-            TOGGLE = NUMLABELS
+            NUMLABELS
         };
 
-        // One grid cell: a stat with an optional button.
-        struct Entry
+        // A stat row with its AP button, or -1.
+        struct Row
         {
             StatLabel stat;
             int button;
         };
 
-        struct Placed
-        {
-            size_t entry;
-            Rectangle<int16_t> bounds;
-        };
+        static const std::array<std::vector<Row>, NUM_CATEGORIES>& categories();
 
         void update_ap();
-        void set_detail(bool visible);
-        void update_simple(StatLabel label, Maplestat::Id stat);
         void update_basevstotal(StatLabel label, Maplestat::Id bstat, Equipstat::Id tstat);
         void update_buffed(StatLabel label, Equipstat::Id stat);
         void send_apup(Maplestat::Id stat) const;
 
         const CharStats& stats;
+        const CharLook* look;
+        Category current = ABILITIES;
 
-        std::vector<Entry> entries;
-        std::vector<Placed> placed;
-        PanelScroll scroll;
-        bool showdetail = false;
+        // Screen geometry set by layout_content.
+        std::vector<Rectangle<int16_t>> rows;
+        Rectangle<int16_t> nav;
+        Rectangle<int16_t> heading;
+        Rectangle<int16_t> list;
+        Rectangle<int16_t> side;
         bool hasap = false;
 
+        std::array<Text, NUM_CATEGORIES> category_labels;
         std::array<Text, NUMLABELS> names;
         std::array<Text, NUMLABELS> statlabels;
+        Text level;
+        Text damage;
     };
 }

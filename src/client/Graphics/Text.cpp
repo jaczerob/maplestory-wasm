@@ -18,6 +18,8 @@
 #include "Text.h"
 #include "GraphicsGL.h"
 
+#include <cmath>
+
 namespace jrc
 {
     Text::Text(Font f, Alignment a, Color c, Background b,
@@ -119,8 +121,18 @@ namespace jrc
         return text;
     }
 
+    Text::Alignment Text::get_alignment() const
+    {
+        return alignment;
+    }
 
-    Text::Layout::Layout(const std::vector<Line>& l, const std::vector<int16_t>& a,
+    Text::Metrics Text::metrics() const
+    {
+        return GraphicsGL::get().font_metrics(font);
+    }
+
+
+    Text::Layout::Layout(const std::vector<Line>& l, const std::vector<float>& a,
         int16_t w, int16_t h, int16_t ex, int16_t ey)
         : lines(l), advances(a), dimensions(w, h), endoffset(ex, ey) {}
 
@@ -138,6 +150,11 @@ namespace jrc
     }
 
     int16_t Text::Layout::advance(size_t index) const
+    {
+        return static_cast<int16_t>(std::lround(exact_advance(index)));
+    }
+
+    float Text::Layout::exact_advance(size_t index) const
     {
         return index < advances.size() ? advances[index] : 0;
     }

@@ -22,7 +22,7 @@ namespace jrc
         const int16_t natural_width = static_cast<int16_t>(text.size() * 6);
         const int16_t width = maxwidth ? std::min(natural_width, maxwidth) : natural_width;
         const int16_t lines = width ? std::max<int16_t>(1, (natural_width + width - 1) / width) : 0;
-        return {{}, std::vector<int16_t>(text.size(), 6), width, lines * 14, width, lines * 14};
+        return {{}, std::vector<float>(text.size(), 6), width, lines * 14, width, lines * 14};
     }
 
     void GraphicsGL::drawtext(const DrawArgument&, const std::string&, const Text::Layout&,

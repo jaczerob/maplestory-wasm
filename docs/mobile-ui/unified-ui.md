@@ -20,7 +20,7 @@ stays.
 | HUD options | Classic and Modern, the HUD selector, and `kitty.hudStyle` stay removed. |
 | Layout | One layout for all surfaces, derived from the usable UI rectangle and UI scale. Input changes only the bottom action area. |
 | Touch | Large on-screen controls: floating joystick, Attack, Jump, Pick Up, contextual Talk, potion, and a skill arc. |
-| Desktop | Keyboard movement and a paged 12-cell action bar showing keybinds. |
+| Desktop | Keyboard movement and a paged 12-cell action bar (two rows of six) showing keybinds. |
 | Windows | Full screen on every surface, one at a time. Two-view flows (Bag, shop, storage) are two panes of one window. |
 | Status | Level badge replaces the portrait. |
 | Minimap | Map name with two round buttons: minimap toggle (opens a minimap card) and world map. |
@@ -51,6 +51,7 @@ keep their values so the entry screens do not change.
 | `STEEL` / `STEEL_EDGE` | `#4C87B0` / `#3B6C8F` | Secondary buttons, toggles on, radios |
 | `SLATE` | `#617A95` | Tertiary buttons |
 | `DISABLED` / `DISABLED_TEXT` | `#C3C3C3` / `#F2F2F2` | Disabled buttons |
+| `SELECTED` | `#F6C944` | Selected list card fill |
 | `HUD_FILL` | `#1B202A` at 72 % | Chat, empty cells, quest rows, menus |
 | `HUD_STRONG` | `#181D25` at 92 % | Menu drawer, minimap card, NPC band |
 | `HUD_TILE` | `#1F2638` | Menu tiles, NPC choice rows |
@@ -59,7 +60,7 @@ keep their values so the entry screens do not change.
 | `HP` / `MP` / `EXP` | `#F2542D` / `#0CAEFD` / `#7AC300` | Bars |
 | `EXP_TEXT` | `#C6F07A` | EXP label |
 | `TRACK` | black at 45 % | Bar tracks |
-| `BACKDROP` | black at 45 % | Behind modal dialogs |
+| `BACKDROP` | black at 50 % | Behind window cards and modal dialogs |
 | `PARTY` | `#7DB52A` | Party button |
 | `BADGE` / `BADGE_EDGE` | `#342017` / `#D8B25A` | Level badge only |
 
@@ -149,8 +150,9 @@ All live in `IO/Components/` and are the only way panels draw these elements.
   map row. Opens a column of `HUD_FILL` buttons (120 × 32, `A12B` white) to its
   left: **Create** when solo; **Party**, **Invite**, **Leave** in a party.
   Party opens the Party window; Invite opens an invite dialog.
-- **Auto-Battle button:** 52 px `HUD_FILL` circle with a white loop glyph and
-  an On/Off pill below. On draws a 2 px `ORANGE` ring. Desktop: left of the
+- **Auto-Battle button:** 44 px `HUD_FILL` circle lettered AUTO over BATTLE
+  (`A13B` scaled with the circle by `draw_text_scaled_in`). On draws a 2 px
+  `ORANGE` ring and `ORANGE` lettering. Desktop: left of the
   action bar. Touch: left of the potion and page buttons. A rejected toggle
   shows the existing failure message as a toast. Manual input stopping
   auto-battle updates the button.
@@ -158,7 +160,8 @@ All live in `IO/Components/` and are the only way panels draw these elements.
   `⌃` glyph in a square at the left, latest message `A12M` white or the
   placeholder in muted text, centred vertically. Expanded tray: same width,
   200 tall, grows upward, composer in its bottom row.
-- **Desktop action bar:** 12 cells of 40 with 4 gaps. Filled cells show the
+- **Desktop action bar:** 12 cells of 40 in two rows of six with 4 gaps; the
+  page arrows span both rows. Filled cells show the
   icon only, with cooldown sweep and count. Empty cells are `HUD_FILL` radius 6
   with a white plus glyph. Action bindings (Attack, Jump, Pick Up, NPC Chat)
   use our glyphs on `HUD_FILL`, never `KeyConfig` art. Key chips on every cell.
@@ -189,7 +192,7 @@ layout and drawing change.
 | Options | Left navigation: Game, Keys, Sound, Graphics. Content uses section bands, toggles, sliders, and segmented controls. Keys hosts the key config. |
 | Shop | Header "Shop", mesos chip. Left pane: merchant list cards (icon, name, price in `ORANGE`, Buy). Right pane: Bag tabs and grid; selecting an item offers Sell. Buy and Sell use the quantity dialog. |
 | Storage | Same pairing: storage grid left, Bag grid right, mesos fields, Store and Retrieve through the item popup and quantity dialog. |
-| NPC dialogue | Not a frame: full-width band of 34 % of H (min 120) fading from transparent to `HUD_STRONG`. NPC sprite in a left column (25 %, max 220); name plate 160 × 32 `#1F2641` radius 4 centred under it, name `A13B` white. Text `A13M` white beside the column, width up to 70 % of W. Choice rows `HUD_TILE` 36 tall with an `ORANGE` stripe on hover. Buttons bottom right: affirmative (Next, Yes, Accept, OK) primary, negative or back (Prev, No, Decline) secondary. End Chat is a small `HUD_FILL` chip with ✕ at the band's top right. |
+| NPC dialogue | Not a frame: full-width band sized to its content (up to 60 % of H; longer pages scroll): a solid `HUD_STRONG` region whose top sits at least 12 CSS px above the first text line, with a 32 CSS px fade above it. NPC sprite in a left column (25 %, max 220); name plate 160 × 32 `#1F2641` radius 4 centred under it, name `A13B` white. Text `A13M` white beside the column, width up to 70 % of W. Choice rows `HUD_TILE` 36 tall with an `ORANGE` stripe on hover. Buttons bottom right: affirmative (Next, Yes, Accept, OK) primary, negative or back (Prev, No, Decline) secondary. End Chat is a small `HUD_FILL` chip with ✕ at the band's top right. |
 | Notices | Dialog. |
 
 ## Implementation notes
@@ -214,6 +217,111 @@ layout and drawing change.
   window; both keep their packet handling.
 - **Reference captures** stay outside the repository (third-party art). Agents
   receive cropped captures by path.
+- **Zoom (Revision 2):** `UI::change_state` turns on `Constants::zoom_game_ui`
+  for the game state only (the Cash Shop keeps `fit_shop_ui`). The zoom is
+  `Constants::ui_zoom_for`; `Constants::ui_per_css()` is the one UI-per-CSS
+  ratio (1.25 in every zoomed game view) and `ui_pixels` uses it, so code never
+  divides `viewwidth()` by `csswidth()` itself. World scale, pointer mapping,
+  and usable insets are unchanged; the cursor draws at
+  `Constants::unzoomed_scale()` to keep its on-screen size.
+- **Text (Revision 2):** advances come from the 6× raster
+  (`TextDensity::RASTER_SCALE`) and stay fractional through
+  `TextLayout::build` and `GraphicsGL::drawtext`; `Text::Layout` widths and
+  caret advances round to whole pixels.
+- **Input (Revision 2):** `CursorRouter` routes game pointer events. A covered
+  element loses its hover, the top one keeps it, and the element that handled
+  a press keeps the rest of it; once that element closes, the press reaches
+  nothing else.
+
+## Revision 2
+
+A review on 2026-11-26 found the windows sparse and small next to MSM, which
+scales its UI with the screen and fills it. These decisions replace any
+conflicting text above.
+
+| Topic | Decision |
+| --- | --- |
+| Scale | In game, the UI lays out as if the CSS viewport were at most 640 × 360: `zoom = max(1, min(css_w / 640, css_h / 360))`, and CSS-pixel metrics (`ui_pixels`, UI-per-CSS ratios) scale with it. A 1920 × 1080 desktop gets an 800 × 450 UI, the same proportions as a 568 × 320 phone (710 × 400). Login, world and character screens and the Cash Shop keep today's scale. The mouse cursor keeps its on-screen size. |
+| Text | Glyph advances keep their fractional width; the glyph raster covers zoom × density (6×). |
+| Fill | Content sizes come from the space a window gets: grids derive the slot size from the pane width and column count, list cards and rows use the proportions below, and no content floats as a small island in empty space. An empty list shows a centred message. |
+| Proportions | For a 450-tall UI: header 53; navigation 12 % of W (at least 96) with 56-tall rows; underline tab strip 45 with the count as a small caption after the label; list cards 72–80 tall with a 60 px `SLOT` icon tile, an `A13B` title and `A12M` meta lines, actions bottom right (80 × 28; 44 CSS on touch); grids of 5 columns with 6 px gaps; padding 8–12; footer bars 44. |
+| HUD | The top-right icon row has no key chips. The Auto-Battle button always reads AUTO over BATTLE; its colour shows on or off. Desktop draws HUD shapes at 80 % of these metrics (`Constants::hud_pixels`, `DESKTOP_HUD_SCALE`); the level badge and the EXP label strip keep full size to fit their text, and touch keeps 44 px targets. |
+| Bag | As MSM's bag: the left pane is filled by two slot columns on each side of a character column (level, name, preview, Cash toggle), slots sized so five rows fill the pane height. The right pane's grid fills its width, and its footer holds the slot count chip, Sort, and Gather. |
+| Skills | As MSM's skill window: the middle pane is a `WELL` card with the Skill Points chip and the quickslot cells as large round slots with key chips and ✕. Right list cards show the icon tile, name, "Lv. N" in `ORANGE`, "Max Lv. M", an "Equipped" pill when bound, and Equip / Level Up (or a disabled Max) bottom right. Selecting a card expands it in place with the description and a current → next level stat table. |
+| Options → Keys | MSM's control settings: two-column rows of action name and key button, grouped in the navigation; select a key button, then press a key to rebind. No keyboard picture. |
+| Bugs | Hovering a button plays its hover sound once. A press that closes a window never reaches what is beneath it. |
+
+## Revision 3
+
+A review of MSM's mobile client on 2026-11-27 (screen recording and captures) found
+three gaps: windows read as full-screen sheets instead of cards over the game,
+titles, navigation and button labels are 20–40 % smaller than MSM's, and several
+windows (Character, Quests, Bag, Skills) lay out their content differently. These
+decisions replace any conflicting text above. Metrics are CSS pixels through
+`Constants::ui_pixels` unless they say otherwise.
+
+### Shared by desktop and touch
+
+| Topic | Decision |
+| --- | --- |
+| Window frame | Every `UIPanel` is a card centred in `Constants::usable_ui()`: height `H − 2 × 2 % H`, width `min(W − 2 × 5 % W, 1.78 × height)`. The game and HUD stay drawn behind a `BACKDROP` dim (black 50 %) that covers the usable rect. A press on the backdrop is consumed and closes nothing; Escape and ✕ still close. The card has square corners and keeps the header, navigation, tabs and body layout of `PanelFrame`, computed inside the card. The menu drawer, NPC dialogue band and `DialogFrame` dialogs keep their own frames. |
+| Typography | Four roles drawn with real fonts scaled through `draw_text_scaled_in` (no new font sizes): **Title** `A13B` at 17 CSS px glyph box, white, left in the header; **Nav** `A13B` at 12, `NAV_TEXT` or white when selected; **Button** `A13B` at 12, centred; **Tab** `A13B` at 12. Body text, list titles and table rows keep `A12M`/`A13B` unscaled. `draw_text_scaled_in` gains an alignment so titles and nav rows can align left. |
+| Header | 11.5 % of the card height (min 40). Title inset 16. Close is a header-height square with a 20 CSS px ✕. |
+| Navigation | 17 % of the card width (min 96), rows 12 % of the card height (min 40); selected row `ORANGE` fill. A locked row shows the lock glyph and its unlock level ("Lv. 30") in `NAV_TEXT`. |
+| Buttons | Primary `ORANGE`, secondary `STEEL`, disabled `DISABLED`; height 34 (44 on touch), Button-role label. |
+| Selection | A selected list card fills `SELECTED` (`#F6C944`) instead of an outline; its text stays `TEXT`. |
+| Toasts | `UIStatusMessenger` toasts become white rounded bubbles (`CARD`, radius 12, soft shadow) with `TEXT` in `A12M`, centred under the notification area. |
+| EXP strip | "EXP 62.40%  Ch. 3": the channel follows the percentage in the same label. |
+
+### Windows
+
+| Window | Layout (both platforms) |
+| --- | --- |
+| Character | Header "Character Stats". Three columns: **left** grey category buttons (`SECTION`, radius 4, `›` glyph, selected `NAV` with white text): Abilities, Attack, Defense, Other. **Middle** (42 %): the category's rows as a striped table (row 7 % of body height, label left `A12M`, value right `A13B`, alternate rows `WELL`), round `+` beside STR, DEX, INT and LUK while AP > 0 and an "AP N" chip above the table. **Right** (35 %): a `CARD` with the character preview on a soft gradient, name `A13B`, "Lv. N Job" with the level in `ORANGE`, and a summary box with the damage range and fame. |
+| Quests | Left navigation In Progress, Available, Completed. **Middle**: quest cards (white, radius 6, 13 % of body height) with a muted tag line ("[Area]" or the category) over a bold title; the selected card is `SELECTED`. **Right** (35 %): the character preview, a band with the quest title, "Starting Lv." with the level in `ORANGE`, a "Rewards" row of reward tiles (icon over a dark count strip: EXP, mesos, items, from the quest's act data the client already reads; none shows "No rewards listed"), and Forfeit (secondary) and Track (primary) at the bottom. Empty lists show the centred empty message. |
+| Bag | Empty equipment slots draw a faint code-drawn outline of their item type (cap, face, eye, earring, pendant, ring, cape, top, bottom, overall, glove, shoes, shield, weapon, belt, medal, shoulder, pocket) in `TEXT_MUTED` at 35 % instead of text labels. Equipment slots are the same size as inventory cells. The inventory tabs are glyphs (Equip sword, Use potion, Setup chair, Etc box, Cash star) with the count as a caption. Level and name sit above the character. |
+
+### Platform-specific
+
+| Topic | Desktop | Touch |
+| --- | --- | --- |
+| Skills well | The 12 quickslot cells in three rows of four, in quickslot order, with key chips (two rows of six left the well mostly empty). | The HUD's battle layout in miniature: the attack button outline (not bindable) with the page's skill cells on its arc, scaled into the well from `UnifiedHudLayout::compute` on the usable rect with `touch = true`, plus page dots for the 12 cells. |
+| Joystick | — | A faint ring (white 25 %, 3 px) with a translucent knob; no solid base. Sizes and places: [Revision 3.2](#revision-32-touch-proportions). |
+| Chat | Unchanged bar at the bottom left. | A bar between the joystick and the action cluster, right of Auto-Battle, showing the latest line; tapping opens the tray. The round chat button goes away. Sizes: [Revision 3.2](#revision-32-touch-proportions). |
+| Action cluster | — | As MSM (CSS px): Attack and Jump circles side by side at the bottom right, 4 apart, Jump at the right edge. Four round skill cells of 48 sit about 80 from Attack's centre at 198°, 152°, 106° and 62° (counter-clockwise from the right, lowest first); Attack rises until the lowest cell ends on the action bottom. The arc pages through every quickslot four at a time. A round swap button right-aligned over Jump turns one page per tap, with the page dots above it; it is the arc's only page control. Sizes, Auto-Battle and Talk: [Revision 3.2](#revision-32-touch-proportions). |
+| Item row | — | Four square item cells (radius 6, `HUD_FILL`) 25 above the arc. Cells show the quickslot model's item mappings first, then empty slots; no new bindings or packets. Sizes and places: [Revision 3.2](#revision-32-touch-proportions). |
+
+### Revision 3.2 touch proportions
+
+A comparison with MSM on an iPhone (844 × 390 CSS px, 47 px side insets, a
+21 px home-indicator inset) on 2026-11-27 set the touch HUD's sizes. These CSS
+px values go through `px()` like the rest of the layout and replace any
+conflicting touch text above. The desktop HUD is unchanged.
+
+| Topic | Touch |
+| --- | --- |
+| Edges | The HUD hugs the safe area: a 2 px side edge, and the level badge on the usable top. Touch keeps the canvas top (UI y = `-VIEWYOFFSET`) as the usable top unless the browser reports a top inset. |
+| EXP | The bar (4 tall; desktop 3) spans the whole screen width at the screen's bottom, through the side and bottom insets. The "EXP 83.79%  Ch. 8" label sits on it from the left safe inset, also inside the bottom inset. Every control stays above the label. |
+| Icon row | Four glyphs (30) on a 32 pitch on a `HUD_FILL` band 38 tall that reaches the screen's top and right edges; the band starts 4 left of the first icon. No compact variant: the map row never joins the icon row. |
+| Map row | Right-aligned 4 below the band: the map name, then two 21 circles 4 apart. The party circle (25) sits 4 below them, right-aligned; its menu opens to its left. |
+| Action cluster | Attack and Jump 70, Jump 4 inside the right safe inset. Skill cells 48 on the arc; the lowest cell ends 4 above the EXP label, so Attack and Jump sit about 18 above it. The swap button is a 25 circle right-aligned with Jump, 4 above it, with its dots above. |
+| Item row | Four 38 cells, 4 apart, right-aligned with Jump; when the party button reaches the row, the row sits on its left instead. No Pick Up button: looting is automatic. |
+| Talk | 44, drawn only near an NPC, left of the arc's second cell and centred on it, clear of the item row, the bottom row and the joystick. |
+| Bottom row | The joystick zone (its ring, two thirds of it, is 140 across) centred 125 from the left safe edge and 110 above the usable bottom. Auto-Battle (32) sits immediately left of the chat bar (195 × 20 visible, 32 hit); both are bottom-aligned with the lowest cell and centred between the zone and the arc. When the row runs short (568 × 320), the chat keeps 88 and the zone moves left, then narrows. |
+| Hit boxes | Attack, Jump and the skill cells keep 44-px-plus targets; item cells hit at least 40 by taking half of their gaps. Smaller buttons draw at the sizes above (`UnifiedHudLayout`'s `*_face` rects) and grow their hit boxes into the gaps around them, a pixel short of their neighbours; the icon row hits the full pitch and band height. |
+
+### Slices
+Each slice owns its files; shared files change only in small hunks listed in the
+report. Wave 2 starts from the merged result of wave 1.
+
+| Slice | Wave | Scope | Owns |
+| --- | --- | --- | --- |
+| F Frame and type | 1 | Window card, backdrop input, typography roles, header, navigation, buttons, toasts, EXP channel label. | `PanelShell.*`, `TextFit.h`, `UIStyle.*` (tokens), `UIStatusMessenger.*`, `UIPlayerStatus.*` (EXP label), their tests |
+| B Bag | 1 | Slot outlines, equal slot size, tab glyphs, level and name placement. | `UIItemInventory.*`, `UIEquipInventory.*`, `EquipInventoryLayout.h`, new glyphs in `UIIcons.*`, their tests |
+| H Touch HUD | 1 | Joystick ring, bottom-centre chat bar, item row. | `UnifiedHudLayout.h` (touch branch), `UITouchControls.*`, `UIChatBar.*`, their tests |
+| C Character | 2 | Character Stats layout. | `UIStatsInfo.*`, `character_stats` tests |
+| Q Quests | 2 | Quest cards and detail pane. | `UIQuestLog.*`, quest tests |
+| S Skills | 2 | Platform skill well. | `UISkillBook.*`, `skill_key_panels` tests |
 
 ## Work order
 

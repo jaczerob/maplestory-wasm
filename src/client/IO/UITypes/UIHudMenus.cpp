@@ -5,6 +5,8 @@
 #include "UIQuickSlot.h"
 #include "../UI.h"
 
+#include "../Components/PanelControls.h"
+#include "../Components/TextFit.h"
 #include "../Components/UIIcons.h"
 #include "../../Constants.h"
 
@@ -15,87 +17,197 @@ namespace jrc
 {
     namespace
     {
+        using Rect = Rectangle<int16_t>;
+
+        // CSS pixel metrics.
+        constexpr double DRAWER_MIN = 300;
+        constexpr double DRAWER_MAX = 520;
+        constexpr double PAD = 12;
+        constexpr double GAP = 6;
+        constexpr double TARGET = 44;
+        constexpr double TILE_MIN = 56;
+        constexpr double TILE_GLYPH = 28;
+        constexpr double LABEL = 16;
+
+        enum Place { TOP, GRID, SYSTEM };
+
         struct MenuEntry
         {
             const char* label;
             // NOACTION entries open their window directly.
             KeyAction::Id action;
             UIIcons::Glyph glyph;
+            Place place;
         };
 
         constexpr std::array<MenuEntry, UIMainMenu::ENTRY_COUNT> ENTRIES{{
-            {"Character", KeyAction::CHARSTATS, UIIcons::Glyph::CHARACTER},
-            {"Inventory", KeyAction::INVENTORY, UIIcons::Glyph::INVENTORY},
-            {"Equipment", KeyAction::EQUIPS, UIIcons::Glyph::EQUIPMENT},
-            {"Skills", KeyAction::SKILLBOOK, UIIcons::Glyph::SKILLS},
-            {"Quests", KeyAction::QUESTLOG, UIIcons::Glyph::QUESTS},
-            {"World Map", KeyAction::WORLDMAP, UIIcons::Glyph::WORLD_MAP},
-            {"Party", KeyAction::PARTY, UIIcons::Glyph::PARTY},
-            {"Key Config", KeyAction::KEYCONFIG, UIIcons::Glyph::KEY_CONFIG},
-            {"Quick Slots", KeyAction::NOACTION, UIIcons::Glyph::QUICK_SLOTS},
-            {"Options", KeyAction::NOACTION, UIIcons::Glyph::OPTIONS},
-            {"Cash Shop", KeyAction::CASHSHOP, UIIcons::Glyph::CASH_SHOP},
-            {"Trade", KeyAction::MTS, UIIcons::Glyph::TRADE},
-            {"Quit", KeyAction::NOACTION, UIIcons::Glyph::QUIT}
+            {"Character", KeyAction::CHARSTATS, UIIcons::Glyph::CHARACTER, GRID},
+            {"Inventory", KeyAction::INVENTORY, UIIcons::Glyph::INVENTORY, GRID},
+            {"Equipment", KeyAction::EQUIPS, UIIcons::Glyph::EQUIPMENT, GRID},
+            {"Skills", KeyAction::SKILLBOOK, UIIcons::Glyph::SKILLS, GRID},
+            {"Quests", KeyAction::QUESTLOG, UIIcons::Glyph::QUESTS, GRID},
+            {"World Map", KeyAction::WORLDMAP, UIIcons::Glyph::WORLD_MAP, GRID},
+            {"Party", KeyAction::PARTY, UIIcons::Glyph::PARTY, GRID},
+            {"Keys", KeyAction::KEYCONFIG, UIIcons::Glyph::KEY_CONFIG, SYSTEM},
+            {"Quick Slots", KeyAction::NOACTION, UIIcons::Glyph::QUICK_SLOTS, GRID},
+            {"Options", KeyAction::NOACTION, UIIcons::Glyph::OPTIONS, SYSTEM},
+            {"Cash Shop", KeyAction::CASHSHOP, UIIcons::Glyph::CASH_SHOP, TOP},
+            {"Trade", KeyAction::MTS, UIIcons::Glyph::TRADE, TOP},
+            {"Quit", KeyAction::NOACTION, UIIcons::Glyph::QUIT, SYSTEM}
         }};
 
-        // Round menu cell with a code-drawn glyph in its circle.
-        class MenuButton : public PanelButton
+        int16_t px(double css) { return Constants::ui_pixels(css); }
+
+        Rect make_rect(int l, int r, int t, int b)
+        {
+            if (r <= l || b <= t) return {};
+            return {static_cast<int16_t>(l), static_cast<int16_t>(r), static_cast<int16_t>(t), static_cast<int16_t>(b)};
+        }
+
+        // HUD_TILE with a glyph over its label and an optional key chip at the top left.
+        class MenuTile : public Button
         {
         public:
-            MenuButton(const MenuEntry& entry) : PanelButton(ROUND, entry.label), glyph(entry.glyph) {}
+            MenuTile(UIIcons::Glyph tile_glyph, const std::string& text)
+                : glyph(tile_glyph), full(text), label(Text::A11M, Text::LEFT, Text::WHITE, text),
+                  key(Text::A11B, Text::LEFT, Text::WHITE)
+            {
+                state = NORMAL;
+                active = true;
+            }
 
             void draw(Point<int16_t> parentpos) const override
             {
-                PanelButton::draw(parentpos);
-                if (!active) return;
+                if (!active || area.empty()) return;
                 const auto box = bounds(parentpos);
-                const auto size = static_cast<int16_t>(std::min<int>(box.width(), box.height() - LABEL_HEIGHT));
-                const auto left = static_cast<int16_t>(box.l() + (box.width() - size) / 2);
-                UIIcons::draw_glyph(glyph, {left, static_cast<int16_t>(left + size), box.t(),
-                    static_cast<int16_t>(box.t() + size)});
+                const bool disabled = state == DISABLED;
+                const Color fill = state == MOUSEOVER ? UIStyle::shade(UIStyle::HUD_TILE, 0.06f) :
+                    state == PRESSED ? UIStyle::shade(UIStyle::HUD_TILE, -0.10f) : UIStyle::HUD_TILE;
+                UIStyle::draw_rounded(box, UIStyle::CARD_RADIUS, fill);
+                const auto text = make_rect(box.l(), box.r(), box.b() - px(LABEL) - px(GAP), box.b() - px(GAP));
+                const auto face = make_rect(box.l(), box.r(), box.t(), text.t());
+                const Color tint = disabled ? UIStyle::TEXT_MUTED : Color(Color::WHITE);
+                UIIcons::draw_glyph_in(glyph, UIIcons::centered_square(face, px(TILE_GLYPH)), tint);
+                draw_text_in(label, text, Text::CENTER, tint);
+                if (!key.empty()) draw_key_chip(box, key, true);
             }
+
+            Rect bounds(Point<int16_t> parentpos) const override
+            {
+                return {area.getlt() + parentpos, area.getrb() + parentpos};
+            }
+
+            void set_area(const Rect& value)
+            {
+                area = value;
+                label.change_text(full);
+                fit_text(label, static_cast<int16_t>(area.width() - px(GAP)));
+            }
+
+            void set_key(const std::string& name) { key.change_text(name); }
 
         private:
             UIIcons::Glyph glyph;
+            std::string full;
+            Text label;
+            Text key;
+            Rect area;
         };
     }
 
     UIMainMenu::UIMainMenu() : UIPanel("Menu")
     {
         for (uint16_t id = 0; id < ENTRY_COUNT; ++id)
-            buttons[id] = std::make_unique<MenuButton>(ENTRIES[id]);
+        {
+            if (ENTRIES[id].place == GRID) buttons[id] = std::make_unique<MenuTile>(ENTRIES[id].glyph, ENTRIES[id].label);
+            else buttons[id] = std::make_unique<GlyphButton>(ENTRIES[id].glyph);
+        }
+        refresh_keys();
         update_screen(Constants::viewwidth(), Constants::viewheight());
+    }
+
+    void UIMainMenu::toggle_active()
+    {
+        UIPanel::toggle_active();
+        if (active) refresh_keys();
+    }
+
+    std::string UIMainMenu::key_name(uint16_t id) const
+    {
+        if (Constants::touch_first() || id >= ENTRY_COUNT || ENTRIES[id].place != GRID) return {};
+        for (const auto& [key, mapping] : UI::get().get_keyboard().get_maplekeys())
+            if (mapping == Keyboard::Mapping(KeyType::MENU, ENTRIES[id].action))
+                if (auto name = Keyboard::display_name(static_cast<uint8_t>(key)); !name.empty()) return name;
+        return {};
+    }
+
+    void UIMainMenu::refresh_keys()
+    {
+        for (uint16_t id = 0; id < ENTRY_COUNT; ++id)
+            if (ENTRIES[id].place == GRID) static_cast<MenuTile&>(*buttons.at(id)).set_key(key_name(id));
     }
 
     void UIMainMenu::layout_content()
     {
-        const auto area = content();
-        const int16_t gap = Constants::ui_pixels(8);
-        const int16_t target = Constants::ui_pixels(44);
-        const int16_t largest = Constants::ui_pixels(64);
-        int16_t cell_width = largest;
-        for (const auto& entry : buttons)
-            cell_width = std::max<int16_t>(cell_width, static_cast<PanelButton&>(*entry.second).label_width() + gap);
+        const auto usable = Constants::usable_ui();
+        const auto top_row = header_actions();
+        const int width = std::min<int>(usable.width(), std::clamp<int>(usable.width() * 40 / 100, px(DRAWER_MIN),
+            px(DRAWER_MAX)));
+        drawer_area = make_rect(usable.r() - width, usable.r(), usable.t(), usable.b());
+        const int pad = px(PAD), gap = px(GAP), target = px(TARGET);
+        const auto rel = [this](const Rect& screen) { return Rect(screen.getlt() - position, screen.getrb() - position); };
 
-        const int columns = std::max(1, (area.width() + gap) / (cell_width + gap));
-        const int rows = (ENTRY_COUNT + columns - 1) / columns;
-        // The largest circle that fits every row; overflow rows are hidden if even 44 px does not fit.
-        const int fitting = (area.height() + gap) / rows - gap - PanelButton::LABEL_HEIGHT;
-        const auto circle = static_cast<int16_t>(std::clamp<int>(fitting, target, largest));
-        const auto cell_height = static_cast<int16_t>(circle + PanelButton::LABEL_HEIGHT);
-        const int visible_rows = (area.height() + gap) / (cell_height + gap);
-        const int16_t left = area.l() - position.x() + (area.width() - columns * cell_width - (columns - 1) * gap) / 2;
-        const int16_t top = area.t() - position.y();
+        // Top glyphs from the left, before Close; Options, Keys, and Quit right-aligned along the bottom.
+        int top_left = drawer_area.l() + pad, system_right = drawer_area.r() - pad;
+        const int system_top = drawer_area.b() - pad - target;
+        for (const uint16_t id : {QUIT, KEY_CONFIG, OPTIONS})
+        {
+            static_cast<GlyphButton&>(*buttons.at(id)).place(rel(make_rect(system_right - target, system_right,
+                system_top, system_top + target)));
+            system_right -= target + gap;
+        }
+        for (uint16_t id = 0; id < ENTRY_COUNT; ++id)
+            if (ENTRIES[id].place == TOP)
+            {
+                static_cast<GlyphButton&>(*buttons.at(id)).place(rel(make_rect(top_left, top_left + target,
+                    top_row.t(), top_row.t() + target)));
+                top_left += target + gap;
+            }
+
+        // A four-column tile grid between the rows; rows that do not fit at the minimum tile height hide.
+        constexpr int COLUMNS = 4;
+        const int grid_top = top_row.b() + pad, grid_bottom = system_top - pad;
+        const int tile_width = std::max(0, (drawer_area.width() - 2 * pad - (COLUMNS - 1) * gap) / COLUMNS);
+        int tiles = 0;
+        for (const auto& entry : ENTRIES) tiles += entry.place == GRID;
+        const int rows = (tiles + COLUMNS - 1) / COLUMNS;
+        const int fitting = (grid_bottom - grid_top + gap) / rows - gap;
+        const int tile_height = std::max<int>(px(TILE_MIN), std::min(fitting, tile_width * 4 / 5));
+        const int visible_rows = (grid_bottom - grid_top + gap) / (tile_height + gap);
+        int index = 0;
         for (uint16_t id = 0; id < ENTRY_COUNT; ++id)
         {
-            auto& button = static_cast<PanelButton&>(*buttons.at(id));
-            const int row = id / columns;
-            const auto x = static_cast<int16_t>(left + id % columns * (cell_width + gap));
-            const auto y = static_cast<int16_t>(top + row * (cell_height + gap));
-            button.set_active(row < visible_rows);
-            button.set_area({x, static_cast<int16_t>(x + cell_width), y, static_cast<int16_t>(y + cell_height)});
+            if (ENTRIES[id].place != GRID) continue;
+            const int row = index / COLUMNS, column = index++ % COLUMNS;
+            const int left = drawer_area.l() + pad + column * (tile_width + gap), top = grid_top + row * (tile_height + gap);
+            auto& tile = static_cast<MenuTile&>(*buttons.at(id));
+            tile.set_active(row < visible_rows);
+            tile.set_area(rel(make_rect(left, left + tile_width, top, top + tile_height)));
         }
+    }
+
+    void UIMainMenu::draw_frame() const
+    {
+        // The drawer bleeds to the canvas edges at the top, right, and bottom.
+        const auto screen = Constants::screen_ui();
+        UIStyle::draw_rounded(make_rect(drawer_area.l(), screen.r(), screen.t(), screen.b()), 0, UIStyle::HUD_STRONG);
+    }
+
+    UIElement::CursorResult UIMainMenu::send_window_cursor(bool down, Point<int16_t> cursorpos)
+    {
+        if (drawer_area.contains(cursorpos)) return UIPanel::send_window_cursor(down, cursorpos);
+        if (down) close();
+        return {Cursor::IDLE, true};
     }
 
     Button::State UIMainMenu::button_pressed(uint16_t id)
