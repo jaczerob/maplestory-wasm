@@ -215,6 +215,24 @@ layout and drawing change.
 - **Reference captures** stay outside the repository (third-party art). Agents
   receive cropped captures by path.
 
+## Revision 2
+
+A review on 2026-11-26 found the windows sparse and small next to MSM, which
+scales its UI with the screen and fills it. These decisions replace any
+conflicting text above.
+
+| Topic | Decision |
+| --- | --- |
+| Scale | In game, the UI lays out as if the CSS viewport were at most 640 × 360: `zoom = max(1, min(css_w / 640, css_h / 360))`, and CSS-pixel metrics (`ui_pixels`, UI-per-CSS ratios) scale with it. A 1920 × 1080 desktop gets an 800 × 450 UI, the same proportions as a 568 × 320 phone (710 × 400). Login, world and character screens and the Cash Shop keep today's scale. The mouse cursor keeps its on-screen size. |
+| Text | Glyph advances keep their fractional width; the glyph raster covers zoom × density (6×). |
+| Fill | Content sizes come from the space a window gets: grids derive the slot size from the pane width and column count, list cards and rows use the proportions below, and no content floats as a small island in empty space. An empty list shows a centred message. |
+| Proportions | For a 450-tall UI: header 53; navigation 12 % of W (at least 96) with 56-tall rows; underline tab strip 45 with the count as a small caption after the label; list cards 72–80 tall with a 60 px `SLOT` icon tile, an `A13B` title and `A12M` meta lines, actions bottom right (80 × 28; 44 CSS on touch); grids of 5 columns with 6 px gaps; padding 8–12; footer bars 44. |
+| HUD | The top-right icon row has no key chips. The Auto-Battle button always reads "Auto-Battle"; its colour shows on or off. |
+| Bag | As MSM's bag: the left pane is filled by two slot columns on each side of a character column (level, name, preview, Cash toggle), slots sized so five rows fill the pane height. The right pane's grid fills its width, and its footer holds the slot count chip, Sort, and Gather. |
+| Skills | As MSM's skill window: the middle pane is a `WELL` card with the Skill Points chip and the quickslot cells as large round slots with key chips and ✕. Right list cards show the icon tile, name, "Lv. N" in `ORANGE`, "Max Lv. M", an "Equipped" pill when bound, and Equip / Level Up (or a disabled Max) bottom right. Selecting a card expands it in place with the description and a current → next level stat table. |
+| Options → Keys | MSM's control settings: two-column rows of action name and key button, grouped in the navigation; select a key button, then press a key to rebind. No keyboard picture. |
+| Bugs | Hovering a button plays its hover sound once. A press that closes a window never reaches what is beneath it. |
+
 ## Work order
 
 | Round | Scope | Owner |
