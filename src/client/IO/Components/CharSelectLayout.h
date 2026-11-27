@@ -33,6 +33,20 @@ namespace jrc
         Rect page_left, page_right;
         int16_t ground = 0;
 
+        // l, t, w and h rounded to UI pixels.
+        static Rect rect(double l, double t, double w, double h)
+        {
+            return Rect(static_cast<int16_t>(std::lround(l)), static_cast<int16_t>(std::lround(l + w)),
+                static_cast<int16_t>(std::lround(t)), static_cast<int16_t>(std::lround(t + h)));
+        }
+
+        // The entry screens' back control and title at the top left of usable.
+        static void header(const Rect& usable, double u, Rect& back, Rect& title)
+        {
+            back = rect(usable.l() + 4 * u, usable.t() + 5 * u, 22 * u, 22 * u);
+            title = rect(back.r() + 2 * u, usable.t() + 5 * u, 200 * u, 22 * u);
+        }
+
         // screen: the whole canvas; usable: the area inside safe-area insets. total: all slots, shown per_page at a
         // time from page; channels: chips in the card; ground: the town's ground line (screen y).
         static CharSelectLayout compute(const Rect& screen, const Rect& usable, size_t total, size_t page,
@@ -40,14 +54,10 @@ namespace jrc
         {
             CharSelectLayout layout;
             const double u = layout.unit = Constants::ui_zoom_for(screen.width(), screen.height());
-            const auto R = [](double l, double t, double w, double h) {
-                return Rect(static_cast<int16_t>(std::lround(l)), static_cast<int16_t>(std::lround(l + w)),
-                    static_cast<int16_t>(std::lround(t)), static_cast<int16_t>(std::lround(t + h)));
-            };
+            const auto R = rect;
             layout.ground = static_cast<int16_t>(std::lround(ground));
 
-            layout.back = R(usable.l() + 4 * u, usable.t() + 5 * u, 22 * u, 22 * u);
-            layout.title = R(layout.back.r() + 2 * u, usable.t() + 5 * u, 200 * u, 22 * u);
+            header(usable, u, layout.back, layout.title);
             layout.pill = R(screen.l(), usable.t(), screen.width(), 15 * u);
 
             const double right = usable.r() - MARGIN * u, left = right - CARD_WIDTH * u;

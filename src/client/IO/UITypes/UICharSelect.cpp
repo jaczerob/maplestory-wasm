@@ -71,7 +71,7 @@ namespace jrc
 
         // Sizes in units u: characters stand 1.5 times the town's scale; the light beam is 110 u tall.
         constexpr double CHARACTER_SCALE = 1.5, BEAM_HEIGHT = 110, BEAM_ART_HEIGHT = 166;
-        constexpr int SHADOW_KEY = 0x53484457, GHOST_KEY = 0x47485354;
+        constexpr int GHOST_KEY = 0x47485354;
 
         Rect make_rect(double l, double t, double w, double h)
         {
@@ -97,23 +97,6 @@ namespace jrc
         {
             UIStyle::draw_rounded(rect, radius, edge);
             UIStyle::draw_rounded(inset(rect, 1), static_cast<int16_t>(std::max(0, radius - 1)), fill);
-        }
-
-        // A soft elliptical shadow: darkest at the centre, clear at the rim.
-        void draw_shadow(const Rect& rect)
-        {
-            const int16_t w = rect.width(), h = rect.height();
-            UIStyle::draw_generated(SHADOW_KEY, rect, SHADOW, [w, h]() {
-                std::vector<uint8_t> rgba(static_cast<size_t>(w) * h * 4, 255);
-                for (int y = 0; y < h; ++y)
-                    for (int x = 0; x < w; ++x)
-                    {
-                        const double dx = (x + 0.5 - w / 2.0) / (w / 2.0), dy = (y + 0.5 - h / 2.0) / (h / 2.0);
-                        rgba[(static_cast<size_t>(y) * w + x) * 4 + 3] =
-                            static_cast<uint8_t>(255 * std::max(0.0, 1 - std::hypot(dx, dy)));
-                    }
-                return rgba;
-            });
         }
 
         // Inside a silhouette inset by inset: a semicircle over a rectangle with corner radius foot at the bottom.
@@ -372,7 +355,7 @@ namespace jrc
             return;
         }
 
-        draw_shadow(make_rect(x - 20 * u, ground - 3.5 * u, 40 * u, 7 * u));
+        UIStyle::draw_shadow(make_rect(x - 20 * u, ground - 3.5 * u, 40 * u, 7 * u), SHADOW);
         const float scene = town.placement().transform.scale;
         const bool chosen = slot == selected;
         if (chosen)

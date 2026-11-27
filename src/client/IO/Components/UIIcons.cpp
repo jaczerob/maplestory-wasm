@@ -259,6 +259,12 @@ namespace jrc
             }
             case Glyph::CHECK:
                 return capsule(p, {0.18, 0.52}, {0.40, 0.74}, 0.09) || capsule(p, {0.40, 0.74}, {0.82, 0.28}, 0.09);
+            case Glyph::MALE:
+                return ring(p, {0.40, 0.60}, 0.26, 0.09) || capsule(p, {0.58, 0.42}, {0.84, 0.16}, 0.045) ||
+                    polygon(p, {{0.56, 0.10}, {0.90, 0.10}, {0.90, 0.44}});
+            case Glyph::FEMALE:
+                return ring(p, {0.5, 0.36}, 0.26, 0.09) || capsule(p, {0.5, 0.60}, {0.5, 0.92}, 0.045) ||
+                    capsule(p, {0.34, 0.78}, {0.66, 0.78}, 0.045);
             case Glyph::COUNT:
                 break;
             }

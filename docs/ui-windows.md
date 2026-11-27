@@ -166,6 +166,18 @@ server list arrives; `visit_town()` returns the visit's town, so a channel switc
 height, through a draw transform (`set_draw_transform`, `ScreenTransform.h`). `placement()`
 returns the transform and the ground's screen y for anything standing on it.
 
+Character creation (`UICharcreation`) is one screen on the same town. `CharCreateLayout` owns its
+rectangles: the live preview at 2.25 times the town's scale on the ground line with a soft shadow,
+centred left of a 250 u `HUD_STRONG` appearance card pinned 8 u from the right and top, the ♂/♀
+toggle, name field and inline error line under the preview, and the 250 x 34 u Create character
+button at the bottom right. The card has Random and Reset, skin and hair-colour swatches, and face,
+hair, top, bottom, shoes and weapon carousels with String.nx names; when the usable area is too short
+(on-screen keyboard) its rows scroll. `CharCreateOptions` holds `Etc/MakeCharInfo`'s lists per gender,
+wraps the carousels, and checks names (4 to 12 letters or digits). Create checks the name with
+`NameCharPacket`, then sends `CreateCharPacket` (job 1, Explorer); a taken name, a full roster and a
+server refusal (`DELETE_CHAR_RESPONSE` state 9) show inline. Enter creates, Escape goes back, Up and
+Down pick a card row and Left and Right change it.
+
 Channel chips call `switch_channel`; the chip shows as pending until the new character list
 arrives. The server refuses a channel with `SERVERSTATUS` (opcode 3), which
 `ServerStatusHandler` turns into `UICharSelect::channel_rejected()`: the screen re-enables with
@@ -201,9 +213,10 @@ Slot cases are in the asset suites `hud_menu` and `quickslot_ui`; the Character
 and Bag windows are in `character_stats` and `item_inventory`; Skills and Key
 Config are in `skill_key_panels`; Shop, Storage, and notices are in
 `npc_shop_storage`; NPC dialogue is in `npc_chat` and `npc_dialog`.
-Entry screens: `-R entry_screens` (character select layout, town placement and rotation,
-prefetch chunks, Settings round trip), `-R login_flow` (channel refusal), `-R ui_login_order`
-(keys and double-clicks), the asset suite `character_layout`, and
+Entry screens: `-R entry_screens` (character select and creation layouts, creation options and
+names, town placement and rotation, prefetch chunks, Settings round trip), `-R login_flow`
+(channel refusal), `-R ui_login_order` (keys and double-clicks), the asset suite
+`character_layout` (select, and creation's options, name flow and scrolling card), and
 `node tests/lazyfs_prefetch_test.js` for the LazyFS prefetch.
 
 The Bag (`UIItemInventory`, opened by `INVENTORY`, `EQUIPS`, and the HUD Bag

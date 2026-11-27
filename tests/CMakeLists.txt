@@ -158,10 +158,12 @@ add_library(test_nx STATIC
     "${REPO_DIR}/src/nlnx/bitmap.cpp" "${CLIENT}/includes/lz4.c")
 target_link_libraries(test_nx PUBLIC test_options)
 client_test(nx_split_test unit test_nx)
-# Entry screens: character select layout, town rotation and placement, map prefetch chunks, and Settings.
+# Entry screens: character select and creation layouts, creation options, town rotation and placement,
+# map prefetch chunks, and Settings.
 client_test(entry_screens_test unit test_nx)
 target_sources(entry_screens_test PRIVATE "${CLIENT}/IO/Components/TownBackdrop.cpp"
-    "${CLIENT}/IO/Components/MapPrefetch.cpp" "${CLIENT}/Configuration.cpp" "${CLIENT}/Util/Misc.cpp")
+    "${CLIENT}/IO/Components/MapPrefetch.cpp" "${CLIENT}/IO/Components/CharCreateOptions.cpp"
+    "${CLIENT}/Configuration.cpp" "${CLIENT}/Util/Misc.cpp")
 client_test(game_settings_packet_test unit)
 target_sources(game_settings_packet_test PRIVATE "${CLIENT}/Net/Handlers/Helpers/GameSettingsParser.cpp")
 client_test(navigation_test unit test_nx)
@@ -324,6 +326,7 @@ if(TEST_ASSETS)
         "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Nametag.cpp"
         "${CLIENT}/IO/Components/Textfield.cpp"
         "${CLIENT}/IO/UITypes/UICharSelect.cpp" "${CLIENT}/IO/UITypes/UICharCreation.cpp"
+        "${CLIENT}/IO/Components/CharCreateOptions.cpp"
         "${CLIENT}/IO/UITypes/UISoftKey.cpp" "${CLIENT}/IO/UITypes/UILoginNotice.cpp"
         "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/Net/LoginChannels.cpp"
         "${CLIENT}/IO/Components/TownBackdrop.cpp" "${CLIENT}/IO/Components/MapPrefetch.cpp"

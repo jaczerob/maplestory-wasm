@@ -192,16 +192,10 @@ namespace jrc
         std::string name = recv.read_string();
         bool used = recv.read_bool();
 
-        if (used)
-        {
-            UI::get().emplace<UILoginNotice>(UILoginNotice::NAME_IN_USE);
-        }
-
-        // Notify the character creation screen.
+        // Character creation shows a used name inline or goes on to create, disabling the UI again.
+        UI::get().enable();
         if (auto charcreation = UI::get().get_element<UICharcreation>())
             charcreation->send_naming_result(used);
-
-        UI::get().enable();
     }
 
 
@@ -231,6 +225,14 @@ namespace jrc
         // Read the character id and if deletion was successfull (pic was correct).
         int32_t cid = recv.read_int();
         uint8_t state = recv.read_byte();
+
+        // The server answers a refused creation request here, shown inline by character creation.
+        if (auto charcreation = UI::get().get_element<UICharcreation>(); state && charcreation &&
+            charcreation->creation_refused())
+        {
+            UI::get().enable();
+            return;
+        }
 
         // Extract information from the state byte.
         if (state)
