@@ -28,7 +28,7 @@ namespace jrc
         constexpr double INSET = 10;
         constexpr double CHEVRON = 14;
 
-        int16_t px(double css) { return Constants::ui_pixels(css); }
+        int16_t px(double css) { return Constants::hud_pixels(css); }
 
         Rect make_rect(int l, int r, int t, int b)
         {

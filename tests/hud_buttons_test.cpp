@@ -77,8 +77,8 @@ TEST_CASE("Icon buttons are round targets of at least 44 CSS px that dispatch th
         for (size_t i = 0; i < layout.icon_buttons.size(); ++i)
         {
             const auto area = layout.icon_buttons[i];
-            CHECK(area.width() >= Constants::ui_pixels(44));
-            CHECK(area.height() >= Constants::ui_pixels(44));
+            CHECK(area.width() >= Constants::hud_pixels(44));
+            CHECK(area.height() >= Constants::hud_pixels(44));
             CHECK(buttons.is_in_range(center(area)));
             menu_actions.clear();
             click(buttons, center(area));

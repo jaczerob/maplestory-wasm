@@ -71,7 +71,7 @@ namespace
         CHECK(layout.exp.l() == Constants::usable_ui().l());
         CHECK(layout.exp.r() == Constants::usable_ui().r());
         CHECK(layout.exp.b() == Constants::usable_ui().b());
-        CHECK(layout.exp.height() == Constants::ui_pixels(3));
+        CHECK(layout.exp.height() == Constants::hud_pixels(3));
         CHECK(layout.exp_label.height() == Constants::ui_pixels(16));
     }
 
@@ -96,9 +96,9 @@ namespace
     // The new HUD pieces keep their spec sizes and places.
     void check_pieces(const UnifiedHudLayout& layout)
     {
-        const auto px = [](double css) { return Constants::ui_pixels(css); };
-        CHECK(layout.badge.width() == px(44));
-        CHECK(layout.badge.height() == px(52));
+        const auto px = [](double css) { return Constants::hud_pixels(css); };
+        CHECK(layout.badge.width() == Constants::ui_pixels(44));
+        CHECK(layout.badge.height() == Constants::ui_pixels(52));
         CHECK(layout.hp_bar.height() == px(8));
         CHECK(layout.mp_bar.height() == px(6));
         CHECK(layout.hp_bar.width() == layout.mp_bar.width());
@@ -203,9 +203,9 @@ TEST_CASE("Desktop and touch layouts fit 1280x720, 1920x1080, and 2560x1440 at f
             const auto layout = surface(size.first, size.second, touch);
             check_fits(layout);
             check_pieces(layout);
-            CHECK(layout.hp_bar.width() == Constants::ui_pixels(180));
-            CHECK(layout.minimap_card.width() == Constants::ui_pixels(300));
-            CHECK(layout.minimap_card.height() == Constants::ui_pixels(160));
+            CHECK(layout.hp_bar.width() == Constants::hud_pixels(180));
+            CHECK(layout.minimap_card.width() == Constants::hud_pixels(300));
+            CHECK(layout.minimap_card.height() == Constants::hud_pixels(160));
             CHECK_FALSE(layout.quest_collapsed);
             CHECK(layout.map_row.t() > layout.icon_buttons[0].b());
             if (touch)
@@ -216,8 +216,8 @@ TEST_CASE("Desktop and touch layouts fit 1280x720, 1920x1080, and 2560x1440 at f
             else
             {
                 // The bar sits at the right; chat takes its full width on the left.
-                CHECK(layout.action_next.r() == Constants::usable_ui().r() - Constants::ui_pixels(8));
-                CHECK(layout.chat.width() == Constants::ui_pixels(360));
+                CHECK(layout.action_next.r() == Constants::usable_ui().r() - Constants::hud_pixels(8));
+                CHECK(layout.chat.width() == Constants::hud_pixels(360));
                 CHECK(layout.chat.b() == layout.action_cells[0].b());
             }
         }
@@ -288,7 +288,8 @@ TEST_CASE("A fractional scale keeps integer rects separated and touch targets at
 TEST_CASE("The pure overload matches current and rejects degenerate surfaces")
 {
     const auto layout = surface(1280, 720, false);
-    const auto pure = UnifiedHudLayout::compute(Constants::usable_ui(), Constants::ui_per_css(), false);
+    const auto pure = UnifiedHudLayout::compute(Constants::usable_ui(), Constants::ui_per_css(), false,
+        Constants::hud_scale());
     CHECK(pure.badge == layout.badge);
     CHECK(pure.minimap_card == layout.minimap_card);
     CHECK(pure.action_cells[11].getrb() == layout.action_cells[11].getrb());
@@ -318,5 +319,32 @@ TEST_CASE("A software keyboard leaves only chat on short touch surfaces")
     CHECK(inside_usable(editing.chat_tray));
     CHECK(inside_usable(editing.chat));
     CHECK(editing.chat.height() == Constants::ui_pixels(44));
+    Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
+}
+
+TEST_CASE("Desktop draws the HUD at DESKTOP_HUD_SCALE while touch and text boxes keep full size")
+{
+    const auto desktop = surface(1280, 720, false);
+    CHECK(Constants::hud_scale() == doctest::Approx(Constants::DESKTOP_HUD_SCALE));
+    CHECK(Constants::hud_pixels(40) < Constants::ui_pixels(40));
+    const auto full = UnifiedHudLayout::compute(Constants::usable_ui(), Constants::ui_per_css(), false);
+    CHECK(desktop.icon_buttons[0].width() < full.icon_buttons[0].width());
+    CHECK(desktop.autobattle.width() < full.autobattle.width());
+    CHECK(desktop.hp_bar.height() < full.hp_bar.height());
+    // Text boxes keep their size so the level, "Auto-Battle", and the EXP label still fit.
+    CHECK(desktop.badge.width() == full.badge.width());
+    CHECK(desktop.badge.height() == full.badge.height());
+    CHECK(desktop.autobattle_pill.width() == full.autobattle_pill.width());
+    CHECK(desktop.autobattle_pill.height() == full.autobattle_pill.height());
+    CHECK(desktop.exp_label.width() == full.exp_label.width());
+    check_fits(desktop);
+
+    const auto touch = surface(1280, 720, true);
+    CHECK(Constants::hud_scale() == 1.0);
+    CHECK(Constants::hud_pixels(40) == Constants::ui_pixels(40));
+    const auto touch_full = UnifiedHudLayout::compute(Constants::usable_ui(), Constants::ui_per_css(), true);
+    CHECK(touch.icon_buttons[0] == touch_full.icon_buttons[0]);
+    CHECK(touch.attack == touch_full.attack);
+    check_touch_targets(touch);
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }

@@ -21,7 +21,7 @@ namespace jrc
         if (button.empty()) return;
         const bool on = active_state();
         UIStyle::draw_circle(button, hovered ? UIStyle::shade(UIStyle::HUD_FILL, 0.06f) : UIStyle::HUD_FILL);
-        if (on) UIStyle::draw_ring(button, Constants::ui_pixels(2), UIStyle::ORANGE);
+        if (on) UIStyle::draw_ring(button, Constants::hud_pixels(2), UIStyle::ORANGE);
         UIIcons::draw_glyph(UIIcons::Glyph::LOOP, button, Color::WHITE, true);
         if (pill.empty()) return;
         UIStyle::draw_rounded(pill, pill.height() / 2, UIStyle::HUD_FILL);

@@ -132,6 +132,14 @@ namespace jrc
             return static_cast<int16_t>(std::ceil(css_pixels * ui_per_css()));
         }
 
+        // Desktop draws the HUD smaller than its touch metrics; touch keeps 44 px targets.
+        constexpr double DESKTOP_HUD_SCALE = 0.8;
+
+        inline double hud_scale() { return touch_first() ? 1.0 : DESKTOP_HUD_SCALE; }
+
+        // UI pixels of a HUD metric given in CSS pixels.
+        inline int16_t hud_pixels(double css_pixels) { return ui_pixels(css_pixels * hud_scale()); }
+
         // Draw scale that keeps CSS-sized art, such as the cursor, at its unzoomed on-screen size.
         inline double unzoomed_scale()
         {

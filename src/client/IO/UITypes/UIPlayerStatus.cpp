@@ -94,7 +94,7 @@ namespace jrc
         draw_text_in(exptext, exp_label_area, Text::LEFT, UIStyle::EXP_TEXT, true);
         if (panel.empty()) return;
 
-        const auto edge = static_cast<double>(Constants::ui_pixels(2));
+        const auto edge = static_cast<double>(Constants::hud_pixels(2));
         UIStyle::draw_generated(BADGE_KEY, badge, UIStyle::BADGE,
             [w = badge.width(), h = badge.height()]() { return shield_rgba(w, h, 0); });
         UIStyle::draw_generated(BADGE_EDGE_KEY, badge, UIStyle::BADGE_EDGE,
@@ -147,7 +147,7 @@ namespace jrc
         dimension = {Constants::viewwidth(), Constants::viewheight()};
         exp_area = layout.exp;
         exp_strip = layout.exp_label;
-        exp_label_area = make_rect(layout.exp_label.l() + Constants::ui_pixels(8), layout.exp_label.r(),
+        exp_label_area = make_rect(layout.exp_label.l() + Constants::hud_pixels(8), layout.exp_label.r(),
             layout.exp_label.t(), layout.exp_label.b());
         fit_text(exptext, exp_label_area.width());
 

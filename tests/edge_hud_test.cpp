@@ -129,8 +129,8 @@ TEST_CASE("Buff icons are 24 px squares in a row beneath the status panel, shade
     for (const auto& draw : test_support::draws)
     {
         CHECK(draw.bounds.t() == layout.buffs.t());
-        CHECK(draw.bounds.height() == Constants::ui_pixels(24));
-        CHECK(draw.bounds.width() == Constants::ui_pixels(24));
+        CHECK(draw.bounds.height() == Constants::hud_pixels(24));
+        CHECK(draw.bounds.width() == Constants::hud_pixels(24));
         CHECK(draw.bounds.l() >= layout.buffs.l());
         CHECK(draw.bounds.r() <= 800);
         CHECK_FALSE(draw.bounds.overlaps(layout.status));

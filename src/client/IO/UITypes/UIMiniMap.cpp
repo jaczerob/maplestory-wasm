@@ -62,7 +62,7 @@ namespace jrc
         void draw_control(const Rectangle<int16_t>& area, UIIcons::Glyph glyph)
         {
             if (area.empty()) return;
-            const auto circle = UIIcons::centered_square(area, Constants::ui_pixels(BUTTON));
+            const auto circle = UIIcons::centered_square(area, Constants::hud_pixels(BUTTON));
             UIStyle::draw_circle(circle, UIStyle::HUD_BUTTON);
             UIIcons::draw_glyph(glyph, circle, Color::WHITE, true);
         }
@@ -96,18 +96,18 @@ namespace jrc
     Rectangle<int16_t> UIMiniMap::card() const
     {
         if (!expanded || card_area.empty()) return {};
-        const int inset = 2 * Constants::ui_pixels(INSET);
+        const int inset = 2 * Constants::hud_pixels(INSET);
         const auto size = scale_map_point(map_sprite.get_dimensions(), map_sprite_scale);
         if (size.x() <= 0 || size.y() <= 0)
             return make_rect(card_area.l(), card_area.r(), card_area.t(),
-                card_area.t() + std::min<int>(card_area.height(), Constants::ui_pixels(EMPTY_CARD)));
+                card_area.t() + std::min<int>(card_area.height(), Constants::hud_pixels(EMPTY_CARD)));
         return make_rect(card_area.r() - size.x() - inset, card_area.r(), card_area.t(), card_area.t() + size.y() + inset);
     }
 
     Rectangle<int16_t> UIMiniMap::canvas() const
     {
         const auto box = card();
-        const int inset = Constants::ui_pixels(INSET);
+        const int inset = Constants::hud_pixels(INSET);
         const auto size = scale_map_point(map_sprite.get_dimensions(), map_sprite_scale);
         if (box.empty() || size.x() <= 0 || size.y() <= 0) return {};
         return make_rect(box.l() + inset, box.l() + inset + size.x(), box.t() + inset, box.t() + inset + size.y());
@@ -291,7 +291,7 @@ namespace jrc
 
     void UIMiniMap::update_scale()
     {
-        const int inset = 2 * Constants::ui_pixels(INSET);
+        const int inset = 2 * Constants::hud_pixels(INSET);
         const auto size = map_sprite.get_dimensions();
         map_sprite_scale = card_area.empty() || size.x() <= 0 || size.y() <= 0 ? 1.0f :
             std::clamp(std::min(static_cast<float>(card_area.width() - inset) / size.x(),

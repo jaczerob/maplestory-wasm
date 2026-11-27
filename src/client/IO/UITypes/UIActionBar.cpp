@@ -66,10 +66,10 @@ namespace jrc
     void UIActionBar::draw_page_dots() const
     {
         // Centred under the cells, between the bar and the EXP line.
-        const auto size = Constants::ui_pixels(DOT), gap = Constants::ui_pixels(DOT);
+        const auto size = Constants::hud_pixels(DOT), gap = Constants::hud_pixels(DOT);
         const auto count = static_cast<int>(pages.page_count());
         int left = (cells.front().l() + cells.back().r() - count * size - (count - 1) * gap) / 2;
-        const auto top = static_cast<int16_t>(cells.front().b() + Constants::ui_pixels(3));
+        const auto top = static_cast<int16_t>(cells.front().b() + Constants::hud_pixels(3));
         for (int page = 0; page < count; ++page, left += size + gap)
         {
             const Rect dot(static_cast<int16_t>(left), static_cast<int16_t>(left + size), top,

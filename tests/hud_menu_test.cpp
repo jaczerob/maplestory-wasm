@@ -1091,13 +1091,13 @@ TEST_CASE("Minimap holds the map row from its first frame and stays closed until
     // Closed: the two round buttons only, no card and no map canvas.
     CHECK(test_support::draws.empty());
     for (const auto& draw : test_support::rgba_draws) CHECK(inside(layout.map_row, draw.bounds));
-    const auto circle = UIIcons::centered_square(layout.minimap_button, Constants::ui_pixels(32));
+    const auto circle = UIIcons::centered_square(layout.minimap_button, Constants::hud_pixels(32));
     CHECK(std::any_of(test_support::rgba_draws.begin(), test_support::rgba_draws.end(), [&](const auto& draw) {
         return draw.bounds == circle && draw.color.r() == UIStyle::HUD_BUTTON.r();
     }));
     CHECK(test_support::drew_glyph(UIIcons::Glyph::QUICK_SLOTS, circle));
     CHECK(test_support::drew_glyph(UIIcons::Glyph::WORLD_MAP,
-        UIIcons::centered_square(layout.worldmap_button, Constants::ui_pixels(32))));
+        UIIcons::centered_square(layout.worldmap_button, Constants::hud_pixels(32))));
     Constants::set_viewsize(800, 600);
 }
 
@@ -1134,7 +1134,7 @@ TEST_CASE("The toggle opens a card fitted to the map's aspect inside the layout 
             CHECK(inside(layout.minimap_card, card));
             CHECK(card.r() == layout.minimap_card.r());
             CHECK(card.t() == layout.minimap_card.t());
-            const int16_t inset = Constants::ui_pixels(6);
+            const int16_t inset = Constants::hud_pixels(6);
             CHECK(canvas == Rectangle<int16_t>(static_cast<int16_t>(card.l() + inset),
                 static_cast<int16_t>(card.r() - inset), static_cast<int16_t>(card.t() + inset),
                 static_cast<int16_t>(card.b() - inset)));
@@ -1158,7 +1158,7 @@ TEST_CASE("The toggle opens a card fitted to the map's aspect inside the layout 
             CHECK(std::abs(canvas_draw->bounds.height() - canvas.height()) <= 1);
             minimap.set_map_visible(true);
             CHECK(test_support::drew_glyph(UIIcons::Glyph::CLOSE,
-                UIIcons::centered_square(layout.minimap_button, Constants::ui_pixels(32))));
+                UIIcons::centered_square(layout.minimap_button, Constants::hud_pixels(32))));
             if (i == 1 && size.first == 1280)
                 test_support::snapshot(test_support::artifact("minimap-henesys.ppm"), 1067, 600);
 
@@ -1192,7 +1192,7 @@ TEST_CASE("Minimap without a map shows a message card and keeps the World Map ac
     CHECK(tap(minimap, midpoint(layout.minimap_button)));
     REQUIRE(minimap.expanded);
     CHECK(minimap.canvas().empty());
-    CHECK(minimap.card().height() == Constants::ui_pixels(64));
+    CHECK(minimap.card().height() == Constants::hud_pixels(64));
     CHECK(minimap.card().width() == layout.minimap_card.width());
 
     test_support::rgba_draws.clear();
@@ -1255,7 +1255,7 @@ namespace
     // The 2 px ORANGE stripe at a row's left edge.
     bool striped(const Rectangle<int16_t>& row)
     {
-        return draws_over({row.l(), static_cast<int16_t>(row.l() + Constants::ui_pixels(2)), row.t(), row.b()},
+        return draws_over({row.l(), static_cast<int16_t>(row.l() + Constants::hud_pixels(2)), row.t(), row.b()},
             UIStyle::ORANGE) == 1;
     }
 
@@ -1295,7 +1295,7 @@ TEST_CASE("Quest tracker draws a Quests tab chip, a collapse button, and fading 
     CHECK(chip.getlt() == layout.quest.getlt());
     CHECK(toggle.l() > chip.r());
     CHECK(toggle.width() == toggle.height());
-    CHECK(chip.height() == Constants::ui_pixels(28));
+    CHECK(chip.height() == Constants::hud_pixels(28));
     CHECK(toggle.r() <= layout.quest.r());
     // Rows below it inside the quest rect.
     REQUIRE(tracker.shown_rows() == 1);
@@ -1440,8 +1440,8 @@ TEST_CASE("Touch minimap card and quest popover have independent tap bounds and 
     // Short screens start collapsed: only the 44 px tab row shows, and its rows open in the popover.
     CHECK(tracker.forced);
     CHECK_FALSE(tracker.open);
-    CHECK(tracker.chip().height() == Constants::ui_pixels(44));
-    CHECK(tracker.toggle().width() >= Constants::ui_pixels(44));
+    CHECK(tracker.chip().height() == Constants::hud_pixels(44));
+    CHECK(tracker.toggle().width() >= Constants::hud_pixels(44));
     minimap.load_assets();
     const auto map_body = midpoint(layout.minimap_card);
     const auto quest_body = midpoint(tracker.row(0));

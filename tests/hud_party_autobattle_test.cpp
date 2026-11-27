@@ -126,7 +126,7 @@ TEST_CASE("The party button opens its menu; solo it draws only Create, which sen
     CHECK(party.is_in_range(center(layout.party_button)));
     CHECK_FALSE(party.is_in_range(center(party.item_bounds(0))));
     redraw(party);
-    CHECK(drawn_over(UIIcons::centered_square(layout.party_button, Constants::ui_pixels(40)), UIStyle::PARTY));
+    CHECK(drawn_over(UIIcons::centered_square(layout.party_button, Constants::hud_pixels(40)), UIStyle::PARTY));
     CHECK_FALSE(drawn("Create"));
 
     CHECK(click(party, center(layout.party_button)));
@@ -321,8 +321,8 @@ TEST_CASE("Party and auto-battle targets match their layout rects and stay clear
             CAPTURE(i);
             const auto row = party.item_bounds(i);
             CHECK(inside(Constants::usable_ui(), row));
-            CHECK(row.height() >= (size.touch ? target : Constants::ui_pixels(32)));
-            CHECK(row.width() == Constants::ui_pixels(120));
+            CHECK(row.height() >= (size.touch ? target : Constants::hud_pixels(32)));
+            CHECK(row.width() == Constants::hud_pixels(120));
             CHECK(row.r() < layout.party_button.l());
             CHECK_FALSE(row.overlaps(layout.map_row));
             for (const auto& icon : layout.icon_buttons) CHECK_FALSE(row.overlaps(icon));

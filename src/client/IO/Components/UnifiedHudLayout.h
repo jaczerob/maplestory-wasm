@@ -60,20 +60,21 @@ namespace jrc
         Rect action_prev, action_next;
 
         static UnifiedHudLayout current();
-        // ui_per_css converts CSS pixels to UI pixels.
-        static UnifiedHudLayout compute(Rect usable, double ui_per_css, bool touch);
+        // ui_per_css converts CSS pixels to UI pixels; scale shrinks shapes but not the boxes that fit text.
+        static UnifiedHudLayout compute(Rect usable, double ui_per_css, bool touch, double scale = 1.0);
     };
 
     inline UnifiedHudLayout UnifiedHudLayout::current()
     {
         return compute(Constants::usable_ui(), Constants::ui_per_css(),
-            Constants::touch_first());
+            Constants::touch_first(), Constants::hud_scale());
     }
 
-    inline UnifiedHudLayout UnifiedHudLayout::compute(Rect usable, double ui_per_css, bool touch)
+    inline UnifiedHudLayout UnifiedHudLayout::compute(Rect usable, double ui_per_css, bool touch, double scale)
     {
         constexpr double QUARTER_TURN = 1.57079632679489661923;
-        const auto px = [ui_per_css](double css) { return static_cast<int>(std::ceil(css * ui_per_css)); };
+        const auto text_px = [ui_per_css](double css) { return static_cast<int>(std::ceil(css * ui_per_css)); };
+        const auto px = [&](double css) { return text_px(css * scale); };
         // A hit box of css pixels, raised to the 44 px touch target on touch.
         const auto hit = [&](double css) { return px(touch ? std::max(css, 44.0) : css); };
         const auto rect = [](int l, int t, int r, int b) -> Rect {
@@ -91,12 +92,12 @@ namespace jrc
 
         const int width = right - left;
         const int chat_width = px(360), chat_height = touch ? target : px(28);
-        const int auto_size = px(52), pill_height = px(16), pill_gap = px(2);
-        const int auto_height = auto_size + pill_gap + pill_height, pill_half = px(29);
-        // From the auto-battle button's right edge to the left of the button or its wider pill.
-        const int auto_reach = std::max(auto_size, auto_size - auto_size / 2 + pill_half);
+        const int auto_size = px(52), pill_height = text_px(16), pill_gap = px(2);
+        const int auto_height = auto_size + pill_gap + pill_height, pill_half = text_px(29);
+        // How far the pill reaches past each side of the button, and the width of both together.
+        const int overhang = std::max(0, pill_half - auto_size / 2), auto_reach = auto_size + 2 * overhang;
         // The EXP line runs along the usable bottom edge; controls stay above its label strip.
-        const int exp_top = usable.b() - px(3), label_top = exp_top - px(16);
+        const int exp_top = usable.b() - px(3), label_top = exp_top - text_px(16);
         const int action_bottom = std::min(bottom, label_top - small_gap);
         const int icons_left = right - 4 * target - 3 * small_gap;
         const int button = hit(32), party_size = hit(40);
@@ -125,9 +126,10 @@ namespace jrc
             return minimal;
         };
 
-        // The auto-battle button and its pill, bottom at b, right edge at r. The pill fits "Auto-Battle" in A11B
-        // and may reach past the button's sides.
+        // The auto-battle button and its pill, bottom at b, right edge of both at r. The pill fits "Auto-Battle"
+        // in A11B and may reach past the button's sides.
         const auto place_autobattle = [&](int r, int b) {
+            r -= overhang;
             layout.autobattle = rect(r - auto_size, b - auto_height, r, b - pill_height - pill_gap);
             const int pill_left = layout.autobattle.get_horizontal().center() - pill_half;
             layout.autobattle_pill = rect(pill_left, b - pill_height, pill_left + 2 * pill_half, b);
@@ -257,7 +259,7 @@ namespace jrc
 
         // Top left: badge, then the name and bars, which leave the map name some room in the compact row.
         // Two gaps keep the bar values clear of the map name.
-        layout.badge = rect(left, top, left + px(44), top + px(52));
+        layout.badge = rect(left, top, left + text_px(44), top + text_px(52));
         const int bars_left = layout.badge.r() + gap;
         const int bars_limit = compact ? layout.minimap_button.l() - small_gap - px(60) - 2 * gap : icons_left - gap;
         const int bars_right = bars_left + std::clamp(bars_limit - bars_left, target, px(180));
@@ -307,7 +309,7 @@ namespace jrc
             card_bottom);
 
         layout.exp = rect(usable.l(), exp_top, usable.r(), usable.b());
-        layout.exp_label = rect(usable.l(), label_top, usable.l() + std::min<int>(usable.width(), px(140)), exp_top);
+        layout.exp_label = rect(usable.l(), label_top, usable.l() + std::min<int>(usable.width(), text_px(140)), exp_top);
         const int notice_top = std::max<int>(layout.status.b(), layout.party_button.b()) + gap;
         layout.notifications = rect(left + width / 4, notice_top, right - width / 4,
             std::min(notice_top + px(100), action_top - gap));

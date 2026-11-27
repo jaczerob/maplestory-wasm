@@ -97,7 +97,7 @@ namespace jrc
         const auto usable = Constants::usable_ui();
         const auto left = layout.buffs.l();
         const auto top = layout.buffs.t();
-        const int32_t size = layout.buffs.height(), step = size + Constants::ui_pixels(4);
+        const int32_t size = layout.buffs.height(), step = size + Constants::hud_pixels(4);
         if (size <= 0) return;
         const int32_t columns = std::max(0, (usable.r() - left - size) / step + 1);
         const int32_t rows = std::max(0, (usable.b() - top - size) / step + 1);

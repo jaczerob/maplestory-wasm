@@ -44,7 +44,7 @@ namespace jrc
     {
         if (button.empty()) return;
         // A 40 px circle inside the (touch-sized) hit box.
-        const auto circle = UIIcons::centered_square(button, Constants::ui_pixels(CIRCLE));
+        const auto circle = UIIcons::centered_square(button, Constants::hud_pixels(CIRCLE));
         UIStyle::draw_circle(circle, hovered ? UIStyle::shade(UIStyle::PARTY, 0.06f) : UIStyle::PARTY);
         UIIcons::draw_glyph(UIIcons::Glyph::PARTY, circle, Color::WHITE, true);
         if (!open) return;
@@ -55,7 +55,7 @@ namespace jrc
             const auto row = item_bounds(i);
             if (row.empty()) break;
             // The visible button is 32 px tall, centred in its (touch-sized) row.
-            const auto height = std::min(row.height(), Constants::ui_pixels(BUTTON));
+            const auto height = std::min(row.height(), Constants::hud_pixels(BUTTON));
             const auto top = static_cast<int16_t>(row.t() + (row.height() - height) / 2);
             const Rectangle<int16_t> face(row.l(), row.r(), top, static_cast<int16_t>(top + height));
             UIStyle::draw_rounded(face, UIStyle::SLOT_RADIUS, static_cast<int>(i) == hover_item ?
@@ -66,7 +66,7 @@ namespace jrc
 
     Rectangle<int16_t> UIPartyButton::item_bounds(size_t index) const
     {
-        const int gap = Constants::ui_pixels(GAP), rows = static_cast<int>(UnifiedHudLayout::PARTY_MENU_ROWS);
+        const int gap = Constants::hud_pixels(GAP), rows = static_cast<int>(UnifiedHudLayout::PARTY_MENU_ROWS);
         const int height = (menu.height() - (rows - 1) * gap) / rows;
         const int top = menu.t() + static_cast<int>(index) * (height + gap);
         if (index >= UnifiedHudLayout::PARTY_MENU_ROWS || height <= 0) return {};
