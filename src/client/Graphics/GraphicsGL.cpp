@@ -109,6 +109,13 @@ namespace jrc
             "    float br = texture2D(texture, b).r;"
             "    return mix(mix(tl, tr, f.x), mix(bl, br, f.x), f.y);"
             "}"
+            // Averages four taps over the pixel's footprint so a shrunk glyph raster does not alias;
+            // the spread stays inside each glyph's one-texel padding.
+            "float font_coverage(vec2 p) {"
+            "    vec2 d = clamp((footprint - vec2(1.0)) * 0.5, 0.0, 0.75);"
+            "    return 0.25 * (font_alpha(p - d) + font_alpha(p + d) +"
+            "        font_alpha(p + vec2(d.x, -d.y)) + font_alpha(p + vec2(-d.x, d.y)));"
+            "}"
             // Keep transparent texels from darkening filtered edges under straight-alpha blending.
             "vec4 bitmap_sample(vec2 p) {"
             "    vec4 c = texture2D(texture, clamp(p, texbounds.xy, texbounds.zw) / atlassize);"
@@ -128,7 +135,7 @@ namespace jrc
             "    if (texpos.y == 0.0) {"
             "        gl_FragColor = colormod;"
             "    } else if (texpos.y <= float(fontregion)) {"
-            "        gl_FragColor = vec4(1.0, 1.0, 1.0, font_alpha(texpos)) * colormod;"
+            "        gl_FragColor = vec4(1.0, 1.0, 1.0, font_coverage(texpos)) * colormod;"
             "    } else {"
             "        gl_FragColor = bitmap_color(texpos) * colormod;"
             "    }"
