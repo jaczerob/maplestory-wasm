@@ -122,3 +122,24 @@ TEST_CASE("Maple key display names cover supported keys and reject unsupported c
             CHECK(name.empty());
     }
 }
+
+TEST_CASE("Placing a quickslot key swaps with the slot using it, folds right modifiers, and ignores bad slots")
+{
+    jrc::Keyboard::Quickslots keys{42, 82, 71, 73, 29, 83, 79, 81};
+
+    // A free key just replaces the slot's key.
+    jrc::Keyboard::place_quickslot_key(keys, 0, 16);
+    CHECK(keys == jrc::Keyboard::Quickslots{16, 82, 71, 73, 29, 83, 79, 81});
+    // A key another slot uses moves here and that slot takes this slot's old key.
+    jrc::Keyboard::place_quickslot_key(keys, 1, 29);
+    CHECK(keys == jrc::Keyboard::Quickslots{16, 29, 71, 73, 82, 83, 79, 81});
+    // Right Ctrl counts as left Ctrl, so it is the same key again.
+    jrc::Keyboard::place_quickslot_key(keys, 1, 85);
+    CHECK(keys == jrc::Keyboard::Quickslots{16, 29, 71, 73, 82, 83, 79, 81});
+    jrc::Keyboard::place_quickslot_key(keys, 7, 86);
+    CHECK(keys.back() == 42);
+    // Out of range slots change nothing.
+    const auto before = keys;
+    jrc::Keyboard::place_quickslot_key(keys, keys.size(), 30);
+    CHECK(keys == before);
+}

@@ -732,10 +732,10 @@ TEST_CASE("Round buttons, toggles, underline tabs, and navigation rows draw thei
     row.set_selected(false);
     row.set_enabled(false);
     draw_alone(row);
-    // Locked: the lock glyph sits left of the label, both centred together.
+    // Locked: the lock glyph sits left of the label, both centred together and readable on NAV.
     REQUIRE((test_support::drawn_text == std::vector<std::string>{"2nd"}));
-    const auto lock = extent_of(UIStyle::TEXT_MUTED);
-    CHECK(lock.width() == Constants::ui_pixels(12));
+    const auto lock = extent_of(UIStyle::NAV_TEXT);
+    CHECK(lock.width() == Constants::ui_pixels(15));
     CHECK(lock.r() < test_support::text_positions.front().x());
 
     // Nothing draws without an area.

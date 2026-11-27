@@ -1,4 +1,5 @@
 #include "UIGameOptions.h"
+#include "UIKeyConfig.h"
 
 #include "../UI.h"
 #include "../Components/PanelControls.h"
@@ -20,9 +21,23 @@ namespace jrc
         // Controls are the four sliders (GameSettings::Percent order), then the BGM and SFX mute toggles.
         constexpr int TOGGLE0 = 4;
         constexpr std::array<const char*, 4> LABELS{"Volume", "Volume", "Auto HP %", "Auto MP %"};
+        constexpr std::array<int, 5> TICKS{0, 25, 50, 75, 100};
         constexpr Color TRACK_OFF{0xA0A4AAFFu};
 
-        // A section band and its slider rows; a row's toggle mutes it (-1 for none).
+        // CSS metrics: 34 px bands and 45 px rows at the 450-tall UI; rows grow to the 44 CSS px touch target.
+        constexpr double BAND = 27;
+        constexpr double ROW = 36;
+        constexpr double TARGET = 44;
+        constexpr double FOOTER = 26;
+        constexpr double GAP = 6;
+        constexpr double INSET = 12;
+        constexpr double VALUE = 44;
+        constexpr double TOGGLE = 52;
+        constexpr double GROOVE = 6;
+        constexpr double KNOB = 16;
+        constexpr double DOT = 4;
+
+        // A section band and its slider rows; a row's toggle (0 BGM, 1 SFX) mutes it, -1 for none.
         struct Line { int slider; int toggle; };
         struct Group { const char* title; std::vector<Line> lines; };
 
@@ -45,7 +60,7 @@ namespace jrc
 
     const std::vector<std::string>& options_sections()
     {
-        static const std::vector<std::string> sections{"Game", "Keys", "Sound"};
+        static const std::vector<std::string> sections{"Game", "Keys", "Quick Slots", "Hotkeys", "Chat Keys", "Sound"};
         return sections;
     }
 
@@ -55,12 +70,14 @@ namespace jrc
     {
         for (int row = 0; row < SLIDERS; ++row)
             labels[row] = Text(Text::A12M, Text::LEFT, Text::WHITE, LABELS[row]);
+        for (size_t tick = 0; tick < TICKS.size(); ++tick)
+            ticks[tick] = Text(Text::A11M, Text::LEFT, Text::WHITE, std::to_string(TICKS[tick]));
         buttons[OK] = std::make_unique<PanelButton>(PanelButton::BUTTON, "OK");
         buttons[CANCEL] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Cancel", PanelButton::SECONDARY);
         buttons[MUTE_BGM] = std::make_unique<PanelButton>(PanelButton::TOGGLE);
         buttons[MUTE_SFX] = std::make_unique<PanelButton>(PanelButton::TOGGLE);
         sync_toggles();
-        if (section != OptionsSection::KEYS) select_tab(static_cast<size_t>(section));
+        if (!is_key_section(static_cast<size_t>(section))) select_tab(static_cast<size_t>(section));
         selected = controls().front();
         update_screen(Constants::viewwidth(), Constants::viewheight());
         if (!loaded && !GameSettings::loading)
@@ -90,11 +107,13 @@ namespace jrc
 
     void UIGameOptions::tab_changed(size_t tab)
     {
-        if (tab == static_cast<size_t>(OptionsSection::KEYS))
+        if (is_key_section(tab))
         {
-            // Keys is the key config panel; leaving keeps the applied edits.
+            // The key groups are the key config panel; leaving keeps the applied edits.
             commit();
             UI::get().send_menu(KeyAction::KEYCONFIG);
+            if (auto keys = UI::get().get_element<UIKeyConfig>())
+                keys->show_section(static_cast<OptionsSection>(tab));
             return;
         }
         dragging_slider = -1;
@@ -105,8 +124,9 @@ namespace jrc
     void UIGameOptions::layout_content()
     {
         const auto area = content();
-        const int gap = px(8), target = px(44), band = px(36), inset = px(10);
-        const int toggle = px(52), value = px(44);
+        const bool touch = Constants::touch_first();
+        const int gap = px(GAP), inset = px(INSET), band = px(BAND), value = px(VALUE), toggle = px(TOGGLE);
+        const int footer = px(touch ? TARGET : FOOTER);
         const auto rel = [this](const Rect& screen) { return Rect(screen.getlt() - position, screen.getrb() - position); };
         rows.fill({});
         tracks.fill({});
@@ -125,12 +145,14 @@ namespace jrc
                 ++lines;
                 label_width = std::max<int>(label_width, labels[line.slider].width());
             }
-        // Rows shrink only when the panel is too short for the 44 px target.
-        const int footer_top = area.b() - target;
-        const int spare = footer_top - gap - area.t() - static_cast<int>(section.size()) * (band + gap);
-        const int row_height = std::clamp(lines > 0 ? spare / lines : 0, 0, target);
+        // Rows shrink only when the panel is too short for them above the footer.
+        const int spare = area.b() - footer - gap - area.t() - static_cast<int>(section.size()) * (band + 2 * gap);
+        const int row_height = std::clamp(lines > 0 ? spare / lines : 0, 0, +px(touch ? TARGET : ROW));
 
+        // Bands span the content; rows put the label at the inset, then the slider across the width, its value,
+        // and, right-aligned, the Mute label and toggle.
         int top = area.t();
+        const int left = area.l() + inset, right = area.r() - inset, controls = left + label_width + 2 * gap;
         for (const auto& group : section)
         {
             band_rects.push_back(make_rect(area.l(), area.r(), top, top + band));
@@ -138,28 +160,26 @@ namespace jrc
             top += band + gap;
             for (const auto& line : group.lines)
             {
-                const int slider = line.slider;
-                rows[slider] = make_rect(area.l() + inset, area.r(), top, top + row_height);
-                // Right to left: the mute toggle and its label, the percent value, then the track.
-                int right = area.r() - inset;
+                int end = right;
                 if (line.toggle >= 0)
                 {
                     auto& button = static_cast<PanelButton&>(*buttons.at(MUTE_BGM + line.toggle));
                     button.set_active(true);
-                    button.set_area(rel(make_rect(right - toggle, right, top, top + row_height)));
-                    right -= toggle + gap;
-                    mute_labels[line.toggle] = make_rect(right - mute_label.width(), right, top, top + row_height);
-                    right -= mute_label.width() + 2 * gap;
+                    button.set_area(rel(make_rect(end - toggle, end, top, top + row_height)));
+                    end -= toggle + gap;
+                    mute_labels[line.toggle] = make_rect(end - mute_label.width(), end, top, top + row_height);
+                    end -= mute_label.width() + 2 * gap;
                 }
-                values[slider] = make_rect(right - value, right, top, top + row_height);
-                right -= value + gap;
-                tracks[slider] = make_rect(area.l() + inset + label_width + 2 * gap, right, top, top + row_height);
+                rows[line.slider] = make_rect(left, end, top, top + row_height);
+                values[line.slider] = make_rect(end - value, end, top, top + row_height);
+                tracks[line.slider] = make_rect(controls, end - value - gap, top, top + row_height);
                 top += row_height;
             }
             top += gap;
         }
         PanelButton::place_row({static_cast<PanelButton*>(buttons.at(OK).get()),
-            static_cast<PanelButton*>(buttons.at(CANCEL).get())}, rel(make_rect(area.l(), area.r(), footer_top, area.b())));
+            static_cast<PanelButton*>(buttons.at(CANCEL).get())},
+            rel(make_rect(area.l(), area.r(), area.b() - footer, area.b())));
     }
 
     Rectangle<int16_t> UIGameOptions::track(int row) const
@@ -171,22 +191,33 @@ namespace jrc
     {
         for (size_t i = 0; i < band_rects.size(); ++i)
             draw_section(band_rects[i], band_labels[i]);
-        const int16_t bar = px(6), knob = px(20), ring = px(2);
+        const int16_t bar = px(GROOVE), knob = px(KNOB), dot = px(DOT), ring = px(2);
         for (int row = 0; row < SLIDERS; ++row)
         {
             const auto& area = tracks[row];
             if (area.empty()) continue;
             draw_text_in(labels[row], rows[row], Text::LEFT, UIStyle::TEXT);
-            const int16_t middle = area.get_vertical().center();
-            const auto groove = make_rect(area.l(), area.r(), middle - bar / 2, middle + bar / 2);
-            UIStyle::draw_rounded(groove, bar / 2, TRACK_OFF);
+            // The groove sits above the row's middle with the tick labels below it.
+            const Color fill = row == GameSettings::HP ? UIStyle::ORANGE : UIStyle::STEEL;
+            const int middle = area.t() + area.height() * 2 / 5;
+            const auto groove = make_rect(area.l(), area.r(), middle - bar / 2, middle - bar / 2 + bar);
             const int x = area.l() + area.width() * draft.percent[row] / 100;
-            UIStyle::draw_rounded(make_rect(area.l(), x, groove.t(), groove.b()), bar / 2, UIStyle::STEEL);
-            const auto thumb = make_rect(x - knob / 2, x + knob / 2, middle - knob / 2, middle + knob / 2);
+            UIStyle::draw_rounded(groove, bar / 2, TRACK_OFF);
+            UIStyle::draw_rounded(make_rect(area.l(), x, groove.t(), groove.b()), bar / 2, fill);
+            for (size_t tick = 0; tick < TICKS.size(); ++tick)
+            {
+                const int at = area.l() + area.width() * TICKS[tick] / 100, half = ticks[tick].width() / 2 + 1;
+                UIStyle::draw_circle(make_rect(at - dot / 2, at - dot / 2 + dot, middle - dot / 2, middle - dot / 2 + dot),
+                    Color::WHITE);
+                draw_text_in(ticks[tick], make_rect(at - half, at + half, groove.b() + ring, area.b()), Text::CENTER,
+                    UIStyle::TEXT_MUTED);
+            }
+            const auto thumb = make_rect(x - knob / 2, x - knob / 2 + knob, middle - knob / 2, middle - knob / 2 + knob);
             UIStyle::draw_circle(thumb, Color::WHITE);
-            UIStyle::draw_ring(thumb, ring, row == selected ? UIStyle::ORANGE : UIStyle::STEEL);
-            Text value(Text::A12M, Text::LEFT, Text::WHITE, std::to_string(draft.percent[row]) + "%");
-            draw_text_in(value, values[row], Text::RIGHT, UIStyle::TEXT);
+            UIStyle::draw_ring(thumb, ring, row == selected ? UIStyle::ORANGE : fill);
+            UIStyle::draw_circle(UIIcons::centered_square(thumb, dot + ring), fill);
+            Text percent(Text::A12M, Text::LEFT, Text::WHITE, std::to_string(draft.percent[row]) + "%");
+            draw_text_in(percent, values[row], Text::RIGHT, UIStyle::TEXT);
         }
         for (size_t box = 0; box < mute_labels.size(); ++box)
             if (!mute_labels[box].empty()) draw_text_in(mute_label, mute_labels[box], Text::LEFT, UIStyle::TEXT);

@@ -9,9 +9,13 @@
 
 namespace jrc
 {
-    // Options sections in navigation order; Keys is the key config panel, which shows the same navigation.
-    enum class OptionsSection : size_t { GAME, KEYS, SOUND };
+    // Options sections in navigation order. KEYS to CHAT are the key config panel's groups; it shows the same navigation.
+    enum class OptionsSection : size_t { GAME, KEYS, QUICK_SLOTS, HOTKEYS, CHAT, SOUND };
     const std::vector<std::string>& options_sections();
+    constexpr bool is_key_section(size_t section)
+    {
+        return section >= static_cast<size_t>(OptionsSection::KEYS) && section <= static_cast<size_t>(OptionsSection::CHAT);
+    }
 
     // Options: auto-potion (Game) and audio (Sound) sections; edits apply immediately and roll back unless confirmed.
     class UIGameOptions : public UIPanel
@@ -58,6 +62,7 @@ namespace jrc
         GameSettings draft;
         GameSettings baseline;
         std::array<Text, SLIDERS> labels;
+        std::array<Text, 5> ticks;
         Text mute_label;
         std::vector<Text> band_labels;
         std::vector<Rectangle<int16_t>> band_rects;

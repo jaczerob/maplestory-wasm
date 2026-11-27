@@ -15,17 +15,6 @@ namespace jrc
     namespace
     {
         constexpr int COLUMNS = 6;
-
-        uint8_t label_key(uint8_t key)
-        {
-            switch (key)
-            {
-            case 85: return 29;
-            case 86: return 42;
-            case 87: return 56;
-            default: return key;
-            }
-        }
     }
 
     UIQuickSlot::UIQuickSlot(Keyboard& in_keyboard)
@@ -111,16 +100,7 @@ namespace jrc
         if (!key)
             return false;
 
-        *key = label_key(*key);
-
-        const uint8_t previous = staged_keys[selected_slot];
-        for (size_t slot = 0; slot < SLOTS; ++slot)
-        {
-            if (slot != static_cast<size_t>(selected_slot) && staged_keys[slot] == *key)
-                staged_keys[slot] = previous;
-        }
-
-        staged_keys[selected_slot] = *key;
+        Keyboard::place_quickslot_key(staged_keys, static_cast<size_t>(selected_slot), *key);
         selected_slot = -1;
         dirty = keyboard.get_quickslots_needs_save() || staged_keys != keyboard.get_quickslots();
         return true;

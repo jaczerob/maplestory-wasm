@@ -839,7 +839,7 @@ TEST_CASE("Game options mouse controls apply slider and mute changes and submit 
     CHECK_FALSE(options.is_active());
 }
 
-TEST_CASE("Options shows Game, Keys, and Sound sections with bands, labelled toggles, and sliders")
+TEST_CASE("Options shows Game, the key groups, and Sound with bands, labelled toggles, and full-width sliders")
 {
     using namespace jrc;
     test_support::NxFile ui("UI.nx", nl::nx::ui);
@@ -859,7 +859,8 @@ TEST_CASE("Options shows Game, Keys, and Sound sections with bands, labelled tog
         CHECK(game.panel_bounds() == Constants::screen_ui());
         CHECK(Constants::usable_ui().contains(game.content_bounds().getlt()));
         CHECK(Constants::usable_ui().contains(game.content_bounds().getrb()));
-        CHECK(options_sections() == std::vector<std::string>{"Game", "Keys", "Sound"});
+        CHECK(options_sections() == std::vector<std::string>{"Game", "Keys", "Quick Slots", "Hotkeys", "Chat Keys",
+            "Sound"});
         CHECK(game.bands().size() == 1);
         for (int row : {GameSettings::HP, GameSettings::MP})
         {
@@ -889,19 +890,20 @@ TEST_CASE("Options shows Game, Keys, and Sound sections with bands, labelled tog
             const int row = box == 0 ? GameSettings::BGM : GameSettings::SFX;
             const auto toggle = game.button_bounds(toggles[box]);
             REQUIRE(game.button_active(toggles[box]));
-            CHECK(toggle.height() >= Constants::ui_pixels(44));
+            CHECK(toggle.height() >= Constants::ui_pixels(size.x() == 568 ? 44 : 36));
             const auto label = game.mute_label_rect(box);
             CHECK(label.r() < toggle.l());
             CHECK(game.content_bounds().contains(toggle.getrb()));
             CHECK(game.track(row).r() < toggle.l());
             CHECK(game.track(row).t() == toggle.t());
-            CHECK(game.track(row).width() > Constants::ui_pixels(100));
+            // The slider fills the row between its label and the value, Mute label, and toggle.
+            CHECK(game.track(row).width() > game.content_bounds().width() / 2);
             CHECK(game.track(row).t() >= game.bands()[box].b());
         }
         for (uint16_t id : {ProbeGameOptions::OK, ProbeGameOptions::CANCEL})
         {
             const auto bounds = game.button_bounds(id);
-            CHECK(bounds.height() >= Constants::ui_pixels(44));
+            CHECK(bounds.height() >= Constants::ui_pixels(size.x() == 568 ? 44 : 26));
             CHECK(game.content_bounds().contains(bounds.getrb()));
             CHECK(bounds.t() >= game.track(GameSettings::SFX).b());
         }
@@ -921,6 +923,17 @@ TEST_CASE("Options shows Game, Keys, and Sound sections with bands, labelled tog
         REQUIRE(settings_packets.size() == 1);
         CHECK(actions == std::vector<KeyAction::Id>{KeyAction::KEYCONFIG});
         CHECK(Setting<BGMMuted>::get().load());
+        GameSettings{{0, 100, 50, 50}, false, false}.store();
+
+        // Every key group opens the key config too.
+        for (const auto group : {OptionsSection::QUICK_SLOTS, OptionsSection::HOTKEYS, OptionsSection::CHAT})
+        {
+            actions.clear();
+            ProbeGameOptions options;
+            options.press_tab(static_cast<size_t>(group));
+            CHECK_FALSE(options.is_active());
+            CHECK(actions == std::vector<KeyAction::Id>{KeyAction::KEYCONFIG});
+        }
         GameSettings{{0, 100, 50, 50}, false, false}.store();
 
         ProbeGameOptions sound(OptionsSection::SOUND);

@@ -17,7 +17,7 @@
 //////////////////////////////////////////////////////////////////////////////
 #pragma once
 #include "../Components/Icon.h"
-#include "../Components/PanelList.h"
+#include "../Components/PanelScroll.h"
 #include "../Components/PanelShell.h"
 #include "../Components/QuickslotModel.h"
 
@@ -28,13 +28,14 @@
 
 #include <array>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace jrc
 {
-    // Skills window: job tiers in the navigation (unreached tiers locked), the first twelve quickslot cells with
-    // their keys and Skill Points in the middle, and Active and Passive skill cards with Equip and Level Up on the
-    // right. Spec: docs/mobile-ui/unified-ui.md#windows.
+    // Skills window: job tiers in the navigation (unreached tiers locked); the quickslot cells and Skill Points in
+    // a middle well; Active and Passive skill cards on the right, with Equip and Level Up. Selecting a card expands
+    // it with the description and a current to next level table. Spec: docs/mobile-ui/unified-ui.md#revision-2.
     class UISkillbook : public UIPanel
     {
     public:
@@ -74,12 +75,23 @@ namespace jrc
         int32_t skill_id(size_t index) const { return rows.at(index).id; }
         bool showing_passive() const { return passive; }
         void show_passive(bool passive);
-        const PanelList& skill_list() const { return list; }
-        // Screen rectangles of a quickslot cell and its unbind badge's target; empty when out of range or unbound.
+        // The expanded card, or -1.
+        int expanded() const { return selection; }
+        size_t first_card() const { return scroll.first(); }
+        // Screen rectangles: the middle well, the Skill Points box, and the card list.
+        Rectangle<int16_t> well_bounds() const { return well; }
+        Rectangle<int16_t> sp_bounds() const { return sp_box; }
+        Rectangle<int16_t> list_bounds() const { return list; }
+        // A quickslot cell and its unbind badge's target; empty when out of range or unbound.
         Rectangle<int16_t> cell_bounds(size_t cell) const;
         Rectangle<int16_t> unbind_bounds(size_t cell) const;
-        // The icon well of a visible card, which starts a drag.
+        // A card, empty when scrolled out; its icon tile, which starts a drag.
+        Rectangle<int16_t> card_bounds(size_t index) const;
         Rectangle<int16_t> icon_bounds(size_t index) const;
+        // Whether a quickslot holds the skill.
+        bool equipped(int32_t skill_id) const;
+        // Stat table rows of the expanded card: label, current, next.
+        size_t stat_rows() const { return detail.stats.size(); }
 
     private:
         struct Row
@@ -90,10 +102,30 @@ namespace jrc
             bool passive;
             int32_t data_masterlevel;
             std::unique_ptr<Icon> drag_icon;
+            Texture icon;
+            Text name;
+            Text level;
+            Text max;
+        };
+
+        // The expanded card's description, stat table, and level descriptions.
+        struct Detail
+        {
+            Text description;
+            std::vector<std::array<Text, 3>> stats;
+            // Current level's description in TEXT, the next level's in ORANGE.
+            std::vector<std::pair<Text, Color>> levels;
+            int16_t height = 0;
         };
 
         void refresh();
+        void build_detail();
+        // Card rectangles from the first visible card; keeps the scroll extent and buttons in step.
+        void place_cards();
         void sync_buttons();
+        void select_card(int index);
+        int card_at(Point<int16_t> cursorpos) const;
+        int16_t card_height(size_t index) const;
         void change_job(uint16_t id);
         void change_sp(int16_t value);
         void update_sp_label();
@@ -107,6 +139,8 @@ namespace jrc
         void equip(size_t index);
         void show_skill(int32_t skill_id);
         void clear_tooltip();
+        void draw_card(size_t index) const;
+        void draw_detail(const Rectangle<int16_t>& area) const;
 
         const CharStats& stats;
         const Skillbook& skillbook;
@@ -117,16 +151,26 @@ namespace jrc
         int16_t beginner_sp = 0;
 
         std::vector<Row> rows;
-        PanelList list;
+        std::vector<Rectangle<int16_t>> cards;
+        Detail detail;
+        PanelScroll scroll;
         std::array<Rectangle<int16_t>, CELLS> cells;
         std::array<Text, CELLS> keys;
-        Rectangle<int16_t> sp_chip;
-        Rectangle<int16_t> right;
+        Rectangle<int16_t> well;
+        Rectangle<int16_t> sp_box;
         Rectangle<int16_t> strip;
+        Rectangle<int16_t> list;
         Text sp_label;
+        Text sp_value;
+        Text equipped_label;
+        Text empty_label;
         Text message;
+        int16_t header_height = 0;
+        int16_t action_width = 0;
+        int selection = -1;
         size_t shown_tab = 0;
         uint64_t drag_press = 0;
+        uint64_t card_press = 0;
         bool passive = false;
         bool stale = true;
     };
