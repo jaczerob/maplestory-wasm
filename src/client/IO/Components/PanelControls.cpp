@@ -23,6 +23,7 @@
 #include "../../Constants.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace jrc
@@ -43,6 +44,8 @@ namespace jrc
         constexpr Color CHIP{0xE1E1E1FFu};
         constexpr Color HEADER_CHIP{0x00000038u};
         constexpr Color KEY_CHIP{0x1B202AE6u};
+        constexpr Color BACKDROP_TINT{0xC9D6E4FFu};
+        constexpr int BACKDROP_KEY = 0x42444650;
 
         int16_t px(double css) { return Constants::ui_pixels(css); }
 
@@ -180,6 +183,22 @@ namespace jrc
             Text::LEFT, UIStyle::TEXT);
     }
 
+    void draw_backdrop(const Rect& area)
+    {
+        UIStyle::draw_rounded(area, UIStyle::CARD_RADIUS, UIStyle::CARD);
+        const int width = area.width(), height = area.height();
+        UIStyle::draw_generated(BACKDROP_KEY, area, BACKDROP_TINT, [=]() {
+            std::vector<uint8_t> rgba(static_cast<size_t>(width) * height * 4, 255);
+            for (int y = 0; y < height; ++y)
+            {
+                const auto alpha = static_cast<uint8_t>(std::lround(255 * std::sin(3.14159265 * (y + 0.5) / height)));
+                for (int x = 0; x < width; ++x)
+                    rgba[(static_cast<size_t>(y) * width + x) * 4 + 3] = alpha;
+            }
+            return rgba;
+        });
+    }
+
     void draw_slot(const Rect& slot, const Texture& icon, const Text& count, bool selected)
     {
         UIStyle::draw_rounded(slot, UIStyle::SLOT_RADIUS, UIStyle::SLOT);
@@ -194,6 +213,11 @@ namespace jrc
             draw_text_in(count, make_rect(slot.l(), slot.r() - inset - 1, slot.b() - px(16), slot.b() - inset),
                 Text::RIGHT, Color::WHITE, true);
         if (selected) UIStyle::draw_outline(slot, UIStyle::SLOT_RADIUS, inset, UIStyle::ORANGE);
+    }
+
+    void draw_hover(const Rect& slot)
+    {
+        UIStyle::draw_outline(slot, UIStyle::SLOT_RADIUS, px(SELECTED), UIStyle::STEEL);
     }
 
     int16_t chip_width(const Text& label, bool glyph)

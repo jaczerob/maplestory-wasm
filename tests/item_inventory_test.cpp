@@ -81,7 +81,6 @@ namespace
     {
     public:
         using UIItemInventory::BT_ACTION;
-        using UIItemInventory::BT_CASH;
         using UIItemInventory::BT_CLOSE_ITEM;
         using UIItemInventory::BT_DROP;
         using UIItemInventory::BT_GATHER;
@@ -93,7 +92,11 @@ namespace
         using UIItemInventory::comparing;
         using UIItemInventory::current_tab;
         using UIItemInventory::first_row;
+        using UIItemInventory::footer_area;
         using UIItemInventory::item_card;
+        using UIItemInventory::layer_bounds;
+        using UIItemInventory::left_pane;
+        using UIItemInventory::right_pane;
         using UIItemInventory::popup_open;
         using UIItemInventory::scroll_area;
         using UIItemInventory::selection;
@@ -111,14 +114,16 @@ namespace
 
         Point<int16_t> center(int16_t slot) const { return middle(slot_bounds(slot)); }
 
-        Point<int16_t> worn(Equipslot::Id slot)
+        Rectangle<int16_t> worn_box(Equipslot::Id slot)
         {
             for (const auto& entry : get_equips().slots().get_slots())
                 if (entry.equip_slot == slot)
-                    return middle(entry.bounds);
+                    return entry.bounds;
             FAIL("missing slot");
             return {};
         }
+
+        Point<int16_t> worn(Equipslot::Id slot) { return middle(worn_box(slot)); }
 
         static Point<int16_t> middle(const Rectangle<int16_t>& area)
         {
@@ -130,9 +135,9 @@ namespace
         Rectangle<int16_t> area(uint16_t id) const { return buttons.at(id)->bounds(position); }
         bool active(uint16_t id) const { return buttons.at(id)->is_active(); }
         Button::State state(uint16_t id) const { return buttons.at(id)->get_state(); }
+        // Drawn, whether enabled or not; active() is false while disabled.
+        bool visible(uint16_t id) const { return buttons.at(id)->is_visible(); }
         int16_t pitch() const { return slot_bounds(2).l() - slot_bounds(1).l(); }
-        // The right pane starts at 55% of the body.
-        int16_t split() const { return static_cast<int16_t>(body().l() + body().width() * 55 / 100); }
 
         bool tap(Point<int16_t> at)
         {
@@ -232,6 +237,19 @@ namespace
     {
         return inner.l() >= outer.l() && inner.r() <= outer.r() && inner.t() >= outer.t() && inner.b() <= outer.b();
     }
+
+    // CSS viewports giving the UI sizes every device gets: 800x450, 800x500, 800x600, and a 710x400 phone.
+    struct View
+    {
+        double width, height;
+        bool touch;
+    };
+    constexpr View VIEWS[] = {{640, 360, false}, {640, 400, false}, {640, 480, false}, {568, 320, true}};
+
+    std::string view_name()
+    {
+        return std::to_string(Constants::viewwidth()) + "x" + std::to_string(Constants::viewheight());
+    }
 }
 
 TEST_CASE("Bag shows its title, mesos, tabs with item counts, and each tab lists its own items")
@@ -244,7 +262,7 @@ TEST_CASE("Bag shows its title, mesos, tabs with item counts, and each tab lists
     Panel panel(inventory);
 
     panel.render();
-    for (const char* label : {"Bag", "Equip", "Use", "Setup", "Etc", "Cash", "Mesos 1,234,567", "2/24", "3", "0"})
+    for (const char* label : {"Bag", "Equip", "Use", "Setup", "Etc", "Cash", "Mesos 1,234,567", "2 / 24", "3", "0"})
         CHECK_MESSAGE(drawn(label), label);
     CHECK(panel.tab_index() == EQUIP_TAB);
     CHECK(panel.current_tab() == InventoryType::EQUIP);
@@ -252,9 +270,9 @@ TEST_CASE("Bag shows its title, mesos, tabs with item counts, and each tab lists
     CHECK(tooltip(panel, 1) == "equip:1");
 
     struct Expected { size_t tab; InventoryType::Id type; std::string tip; std::string used; };
-    for (const auto& expected : {Expected{USE_TAB, InventoryType::USE, "item:" + std::to_string(RED_POTION), "3/24"},
-             Expected{SETUP_TAB, InventoryType::SETUP, "item:" + std::to_string(SETUP_ITEM), "1/24"},
-             Expected{ETC_TAB, InventoryType::ETC, "item:" + std::to_string(ETC_ITEM), "1/24"}})
+    for (const auto& expected : {Expected{USE_TAB, InventoryType::USE, "item:" + std::to_string(RED_POTION), "3 / 24"},
+             Expected{SETUP_TAB, InventoryType::SETUP, "item:" + std::to_string(SETUP_ITEM), "1 / 24"},
+             Expected{ETC_TAB, InventoryType::ETC, "item:" + std::to_string(ETC_ITEM), "1 / 24"}})
     {
         CAPTURE(expected.tab);
         CHECK(panel.tap(panel.tab_area(expected.tab)));
@@ -276,8 +294,8 @@ TEST_CASE("Bag shows its title, mesos, tabs with item counts, and each tab lists
     CHECK(panel.tab_index() == CASH_TAB);
     for (size_t tab = 0; tab < 5; ++tab)
     {
-        CHECK(panel.tab_area(tab).l() >= panel.split());
-        CHECK(panel.tab_area(tab).height() >= Constants::ui_pixels(40));
+        CHECK(inside(panel.right_pane(), panel.tab_area(tab)));
+        CHECK(panel.tab_area(tab).height() >= Constants::ui_pixels(36));
         CHECK(panel.tab_area(tab).width() >= Constants::ui_pixels(44));
     }
     viewport(800, 600);
@@ -327,42 +345,46 @@ TEST_CASE("Switching tabs drops any drag, clears the tooltip and starts at the t
     viewport(800, 600);
 }
 
-TEST_CASE("The grid has five columns in the right pane and scrolls within its rows at every size")
+TEST_CASE("The grid's five columns fill the right pane and scroll within its rows at every view")
 {
     Assets assets;
     reset_doubles();
     Inventory inventory;
     stock(inventory, 96);
     inventory.add_item(InventoryType::USE, 96, RED_POTION, false, -1, 5, "", 0);
-    for (const auto& size : {Point<int16_t>(568, 320), Point<int16_t>(1280, 720), Point<int16_t>(1920, 1080)})
+    for (const auto& view : VIEWS)
     {
-        CAPTURE(size.x());
-        const bool touch = size.x() == 568;
-        viewport(size.x(), size.y(), touch);
+        viewport(view.width, view.height, view.touch);
+        CAPTURE(view_name());
         Panel panel(inventory);
         panel.show_tab(USE_TAB);
+        panel.update();
         panel.render();
 
-        const auto body = panel.body();
+        const auto right = panel.right_pane();
         CHECK(panel.columns() == 5);
-        REQUIRE(panel.visible_rows() >= 1);
+        REQUIRE(panel.visible_rows() >= 3);
         for (int16_t slot = 1; slot <= 96; ++slot)
         {
             const auto box = panel.slot_bounds(slot);
             if (box.empty()) continue;
             CAPTURE(slot);
+            CHECK(box.width() == box.height());
             CHECK(box.width() >= 36);
-            CHECK(box.width() <= std::max<int>(36, Constants::ui_pixels(100)));
-            CHECK(box.l() >= panel.split());
-            CHECK(inside(body, box));
+            CHECK(inside(right, box));
+            CHECK(box.b() <= panel.footer_area().t());
             CHECK(panel.slot_at(panel.center(slot)) == slot);
         }
-        // Five cells per row, the sixth starts the next one.
+        // Five square cells per row fill at least 90% of the pane; the sixth starts the next row.
         CHECK(panel.slot_bounds(5).t() == panel.slot_bounds(1).t());
         CHECK(panel.slot_bounds(6).t() > panel.slot_bounds(1).t());
         CHECK(panel.slot_bounds(6).l() == panel.slot_bounds(1).l());
+        CHECK((panel.slot_bounds(5).r() - panel.slot_bounds(1).l()) * 10 >= right.width() * 9);
+        // The rows reach to within one row of the footer.
+        const auto last = panel.slot_bounds(static_cast<int16_t>(panel.visible_rows() * 5));
+        CHECK(panel.footer_area().t() - last.b() < panel.pitch() + Constants::ui_pixels(8));
         CHECK(panel.scroll_area().l() > panel.slot_bounds(5).r());
-        CHECK(inside(body, panel.scroll_area()));
+        CHECK(inside(right, panel.scroll_area()));
 
         // Wheel scrolling stops at both ends of the 20 rows.
         const size_t max_first = 20 - panel.visible_rows();
@@ -378,12 +400,18 @@ TEST_CASE("The grid has five columns in the right pane and scrolls within its ro
         panel.send_scroll(1);
         CHECK(panel.first_row() == (max_first > 0 ? max_first - 1 : 0));
 
-        // Gather and the used chip sit in the footer below the grid.
-        const auto gather = panel.area(Panel::BT_GATHER);
-        CHECK(gather.height() >= Constants::ui_pixels(44));
-        CHECK(gather.l() >= panel.split());
-        CHECK(inside(body, gather));
-        snapshot(artifact("bag-" + std::to_string(size.x()) + ".ppm"), size.x(), size.y());
+        // Footer: Sort after the used chip, Gather at the right edge, both inside the pane without overlapping.
+        const auto footer = panel.footer_area();
+        const auto gather = panel.area(Panel::BT_GATHER), sort = panel.area(Panel::BT_SORT);
+        CHECK(footer.height() >= Constants::ui_pixels(view.touch ? 44 : 36));
+        CHECK(inside(right, footer));
+        CHECK(inside(footer, gather));
+        CHECK(inside(footer, sort));
+        CHECK(gather.r() == footer.r());
+        CHECK(sort.r() < gather.l());
+        CHECK(sort.width() >= Constants::ui_pixels(view.touch ? 44 : 36));
+        CHECK(drawn("4 / 96"));
+        snapshot(artifact("bag-" + view_name() + ".ppm"), Constants::viewwidth(), Constants::viewheight());
     }
     viewport(800, 600);
 }
@@ -727,7 +755,7 @@ TEST_CASE("Clicking a stack opens its popup with Use and Drop, and Use sends the
     CHECK(card.l() >= bounds.get_horizontal().center());
     CHECK(inside(bounds, card));
     CHECK_FALSE(panel.comparing());
-    for (uint16_t id : std::initializer_list<uint16_t>{Panel::BT_GATHER, Panel::BT_CASH, static_cast<uint16_t>(Panel::BT_TAB + USE_TAB)})
+    for (uint16_t id : std::initializer_list<uint16_t>{Panel::BT_GATHER, Panel::BT_SORT, static_cast<uint16_t>(Panel::BT_TAB + USE_TAB)})
         CHECK_FALSE(panel.active(id));
     for (uint16_t id : {Panel::BT_DROP, Panel::BT_ACTION, Panel::BT_CLOSE_ITEM})
     {
@@ -739,9 +767,12 @@ TEST_CASE("Clicking a stack opens its popup with Use and Drop, and Use sends the
     CHECK(std::abs(panel.area(Panel::BT_ACTION).width() - panel.area(Panel::BT_DROP).width()) <= 1);
 
     panel.render();
-    for (const std::string text : {ItemData::get(RED_POTION).get_name(), std::to_string(STACK), std::string("Type: Use"),
+    for (const std::string text : {ItemData::get(RED_POTION).get_name(), std::to_string(STACK),
              std::string("Use"), std::string("Drop")})
         CHECK_MESSAGE(drawn(text), text);
+    // Potions have no requirement rows and no note.
+    CHECK_FALSE(drawn("Req. Level"));
+    CHECK_FALSE(drawn("Equipped"));
 
     // Hovering and wheel input under the popup do nothing.
     tooltips.clear();
@@ -853,7 +884,7 @@ TEST_CASE("An equippable item's popup offers Equip and shows the worn item's car
     CHECK_FALSE(panel.compare_card().bounds().overlaps(panel.item_card().bounds()));
     panel.render();
     for (const std::string text : {ItemData::get(TOP).get_name(), ItemData::get(WORN_TOP).get_name(),
-             std::string("Equipped"), std::string("Type: Top"), std::string("Equip")})
+             std::string("Equipped"), std::string("Top"), std::string("Equip")})
         CHECK_MESSAGE(drawn(text), text);
 
     // Tapping inside the comparison card keeps the popup; outside both cards closes it.
@@ -956,30 +987,38 @@ TEST_CASE("Popup cards and buttons fit the window and keep touch targets on a ph
     Inventory inventory;
     stock(inventory);
     dress(inventory);
-    for (const auto& size : {Point<int16_t>(568, 320), Point<int16_t>(1280, 720), Point<int16_t>(1920, 1080)})
+    for (const auto& view : VIEWS)
     {
-        CAPTURE(size.x());
-        const bool touch = size.x() == 568;
-        viewport(size.x(), size.y(), touch);
+        viewport(view.width, view.height, view.touch);
+        CAPTURE(view_name());
         Panel panel(inventory);
         panel.click(panel.center(1));
         REQUIRE(panel.comparing());
         const auto bounds = Constants::usable_ui();
-        CHECK(inside(bounds, panel.item_card().bounds()));
+        const auto card = panel.item_card().bounds();
+        CHECK(inside(bounds, card));
         CHECK(inside(bounds, panel.compare_card().bounds()));
+        CHECK_FALSE(card.overlaps(panel.compare_card().bounds()));
         for (uint16_t id : {Panel::BT_DROP, Panel::BT_ACTION})
         {
-            CHECK(inside(panel.item_card().bounds(), panel.area(id)));
-            CHECK(panel.area(id).height() >= Constants::ui_pixels(touch ? 44 : 36));
+            CHECK(inside(card, panel.area(id)));
+            CHECK(panel.area(id).height() >= Constants::ui_pixels(view.touch ? 44 : 36));
         }
+        // Equal-width action row across the card, below the close button.
+        CHECK(std::abs(panel.area(Panel::BT_DROP).width() - panel.area(Panel::BT_ACTION).width()) <= 1);
+        CHECK((panel.area(Panel::BT_ACTION).r() - panel.area(Panel::BT_DROP).l()) * 10 >= card.width() * 8);
         CHECK(panel.area(Panel::BT_CLOSE_ITEM).height() >= Constants::ui_pixels(44) - 1);
+        CHECK(inside(card, panel.area(Panel::BT_CLOSE_ITEM)));
+        CHECK(panel.area(Panel::BT_CLOSE_ITEM).b() < panel.area(Panel::BT_DROP).t());
         panel.render();
-        snapshot(artifact("bag-popup-" + std::to_string(size.x()) + ".ppm"), size.x(), size.y());
+        for (const std::string text : {std::string("Top"), std::string("Equipped")})
+            CHECK_MESSAGE(drawn(text), text);
+        snapshot(artifact("bag-popup-" + view_name() + ".ppm"), Constants::viewwidth(), Constants::viewheight());
     }
     viewport(800, 600);
 }
 
-TEST_CASE("Gather and Sort buttons send their request for the current tab and only one is active")
+TEST_CASE("Gather and Sort buttons send their request for the current tab and only one is enabled")
 {
     Assets assets;
     reset_doubles();
@@ -989,8 +1028,12 @@ TEST_CASE("Gather and Sort buttons send their request for the current tab and on
     Panel panel(inventory);
     panel.show_tab(USE_TAB);
 
+    // Both show; Sort waits for Gather and pressing it early sends nothing.
     CHECK(panel.active(Panel::BT_GATHER));
+    CHECK(panel.visible(Panel::BT_SORT));
     CHECK_FALSE(panel.active(Panel::BT_SORT));
+    panel.tap_button(Panel::BT_SORT);
+    CHECK(packets.empty());
     CHECK(panel.tap_button(Panel::BT_GATHER));
     REQUIRE(packets.size() == 1);
     CHECK(opcode(packets[0]) == GATHER);
@@ -998,15 +1041,19 @@ TEST_CASE("Gather and Sort buttons send their request for the current tab and on
 
     panel.enable_sort();
     CHECK(panel.active(Panel::BT_SORT));
+    CHECK(panel.visible(Panel::BT_GATHER));
     CHECK_FALSE(panel.active(Panel::BT_GATHER));
     packets.clear();
+    panel.tap_button(Panel::BT_GATHER);
+    CHECK(packets.empty());
     CHECK(panel.tap_button(Panel::BT_SORT));
     REQUIRE(packets.size() == 1);
     CHECK(opcode(packets[0]) == SORT);
 
-    // The popup hides Sort and closing it brings Sort back.
+    // The popup hides both and closing it brings Sort back.
     panel.click(panel.center(1));
-    CHECK_FALSE(panel.active(Panel::BT_SORT));
+    CHECK_FALSE(panel.visible(Panel::BT_SORT));
+    CHECK_FALSE(panel.visible(Panel::BT_GATHER));
     panel.tap_button(Panel::BT_CLOSE_ITEM);
     CHECK(panel.active(Panel::BT_SORT));
 
@@ -1039,7 +1086,7 @@ TEST_CASE("Inventory packets only mark the bag and icons and counts load in upda
     CHECK(cancelled_drags == cancels + 1);
     CHECK(tooltip(panel, 5) == "item:" + std::to_string(SINGLE_POTION));
     panel.render();
-    CHECK(drawn("4/24"));
+    CHECK(drawn("4 / 24"));
 
     // A change in another tab does not touch this one, but its count follows.
     inventory.add_item(InventoryType::ETC, 6, ETC_ITEM, false, -1, 1, "", 0);
@@ -1091,7 +1138,16 @@ TEST_CASE("Equipment layout places 18 unique slots in two columns on each side o
             CHECK(left_columns.size() == 2);
             CHECK(right_columns.size() == 2);
             CHECK(layout.get_preview().width() >= CELL);
+            // The five rows spread over the whole height of a tall area.
+            const auto [top, bottom] = std::minmax_element(slots.begin(), slots.end(),
+                [](const auto& a, const auto& b) { return a.bounds.t() < b.bounds.t(); });
+            CHECK(top->bounds.t() == area.t());
+            CHECK(bottom->bounds.b() == area.b());
         }
+
+    // A short area keeps one pitch between rows.
+    const EquipInventoryLayout tight({0, 400, 0, 200}, CELL, GAP, false);
+    CHECK(tight.get_slots()[1].bounds.t() - tight.get_slots()[0].bounds.t() == CELL + GAP);
 
     // Points between slots miss; too narrow an area has no preview.
     const EquipInventoryLayout layout({0, 400, 0, 220}, CELL, GAP, false);
@@ -1119,7 +1175,7 @@ TEST_CASE("Worn items show their tooltip and empty slots and gaps clear it")
     viewport(800, 600);
 }
 
-TEST_CASE("Cash toggle swaps the equipped slots to the cash layer and back on the next update")
+TEST_CASE("The Equipment | Cash switch swaps the equipped slots to the cash layer and back on the next update")
 {
     Assets assets;
     reset_doubles();
@@ -1128,21 +1184,74 @@ TEST_CASE("Cash toggle swaps the equipped slots to the cash layer and back on th
     stock(inventory);
     dress(inventory);
     Panel panel(inventory);
+    panel.render();
+    CHECK(drawn("Equipment"));
+    CHECK(drawn("Cash"));
     CHECK_FALSE(panel.get_equips().showing_cash());
 
+    // Tapping the selected segment changes nothing.
     const auto cancels = cancelled_drags;
-    CHECK(panel.tap_button(Panel::BT_CASH));
+    CHECK(panel.tap(panel.layer_bounds(0)));
+    panel.update();
+    CHECK_FALSE(panel.get_equips().showing_cash());
+    CHECK(cancelled_drags == cancels);
+
+    CHECK(panel.tap(panel.layer_bounds(1)));
     CHECK(panel.get_equips().showing_cash());
     panel.update();
     CHECK(cancelled_drags > cancels);
     CHECK(tooltip(panel, panel.worn(Equipslot::CAP)) == "equip:101");
     CHECK(tooltip(panel, panel.worn(Equipslot::TOP)) == "clear");
     CHECK(panel.get_equips().slots().get_slots().front().inventory_slot == 101);
+    CHECK(panel.tap(panel.layer_bounds(1)));
+    CHECK(panel.get_equips().showing_cash());
 
-    CHECK(panel.tap_button(Panel::BT_CASH));
+    CHECK(panel.tap(panel.layer_bounds(0)));
     panel.update();
     CHECK_FALSE(panel.get_equips().showing_cash());
     CHECK(tooltip(panel, panel.worn(Equipslot::TOP)) == "equip:5");
+
+    // Under the popup the switch is out of reach.
+    panel.click(panel.worn(Equipslot::TOP));
+    REQUIRE(panel.popup_open());
+    panel.tap(panel.layer_bounds(1));
+    CHECK_FALSE(panel.get_equips().showing_cash());
+    viewport(800, 600);
+}
+
+TEST_CASE("Hovered items and worn slots are marked on desktop only, and the mark clears when the cursor leaves")
+{
+    Assets assets;
+    reset_doubles();
+    viewport(640, 360);
+    Inventory inventory;
+    stock(inventory);
+    dress(inventory);
+    Panel panel(inventory);
+    // Outlines are drawn as one shape covering the slot.
+    const auto marks = [](Panel& target, const Rectangle<int16_t>& box) {
+        shapes.clear();
+        target.render();
+        return std::count(shapes.begin(), shapes.end(), box);
+    };
+    const auto first = panel.slot_bounds(1), top = panel.worn_box(Equipslot::TOP);
+    CHECK(marks(panel, first) == 0);
+    panel.hover(panel.center(1));
+    CHECK(marks(panel, first) == 1);
+    // Empty cells are not marked and moving to one clears the mark.
+    panel.hover(panel.center(5));
+    CHECK(marks(panel, first) == 0);
+    CHECK(marks(panel, panel.slot_bounds(5)) == 0);
+    panel.hover(panel.worn(Equipslot::TOP));
+    CHECK(marks(panel, top) == 1);
+    panel.remove_cursor(false, {0, 0});
+    CHECK(marks(panel, top) == 0);
+
+    // Touch has no hover.
+    viewport(568, 320, true);
+    Panel touch(inventory);
+    touch.hover(touch.center(1));
+    CHECK(marks(touch, touch.slot_bounds(1)) == 0);
     viewport(800, 600);
 }
 
@@ -1171,41 +1280,71 @@ TEST_CASE("Equipped changes refresh the worn icons on the next update only for i
     viewport(800, 600);
 }
 
-TEST_CASE("Equipped slots, preview, and Cash stay inside the left pane at every size")
+TEST_CASE("The switch, equipped slots and character column fill the left pane without overlaps at every view")
 {
     Assets assets;
     reset_doubles();
+    StatsEntry entry{};
+    entry.name = "berry";
+    entry.stats[Maplestat::LEVEL] = 34;
+    const CharStats stats(entry);
     Inventory inventory;
     stock(inventory);
     dress(inventory);
-    for (const auto& size : {Point<int16_t>(568, 320), Point<int16_t>(1280, 720), Point<int16_t>(1920, 1080)})
+    for (const auto& view : VIEWS)
     {
-        CAPTURE(size.x());
-        viewport(size.x(), size.y(), size.x() == 568);
-        Panel panel(inventory);
-        const auto& slots = panel.get_equips().slots();
-        const auto body = panel.body();
-        const auto left = Rectangle<int16_t>(body.l(), panel.split(), body.t(), body.b());
-        CHECK_FALSE(slots.get_preview().empty());
-        CHECK(inside(left, slots.get_preview()));
-        // One compact block centred in the pane: the slot columns start at the preview's top and the preview is
-        // two slot pitches wide.
-        const auto& first = slots.get_slots().front().bounds;
-        const auto& last = slots.get_slots()[9].bounds;
-        const int pitch = slots.get_slots()[1].bounds.t() - first.t();
-        CHECK(first.t() == slots.get_preview().t());
-        CHECK(slots.get_preview().width() == 2 * pitch - (pitch - first.width()));
-        CHECK(std::abs((first.l() - left.l()) - (left.r() - last.r())) <= 1);
-        for (const auto& slot : slots.get_slots())
+        viewport(view.width, view.height, view.touch);
+        CAPTURE(view_name());
+        Panel panel(inventory, &stats);
+        panel.render();
+        CHECK(drawn("Lv. 34"));
+        CHECK(drawn("berry"));
+
+        const auto left = panel.left_pane();
+        CHECK(left.r() <= panel.right_pane().l());
+        CHECK(left.width() > panel.right_pane().width());
+        // The switch spans the top of the pane in two equal segments.
+        const auto equipment = panel.layer_bounds(0), cash = panel.layer_bounds(1);
+        CHECK(inside(left, equipment));
+        CHECK(inside(left, cash));
+        CHECK(equipment.height() >= Constants::ui_pixels(view.touch ? 44 : 32));
+        CHECK(cash.l() >= equipment.r());
+        CHECK(std::abs(cash.width() - equipment.width()) <= 1);
+
+        // Square slots of one size inside the pane, below the switch, overlapping nothing.
+        const auto& slots = panel.get_equips().slots().get_slots();
+        const auto preview = panel.get_equips().slots().get_preview();
+        REQUIRE(slots.size() == 18);
+        REQUIRE_FALSE(preview.empty());
+        const int cell = slots.front().bounds.width();
+        int top = preview.t(), bottom = preview.b(), l = preview.l(), r = preview.r();
+        for (const auto& slot : slots)
         {
-            CHECK(slot.bounds.width() >= 36);
-            // Icons are 32 UI pixels, so slots never shrink below 36 even where 80 CSS pixels are fewer.
-            CHECK(slot.bounds.width() <= std::max<int>(36, Constants::ui_pixels(80)));
+            CAPTURE(slot.label);
+            CHECK(slot.bounds.width() == cell);
+            CHECK(slot.bounds.height() == cell);
+            CHECK(cell >= 36);
             CHECK(inside(left, slot.bounds));
+            CHECK(slot.bounds.t() > equipment.b());
+            CHECK_FALSE(slot.bounds.overlaps(preview));
+            for (const auto& other : slots)
+                if (&other != &slot) CHECK_FALSE(slot.bounds.overlaps(other.bounds));
+            top = std::min<int>(top, slot.bounds.t());
+            bottom = std::max<int>(bottom, slot.bounds.b());
+            l = std::min<int>(l, slot.bounds.l());
+            r = std::max<int>(r, slot.bounds.r());
         }
-        const auto cash = panel.area(Panel::BT_CASH);
-        CHECK(cash.height() >= Constants::ui_pixels(44));
-        CHECK(inside(slots.get_preview(), cash));
+        // The character column spans the slot rows, at least two slots wide, between two columns on each side.
+        CHECK(preview.t() == top);
+        CHECK(preview.b() == bottom);
+        CHECK(preview.width() >= 2 * cell);
+        CHECK(preview.t() > equipment.b());
+        // The block (switch, slots and column) fills the pane: 85% of its height and 90% of its width.
+        CHECK((bottom - equipment.t()) * 100 >= left.height() * 85);
+        CHECK((r - l) * 10 >= left.width() * 9);
+        CHECK(equipment.l() == l);
+        CHECK(cash.r() == r);
+        snapshot(artifact("bag-equips-" + view_name() + ".ppm"), Constants::viewwidth(), Constants::viewheight());
     }
     viewport(800, 600);
 }

@@ -46,18 +46,17 @@ namespace jrc
         using Rect = Rectangle<int16_t>;
 
         // CSS pixel metrics; Constants::ui_pixels scales them with the UI.
-        constexpr double PAD = 12;
-        constexpr double GAP = 8;
-        constexpr double EQUIP_GAP = 4;
-        // Slots grow past the 52 px spec size to fill the panes, as in the reference, up to these.
-        constexpr double MAX_EQUIP_CELL = 80;
-        constexpr double MAX_CELL = 100;
+        constexpr double PAD = 8;
+        constexpr double GAP = 6;
+        constexpr double GRID_GAP = 5;
         constexpr double TARGET = 44;
-        constexpr double STRIP = 40;
-        constexpr double BAR = 12;
+        constexpr double CONTROL = 32;
+        constexpr double STRIP = 36;
+        constexpr double FOOTER = 36;
+        constexpr double BAR = 4;
         constexpr double CHIP = 28;
-        // Preview width in slot pitches; a standing character is about this far from its feet to its head.
-        constexpr int PREVIEW_PITCHES = 2;
+        // The character column is at least this many slots wide.
+        constexpr int PREVIEW_CELLS = 2;
         constexpr double FIGURE = 64;
         constexpr double LINE = 18;
         constexpr double POPUP_MARGIN = 12;
@@ -109,12 +108,13 @@ namespace jrc
 
     UIItemInventory::UIItemInventory(const Inventory& invent, const CharLook* char_look, const CharStats* char_stats)
         : UIPanel("Bag"), inventory(invent), look(char_look), stats(char_stats), equips(invent),
-          mesos(Text::A11B, Text::LEFT, Text::WHITE), used(Text::A11B, Text::LEFT, Text::WHITE),
+          mesos(Text::A12B, Text::LEFT, Text::WHITE), used(Text::A12B, Text::LEFT, Text::WHITE),
           name(Text::A13B, Text::LEFT, Text::WHITE), level(Text::A12B, Text::LEFT, Text::WHITE)
     {
         buttons[BT_GATHER] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Gather", PanelButton::SECONDARY);
-        buttons[BT_SORT] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Sort", PanelButton::SECONDARY);
-        buttons[BT_CASH] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Cash", PanelButton::SECONDARY);
+        auto sort = std::make_unique<PanelButton>(PanelButton::ROUND);
+        sort->set_glyph(UIIcons::Glyph::SORT);
+        buttons[BT_SORT] = std::move(sort);
         auto close_item = std::make_unique<PanelButton>(PanelButton::GLYPH);
         close_item->set_glyph(UIIcons::Glyph::CLOSE);
         buttons[BT_CLOSE_ITEM] = std::move(close_item);
@@ -142,52 +142,49 @@ namespace jrc
         const auto split = panes({55, 45});
         left = split[0];
         right = split[1];
-        const int pad = px(PAD), target = px(TARGET);
-        gap = px(GAP);
+        const bool touch = Constants::touch_first();
+        const int pad = px(PAD);
 
-        // Left: one block centred in the pane, two slot columns on each side of a preview two pitches wide,
-        // as tall as the five slot rows.
+        // Left: the Equipment | Cash switch over two slot columns on each side of the character column, filling
+        // the pane. Slots take the largest size that fits five rows and leaves the column two slots wide.
         const auto space = make_rect(left.l() + pad, left.r() - pad, left.t() + pad, left.b() - pad);
-        const int equip_gap = px(EQUIP_GAP), pitches = 2 * EquipInventoryLayout::COLUMNS + PREVIEW_PITCHES;
-        const int by_height = (space.height() + equip_gap) / EquipInventoryLayout::ROWS - equip_gap;
-        const int by_width = space.width() / pitches - equip_gap;
-        const int equip_cell = std::max<int>(MIN_CELL, std::min({by_height, by_width, static_cast<int>(px(MAX_EQUIP_CELL))}));
-        const int equip_pitch = equip_cell + equip_gap;
-        const int block_width = pitches * equip_pitch - equip_gap;
-        const int block_height = EquipInventoryLayout::ROWS * equip_pitch - equip_gap;
-        const int block_left = space.l() + (space.width() - block_width) / 2;
-        const int block_top = space.t() + std::max(0, space.height() - block_height) / 2;
-        equips.layout(make_rect(block_left, block_left + block_width, block_top, block_top + block_height),
-            static_cast<int16_t>(equip_cell), static_cast<int16_t>(equip_gap));
-        const auto& preview = equips.slots().get_preview();
-        place_button(BT_CASH, make_rect(preview.l() + equip_gap, preview.r() - equip_gap, preview.b() - target,
-            preview.b()));
+        const int equip_gap = px(GAP), control = px(touch ? TARGET : CONTROL);
+        layer.set_area(make_rect(space.l(), space.r(), space.t(), space.t() + control));
+        const auto block = make_rect(space.l(), space.r(), space.t() + control + equip_gap, space.b());
+        constexpr int COLUMNS = 2 * EquipInventoryLayout::COLUMNS;
+        const int by_height = (block.height() + equip_gap) / EquipInventoryLayout::ROWS - equip_gap;
+        const int by_width = (block.width() - COLUMNS * equip_gap) / (COLUMNS + PREVIEW_CELLS);
+        equips.layout(block, static_cast<int16_t>(std::max<int>(MIN_CELL, std::min(by_height, by_width))),
+            static_cast<int16_t>(equip_gap));
 
-        // Right: tab strip, the five-column grid with its bar, and the footer.
-        strip = make_rect(right.l(), right.r(), right.t(), right.t() + px(Constants::touch_first() ? TARGET : STRIP));
+        // Right: the tab strip, five columns filling the width with the bar in the right padding, and the footer.
+        strip = make_rect(right.l(), right.r(), right.t(), right.t() + px(touch ? TARGET : STRIP));
         for (uint16_t i = 0; i < TAB_COUNT; ++i)
             place_button(BT_TAB + i, make_rect(strip.l() + strip.width() * i / TAB_COUNT,
                 strip.l() + strip.width() * (i + 1) / TAB_COUNT, strip.t(), strip.b()));
-        footer = make_rect(right.l() + pad, right.r() - pad, right.b() - pad - target, right.b() - pad);
-        const auto grid = make_rect(right.l() + pad, right.r() - pad - px(BAR) - gap, strip.b() + pad,
-            footer.t() - gap);
+        footer = make_rect(right.l() + pad, right.r() - pad, right.b() - pad - px(touch ? TARGET : FOOTER),
+            right.b() - pad);
+        const auto grid = make_rect(right.l() + pad, right.r() - pad, strip.b() + pad, footer.t() - pad);
+        gap = px(GRID_GAP);
         cols = GRID_COLUMNS;
-        cell = static_cast<int16_t>(std::clamp<int>((grid.width() - (GRID_COLUMNS - 1) * gap) / GRID_COLUMNS,
-            MIN_CELL, std::max<int>(MIN_CELL, px(MAX_CELL))));
-        const int pitch = cell + gap;
+        cell = static_cast<int16_t>(std::max<int>(MIN_CELL, (grid.width() - (GRID_COLUMNS - 1) * gap) / GRID_COLUMNS));
+        const int pitch = cell + gap, bar_left = grid.r() + (pad - px(BAR)) / 2;
         rows = std::max<int>(1, (grid.height() + gap) / pitch);
-        const int grid_width = static_cast<int>(cols) * pitch - gap;
-        origin = {static_cast<int16_t>(grid.l() + std::max(0, grid.width() - grid_width) / 2), grid.t()};
-        bar = make_rect(grid.r() + gap, grid.r() + gap + px(BAR), grid.t(), grid.t() + static_cast<int>(rows) * pitch - gap);
+        origin = grid.getlt();
+        bar = make_rect(bar_left, bar_left + px(BAR), grid.t(), grid.t() + static_cast<int>(rows) * pitch - gap);
         scroll.set_extent((inventory.get_slotmax(current_tab()) + cols - 1) / cols, rows);
         scroll.set_area(bar);
-
-        for (uint16_t id : {BT_GATHER, BT_SORT})
-        {
-            const int width = static_cast<PanelButton&>(*buttons.at(id)).natural_width();
-            place_button(id, make_rect(footer.r() - width, footer.r(), footer.t(), footer.b()));
-        }
+        layout_footer();
         layout_popup();
+    }
+
+    void UIItemInventory::layout_footer()
+    {
+        // The used chip at the left with Sort after it; Gather at the right.
+        const int sort_left = footer.l() + chip_width(used, true) + px(GAP);
+        place_button(BT_SORT, make_rect(sort_left, sort_left + footer.height(), footer.t(), footer.b()));
+        const int width = static_cast<PanelButton&>(*buttons.at(BT_GATHER)).natural_width();
+        place_button(BT_GATHER, make_rect(footer.r() - width, footer.r(), footer.t(), footer.b()));
     }
 
     void UIItemInventory::layout_popup()
@@ -249,27 +246,30 @@ namespace jrc
         draw_chip(make_rect(header.r() - chip_width(mesos, false), header.r(), chip_top, chip_top + chip), mesos, {},
             true);
 
-        // Left: level and name over the character, between the equipped slots.
+        // Left: the switch, then level and name over the character on its backdrop, between the equipped slots.
+        layer.draw();
         const auto& preview = equips.slots().get_preview();
         if (!preview.empty())
         {
             const int line = px(LINE), inset = px(GAP);
-            UIStyle::draw_rounded(preview, UIStyle::CARD_RADIUS, UIStyle::CARD);
+            draw_backdrop(preview);
+            const int text_l = preview.l() + inset, text_r = preview.r() - inset;
+            int top = preview.t() + inset;
             if (stats)
             {
-                draw_text_in(level, make_rect(preview.l(), preview.r(), preview.t() + inset, preview.t() + inset + line),
-                    Text::CENTER, UIStyle::ORANGE);
-                draw_text_in(name, make_rect(preview.l(), preview.r(), preview.t() + inset + line,
-                    preview.t() + inset + 2 * line), Text::CENTER, UIStyle::TEXT);
+                draw_text_in(level, make_rect(text_l, text_r, top, top + line), Text::LEFT, UIStyle::ORANGE);
+                draw_text_in(name, make_rect(text_l, text_r, top + line, top + 2 * line), Text::LEFT, UIStyle::TEXT);
+                top += 2 * line;
             }
-            // The character stands centred between the name and the Cash button.
-            const int below_name = preview.t() + inset + 2 * line, above_cash = preview.b() - px(TARGET) - inset;
-            const int feet = std::min(above_cash, (below_name + above_cash + px(FIGURE)) / 2);
+            // The character stands centred in the space below the name.
+            const int feet = std::min<int>(preview.b() - inset, (top + preview.b() + px(FIGURE)) / 2);
             if (look)
                 look->draw({preview.get_horizontal().center(), static_cast<int16_t>(feet)}, false, Stance::STAND1,
                     Expression::DEFAULT);
         }
-        equips.draw(selected.tab == InventoryType::EQUIPPED ? selected.slot : 0);
+        const bool hover = !Constants::touch_first();
+        equips.draw(selected.tab == InventoryType::EQUIPPED ? selected.slot : 0,
+            hover && hovered.tab == InventoryType::EQUIPPED ? hovered.slot : 0);
 
         // Right: the CARD pane to the canvas edge, the strip baseline, the grid, and the footer chip.
         const auto screen = Constants::screen_ui();
@@ -287,7 +287,10 @@ namespace jrc
                 const auto box = slot_bounds(slot);
                 const bool marked = (selected.tab == type && selected.slot == slot) || (newtab == type && newslot == slot);
                 if (const auto item = items.find(slot); item != items.end())
+                {
                     draw_slot(box, item->second.texture, item->second.count, marked);
+                    if (hover && !marked && hovered == Selection{type, slot}) draw_hover(box);
+                }
                 else
                     draw_slot(box, no_icon, no_count, false);
                 if (type == InventoryType::USE && slot == bulletslot)
@@ -353,8 +356,9 @@ namespace jrc
             for (int16_t slot = 1; slot <= slotmax; ++slot)
                 if (inventory.get_item_id(type, slot)) ++occupied;
             static_cast<PanelButton&>(*buttons.at(BT_TAB + i)).set_caption(std::to_string(occupied));
-            if (i == tab) set_text(used, std::to_string(occupied) + "/" + std::to_string(slotmax));
+            if (i == tab) set_text(used, std::to_string(occupied) + " / " + std::to_string(slotmax));
         }
+        layout_footer();
     }
 
     void UIItemInventory::load_icons()
@@ -410,11 +414,6 @@ namespace jrc
         case BT_SORT:
             SortItemsPacket(current_tab()).dispatch();
             break;
-        case BT_CASH:
-            equips.toggle_cash();
-            static_cast<PanelButton&>(*buttons.at(BT_CASH)).set_variant(
-                equips.showing_cash() ? PanelButton::PRIMARY : PanelButton::SECONDARY);
-            break;
         case BT_CLOSE_ITEM:
             close_popup();
             break;
@@ -440,6 +439,7 @@ namespace jrc
     {
         clear_tooltip();
         selected = slot;
+        hovered = {};
         opened_press = UI::get().get_cursor_press_id();
         opened_at = pos;
         refresh_popup();
@@ -478,9 +478,11 @@ namespace jrc
         const bool open = popup_open();
         for (uint16_t i = 0; i < TAB_COUNT; ++i)
             buttons.at(BT_TAB + i)->set_active(!open);
-        buttons.at(BT_GATHER)->set_active(!open && !sort_ready);
-        buttons.at(BT_SORT)->set_active(!open && sort_ready);
-        buttons.at(BT_CASH)->set_active(!open);
+        // Gather first; its response enables Sort until the tab changes.
+        buttons.at(BT_GATHER)->set_active(!open);
+        buttons.at(BT_SORT)->set_active(!open);
+        static_cast<PanelButton&>(*buttons.at(BT_GATHER)).set_enabled(!sort_ready);
+        static_cast<PanelButton&>(*buttons.at(BT_SORT)).set_enabled(sort_ready);
         buttons.at(BT_CLOSE_ITEM)->set_active(open);
         buttons.at(BT_DROP)->set_active(open);
         buttons.at(BT_ACTION)->set_active(open && action != Action::NONE);
@@ -602,9 +604,16 @@ namespace jrc
             return {pressed ? Cursor::CLICKING : Cursor::IDLE, true};
         }
 
+        hovered = {};
         if (scroll.cursor(cursorpos, pressed))
         {
             clear_tooltip();
+            return {pressed ? Cursor::CLICKING : Cursor::CANCLICK, true};
+        }
+        if (const int segment = layer.segment_at(cursorpos); segment >= 0)
+        {
+            clear_tooltip();
+            if (pressed) switch_layer(static_cast<size_t>(segment));
             return {pressed ? Cursor::CLICKING : Cursor::CANCLICK, true};
         }
 
@@ -620,6 +629,7 @@ namespace jrc
                 clear_tooltip();
                 return {Cursor::GRABBING, true};
             }
+            hovered = {current_tab(), slot};
             show_item(slot);
             return {grabbable, true};
         }
@@ -633,6 +643,7 @@ namespace jrc
                     clear_tooltip();
                     return {Cursor::GRABBING, true};
                 }
+                hovered = {InventoryType::EQUIPPED, worn->inventory_slot};
                 UI::get().show_equip(Tooltip::EQUIPINVENTORY, worn->inventory_slot);
                 return {grabbable, true};
             }
@@ -643,9 +654,17 @@ namespace jrc
 
     bool UIItemInventory::remove_window_cursor(bool down, Point<int16_t> cursorpos)
     {
+        hovered = {};
         if (scroll.cursor(cursorpos, down))
             return down;
         return UIPanel::remove_window_cursor(down, cursorpos);
+    }
+
+    void UIItemInventory::switch_layer(size_t index)
+    {
+        if (index == layer.selected()) return;
+        layer.select(index);
+        equips.toggle_cash();
     }
 
     void UIItemInventory::send_key(int32_t keycode, bool pressed, bool escape)

@@ -29,9 +29,9 @@ namespace jrc
 {
     class CharLook;
 
-    // Character window: stat groups on the left, the selected group's rows (with AP buttons on the base stats)
-    // in the middle, and the character preview with name, level, job and fame on the right.
-    // Spec: docs/mobile-ui/unified-ui.md#windows.
+    // Character window: a character card on the left (preview, name, level and job, Damage and Fame tiles) and the
+    // Base, Attack, Defense and Other stat sections in two columns of white cards on the right, with AP buttons on
+    // the base stats. Rows scroll when they do not fit. Spec: docs/mobile-ui/unified-ui.md#windows.
     class UIStatsinfo : public UIPanel
     {
     public:
@@ -49,7 +49,7 @@ namespace jrc
 
     protected:
         enum Buttons : uint16_t { BT_HP, BT_MP, BT_STR, BT_DEX, BT_INT, BT_LUK };
-        enum Group : size_t { BASE, ATTACK, DEFENSE, OTHER, NUM_GROUPS };
+        enum Section : size_t { BASE, ATTACK, DEFENSE, OTHER, NUM_SECTIONS };
 
         void layout_content() override;
         void draw_content(float alpha) const override;
@@ -57,14 +57,16 @@ namespace jrc
         CursorResult send_window_cursor(bool down, Point<int16_t> cursorpos) override;
         bool remove_window_cursor(bool down, Point<int16_t> cursorpos) override;
 
-        size_t group() const { return shown; }
-        // Out-of-range groups are ignored.
-        void show_group(size_t group);
-        Rectangle<int16_t> group_bounds(size_t group) const { return groups.at(group); }
+        // First scroll step; each step moves the rows by one row height.
         size_t first_row() const { return scroll.first(); }
-        // Screen rectangle of the group's row in view, or empty.
+        // Screen rectangle of a stat row (Base rows first, then Attack, Defense and Other) while fully in view,
+        // or empty.
         Rectangle<int16_t> row_bounds(size_t row) const;
+        size_t row_count() const { return rows.size(); }
+        // Section card in view, clipped to the stat area; empty when scrolled out.
+        Rectangle<int16_t> section_bounds(size_t section) const;
         Rectangle<int16_t> stat_area() const { return list; }
+        Rectangle<int16_t> character_card() const { return side; }
 
     private:
         enum StatLabel : size_t
@@ -85,7 +87,10 @@ namespace jrc
             int button;
         };
 
-        static const std::vector<Row>& group_rows(size_t group);
+        // Rows of each section; flat row indices count through them in order.
+        static const std::array<std::vector<Row>, NUM_SECTIONS>& sections();
+        // How far the rows are scrolled up, in pixels.
+        int offset() const { return static_cast<int>(scroll.first()) * step; }
 
         void layout_rows();
         void update_ap();
@@ -97,17 +102,20 @@ namespace jrc
         const CharStats& stats;
         const CharLook* look;
 
-        std::array<Text, NUM_GROUPS> group_labels;
-        std::array<Rectangle<int16_t>, NUM_GROUPS> groups;
+        // Unscrolled geometry in screen pixels, set by layout_content.
+        std::array<Text, NUM_SECTIONS> section_labels;
+        std::array<Rectangle<int16_t>, NUM_SECTIONS> cards;
+        std::array<Rectangle<int16_t>, NUM_SECTIONS> bands;
+        std::vector<Rectangle<int16_t>> rows;
         Rectangle<int16_t> list;
         Rectangle<int16_t> side;
-        int16_t row_height = 0;
+        int16_t step = 1;
         PanelScroll scroll;
-        size_t shown = BASE;
         bool hasap = false;
 
         std::array<Text, NUMLABELS> names;
         std::array<Text, NUMLABELS> statlabels;
         Text level;
+        Text damage;
     };
 }

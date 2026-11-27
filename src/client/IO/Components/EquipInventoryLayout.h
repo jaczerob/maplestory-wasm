@@ -27,7 +27,7 @@ namespace jrc
         static constexpr int COLUMNS = 2, ROWS = 5;
 
         EquipInventoryLayout() = default;
-        // Square slots of the given size, rows centred vertically in area; the middle remains for the preview.
+        // Square slots of the given size, rows spread over area's height; the middle remains for the preview.
         EquipInventoryLayout(const Rectangle<int16_t>& area, int16_t cell, int16_t gap, bool cash);
 
         const std::vector<Slot>& get_slots() const;

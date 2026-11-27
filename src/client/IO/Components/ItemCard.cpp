@@ -27,7 +27,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <utility>
 
 namespace jrc
 {
@@ -36,17 +35,18 @@ namespace jrc
         using Rect = Rectangle<int16_t>;
 
         // CSS pixel metrics.
-        constexpr double PAD = 16;
-        constexpr double SLOT = 52;
+        constexpr double PAD = 12;
+        constexpr double TILE = 48;
         constexpr double CLOSE = 44;
-        constexpr double LINE = 20;
-        constexpr double ACTION_PAD = 12;
+        constexpr double ROW = 20;
+        constexpr double ROW_INSET = 10;
         constexpr double BUTTON = 36;
         constexpr double TOUCH_BUTTON = 44;
         constexpr double MIN_WRAP = 40;
 
-        constexpr std::pair<Maplestat::Id, const char*> REQUIREMENTS[] = {{Maplestat::LEVEL, "Lv."},
-            {Maplestat::STR, "STR"}, {Maplestat::DEX, "DEX"}, {Maplestat::INT, "INT"}, {Maplestat::LUK, "LUK"}};
+        constexpr std::pair<Maplestat::Id, const char*> REQUIREMENTS[] = {{Maplestat::LEVEL, "Req. Level"},
+            {Maplestat::STR, "Req. STR"}, {Maplestat::DEX, "Req. DEX"}, {Maplestat::INT, "Req. INT"},
+            {Maplestat::LUK, "Req. LUK"}};
 
         int16_t px(double css) { return Constants::ui_pixels(css); }
 
@@ -78,27 +78,24 @@ namespace jrc
         }
     }
 
-    void ItemCard::set_item(int32_t item_id, int32_t amount, const std::string& note)
+    void ItemCard::set_item(int32_t item_id, int32_t amount, const std::string& caption)
     {
         const ItemData& data = ItemData::get(item_id);
         icon = data.get_icon(false);
         count = Text(Text::A11B, Text::LEFT, Text::WHITE, amount > 1 ? std::to_string(amount) : "");
-        caption = Text(Text::A11M, Text::LEFT, Text::WHITE, note);
+        note = Text(Text::A11B, Text::LEFT, Text::WHITE, caption);
         full_name = data.get_name();
         full_description = data.get_desc();
 
-        lines.clear();
-        const auto line = [this](const std::string& text) { lines.emplace_back(Text::A12M, Text::LEFT, Text::WHITE, text); };
+        rows.clear();
         const bool equip = item_id / 1000000 == 1;
-        if (const EquipData* gear = equip ? &EquipData::get(item_id) : nullptr; gear && gear->is_valid())
-        {
-            line("Type: " + title_case(gear->get_type()));
-            for (const auto& [stat, label] : REQUIREMENTS)
-                if (const int16_t value = gear->get_reqstat(stat); value > 0)
-                    line(std::string("Req. ") + label + " " + std::to_string(value));
-        }
-        else
-            line(std::string("Type: ") + tab_label(item_id));
+        const EquipData* gear = equip ? &EquipData::get(item_id) : nullptr;
+        if (gear && !gear->is_valid()) gear = nullptr;
+        type = Text(Text::A12M, Text::LEFT, Text::WHITE, gear ? title_case(gear->get_type()) : tab_label(item_id));
+        for (const auto& [stat, label] : REQUIREMENTS)
+            if (const int16_t value = gear ? gear->get_reqstat(stat) : int16_t{0}; value > 0)
+                rows.emplace_back(Text(Text::A12M, Text::LEFT, Text::WHITE, label),
+                    Text(Text::A12B, Text::LEFT, Text::WHITE, std::to_string(value)));
         set_area(card, actions);
     }
 
@@ -114,13 +111,13 @@ namespace jrc
 
     Rect ItemCard::header() const
     {
-        return make_rect(card.l(), card.r(), card.t(), card.t() + std::min<int>(px(SLOT) + 2 * px(PAD), card.height() / 3));
+        return make_rect(card.l(), card.r(), card.t(), card.t() + std::min<int>(px(TILE) + 2 * px(PAD), card.height() / 3));
     }
 
     Rect ItemCard::slot() const
     {
         const auto head = header();
-        const int size = std::max(0, std::min<int>(px(SLOT), head.height() - px(PAD)));
+        const int size = std::max(0, std::min<int>(px(TILE), head.height() - px(PAD)));
         const int top = head.t() + (head.height() - size) / 2;
         return make_rect(card.l() + px(PAD), card.l() + px(PAD) + size, top, top + size);
     }
@@ -135,7 +132,7 @@ namespace jrc
     Rect ItemCard::action_area() const
     {
         if (!actions) return {};
-        const int pad = px(ACTION_PAD), height = px(Constants::touch_first() ? TOUCH_BUTTON : BUTTON);
+        const int pad = px(PAD), height = px(Constants::touch_first() ? TOUCH_BUTTON : BUTTON);
         return make_rect(card.l() + pad, card.r() - pad, card.b() - pad - height, card.b() - pad);
     }
 
@@ -148,34 +145,45 @@ namespace jrc
         // Square the header's lower corners by overlapping its rounded shape with a plain strip.
         UIStyle::draw_rounded(head, UIStyle::CARD_RADIUS, UIStyle::HEADER);
         UIStyle::draw_rounded(make_rect(head.l(), head.r(), head.b() - UIStyle::CARD_RADIUS, head.b()), 0, UIStyle::HEADER);
-        draw_slot(slot(), icon, count, false);
+        // The tile with its note across the foot, then the name over the type.
+        const auto tile = slot();
+        draw_slot(tile, icon, count, false);
+        if (!note.empty())
+            draw_text_in(note, make_rect(tile.l(), tile.r(), tile.b() - px(ROW), tile.b()), Text::CENTER, Color::WHITE,
+                true);
+        const int text_l = tile.r() + pad, text_r = close_area().l(), middle = tile.get_vertical().center();
+        draw_text_in(name, make_rect(text_l, text_r, tile.t(), middle), Text::LEFT);
+        draw_text_in(type, make_rect(text_l, text_r, middle, tile.b()), Text::LEFT, UIStyle::NAV_TEXT);
 
-        const int text_l = slot().r() + pad, text_r = close_area().l();
-        if (caption.empty())
-            draw_text_in(name, make_rect(text_l, text_r, head.t(), head.b()), Text::LEFT);
-        else
+        // Requirement rows in a WELL box, when there are any.
+        const auto row_area = action_area();
+        const int bottom = row_area.empty() ? card.b() - pad : row_area.t() - pad;
+        const int row = px(ROW), inset = px(ROW_INSET);
+        int top = head.b() + pad;
+        if (!rows.empty())
         {
-            const int middle = head.get_vertical().center();
-            draw_text_in(name, make_rect(text_l, text_r, head.t(), middle), Text::LEFT);
-            draw_text_in(caption, make_rect(text_l, text_r, middle, head.b()), Text::LEFT, UIStyle::NAV_TEXT);
+            const auto box = make_rect(card.l() + pad, card.r() - pad, top,
+                top + static_cast<int>(rows.size()) * row + inset);
+            UIStyle::draw_rounded(box, UIStyle::CARD_RADIUS, UIStyle::WELL);
+            int line_top = box.t() + inset / 2;
+            for (const auto& [label, value] : rows)
+            {
+                const auto line = make_rect(box.l() + inset, box.r() - inset, line_top, line_top + row);
+                draw_text_in(label, line, Text::LEFT, UIStyle::TEXT_MUTED);
+                draw_text_in(value, line, Text::RIGHT, UIStyle::TEXT);
+                line_top += row;
+            }
+            top = box.b() + pad;
+            UIStyle::draw_rounded(make_rect(card.l(), card.r(), top, top + 1), 0, UIStyle::DIVIDER);
+            top += 1 + pad;
         }
 
-        const auto row = action_area();
-        const int bottom = row.empty() ? card.b() - pad : row.t() - px(ACTION_PAD);
-        int top = head.b() + pad / 2;
-        for (const auto& line : lines)
-        {
-            draw_text_in(line, make_rect(card.l() + pad, card.r() - pad, top, top + px(LINE)), Text::LEFT, UIStyle::TEXT);
-            top += px(LINE);
-        }
-        top += pad / 2;
-        UIStyle::draw_rounded(make_rect(card.l(), card.r(), top, top + 1), 0, UIStyle::DIVIDER);
-        top += 1 + pad / 2;
+        // The description, clipped above the action row.
         const auto& font = description.metrics();
         description.draw_clipped(DrawArgument(Point<int16_t>(static_cast<int16_t>(card.l() + pad),
             static_cast<int16_t>(top + font.ascent - font.baseline)), UIStyle::TEXT),
             Range<int16_t>(static_cast<int16_t>(top), static_cast<int16_t>(std::max(top, bottom))));
-        if (!row.empty())
+        if (!row_area.empty())
             UIStyle::draw_rounded(make_rect(card.l(), card.r(), bottom, bottom + 1), 0, UIStyle::DIVIDER);
     }
 }

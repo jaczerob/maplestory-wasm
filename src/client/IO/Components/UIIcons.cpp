@@ -207,6 +207,11 @@ namespace jrc
                 return polygon(p, {{0.14, 0.74}, {0.14, 0.34}, {0.33, 0.52}, {0.5, 0.24}, {0.67, 0.52}, {0.86, 0.34},
                     {0.86, 0.74}}) || box(p, 0.14, 0.78, 0.86, 0.86, 0.02) || disc(p, {0.14, 0.30}, 0.06) ||
                     disc(p, {0.5, 0.19}, 0.06) || disc(p, {0.86, 0.30}, 0.06);
+            case Glyph::SORT:
+                // Three bars shortening downwards beside a down arrow.
+                return capsule(p, {0.16, 0.28}, {0.54, 0.28}, 0.055) || capsule(p, {0.16, 0.5}, {0.44, 0.5}, 0.055) ||
+                    capsule(p, {0.16, 0.72}, {0.34, 0.72}, 0.055) || capsule(p, {0.72, 0.16}, {0.72, 0.66}, 0.055) ||
+                    polygon(p, {{0.56, 0.62}, {0.88, 0.62}, {0.72, 0.86}});
             case Glyph::COUNT:
                 break;
             }

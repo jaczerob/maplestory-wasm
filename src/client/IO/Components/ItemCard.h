@@ -21,18 +21,19 @@
 #include "../../Template/Rectangle.h"
 
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace jrc
 {
-    // Item popup card (docs/mobile-ui/unified-ui.md#windows): a HEADER band with the icon slot, name, count and
-    // an optional caption, then requirement lines, a divider and the description on BODY, and an optional row
-    // at the bottom for the owner's action buttons. Rectangles are screen UI pixels.
+    // Item popup card (docs/mobile-ui/unified-ui.md#windows): a HEADER band with a large icon tile, the name and
+    // the type, then a WELL box of requirement rows, a divider and the description on BODY, and an optional row at
+    // the bottom for the owner's action buttons. Screen UI pixels.
     class ItemCard
     {
     public:
-        // Loads the item's art and text; count above one shows on the slot. Reads ItemData and EquipData:
-        // call from update or draw only.
+        // Loads the item's art and text; count above one shows on the tile, and a note (such as "Equipped") across
+        // its foot. Reads ItemData and EquipData: call from update or draw only.
         void set_item(int32_t item_id, int32_t count, const std::string& caption = {});
         // Places the card; actions reserves the bottom row for buttons.
         void set_area(const Rectangle<int16_t>& bounds, bool actions);
@@ -51,8 +52,10 @@ namespace jrc
         Texture icon;
         Text count;
         Text name;
-        Text caption;
-        std::vector<Text> lines;
+        Text type;
+        Text note;
+        // Requirement label and value.
+        std::vector<std::pair<Text, Text>> rows;
         Text description;
         std::string full_name;
         std::string full_description;

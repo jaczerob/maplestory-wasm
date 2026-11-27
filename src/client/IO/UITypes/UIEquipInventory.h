@@ -39,8 +39,8 @@ namespace jrc
         void layout(const Rectangle<int16_t>& area, int16_t cell, int16_t gap);
         // Reloads the icons after a change, dropping any drag first.
         void update();
-        // Outlines the slot at the EQUIPPED address selected (0 for none).
-        void draw(int16_t selected) const;
+        // Marks the slots at the EQUIPPED addresses selected and hovered (0 for none).
+        void draw(int16_t selected, int16_t hovered) const;
 
         // Equipped slots changed; icons reload on the next update.
         void modify(int16_t pos, int8_t mode, int16_t arg);
