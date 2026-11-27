@@ -7,6 +7,7 @@
 #include "movement.pb.h"
 #include "session.pb.h"
 #include "combat.pb.h"
+#include "skills.pb.h"
 
 #if PB_PROTO_HEADER_VERSION != 40
 #error Regenerate this file with the current version of nanopb generator.
@@ -426,6 +427,8 @@ typedef struct _kitty_game_v1_FieldSnapshot {
     uint64_t npc_tick;
     bool has_owner_controls;
     kitty_game_v1_OwnerControls owner_controls;
+    bool has_owner_skills;
+    kitty_game_v1_OwnerSkills owner_skills;
 } kitty_game_v1_FieldSnapshot;
 
 typedef struct _kitty_game_v1_ChangeKeyBindings {
@@ -508,7 +511,7 @@ extern "C" {
 
 
 /* Initializer values for message structs */
-#define kitty_game_v1_FieldSnapshot_init_default {0, 0, false, kitty_game_v1_FieldMap_init_default, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, false, kitty_game_v1_OwnerProfile_init_default, false, kitty_game_v1_OwnerCore_init_default, false, kitty_game_v1_OwnerMovementStats_init_default, false, kitty_game_v1_OwnerDrops_init_default, false, kitty_game_v1_MotionBaseline_init_default, 0, false, kitty_game_v1_OwnerControls_init_default}
+#define kitty_game_v1_FieldSnapshot_init_default {0, 0, false, kitty_game_v1_FieldMap_init_default, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, false, kitty_game_v1_OwnerProfile_init_default, false, kitty_game_v1_OwnerCore_init_default, false, kitty_game_v1_OwnerMovementStats_init_default, false, kitty_game_v1_OwnerDrops_init_default, false, kitty_game_v1_MotionBaseline_init_default, 0, false, kitty_game_v1_OwnerControls_init_default, false, kitty_game_v1_OwnerSkills_init_default}
 #define kitty_game_v1_FieldMap_init_default      {0, 0, 0, 0, 0, false, kitty_game_v1_FieldBounds_init_default, 0, NULL}
 #define kitty_game_v1_FieldBounds_init_default   {0, 0, 0, 0}
 #define kitty_game_v1_FieldPortal_init_default   {0, 0, NULL, NULL, 0, false, kitty_game_v1_MotionPosition_init_default}
@@ -544,7 +547,7 @@ extern "C" {
 #define kitty_game_v1_OwnerControls_init_default {0, 0, NULL}
 #define kitty_game_v1_ChangeKeyBindings_init_default {0, NULL}
 #define kitty_game_v1_KeyBindingsChanged_init_default {false, kitty_game_v1_OwnerControls_init_default}
-#define kitty_game_v1_FieldSnapshot_init_zero    {0, 0, false, kitty_game_v1_FieldMap_init_zero, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, false, kitty_game_v1_OwnerProfile_init_zero, false, kitty_game_v1_OwnerCore_init_zero, false, kitty_game_v1_OwnerMovementStats_init_zero, false, kitty_game_v1_OwnerDrops_init_zero, false, kitty_game_v1_MotionBaseline_init_zero, 0, false, kitty_game_v1_OwnerControls_init_zero}
+#define kitty_game_v1_FieldSnapshot_init_zero    {0, 0, false, kitty_game_v1_FieldMap_init_zero, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, false, kitty_game_v1_OwnerProfile_init_zero, false, kitty_game_v1_OwnerCore_init_zero, false, kitty_game_v1_OwnerMovementStats_init_zero, false, kitty_game_v1_OwnerDrops_init_zero, false, kitty_game_v1_MotionBaseline_init_zero, 0, false, kitty_game_v1_OwnerControls_init_zero, false, kitty_game_v1_OwnerSkills_init_zero}
 #define kitty_game_v1_FieldMap_init_zero         {0, 0, 0, 0, 0, false, kitty_game_v1_FieldBounds_init_zero, 0, NULL}
 #define kitty_game_v1_FieldBounds_init_zero      {0, 0, 0, 0}
 #define kitty_game_v1_FieldPortal_init_zero      {0, 0, NULL, NULL, 0, false, kitty_game_v1_MotionPosition_init_zero}
@@ -788,6 +791,7 @@ extern "C" {
 #define kitty_game_v1_FieldSnapshot_owner_motion_tag 13
 #define kitty_game_v1_FieldSnapshot_npc_tick_tag 14
 #define kitty_game_v1_FieldSnapshot_owner_controls_tag 15
+#define kitty_game_v1_FieldSnapshot_owner_skills_tag 16
 #define kitty_game_v1_ChangeKeyBindings_bindings_tag 1
 #define kitty_game_v1_KeyBindingsChanged_controls_tag 1
 
@@ -807,7 +811,8 @@ X(a, STATIC,   OPTIONAL, MESSAGE,  owner_movement_stats,  11) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  owner_drops,      12) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  owner_motion,     13) \
 X(a, STATIC,   SINGULAR, UINT64,   npc_tick,         14) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  owner_controls,   15)
+X(a, STATIC,   OPTIONAL, MESSAGE,  owner_controls,   15) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  owner_skills,     16)
 #define kitty_game_v1_FieldSnapshot_CALLBACK NULL
 #define kitty_game_v1_FieldSnapshot_DEFAULT NULL
 #define kitty_game_v1_FieldSnapshot_map_MSGTYPE kitty_game_v1_FieldMap
@@ -822,6 +827,7 @@ X(a, STATIC,   OPTIONAL, MESSAGE,  owner_controls,   15)
 #define kitty_game_v1_FieldSnapshot_owner_drops_MSGTYPE kitty_game_v1_OwnerDrops
 #define kitty_game_v1_FieldSnapshot_owner_motion_MSGTYPE kitty_game_v1_MotionBaseline
 #define kitty_game_v1_FieldSnapshot_owner_controls_MSGTYPE kitty_game_v1_OwnerControls
+#define kitty_game_v1_FieldSnapshot_owner_skills_MSGTYPE kitty_game_v1_OwnerSkills
 
 #define kitty_game_v1_FieldMap_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, INT32,    map_id,            1) \

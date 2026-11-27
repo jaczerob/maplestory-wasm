@@ -23,6 +23,7 @@
 #include "../../IO/KeyAction.h"
 #include "../../IO/Messages.h"
 #include "../../Net/Packets/AttackAndSkillPackets.h"
+#include "../../Net/PlayerSkills.h"
 
 #include "nlnx/nx.hpp"
 
@@ -245,7 +246,7 @@ namespace jrc
 
             int32_t moveid = move.get_id();
             int32_t level = player.get_skills().get_level(moveid);
-            UseSkillPacket(moveid, level).dispatch();
+            player_skills::use(moveid, level);
         }
     }
 

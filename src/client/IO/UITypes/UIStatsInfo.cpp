@@ -24,7 +24,7 @@
 
 #include "../../Constants.h"
 #include "../../Character/Look/CharLook.h"
-#include "../../Net/Packets/PlayerPackets.h"
+#include "../../Net/PlayerSkills.h"
 
 #include <algorithm>
 
@@ -340,7 +340,7 @@ namespace jrc
         if (stats.get_stat(Maplestat::AP) == 0)
             return;
 
-        SpendApPacket(stat).dispatch();
+        player_skills::spend_ap(stat);
         UI::get().disable();
     }
 

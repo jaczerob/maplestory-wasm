@@ -2,6 +2,8 @@
 #ifdef KITTY_TYPED_GAME
 #include "DirectSession.h"
 #include "FieldTransfer.h"
+#include "../Character/Buff.h"
+#include "../Character/MapleStat.h"
 #include "../Gameplay/Physics/PhysicsObject.h"
 #include <deque>
 #include <tuple>
@@ -27,6 +29,11 @@ public:
     bool melee();
     // Sends key slot changes already applied by the key configuration UI.
     void change_keys(const std::vector<std::tuple<int32_t, uint8_t, int32_t>>& updates);
+    // Skill family commands; the server resolves skill levels, costs and outcomes.
+    void use_skill(int32_t skill_id);
+    // Point commands re-enable the UI the caller disabled once answered.
+    void spend_ap(Maplestat::Id stat);
+    void spend_sp(int32_t skill_id);
     void talk(int32_t oid);
     void advance(bool forward);
     void answer(bool accepted);
@@ -51,6 +58,11 @@ private:
     bool flush_mobs();
     void damaged(const kitty_game_v1_MobDamaged& hit);
     void apply_controls(const kitty_game_v1_OwnerControls& controls);
+    bool apply_skills(const kitty_game_v1_OwnerSkills& skills);
+    void effect(const kitty_game_v1_ActorEffect& effect);
+    void hit(const kitty_game_v1_PlayerHit& hit);
+    void summon(const kitty_game_v1_SummonChanged& change);
+    void points(ClientEnvelope& cmd);
     void reply(ClientEnvelope& cmd);
     bool flush();
     uint64_t send(ClientEnvelope& cmd);
@@ -61,6 +73,7 @@ private:
     uint8_t channel_ = 0;
     uint64_t revision_ = 0, core_revision_ = 0, drop_revision_ = 0, profile_revision_ = 0, stats_revision_ = 0;
     uint64_t motion_revision_ = 0, next_report_ = 1, generation_ = 0, portal_ = 0, dialogue_ = 0, step_ = 0, melee_ = 0;
+    uint64_t skills_revision_ = 0, points_ = 0;
     int32_t owner_ = 0;
     size_t idle_ = 0;
     bool active_ = false, loading_ = false, failed_ = false, entered_ = false;
@@ -72,6 +85,9 @@ private:
     struct MobControl { uint64_t generation, next; };
     std::unordered_map<int32_t, MobControl> controlled_;
     std::unordered_map<int32_t, uint16_t> levels_;
+    // Owner state last applied from OwnerSkills; absent entries are cleared on the next revision.
+    std::unordered_set<int32_t> skill_ids_, cooldown_ids_, buff_sources_;
+    std::unordered_set<Buffstat::Id> buff_stats_;
     std::vector<kitty_game_v1_MobMovementReport> mob_reports_;
     std::unordered_set<uint64_t> mob_batches_;
 };
