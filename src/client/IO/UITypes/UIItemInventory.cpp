@@ -65,7 +65,11 @@ namespace jrc
         // Item icons are 32 UI pixels wide, so a slot never shrinks below this.
         constexpr int16_t MIN_CELL = 36;
         constexpr int16_t ICON = 32;
-        constexpr size_t GRID_COLUMNS = 5;
+        constexpr int GRID_COLUMNS = 5;
+        constexpr double TAB_GLYPH = 20;
+        // Equip sword, Use potion, Setup chair, Etc box, Cash star.
+        constexpr std::array<UIIcons::Glyph, ITEM_TABS.size()> TAB_GLYPHS{UIIcons::Glyph::SWORD,
+            UIIcons::Glyph::POTION, UIIcons::Glyph::SIT, UIIcons::Glyph::BOX, UIIcons::Glyph::SKILLS};
 
         int16_t px(double css) { return Constants::ui_pixels(css); }
 
@@ -121,7 +125,11 @@ namespace jrc
         buttons[BT_DROP] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Drop", PanelButton::SECONDARY);
         buttons[BT_ACTION] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Use");
         for (uint16_t i = 0; i < TAB_COUNT; ++i)
-            buttons[BT_TAB + i] = std::make_unique<PanelButton>(PanelButton::TAB, ITEM_TAB_LABELS[i]);
+        {
+            // Tabs are glyphs; the button keeps the hit area and underline.
+            buttons[BT_TAB + i] = std::make_unique<PanelButton>(PanelButton::TAB);
+            counts[i] = Text(Text::A11M, Text::LEFT, Text::WHITE);
+        }
         static_cast<PanelButton&>(*buttons[BT_TAB]).set_selected(true);
         sync_buttons();
         update_screen(Constants::viewwidth(), Constants::viewheight());
@@ -145,18 +153,6 @@ namespace jrc
         const bool touch = Constants::touch_first();
         const int pad = px(PAD);
 
-        // Left: the Equipment | Cash switch over two slot columns on each side of the character column, filling
-        // the pane. Slots take the largest size that fits five rows and leaves the column two slots wide.
-        const auto space = make_rect(left.l() + pad, left.r() - pad, left.t() + pad, left.b() - pad);
-        const int equip_gap = px(GAP), control = px(touch ? TARGET : CONTROL);
-        layer.set_area(make_rect(space.l(), space.r(), space.t(), space.t() + control));
-        const auto block = make_rect(space.l(), space.r(), space.t() + control + equip_gap, space.b());
-        constexpr int COLUMNS = 2 * EquipInventoryLayout::COLUMNS;
-        const int by_height = (block.height() + equip_gap) / EquipInventoryLayout::ROWS - equip_gap;
-        const int by_width = (block.width() - COLUMNS * equip_gap) / (COLUMNS + PREVIEW_CELLS);
-        equips.layout(block, static_cast<int16_t>(std::max<int>(MIN_CELL, std::min(by_height, by_width))),
-            static_cast<int16_t>(equip_gap));
-
         // Right: the tab strip, five columns filling the width with the bar in the right padding, and the footer.
         strip = make_rect(right.l(), right.r(), right.t(), right.t() + px(touch ? TARGET : STRIP));
         for (uint16_t i = 0; i < TAB_COUNT; ++i)
@@ -165,9 +161,24 @@ namespace jrc
         footer = make_rect(right.l() + pad, right.r() - pad, right.b() - pad - px(touch ? TARGET : FOOTER),
             right.b() - pad);
         const auto grid = make_rect(right.l() + pad, right.r() - pad, strip.b() + pad, footer.t() - pad);
-        gap = px(GRID_GAP);
+
+        // Left: the Equipment | Cash switch over two slot columns on each side of the character column, filling
+        // the pane. Slots take the largest size that fits five rows, leaves the column two slots wide, and fits
+        // five grid columns, so worn and bag slots match.
+        const auto space = make_rect(left.l() + pad, left.r() - pad, left.t() + pad, left.b() - pad);
+        const int equip_gap = px(GAP), control = px(touch ? TARGET : CONTROL), min_gap = px(GRID_GAP);
+        layer.set_area(make_rect(space.l(), space.r(), space.t(), space.t() + control));
+        const auto block = make_rect(space.l(), space.r(), space.t() + control + equip_gap, space.b());
+        constexpr int COLUMNS = 2 * EquipInventoryLayout::COLUMNS;
+        const int by_height = (block.height() + equip_gap) / EquipInventoryLayout::ROWS - equip_gap;
+        const int by_width = (block.width() - COLUMNS * equip_gap) / (COLUMNS + PREVIEW_CELLS);
+        const int by_grid = (grid.width() - (GRID_COLUMNS - 1) * min_gap) / GRID_COLUMNS;
+        cell = static_cast<int16_t>(std::max<int>(MIN_CELL, std::min({by_height, by_width, by_grid})));
+        equips.layout(block, cell, static_cast<int16_t>(equip_gap));
+
+        // The grid's gaps widen so its five columns still span the pane.
         cols = GRID_COLUMNS;
-        cell = static_cast<int16_t>(std::max<int>(MIN_CELL, (grid.width() - (GRID_COLUMNS - 1) * gap) / GRID_COLUMNS));
+        gap = static_cast<int16_t>(std::max<int>(min_gap, (grid.width() - GRID_COLUMNS * cell) / (GRID_COLUMNS - 1)));
         const int pitch = cell + gap, bar_left = grid.r() + (pad - px(BAR)) / 2;
         rows = std::max<int>(1, (grid.height() + gap) / pitch);
         origin = grid.getlt();
@@ -189,7 +200,7 @@ namespace jrc
 
     void UIItemInventory::layout_popup()
     {
-        const auto bounds = Constants::usable_ui();
+        const auto bounds = body();
         const int margin = px(POPUP_MARGIN), middle = bounds.get_horizontal().center();
         card.set_area(make_rect(middle + margin / 2, bounds.r() - margin, bounds.t() + margin, bounds.b() - margin), true);
         compare.set_area(make_rect(bounds.l() + margin, middle - margin / 2, bounds.t() + margin, bounds.b() - margin),
@@ -231,6 +242,24 @@ namespace jrc
         return slot <= inventory.get_slotmax(current_tab()) ? static_cast<int16_t>(slot) : 0;
     }
 
+    Rectangle<int16_t> UIItemInventory::tab_glyph(size_t index) const
+    {
+        if (index >= TAB_COUNT) return {};
+        const auto box = buttons.at(BT_TAB + index)->bounds(position);
+        const int size = std::min<int>(px(TAB_GLYPH), box.height());
+        const int group = size + px(GAP) / 2 + counts[index].width();
+        const int left = std::max<int>(box.l(), box.l() + (box.width() - group) / 2);
+        const int top = box.get_vertical().center() - size / 2;
+        return make_rect(left, left + size, top, top + size);
+    }
+
+    Rectangle<int16_t> UIItemInventory::figure_area() const
+    {
+        const auto& preview = equips.slots().get_preview();
+        if (preview.empty() || !stats) return preview;
+        return make_rect(preview.l(), preview.r(), preview.t() + 2 * px(LINE) + px(GAP), preview.b());
+    }
+
     Point<int16_t> UIItemInventory::icon_position(int16_t slot) const
     {
         return slot_bounds(slot).getlt() + Point<int16_t>((cell - ICON) / 2, (cell - ICON) / 2);
@@ -246,35 +275,45 @@ namespace jrc
         draw_chip(make_rect(header.r() - chip_width(mesos, false), header.r(), chip_top, chip_top + chip), mesos, {},
             true);
 
-        // Left: the switch, then level and name over the character on its backdrop, between the equipped slots.
+        // Left: the switch, then level and name above the character on its backdrop, between the equipped slots.
         layer.draw();
-        const auto& preview = equips.slots().get_preview();
-        if (!preview.empty())
+        if (const auto stage = figure_area(); !stage.empty())
         {
-            const int line = px(LINE), inset = px(GAP);
-            draw_backdrop(preview);
-            const int text_l = preview.l() + inset, text_r = preview.r() - inset;
-            int top = preview.t() + inset;
+            const auto& preview = equips.slots().get_preview();
+            const int line = px(LINE), inset = px(GAP), text_l = preview.l() + inset, text_r = preview.r() - inset;
             if (stats)
             {
-                draw_text_in(level, make_rect(text_l, text_r, top, top + line), Text::LEFT, UIStyle::ORANGE);
-                draw_text_in(name, make_rect(text_l, text_r, top + line, top + 2 * line), Text::LEFT, UIStyle::TEXT);
-                top += 2 * line;
+                draw_text_in(level, make_rect(text_l, text_r, preview.t(), preview.t() + line), Text::LEFT,
+                    UIStyle::ORANGE);
+                draw_text_in(name, make_rect(text_l, text_r, preview.t() + line, preview.t() + 2 * line), Text::LEFT,
+                    UIStyle::TEXT);
             }
-            // The character stands centred in the space below the name.
-            const int feet = std::min<int>(preview.b() - inset, (top + preview.b() + px(FIGURE)) / 2);
+            draw_backdrop(stage);
+            // The character stands centred in the backdrop.
+            const int feet = std::min<int>(stage.b() - inset, (stage.t() + stage.b() + px(FIGURE)) / 2);
             if (look)
-                look->draw({preview.get_horizontal().center(), static_cast<int16_t>(feet)}, false, Stance::STAND1,
+                look->draw({stage.get_horizontal().center(), static_cast<int16_t>(feet)}, false, Stance::STAND1,
                     Expression::DEFAULT);
         }
         const bool hover = !Constants::touch_first();
         equips.draw(selected.tab == InventoryType::EQUIPPED ? selected.slot : 0,
             hover && hovered.tab == InventoryType::EQUIPPED ? hovered.slot : 0);
 
-        // Right: the CARD pane to the canvas edge, the strip baseline, the grid, and the footer chip.
-        const auto screen = Constants::screen_ui();
-        UIStyle::draw_rounded(make_rect(right.l(), screen.r(), right.t(), screen.b()), 0, UIStyle::CARD);
-        UIStyle::draw_rounded(make_rect(strip.l(), screen.r(), strip.b() - 1, strip.b()), 0, UIStyle::DIVIDER);
+        // Right: the CARD pane, the strip baseline and tab glyphs, the grid, and the footer chip.
+        UIStyle::draw_rounded(right, 0, UIStyle::CARD);
+        UIStyle::draw_rounded(make_rect(strip.l(), strip.r(), strip.b() - 1, strip.b()), 0, UIStyle::DIVIDER);
+        for (uint16_t i = 0; i < TAB_COUNT; ++i)
+        {
+            const auto& button = *buttons.at(BT_TAB + i);
+            const auto square = tab_glyph(i);
+            if (!button.is_active() || square.empty()) continue;
+            const bool lit = button.get_state() == Button::MOUSEOVER || button.get_state() == Button::PRESSED;
+            UIIcons::draw_glyph_in(TAB_GLYPHS[i], square, i == tab ? UIStyle::ORANGE : lit ? UIStyle::TEXT :
+                UIStyle::TEXT_MUTED);
+            // The count sits after the glyph, level with its lower half.
+            draw_text_in(counts[i], make_rect(square.r() + px(GAP) / 2, button.bounds(position).r(),
+                square.get_vertical().center(), square.b()), Text::LEFT, UIStyle::TEXT_MUTED);
+        }
         const auto type = current_tab();
         const int16_t slotmax = inventory.get_slotmax(type);
         const int16_t bulletslot = inventory.get_bulletslot();
@@ -303,7 +342,7 @@ namespace jrc
 
         if (popup_open())
         {
-            UIStyle::draw_rounded(screen, 0, UIStyle::BACKDROP);
+            UIStyle::draw_rounded(Constants::screen_ui(), 0, UIStyle::BACKDROP);
             if (comparing()) compare.draw();
             card.draw();
         }
@@ -355,7 +394,7 @@ namespace jrc
             int occupied = 0;
             for (int16_t slot = 1; slot <= slotmax; ++slot)
                 if (inventory.get_item_id(type, slot)) ++occupied;
-            static_cast<PanelButton&>(*buttons.at(BT_TAB + i)).set_caption(std::to_string(occupied));
+            set_text(counts[i], std::to_string(occupied));
             if (i == tab) set_text(used, std::to_string(occupied) + " / " + std::to_string(slotmax));
         }
         layout_footer();

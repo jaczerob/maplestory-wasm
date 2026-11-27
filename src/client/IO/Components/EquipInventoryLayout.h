@@ -1,4 +1,6 @@
 #pragma once
+#include "UIIcons.h"
+
 #include "../../Character/Look/EquipSlot.h"
 #include "../../Template/Rectangle.h"
 
@@ -16,7 +18,8 @@ namespace jrc
             Equipslot::Id equip_slot;
             // Address in the EQUIPPED inventory; cash items sit 100 above their normal slot.
             int16_t inventory_slot;
-            const char* label;
+            // Item-type outline shown while the slot is empty.
+            UIIcons::Glyph glyph;
             Rectangle<int16_t> bounds;
 
             // Top-left of a 32 px item icon centered in the slot.

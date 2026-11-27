@@ -1,6 +1,7 @@
 #pragma once
 
 #include "client/Character/Look/EquipSlot.h"
+#include "client/Graphics/Color.h"
 #include "client/IO/Components/Textfield.h"
 #include "client/IO/Keyboard.h"
 #include "client/Template/Rectangle.h"
@@ -30,6 +31,14 @@ namespace test_support
     inline int disables = 0;
     inline std::vector<std::string> rendered_text;
     inline std::vector<jrc::Rectangle<int16_t>> shapes;
+    // Generated-texture draws (glyphs and shapes): texture id, bounds, and tint.
+    struct TextureDraw
+    {
+        size_t id;
+        jrc::Rectangle<int16_t> bounds;
+        jrc::Color color;
+    };
+    inline std::vector<TextureDraw> texture_draws;
     // Player::equip_item calls as (inventory slot, equip slot).
     inline std::vector<std::pair<int16_t, jrc::Equipslot::Id>> equips;
     inline std::vector<std::pair<jrc::Keyboard::Mapping, bool>> bindings;
@@ -45,6 +54,7 @@ namespace test_support
         disables = 0;
         rendered_text.clear();
         shapes.clear();
+        texture_draws.clear();
         equips.clear();
         bindings.clear();
     }

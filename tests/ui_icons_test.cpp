@@ -120,6 +120,34 @@ TEST_CASE("Glyphs are distinct and the chevrons mirror each other")
     CHECK(left[16 * 32 + 11] > right[16 * 32 + 11]);
 }
 
+TEST_CASE("Item-type glyphs are centred in their square and keep enough ink to read faintly in a slot")
+{
+    for (int index = static_cast<int>(Glyph::CAP); index < static_cast<int>(Glyph::BOX) + 1; ++index)
+    {
+        CAPTURE(index);
+        const int16_t size = 32;
+        const auto mask = UIIcons::glyph_mask(glyph_at(index), size);
+        double ink = 0, x = 0, y = 0;
+        for (int row = 0; row < size; ++row)
+            for (int column = 0; column < size; ++column)
+            {
+                const double alpha = mask[row * size + column] / 255.0;
+                ink += alpha;
+                x += alpha * (column + 0.5);
+                y += alpha * (row + 0.5);
+            }
+        REQUIRE(ink > 0);
+        CHECK(x / ink / size > 0.35);
+        CHECK(x / ink / size < 0.65);
+        CHECK(y / ink / size > 0.3);
+        CHECK(y / ink / size < 0.7);
+        CHECK(coverage(UIIcons::glyph_mask(glyph_at(index), 24)) > 0.10);
+    }
+    // The item types sit after the older glyphs, so existing indices keep their meaning.
+    CHECK(static_cast<int>(Glyph::CAP) == static_cast<int>(Glyph::SORT) + 1);
+    CHECK(static_cast<int>(Glyph::BOX) + 1 == GLYPH_COUNT);
+}
+
 TEST_CASE("Glyph pixels are white with the coverage as alpha")
 {
     const int16_t size = 48;

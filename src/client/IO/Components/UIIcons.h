@@ -33,6 +33,8 @@ namespace jrc
             CHARACTER, INVENTORY, EQUIPMENT, SKILLS, QUESTS, WORLD_MAP, PARTY, KEY_CONFIG,
             QUICK_SLOTS, OPTIONS, CASH_SHOP, TRADE, QUIT, MENU, PLUS, MINUS, CLOSE,
             LOCK, CHEVRON_UP, CHEVRON_DOWN, FACE, SIT, CROWN, SORT,
+            // Item types: empty equipment slots and Bag tabs.
+            CAP, GLASSES, EARRING, PANTS, SHOES, GLOVE, CAPE, SHIELD, RING, PENDANT, MEDAL, BELT, POTION, BOX,
             COUNT
         };
 
