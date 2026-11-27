@@ -172,7 +172,8 @@ if(TEST_ASSETS)
     add_library(test_graphics_headers INTERFACE)
     target_link_libraries(test_graphics_headers INTERFACE Freetype::Freetype)
     client_test(font_glyph_test assets test_graphics_headers)
-    target_sources(font_glyph_test PRIVATE "${CLIENT}/IO/Keyboard.cpp")
+    target_sources(font_glyph_test PRIVATE "${CLIENT}/IO/Keyboard.cpp" "${CLIENT}/Graphics/TextLayout.cpp"
+        "${CLIENT}/Graphics/Text.cpp")
     target_compile_definitions(font_glyph_test PRIVATE TEST_FONT_PATH="${CLIENT}/fonts/Arial/Arial.ttf"
         TEST_BOLD_FONT_PATH="${CLIENT}/fonts/Arial/Arial-Bold.ttf")
     # The WASM GLEW shim needs native GL declarations when capturing draw calls.
@@ -405,6 +406,12 @@ target_sources(panel_controls_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURC
 client_test(hud_party_autobattle_test unit test_hud_doubles test_inventory_stub)
 target_sources(hud_party_autobattle_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE}
     "${CLIENT}/IO/UITypes/UIPartyButton.cpp" "${CLIENT}/IO/UITypes/UIAutoBattleButton.cpp"
+    "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
+
+# Cursor routing: one hover sound per button entry, and a press that closes a window reaches nothing beneath it.
+client_test(cursor_router_test unit test_hud_doubles test_inventory_stub)
+target_sources(cursor_router_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/IO/CursorRouter.cpp"
+    "${CLIENT}/IO/UITypes/UIHudButtons.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
     "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
 
 # Unified UI R2c: dialogs, Options, Quests, World map, Party, Shop, and Storage use the small controls; Key Config

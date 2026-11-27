@@ -11,7 +11,7 @@ namespace jrc
     UIAutoBattleButton::UIAutoBattleButton(std::function<bool()> active, std::function<bool()> toggle_state,
         std::function<void(const std::string&)> toast)
         : UIElement({}, {}), active_state(std::move(active)), toggle(std::move(toggle_state)), notify(std::move(toast)),
-          on_label(Text::A11B, Text::LEFT, Text::WHITE, "On"), off_label(Text::A11B, Text::LEFT, Text::WHITE, "Off")
+          label(Text::A11B, Text::LEFT, Text::WHITE, "Auto-Battle")
     {
         update_layout();
     }
@@ -25,7 +25,7 @@ namespace jrc
         UIIcons::draw_glyph(UIIcons::Glyph::LOOP, button, Color::WHITE, true);
         if (pill.empty()) return;
         UIStyle::draw_rounded(pill, pill.height() / 2, UIStyle::HUD_FILL);
-        draw_text_in(on ? on_label : off_label, pill, Text::CENTER, on ? UIStyle::ORANGE : Color(Color::WHITE));
+        draw_text_in(label, pill, Text::CENTER, on ? UIStyle::ORANGE : Color(Color::WHITE));
     }
 
     void UIAutoBattleButton::update()

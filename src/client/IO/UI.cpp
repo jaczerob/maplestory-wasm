@@ -100,7 +100,8 @@ namespace jrc
         remove_textfield();
         is_key_down.clear();
 #ifdef MS_PLATFORM_WASM
-        if (Constants::fit_shop_ui(id == CASHSHOP))
+        const bool shop_changed = Constants::fit_shop_ui(id == CASHSHOP);
+        if (Constants::zoom_game_ui(id == GAME) || shop_changed)
             GraphicsGL::get().set_screensize(Constants::viewwidth(), Constants::viewheight());
 #endif
         switch (id)

@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <limits>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace jrc
@@ -19,7 +20,8 @@ namespace jrc
     {
         struct Glyph
         {
-            int16_t advance_x;
+            // Horizontal advance in logical pixels, keeping the raster's fraction.
+            float advance_x;
             int16_t advance_y;
             float left;
             float top;
@@ -38,6 +40,31 @@ namespace jrc
             int ascent = 0;
             int descent = 0;
             std::vector<Glyph> glyphs;
+        };
+
+        // Packs font strips into atlas rows from the top; bitmaps use the space below bottom().
+        struct AtlasRows
+        {
+            int x = 0;
+            int y = 1;
+            int row_height = 0;
+
+            // Top-left corner for a strip, or nullopt when it does not fit (the rows stay unchanged).
+            std::optional<std::pair<int, int>> place(int width, int height, int atlas_width, int atlas_height)
+            {
+                if (width > atlas_width || height > atlas_height) return std::nullopt;
+                const bool wrap = x + width > atlas_width;
+                const int top = wrap ? y + row_height : y;
+                const int row = std::max(wrap ? 0 : row_height, height);
+                if (top + row > atlas_height) return std::nullopt;
+                const std::pair<int, int> corner{wrap ? 0 : x, top};
+                x = corner.first + width;
+                y = top;
+                row_height = row;
+                return corner;
+            }
+
+            int bottom() const { return y + row_height; }
         };
 
         // Distance between baselines; the first baseline also sits this far below the draw position.
@@ -65,7 +92,7 @@ namespace jrc
                 const FT_GlyphSlot slot = face->glyph;
                 font.line_height = std::max(font.line_height, static_cast<int>(slot->bitmap.rows));
                 font.glyphs.push_back({
-                    static_cast<int16_t>(slot->advance.x >> 6),
+                    0,
                     static_cast<int16_t>(slot->advance.y >> 6),
                     0, 0, 0, 0, 0, 0, {}
                 });
@@ -79,6 +106,7 @@ namespace jrc
                 if (FT_Load_Char(face, static_cast<FT_ULong>(i + 32), FT_LOAD_RENDER)) return std::nullopt;
                 const FT_Bitmap& bitmap = face->glyph->bitmap;
                 Glyph& glyph = font.glyphs[i];
+                glyph.advance_x = static_cast<float>(face->glyph->advance.x) / 64 / scale;
                 glyph.width = static_cast<int>(bitmap.width);
                 glyph.height = static_cast<int>(bitmap.rows);
                 glyph.padded_width = glyph.width + 2;

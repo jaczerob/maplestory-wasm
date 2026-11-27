@@ -36,6 +36,8 @@ namespace test_support
     inline std::set<int32_t> hp_potions;
     inline std::set<int32_t> mp_potions;
     inline uint64_t cursor_press_id = 1;
+    // Sound::Name of every played sound.
+    inline std::vector<size_t> played_sounds;
 
     // Clears every recorder and data table; tests construct one per case.
     struct HudFixture
@@ -56,6 +58,7 @@ namespace test_support
             hp_potions.clear();
             mp_potions.clear();
             cursor_press_id = 1;
+            played_sounds.clear();
         }
     };
 

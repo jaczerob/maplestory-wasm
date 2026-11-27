@@ -20,6 +20,7 @@
 #include "FontGlyph.h"
 #include "Text.h"
 #include "TextDensity.h"
+#include "TextLayout.h"
 
 #include "../Constants.h"
 #include "../Error.h"
@@ -226,8 +227,6 @@ namespace jrc
         {
             struct Char
             {
-                GLshort ax;
-                GLshort ay;
                 GLfloat bw;
                 GLfloat bh;
                 GLfloat bl;
@@ -240,6 +239,7 @@ namespace jrc
             int16_t ascent = 0;
             int16_t descent = 0;
             std::array<Char, 128> chars{};
+            TextLayout::Advances advances{};
 
             Font(GLshort w, GLshort h, int16_t a, int16_t d)
             {
@@ -264,36 +264,6 @@ namespace jrc
             {
                 return FontGlyph::linespace(height);
             }
-        };
-
-        class LayoutBuilder
-        {
-        public:
-            LayoutBuilder(const Font& font, Text::Alignment alignment, int16_t maxwidth, bool formatted);
-
-            size_t add(const char* text, size_t prev, size_t first, size_t last);
-            Text::Layout finish(size_t first, size_t last);
-
-        private:
-            void add_word(size_t first, size_t last, Text::Font font, Text::Color color);
-            void add_line();
-
-            const Font& font;
-
-            Text::Alignment alignment;
-            Text::Font fontid;
-            Text::Color color;
-            int16_t maxwidth;
-            bool formatted;
-
-            int16_t ax;
-            int16_t ay;
-
-            std::vector<Text::Layout::Line> lines;
-            std::vector<Text::Layout::Word> words;
-            std::vector<int16_t> advances;
-            int16_t width;
-            int16_t endy;
         };
 
         Rectangle<int16_t> screen() const;
@@ -335,7 +305,7 @@ namespace jrc
 
         FT_Library ftlibrary;
         Font fonts[Text::NUM_FONTS];
-        Point<GLshort> fontborder;
+        FontGlyph::AtlasRows fontrows;
         GLshort fontymax;
     };
 

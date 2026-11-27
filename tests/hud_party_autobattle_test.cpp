@@ -66,6 +66,12 @@ namespace
         return std::count(test_support::drawn_text.begin(), test_support::drawn_text.end(), text) > 0;
     }
 
+    // The pill always reads "Auto-Battle"; only its colours show on or off.
+    bool labelled()
+    {
+        return drawn("Auto-Battle") && !drawn("On") && !drawn("Off");
+    }
+
     void redraw(const UIElement& element)
     {
         test_support::drawn_text.clear();
@@ -199,7 +205,7 @@ TEST_CASE("The party button toggles its menu and a press elsewhere closes it")
     CHECK(menus.empty());
 }
 
-TEST_CASE("Auto-battle turns on with an ORANGE ring and On pill, and a second press turns it off quietly")
+TEST_CASE("Auto-battle turns on with an ORANGE ring under a constant label, and a second press turns it off quietly")
 {
     Fixture fixture;
     screen(1280, 720, false);
@@ -207,15 +213,14 @@ TEST_CASE("Auto-battle turns on with an ORANGE ring and On pill, and a second pr
     auto button = autobattle.button();
     const auto layout = UnifiedHudLayout::current();
     redraw(button);
-    CHECK(drawn("Off"));
+    CHECK(labelled());
     CHECK(drawn_over(layout.autobattle, UIStyle::HUD_FILL));
     CHECK_FALSE(drawn_over(layout.autobattle, UIStyle::ORANGE));
 
     CHECK(click(button, center(layout.autobattle)));
     CHECK(autobattle.on);
     redraw(button);
-    CHECK(drawn("On"));
-    CHECK_FALSE(drawn("Off"));
+    CHECK(labelled());
     CHECK(drawn_over(layout.autobattle, UIStyle::ORANGE));
     CHECK(autobattle.toasts.empty());
 
@@ -224,10 +229,10 @@ TEST_CASE("Auto-battle turns on with an ORANGE ring and On pill, and a second pr
     CHECK_FALSE(autobattle.on);
     CHECK(autobattle.toasts.empty());
     redraw(button);
-    CHECK(drawn("Off"));
+    CHECK(labelled());
 }
 
-TEST_CASE("A rejected auto-battle toggle stays Off and shows the failure as a toast")
+TEST_CASE("A rejected auto-battle toggle stays off and shows the failure as a toast")
 {
     Fixture fixture;
     screen(568, 320, true);
@@ -241,14 +246,14 @@ TEST_CASE("A rejected auto-battle toggle stays Off and shows the failure as a to
     CHECK(std::string(UIAutoBattleButton::REJECTED) ==
         "Auto-battle disabled (requires a living character on a ground map).");
     redraw(button);
-    CHECK(drawn("Off"));
+    CHECK(labelled());
     CHECK_FALSE(drawn_over(layout.autobattle, UIStyle::ORANGE));
     // Presses outside the button do nothing.
     CHECK_FALSE(click(button, {1, 1}));
     CHECK(autobattle.toasts.size() == 1);
 }
 
-TEST_CASE("Manual input stopping auto-battle turns the button Off without a toast")
+TEST_CASE("Manual input stopping auto-battle turns the button off without a toast")
 {
     Fixture fixture;
     screen(1920, 1080, false);
@@ -260,7 +265,7 @@ TEST_CASE("Manual input stopping auto-battle turns the button Off without a toas
     autobattle.on = false;
     button.update();
     redraw(button);
-    CHECK(drawn("Off"));
+    CHECK(labelled());
     CHECK_FALSE(drawn_over(layout.autobattle, UIStyle::ORANGE));
     CHECK(autobattle.toasts.empty());
 

@@ -38,8 +38,11 @@ and Party use it.
   owns the rects: header `clamp(11% of H, 40, 64)`, Close a header-height
   square, navigation `clamp(12% of W, 96, 156)` wide with rows
   `clamp(12.5% of H, 40, 90)`, and a 40 px tab strip (44 on touch). Metrics are
-  CSS pixels converted with `Constants::ui_pixels`. Panels do not drag and
-  ignore saved positions.
+  CSS pixels converted with `Constants::ui_pixels` (ratio `Constants::ui_per_css()`).
+  In game the UI zooms as if the CSS viewport were at most 640 × 360, so a
+  1920 × 1080 desktop lays out 800 × 450 UI pixels and a 568 × 320 phone
+  710 × 400, both at 1.25 UI pixels per CSS pixel. Size content from the rects
+  you get. Panels do not drag and ignore saved positions.
 - **One panel:** constructing a panel or toggling one on closes the open panel
   through its `close()`. Activate panels with `emplace`, `toggle_active`, or the
   protected `open()` (used by packet-opened panels), not `makeactive`. Toggling a
@@ -139,7 +142,9 @@ resizing. Compile-time assertions verify that floating windows inherit `UIWindow
 while docked HUD elements do not.
 
 `./scripts/run_tests.sh -- -R panel_shell` covers the shell's sizing, close,
-tab, and one-panel rules without assets. The Menu, Game Options, and Quick
+tab, and one-panel rules without assets. `-R cursor_router` covers game pointer
+routing: one hover sound per button entry, and a press that closes a window
+never reaching the HUD beneath it. The Menu, Game Options, and Quick
 Slot cases are in the asset suites `hud_menu` and `quickslot_ui`; the Character
 and Bag windows are in `character_stats` and `item_inventory`; Skills and Key
 Config are in `skill_key_panels`; Shop, Storage, and notices are in
