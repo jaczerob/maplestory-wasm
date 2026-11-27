@@ -35,18 +35,7 @@ namespace jrc
             // canvas keeps its own origin even when the artwork comes from a
             // different window (for example, NPC OK reuses a shop button).
             origin = src["origin"];
-            std::string link = src["source"];
-            if (!link.empty())
-            {
-                nl::node srcfile = src;
-                while (srcfile != srcfile.root())
-                {
-                    srcfile = srcfile.root();
-                }
-                src = srcfile.resolve(link.substr(link.find('/') + 1));
-            }
-
-            bitmap = src;
+            bitmap = pixel_source(src);
             dimensions = Point<int16_t>(bitmap.width(),  bitmap.height());
 
             GraphicsGL::get().addbitmap(bitmap);

@@ -102,15 +102,17 @@ namespace jrc
         }
     }
 
-    void Background::draw(double viewx, double viewy, float alpha) const
+    void Background::draw(double viewx, double viewy, float alpha, Point<int16_t> view) const
     {
         if (cx <= 0 || cy <= 0)
         {
             return;
         }
 
-        int32_t draw_htile = htile > 1 ? Constants::worldwidth() / cx + 3 : 1;
-        int32_t draw_vtile = vtile > 1 ? Constants::worldheight() / cy + 3 : 1;
+        int32_t draw_htile = htile > 1 ? view.x() / cx + 3 : 1;
+        int32_t draw_vtile = vtile > 1 ? view.y() / cy + 3 : 1;
+        const int16_t woffset = view.x() / 2;
+        const int16_t hoffset = view.y() / 2 - Constants::VIEWYOFFSET;
 
         double x;
         if (moveobj.hmobile())
@@ -119,7 +121,7 @@ namespace jrc
         }
         else
         {
-            double shift_x = rx * (woffset() - viewx) / 100 + woffset();
+            double shift_x = rx * (woffset - viewx) / 100 + woffset;
             x = moveobj.get_absolute_x(shift_x, alpha);
         }
 
@@ -130,7 +132,7 @@ namespace jrc
         }
         else
         {
-            double shift_y = ry * (hoffset() - viewy) / 100 + hoffset();
+            double shift_y = ry * (hoffset - viewy) / 100 + hoffset;
             y = moveobj.get_absolute_y(shift_y, alpha);
         }
 
@@ -214,21 +216,19 @@ namespace jrc
 
     MapBackgrounds::MapBackgrounds() = default;
 
-    void MapBackgrounds::drawbackgrounds(double viewx, double viewy, float alpha) const
+    void MapBackgrounds::drawbackgrounds(double viewx, double viewy, float alpha, Point<int16_t> view) const
     {
-        GraphicsGL::get().drawscreenfill(0.0f, 0.0f, 0.0f, 1.0f);
-
         for (auto& background : backgrounds)
         {
-            background.draw(viewx, viewy, alpha);
+            background.draw(viewx, viewy, alpha, view);
         }
     }
 
-    void MapBackgrounds::drawforegrounds(double viewx, double viewy, float alpha) const
+    void MapBackgrounds::drawforegrounds(double viewx, double viewy, float alpha, Point<int16_t> view) const
     {
         for (auto& foreground : foregrounds)
         {
-            foreground.draw(viewx, viewy, alpha);
+            foreground.draw(viewx, viewy, alpha, view);
         }
     }
 

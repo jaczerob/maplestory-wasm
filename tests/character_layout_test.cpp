@@ -8,6 +8,7 @@
 #include "client/Constants.h"
 #include "client/Graphics/GraphicsGL.h"
 #include "client/IO/UI.h"
+#include "client/IO/KeyAction.h"
 #include "client/IO/UITypes/UICharCreation.h"
 #include "client/IO/UITypes/UICharSelect.h"
 #include "client/IO/UITypes/UISoftKey.h"
@@ -25,6 +26,8 @@ namespace
     Textfield* focused_textfield = nullptr;
     uint64_t press_id = 1;
     int returns_to_login = 0;
+    int enables = 0;
+    int disables = 0;
 
     template<class Element>
     class TestElement : public Element
@@ -100,8 +103,8 @@ namespace jrc
     void return_to_login() { ++returns_to_login; }
 
     UI::UI() : cursor_press_id(1), enabled(true), quitted(false) {}
-    void UI::disable() { enabled = false; }
-    void UI::enable() { enabled = true; }
+    void UI::disable() { enabled = false; ++disables; }
+    void UI::enable() { enabled = true; ++enables; }
     void UI::quit() { quitted = true; }
     uint64_t UI::get_cursor_press_id() const { return press_id; }
     void UI::focus_textfield(Textfield* textfield) { focused_textfield = textfield; }
@@ -120,169 +123,245 @@ namespace jrc
     void Sound::play() const {}
 }
 
-TEST_CASE("Character selection centers populated actors, name tags and empty slots")
+namespace
 {
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    test_support::NxFile map("Map.nx", nl::nx::map);
-    test_support::NxFile characters("Character.nx", nl::nx::character);
-    test_support::NxFile strings("String.nx", nl::nx::string);
-    using namespace jrc;
+    // Button ids of UICharSelect: Start, Back, Delete..., then the channel chips and the slots.
+    constexpr uint16_t BT_START = 0, BT_BACK = 1, BT_DELETE = 2, BT_CHANNEL0 = 8, BT_SLOT0 = 72;
 
-    ResetView reset_view;
-    Constants::set_viewsize(800, 600);
-    CharLook::init();
-    BodyDrawinfo anchors;
-    anchors.init();
+    CharEntry hero(const std::string& name, int32_t cid, uint16_t level, int32_t mapid)
+    {
+        CharEntry entry{};
+        entry.stats.name = name;
+        entry.stats.stats[Maplestat::LEVEL] = level;
+        entry.stats.mapid = mapid;
+        entry.stats.rank = {18, 0};
+        entry.stats.jobrank = {77, 0};
+        entry.look.skin = 0;
+        entry.look.faceid = 20000;
+        entry.look.hairid = 30000;
+        entry.cid = cid;
+        return entry;
+    }
 
-    CharEntry entry{};
-    entry.stats.name = "ViewportHero";
-    entry.look.skin = 0;
-    entry.look.faceid = 20000;
-    entry.look.hairid = 30000;
-    CharacterSelection selection({entry}, 1, 9, -1, {}, 0);
-    const size_t body = nl::nx::character["00002000.img"]["walk1"]["0"]["body"].get_bitmap().id();
-    const size_t tag = ui.root()["Login.img"]["CharSelect"]["nameTag"]["1"]["0"].get_bitmap().id();
+    bool drew_text(const std::string& text)
+    {
+        return std::find(drawn_texts.begin(), drawn_texts.end(), text) != drawn_texts.end();
+    }
 
-    test_support::draws.clear();
-    selection.draw(1.0f);
-    auto actor = find_bitmap(body);
-    auto nametag = find_bitmap(tag);
-    REQUIRE(actor != test_support::draws.end());
-    REQUIRE(nametag != test_support::draws.end());
-    const auto actor_before = actor->bounds;
-    const auto tag_before = nametag->bounds;
-    const auto slot_id = nl::nx::ui["Login.img"]["CharSelect"]["buyCharacter"]["0"].get_bitmap().id();
-    auto slot = find_bitmap(slot_id);
-    REQUIRE(slot != test_support::draws.end());
-    const auto slot_before = slot->bounds;
-    CHECK(std::count_if(test_support::draws.begin(), test_support::draws.end(),
-        [slot_id](const auto& draw) { return draw.bitmap.id() == slot_id; }) == 7);
+    struct EntryAssets
+    {
+        test_support::NxFile ui{"UI.nx", nl::nx::ui};
+        test_support::NxFile map{"Map.nx", nl::nx::map};
+        test_support::NxFile characters{"Character.nx", nl::nx::character};
+        test_support::NxFile strings{"String.nx", nl::nx::string};
+        ResetView reset_view;
+        BodyDrawinfo anchors;
 
-    selection.update_screen(1200, 800);
-    test_support::draws.clear();
-    selection.draw(1.0f);
-    actor = find_bitmap(body);
-    nametag = find_bitmap(tag);
-    REQUIRE(actor != test_support::draws.end());
-    REQUIRE(nametag != test_support::draws.end());
-    CHECK(actor->bounds.l() - actor_before.l() == 200);
-    CHECK(actor->bounds.t() - actor_before.t() == 100);
-    CHECK(nametag->bounds.l() - tag_before.l() == 200);
-    CHECK(nametag->bounds.t() - tag_before.t() == 100);
-    slot = find_bitmap(slot_id);
-    REQUIRE(slot != test_support::draws.end());
-    CHECK(slot->bounds.l() - slot_before.l() == 200);
-    CHECK(slot->bounds.t() - slot_before.t() == 100);
-
-    CHECK(selection.button_pressed(6) == Button::IDENTITY);
-    test_support::draws.clear();
-    selection.draw(1.0f);
-    CHECK(std::count_if(test_support::draws.begin(), test_support::draws.end(),
-        [slot_id](const auto& draw) { return draw.bitmap.id() == slot_id; }) == 1);
-    CHECK(find_bitmap(body) == test_support::draws.end());
-
-    landscape();
-    selection.update_screen(Constants::viewwidth(), Constants::viewheight());
-    CHECK(inside(selection.button_bounds(0)));
-    CHECK(inside(selection.button_bounds(1)));
-    CHECK(inside(selection.button_bounds(2)));
-    CHECK(selection.button_state(2) == Button::DISABLED);
-    CHECK_FALSE(selection.tap(2));
-    CHECK(selection.tap(5));
-    CHECK(selection.button_state(7) == Button::PRESSED);
-
-    std::vector<CharEntry> characters_on_two_pages(9, entry);
-    characters_on_two_pages.back().stats.name = "SecondPageHero";
-    CharacterSelection paged(std::move(characters_on_two_pages), 9, 9, -1, {}, 0);
-    CHECK(paged.tap(6));
-    drawn_texts.clear();
-    paged.draw(1.0f);
-    CHECK(std::find(drawn_texts.begin(), drawn_texts.end(), "SecondPageHero") != drawn_texts.end());
-    CHECK(std::find(drawn_texts.begin(), drawn_texts.end(), "ViewportHero") == drawn_texts.end());
-    CHECK(paged.button_state(7) == Button::PRESSED);
-    CHECK(paged.button_state(6) == Button::DISABLED);
+        EntryAssets()
+        {
+            // 1280 x 720 CSS px: 800 x 450 UI px, 1.25 UI px per unit.
+            Constants::set_viewsize(800, 450);
+            CharLook::init();
+            anchors.init();
+            Setting<DefaultCharacter>::get().save(0);
+            LoginChannels::get().clear();
+            test_support::transform = {};
+        }
+    };
 }
 
-TEST_CASE("Character selection shows no world and keeps the channel data")
+TEST_CASE("Character select stands characters on the town's ground with tags, beam and ghosts")
 {
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    test_support::NxFile map("Map.nx", nl::nx::map);
-    test_support::NxFile characters("Character.nx", nl::nx::character);
-    test_support::NxFile strings("String.nx", nl::nx::string);
-    using namespace jrc;
-
-    ResetView reset_view;
-    Constants::set_viewsize(800, 600);
-    CharLook::init();
-    BodyDrawinfo anchors;
-    anchors.init();
-
-    CharEntry entry{};
-    entry.stats.name = "RankHero";
-    entry.stats.rank = {18, 0};
-    entry.stats.jobrank = {77, 0};
-    CharacterSelection selection({entry}, 1, 3, -1, {35, 70}, 1);
-    CHECK(selection.get_channel_loads() == std::vector<int32_t>{35, 70});
-    CHECK(selection.get_channel() == 1);
+    EntryAssets assets;
+    CharacterSelection selection({hero("ViewportHero", 7, 10, 100000000)}, 1, 3, -1, {35, 70}, 0);
+    selection.update();
 
     test_support::draws.clear();
     drawn_texts.clear();
     selection.draw(1.0f);
+    const auto& layout = selection.get_layout();
+    const int16_t ground = layout.ground;
+    CHECK(std::abs(ground - (-10 + 0.7 * 450)) <= 1);
+    CHECK(test_support::transform.scale == 1.0f);
+
+    // The selected character walks in place with its feet on the ground line, at 0.9 u per pixel.
+    const auto body = find_bitmap(nl::nx::character["00002000.img"]["walk1"]["0"]["body"].get_bitmap().id());
+    REQUIRE(body != test_support::draws.end());
+    CHECK(std::abs(body->bounds.b() - ground) <= 6);
+    CHECK(std::abs((body->bounds.l() + body->bounds.r()) / 2 - layout.slots[0]) <= 12);
+    // The light beam stands behind it, 110 u tall, on the ground.
+    const auto beam = find_bitmap(nl::nx::ui["Login.img"]["CharSelect"]["effect"]["1"]["0"].get_bitmap().id());
+    REQUIRE(beam != test_support::draws.end());
+    CHECK(beam < body);
+    CHECK(std::abs(beam->bounds.b() - ground) <= 2);
+    CHECK(std::abs(beam->bounds.height() - 110 * 1.25) <= 3);
+
+    CHECK(drew_text("Select Character"));
+    CHECK(drew_text("Lv. 10 ViewportHero"));
+    CHECK(std::count(drawn_texts.begin(), drawn_texts.end(), "Create") == 2);
+    CHECK(drew_text("Lv. 10"));
+    CHECK(drew_text("ViewportHero"));
+    CHECK(drew_text("Rank #18"));
+    CHECK(drew_text("CHANNEL"));
+    CHECK(drew_text("1"));
+    CHECK(drew_text("2"));
+    CHECK(drew_text("Start"));
+    CHECK(drew_text("Delete..."));
+    // No world rank, world badge, or the old wooden screen.
+    CHECK_FALSE(drew_text("77"));
+    CHECK_FALSE(drew_text("Channel unavailable"));
     const nl::node login = nl::nx::ui["Login.img"];
-    const auto drawn = [](nl::node art) { return find_bitmap(art.get_bitmap().id()) != test_support::draws.end(); };
-    CHECK_FALSE(drawn(login["Common"]["selectWorld"]));
-    CHECK_FALSE(drawn(login["CharSelect"]["selectedWorld"]["icon"]["15"]));
-    CHECK_FALSE(drawn(login["CharSelect"]["selectedWorld"]["name"]["15"]));
-    // Plain rank stays; the "World Ranking" row and its value go.
-    CHECK(std::find(drawn_texts.begin(), drawn_texts.end(), "18") != drawn_texts.end());
-    CHECK(std::find(drawn_texts.begin(), drawn_texts.end(), "77") == drawn_texts.end());
+    for (nl::node art : {login["CharSelect"]["charInfo"], login["CharSelect"]["buyCharacter"]["0"],
+        login["Common"]["frame"], login["CharSelect"]["selectedWorld"]["icon"]["15"]})
+        CHECK(find_bitmap(art.get_bitmap().id()) == test_support::draws.end());
 
-    const size_t info = login["CharSelect"]["charInfo"].get_bitmap().id();
-    std::vector<test_support::Draw> pieces;
-    std::copy_if(test_support::draws.begin(), test_support::draws.end(), std::back_inserter(pieces),
-        [info](const auto& draw) { return draw.bitmap.id() == info; });
-    REQUIRE(pieces.size() == 2);
-    CHECK(pieces[0].source_top == 0);
-    CHECK(pieces[0].source_bottom == 123);
-    CHECK(pieces[1].source_top == 145);
-    CHECK(pieces[1].source_bottom == 260);
-    CHECK(pieces[1].bounds.t() == pieces[0].bounds.b());
+    // The town fills the screen from the transformed scene.
+    CHECK(std::count_if(test_support::draws.begin(), test_support::draws.end(),
+        [ground](const auto& draw) { return draw.bounds.b() > ground + 20; }) > 0);
+}
 
-    // Back returns to the login screen.
-    REQUIRE(selection.is_active());
-    const auto back_bounds = selection.button_bounds(15);
-    CHECK(Constants::usable_ui().contains(back_bounds.getlt()));
+TEST_CASE("Character select keys, double-click, taps and back")
+{
+    EntryAssets assets;
+    std::vector<CharEntry> roster{hero("One", 1, 5, 100000000), hero("Two", 2, 6, 104000000),
+        hero("Three", 3, 7, 200000000)};
+    CharacterSelection selection(roster, 3, 3, 2, {0}, 0);
+    selection.update();
+    CHECK(selection.get_selected() == 0);
+
+    selection.send_key(KeyAction::RIGHT, true, false);
+    CHECK(selection.get_selected() == 1);
+    for (int i = 0; i < 5; ++i) selection.send_key(KeyAction::RIGHT, true, false);
+    CHECK(selection.get_selected() == 2);
+    selection.send_key(KeyAction::LEFT, false, false);
+    CHECK(selection.get_selected() == 2);
+    selection.send_key(KeyAction::LEFT, true, false);
+    selection.send_key(KeyAction::LEFT, true, false);
+    selection.send_key(KeyAction::LEFT, true, false);
+    CHECK(selection.get_selected() == 0);
+
+    CHECK(selection.tap(BT_SLOT0 + 1));
+    CHECK(selection.get_selected() == 1);
+    drawn_texts.clear();
+    selection.draw(1.0f);
+    CHECK(drew_text("Two"));
+
+    // Enter starts the selected character and remembers it.
+    enables = disables = 0;
+    selection.send_key(KeyAction::RETURN, true, false);
+    CHECK(disables == 1);
+    CHECK(Setting<DefaultCharacter>::get().load() == 1);
+
+    // A double-click on another character selects and starts it; one between slots does nothing.
+    const auto third = selection.button_bounds(BT_SLOT0 + 2);
+    selection.doubleclick({static_cast<int16_t>((third.l() + third.r()) / 2), static_cast<int16_t>(third.t() + 4)});
+    CHECK(selection.get_selected() == 2);
+    CHECK(disables == 2);
+    selection.doubleclick({5, 5});
+    CHECK(disables == 2);
+
+    // Delete... and Start sit inside the screen; Back returns to the login screen.
+    CHECK(inside(selection.button_bounds(BT_START)));
+    CHECK(inside(selection.button_bounds(BT_DELETE)));
     returns_to_login = 0;
-    CHECK(selection.tap(15));
+    CHECK(selection.tap(BT_BACK));
     CHECK(returns_to_login == 1);
     CHECK_FALSE(selection.is_active());
 }
 
-TEST_CASE("Character selection switches channel only when one is free")
+TEST_CASE("Character select keeps the selection through additions and deletions")
 {
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    test_support::NxFile map("Map.nx", nl::nx::map);
-    using namespace jrc;
+    EntryAssets assets;
+    CharacterSelection selection({hero("One", 1, 5, 100000000), hero("Two", 2, 6, 104000000)}, 2, 3, -1, {0}, 0);
+    selection.update();
+    selection.send_key(KeyAction::RIGHT, true, false);
+    CHECK(selection.get_selected() == 1);
 
-    ResetView reset_view;
-    Constants::set_viewsize(800, 600);
-    Setting<DefaultChannel>::get().save(0);
-    CharacterSelection selection({}, 0, 3, -1, {10, 20}, 0);
-    LoginChannels::get().clear();
+    selection.remove_char(1);
+    CHECK(selection.get_selected() == 0);
+    drawn_texts.clear();
+    selection.draw(1.0f);
+    CHECK(drew_text("Two"));
+    CHECK(std::count(drawn_texts.begin(), drawn_texts.end(), "Create") == 2);
+
+    selection.remove_char(99);
+    CHECK(selection.get_selected() == 0);
+    selection.add_character(hero("Three", 3, 1, 10000));
+    CHECK(selection.get_selected() == 1);
+
+    selection.remove_char(2);
+    selection.remove_char(3);
+    CHECK(selection.get_selected() == 0);
+    drawn_texts.clear();
+    selection.draw(1.0f);
+    CHECK(drew_text("No characters yet"));
+    CHECK(std::count(drawn_texts.begin(), drawn_texts.end(), "Create") == 3);
+    CHECK_FALSE(drew_text("Delete..."));
+    // Nothing to start or delete.
+    disables = 0;
+    selection.send_key(KeyAction::RETURN, true, false);
+    CHECK(disables == 0);
+    CHECK_FALSE(selection.tap(BT_DELETE));
+}
+
+TEST_CASE("Character select switches channel, shows it pending and recovers from a refusal")
+{
+    EntryAssets assets;
+    CharacterSelection selection({hero("One", 1, 5, 100000000)}, 1, 3, -1, {10, 800}, 0);
+    CHECK(selection.get_channel_loads() == std::vector<int32_t>{10, 800});
+    CHECK(selection.get_channel() == 0);
+    // No channels known yet: nothing to switch to.
     CHECK_FALSE(selection.switch_channel(1));
 
     World world{};
     world.wid = 0;
-    world.chloads = {10, 20};
+    world.chloads = {10, 800};
     REQUIRE(LoginChannels::get().list(world));
-    // The first character list is still in flight.
-    CHECK_FALSE(selection.switch_channel(1));
     LoginChannels::get().received();
+
+    // The current channel and channels out of range send nothing.
+    selection.tap(BT_CHANNEL0);
+    CHECK_FALSE(selection.get_pending_channel());
     CHECK_FALSE(selection.switch_channel(2));
-    CHECK(selection.switch_channel(1));
+
+    enables = disables = 0;
+    CHECK(selection.tap(BT_CHANNEL0 + 1));
+    REQUIRE(selection.get_pending_channel());
+    CHECK(*selection.get_pending_channel() == 1);
+    CHECK(disables == 1);
+    // While in flight, another chip waits.
     CHECK_FALSE(selection.switch_channel(0));
-    LoginChannels::get().received();
-    CHECK(LoginChannels::get().get_selected() == 1);
+
+    // The server refuses: the handler frees the request and the screen re-enables with a note.
+    REQUIRE(LoginChannels::get().rejected());
+    selection.channel_rejected();
+    CHECK_FALSE(selection.get_pending_channel());
+    CHECK(enables == 1);
+    drawn_texts.clear();
+    selection.draw(1.0f);
+    CHECK(drew_text("Channel unavailable"));
+    CHECK(selection.get_channel() == 0);
+
+    // Trying again works and clears the note.
+    CHECK(selection.switch_channel(1));
+    drawn_texts.clear();
+    selection.draw(1.0f);
+    CHECK_FALSE(drew_text("Channel unavailable"));
+}
+
+TEST_CASE("Character select fits phones and pins the card inside the safe area")
+{
+    EntryAssets assets;
+    landscape();
+    CharacterSelection selection({hero("One", 1, 5, 100000000)}, 1, 3, -1, {10, 20}, 0);
+    selection.update_screen(Constants::viewwidth(), Constants::viewheight());
+    const auto& layout = selection.get_layout();
+    CHECK(inside(selection.button_bounds(BT_START)));
+    CHECK(inside(selection.button_bounds(BT_BACK)));
+    CHECK(inside(selection.button_bounds(BT_CHANNEL0 + 1)));
+    CHECK(layout.card.r() < Constants::usable_ui().r());
+    REQUIRE(layout.slots.size() == 3);
+    CHECK(layout.slots.back() < layout.card.l());
 }
 
 TEST_CASE("Character creation recenters its naming field and controls")

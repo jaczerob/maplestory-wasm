@@ -20,13 +20,17 @@
 #include "UISoftKey.h"
 #include "UICharCreation.h"
 #include "UILoginNotice.h"
+#include "UINotice.h"
 
 #include "../UI.h"
-#include "../Components/MapleButton.h"
+#include "../KeyAction.h"
 #include "../Components/AreaButton.h"
+#include "../Components/PanelShell.h"
+#include "../Components/TextFit.h"
+#include "../Components/UIIcons.h"
+#include "../Components/UIStyle.h"
 
 #include "../../Constants.h"
-#include "../../Graphics/GraphicsGL.h"
 #include "../../Configuration.h"
 #include "../../Audio/Audio.h"
 #include "../../Console.h"
@@ -38,335 +42,512 @@
 #include "nlnx/nx.hpp"
 
 #include <algorithm>
-#include <limits>
+#include <cmath>
 
 namespace jrc
 {
     namespace
     {
+        using Rect = Rectangle<int16_t>;
+
         constexpr const char* AUTO_PIC = "1010";
-        // charInfo's "World Ranking" row: its top in the art and its height, cut out when drawn.
-        constexpr int16_t WORLD_RANK_ROW = 123;
-        constexpr int16_t WORLD_RANK_HEIGHT = 22;
+
+        // Colours from the approved mockup beyond the UIStyle tokens.
+        constexpr Color JOB{0x9FD0FFFFu};
+        constexpr Color LABEL{0x9FB0C6FFu};
+        constexpr Color FOOT{0xC8D3E3FFu};
+        constexpr Color NOTE{0xFFB08AFFu};
+        constexpr Color CELL{0xFFFFFF14u};
+        constexpr Color CHIP{0xFFFFFF17u};
+        constexpr Color BAR_TRACK{0xFFFFFF33u};
+        constexpr Color PILL{0x0A0E16BFu};
+        constexpr Color TAG_FILL{0x30241AE0u};
+        constexpr Color TAG_EDGE{0x8A6A43FFu};
+        constexpr Color TAG_GOLD_EDGE{0xD6A832FFu};
+        constexpr Color TAG_GOLD_TEXT{0x3A2A12FFu};
+        constexpr Color TAG_NEW_FILL{0x181D25D1u};
+        constexpr Color TAG_NEW_EDGE{0xFFFFFF59u};
+        constexpr Color SHADOW{0x00000073u};
+
+        // Sizes in units u: characters stand 1.5 times the town's scale; the light beam is 110 u tall.
+        constexpr double CHARACTER_SCALE = 1.5, BEAM_HEIGHT = 110, BEAM_ART_HEIGHT = 166;
+        constexpr int SHADOW_KEY = 0x53484457, GHOST_KEY = 0x47485354;
+
+        Rect make_rect(double l, double t, double w, double h)
+        {
+            return {static_cast<int16_t>(std::lround(l)), static_cast<int16_t>(std::lround(l + w)),
+                static_cast<int16_t>(std::lround(t)), static_cast<int16_t>(std::lround(t + h))};
+        }
+
+        Rect inset(const Rect& rect, int16_t amount)
+        {
+            return {static_cast<int16_t>(rect.l() + amount), static_cast<int16_t>(rect.r() - amount),
+                static_cast<int16_t>(rect.t() + amount), static_cast<int16_t>(rect.b() - amount)};
+        }
+
+        // Draw scale giving text a glyph box of box UI pixels.
+        float text_scale(const Text& text, float box)
+        {
+            const auto font = text.metrics();
+            return font.ascent + font.descent > 0 ? box / (font.ascent + font.descent) : 1.0f;
+        }
+
+        // A rounded tag with a 1 px edge.
+        void draw_tag(const Rect& rect, int16_t radius, const Color& fill, const Color& edge)
+        {
+            UIStyle::draw_rounded(rect, radius, edge);
+            UIStyle::draw_rounded(inset(rect, 1), static_cast<int16_t>(std::max(0, radius - 1)), fill);
+        }
+
+        // A soft elliptical shadow: darkest at the centre, clear at the rim.
+        void draw_shadow(const Rect& rect)
+        {
+            const int16_t w = rect.width(), h = rect.height();
+            UIStyle::draw_generated(SHADOW_KEY, rect, SHADOW, [w, h]() {
+                std::vector<uint8_t> rgba(static_cast<size_t>(w) * h * 4, 255);
+                for (int y = 0; y < h; ++y)
+                    for (int x = 0; x < w; ++x)
+                    {
+                        const double dx = (x + 0.5 - w / 2.0) / (w / 2.0), dy = (y + 0.5 - h / 2.0) / (h / 2.0);
+                        rgba[(static_cast<size_t>(y) * w + x) * 4 + 3] =
+                            static_cast<uint8_t>(255 * std::max(0.0, 1 - std::hypot(dx, dy)));
+                    }
+                return rgba;
+            });
+        }
+
+        // Inside a silhouette inset by inset: a semicircle over a rectangle with corner radius foot at the bottom.
+        bool in_ghost(double x, double y, double w, double h, double foot, double inset)
+        {
+            x -= inset;
+            y -= inset;
+            w -= 2 * inset;
+            h -= 2 * inset;
+            foot = std::max(0.0, foot - inset);
+            const double head = w / 2;
+            if (x < 0 || x > w || y < 0 || y > h) return false;
+            if (y < head) return std::hypot(x - head, y - head) <= head;
+            const double dx = std::max({foot - x, x - (w - foot), 0.0}), dy = std::max(0.0, y - (h - foot));
+            return dx * dx + dy * dy <= foot * foot;
+        }
+
+        // The empty slot's silhouette: a 20 % white fill inside a dashed 90 % white edge.
+        void draw_ghost(const Rect& rect, double unit)
+        {
+            const int16_t w = rect.width(), h = rect.height();
+            const double foot = 6 * unit, edge = std::max(1.0, 1.6 * unit), dash = 4 * unit, gap = 3 * unit;
+            UIStyle::draw_generated(GHOST_KEY, rect, Color::WHITE, [=]() {
+                const auto fill = UIStyle::coverage_mask(w, h, [=](double x, double y) {
+                    return in_ghost(x, y, w, h, foot, 0);
+                });
+                const auto border = UIStyle::coverage_mask(w, h, [=](double x, double y) {
+                    if (!in_ghost(x, y, w, h, foot, 0) || in_ghost(x, y, w, h, foot, edge)) return false;
+                    // Distance along the outline: the arc above, the sides below, the bottom across.
+                    const double head = w / 2.0;
+                    const double along = y < head ? head * std::atan2(y - head, x - head) + 4 * head :
+                        y > h - foot ? x : y;
+                    return std::fmod(along, dash + gap) < dash;
+                });
+                std::vector<uint8_t> rgba(fill.size() * 4, 255);
+                for (size_t i = 0; i < fill.size(); ++i)
+                    rgba[i * 4 + 3] = static_cast<uint8_t>(std::min(255.0, 0.2 * fill[i] + 0.7 * border[i]));
+                return rgba;
+            });
+        }
     }
 
     UICharSelect::UICharSelect(std::vector<CharEntry> cs,
-                               uint8_t c,
+                               uint8_t,
                                uint8_t s,
                                int8_t p,
                                std::vector<int32_t> loads,
                                uint8_t ch)
-        : characters(cs),        channel_loads(std::move(loads)), channel(ch), require_pic(p),
+        : characters(std::move(cs)), channel_loads(std::move(loads)), channel(ch), require_pic(p),
           pending_pic_action(PicAction::NONE), pending_pic_cid(-1),
-          charcount_absolute(c), slots_absolute(s)
+          title(Text::A13B, Text::LEFT, Text::WHITE, "Select Character"),
+          create(Text::A12B, Text::LEFT, Text::WHITE, "Create"),
+          level(Text::A13B, Text::LEFT, Text::WHITE), name(Text::A13B, Text::LEFT, Text::WHITE),
+          job(Text::A12B, Text::LEFT, Text::WHITE),
+          channel_label(Text::A11B, Text::LEFT, Text::WHITE, "CHANNEL"),
+          note(Text::A11B, Text::LEFT, Text::WHITE, "Channel unavailable"),
+          rank(Text::A11B, Text::LEFT, Text::WHITE, "", 0, false), remove(Text::A11B, Text::LEFT, Text::WHITE, "Delete..."),
+          pill(Text::A11B, Text::LEFT, Text::WHITE)
     {
-        selected_absolute = Setting<DefaultCharacter>::get().load();
-        selected_relative = selected_absolute % PAGESIZE;
-        page = std::min<int>(selected_absolute / PAGESIZE, std::max(0, (s - 1) / PAGESIZE));
-
-        nl::node back       = nl::nx::map["Back"]["login.img"]["back"];
-        nl::node common     = nl::nx::ui["Login.img"]["Common"];
-        nl::node charselect = nl::nx::ui["Login.img"]["CharSelect"];
-
-        // Compatibility: base login background exists across more UI.nx variants.
-        if (back["11"])
-        {
-            sprites.emplace_back(back["11"], Point<int16_t>(370, 300));
-        }
-        else if (back["0"])
-        {
-            sprites.emplace_back(back["0"], Point<int16_t>(370, 300));
-        }
-
-        if (common["frame"])
-        {
-            sprites.emplace_back(common["frame"], Point<int16_t>(400, 290));
-        }
-        else
-        {
-            Console::get().print("[UICharSelect] Missing Login.img/Common/frame for this UI.nx variant.");
-        }
-
-        info_panel = charselect["charInfo"];
-
-        emptyslot = charselect["buyCharacter"];
-        nametag   = charselect["nameTag"];
-
-        buttons[BT_SELECTCHAR] = std::make_unique<MapleButton>(charselect["BtSelect"]);
-        buttons[BT_CREATECHAR] = std::make_unique<MapleButton>(charselect["BtNew"]);
-        buttons[BT_DELETECHAR] = std::make_unique<MapleButton>(charselect["BtDelete"]);
-        buttons[BT_PAGELEFT]   = std::make_unique<MapleButton>(charselect["pageL"]);
-        buttons[BT_PAGERIGHT]  = std::make_unique<MapleButton>(charselect["pageR"]);
-        buttons[BT_BACK]       = std::make_unique<MapleButton>(common["BtStart"]);
-
-        for (uint8_t i = 0; i < PAGESIZE; ++i)
-        {
-            buttons[BT_CHAR0 + i] = std::make_unique<AreaButton>(Point<int16_t>(), Point<int16_t>(50, 80));
-        }
-
-        levelset = { charselect["lv"], Charset::CENTER };
-
-        namelabel = { Text::A18M, Text::CENTER };
-        for (size_t i = 0; i < NUM_LABELS; ++i)
-        {
-            infolabels[i] = { Text::A11M, Text::RIGHT };
-        }
+        slots = static_cast<uint8_t>(std::max<size_t>(s, characters.size()));
+        selected = std::min<size_t>(Setting<DefaultCharacter>::get().load(), characters.size());
+        if (selected == characters.size() && !characters.empty()) selected = 0;
 
         for (const auto& entry : characters)
+            tags.emplace_back(Text::A12B, Text::LEFT, Text::WHITE,
+                "Lv. " + std::to_string(entry.stats.stats[Maplestat::LEVEL]) + " " + entry.stats.name);
+        for (const char* stat : {"STR", "INT", "DEX", "LUK"})
         {
-            charlooks.emplace_back(entry.look);
-            nametags.emplace_back(nametag, Text::A13M, Text::WHITE, entry.stats.name);
+            stat_names.emplace_back(Text::A11B, Text::LEFT, Text::WHITE, stat);
+            stat_values.emplace_back(Text::A11B, Text::LEFT, Text::WHITE);
         }
+        for (size_t i = 0; i < channel_loads.size(); ++i)
+            chips.emplace_back(Text::A11B, Text::LEFT, Text::WHITE, std::to_string(i + 1));
 
-        update_counts();
-        update_selection();
+        buttons[BT_START] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Start", PanelButton::PRIMARY);
+        buttons[BT_BACK] = std::make_unique<GlyphButton>(UIIcons::Glyph::CHEVRON_LEFT);
+        buttons[BT_DELETE] = std::make_unique<AreaButton>(Point<int16_t>(), Point<int16_t>());
+        buttons[BT_PAGELEFT] = std::make_unique<GlyphButton>(UIIcons::Glyph::CHEVRON_LEFT);
+        buttons[BT_PAGERIGHT] = std::make_unique<GlyphButton>(UIIcons::Glyph::CHEVRON_RIGHT);
 
+        refresh_card();
         update_screen(Constants::viewwidth(), Constants::viewheight());
-        active    = true;
+        page = selected / layout.per_page;
+        layout_controls();
+        active = true;
+    }
+
+    void UICharSelect::load_art()
+    {
+        art_loaded = true;
+        beam = nl::nx::ui["Login.img"]["CharSelect"]["effect"]["1"];
+        if (selected < characters.size())
+            prefetch.start(characters[selected].stats.mapid);
+    }
+
+    void UICharSelect::update()
+    {
+        if (!art_loaded) load_art();
+        UIElement::update();
+
+        town.update();
+        while (charlooks.size() < characters.size())
+            charlooks.emplace_back(characters[charlooks.size()].look);
+        for (size_t i = 0; i < charlooks.size(); ++i)
+        {
+            charlooks[i].set_stance(i == selected ? Stance::WALK1 : Stance::STAND1);
+            charlooks[i].update(Constants::TIMESTEP);
+        }
+        beam.update();
+        prefetch.update();
+    }
+
+    void UICharSelect::update_screen(int16_t width, int16_t height)
+    {
+        position = {};
+        dimension = {width, height};
+        layout_controls();
+    }
+
+    bool UICharSelect::is_in_range(Point<int16_t>) const
+    {
+        return true;
+    }
+
+    void UICharSelect::layout_controls()
+    {
+        const auto compute = [this]() {
+            layout = CharSelectLayout::compute(Constants::screen_ui(), Constants::usable_ui(), slots, page,
+                channel_loads.size(), town.placement().ground);
+        };
+        compute();
+        const size_t pages = std::max<size_t>(1, (slots + layout.per_page - 1) / layout.per_page);
+        if (page >= pages)
+        {
+            page = pages - 1;
+            compute();
+        }
+        const double u = layout.unit;
+        const auto U = [u](double units) { return static_cast<int16_t>(std::lround(units * u)); };
+
+        auto& start = static_cast<PanelButton&>(*buttons[BT_START]);
+        start.set_area(layout.start);
+        start.set_label_box(static_cast<float>(17 * u));
+        start.set_enabled(!characters.empty());
+        static_cast<GlyphButton&>(*buttons[BT_BACK]).place(layout.back, U(14));
+        static_cast<GlyphButton&>(*buttons[BT_PAGELEFT]).place(page > 0 ? layout.page_left : Rect(), U(14));
+        static_cast<GlyphButton&>(*buttons[BT_PAGERIGHT]).place(page + 1 < pages ? layout.page_right : Rect(), U(14));
+
+        auto& remove_button = static_cast<AreaButton&>(*buttons[BT_DELETE]);
+        remove_button.set_position(layout.remove.getlt());
+        remove_button.set_size({layout.remove.width(), layout.remove.height()});
+        remove_button.set_active(selected < characters.size());
+
+        // Chips and slots: one area each.
+        buttons.erase(buttons.lower_bound(BT_CHANNEL0), buttons.end());
+        for (size_t i = 0; i < layout.chips.size(); ++i)
+            buttons[BT_CHANNEL0 + i] = std::make_unique<AreaButton>(layout.chips[i].getlt(),
+                Point<int16_t>(layout.chips[i].width(), layout.chips[i].height()));
+        const int16_t spacing = layout.slots.size() > 1 ? layout.slots[1] - layout.slots[0] : U(80);
+        const int16_t half = std::min<int16_t>(U(32), spacing / 2);
+        for (size_t i = 0; i < layout.slots.size(); ++i)
+            buttons[BT_SLOT0 + i] = std::make_unique<AreaButton>(
+                Point<int16_t>(layout.slots[i] - half, layout.ground - U(72)), Point<int16_t>(2 * half, U(92)));
+    }
+
+    void UICharSelect::refresh_card()
+    {
+        if (selected >= characters.size())
+        {
+            name.change_text("No characters yet");
+            level.change_text({});
+            job.change_text({});
+            rank.change_text({});
+            return;
+        }
+        const StatsEntry& stats = characters[selected].stats;
+        level.change_text("Lv. " + std::to_string(stats.stats[Maplestat::LEVEL]));
+        name.change_text(stats.name);
+        job.change_text(Job(stats.stats[Maplestat::JOB]).get_name());
+        rank.change_text(stats.rank.first > 0 ? "Rank #" + std::to_string(stats.rank.first) : "");
+        const Maplestat::Id ids[] = {Maplestat::STR, Maplestat::INT, Maplestat::DEX, Maplestat::LUK};
+        for (size_t i = 0; i < 4; ++i)
+            stat_values[i].change_text(std::to_string(stats.stats[ids[i]]));
+    }
+
+    void UICharSelect::select(size_t index)
+    {
+        if (characters.empty()) return;
+        selected = std::min(index, characters.size() - 1);
+        const size_t target = selected / layout.per_page;
+        if (target != page)
+        {
+            page = target;
+            layout_controls();
+        }
+        refresh_card();
+        if (art_loaded)
+            prefetch.start(characters[selected].stats.mapid);
     }
 
     void UICharSelect::draw(float alpha) const
     {
-        GraphicsGL::get().drawscreenfill(0.0f, 0.0f, 0.0f, 1.0f);
-        for (const auto& sprite : sprites) sprite.draw(background_position, alpha);
-        draw_info_panel(position + charinfopos);
+        town.draw(alpha);
+
+        for (size_t i = 0; i < layout.slots.size(); ++i)
+            draw_slot(first_slot() + i, layout.slots[i], alpha);
+
+        const double u = layout.unit;
+        const auto box = [u](double size) { return static_cast<float>(1.2 * size * u); };
+        const int16_t shadow = static_cast<int16_t>(std::max(1.0, u));
+        TypeRole::draw_box(title, {layout.title.l(), layout.title.r(), static_cast<int16_t>(layout.title.t() + shadow),
+            static_cast<int16_t>(layout.title.b() + shadow)}, box(13), Text::LEFT, UIStyle::SHADOW);
+        TypeRole::draw_box(title, layout.title, box(13), Text::LEFT);
+
+        draw_card();
         draw_buttons(alpha);
 
-        for (uint8_t i = 0; i < charcount_relative; ++i)
-        {
-            Point<int16_t> charpos = position + get_char_pos(i);
-            uint8_t index = i + page * PAGESIZE;
-            charlooks[index].draw(charpos, alpha);
-            nametags[index].draw(charpos);
-        }
-
-        if (selected_relative < charcount_relative)
-        {
-            const StatsEntry& stats = characters[selected_absolute].stats;
-
-            std::string levelstr = std::to_string(stats.stats[Maplestat::LEVEL]);
-            int16_t lvx = levelset.draw(levelstr, position + charinfopos + Point<int16_t>(23, -93));
-            levelset.draw('l', position + charinfopos + Point<int16_t>(-7 - lvx / 2, -93));
-
-            namelabel.draw(position + charinfopos + Point<int16_t>(0, -85));
-
-            for (size_t i = 0; i < NUM_LABELS; ++i)
-            {
-                Point<int16_t> labelpos = position + charinfopos + get_label_pos(i);
-                infolabels[i].draw(labelpos);
-            }
-        }
-
-        for (uint8_t i = charcount_relative; i < slots_relative; ++i)
-        {
-            Point<int16_t> position_slot = position + get_char_pos(i);
-            emptyslot.draw(position_slot, alpha);
-        }
+        if (prefetch.get_percent() < 0) return;
+        // "Preparing <map> · NN%" on a pill hanging from the top centre.
+        const std::string percent = std::to_string(prefetch.get_percent()) + "%";
+        Text left(Text::A11B, Text::LEFT, Text::WHITE, "Preparing " + prefetch.get_name(), 0, false);
+        Text right(Text::A11B, Text::LEFT, Text::WHITE, percent);
+        const float scale = text_scale(left, box(8));
+        const double dot = 2.5 * u, gap = 4 * u, pad = 10 * u;
+        const double width = (left.width() + right.width()) * scale + 2 * gap + dot + 2 * pad;
+        const double l = layout.pill.l() + (layout.pill.width() - width) / 2;
+        const Rect pill_rect = make_rect(l, layout.pill.t() - 8 * u, width, layout.pill.height() + 8 * u);
+        UIStyle::draw_rounded(pill_rect, static_cast<int16_t>(8 * u), PILL);
+        const Rect row(pill_rect.l(), pill_rect.r(), layout.pill.t(), layout.pill.b());
+        const Rect left_rect(static_cast<int16_t>(l + pad), row.r(), row.t(), row.b());
+        TypeRole::draw_box(left, left_rect, box(8), Text::LEFT);
+        const double dot_x = l + pad + left.width() * scale + gap;
+        UIStyle::draw_circle(make_rect(dot_x, (row.t() + row.b() - dot) / 2, dot, dot), Color::WHITE);
+        TypeRole::draw_box(right, {static_cast<int16_t>(dot_x + dot + gap), row.r(), row.t(), row.b()}, box(8), Text::LEFT);
     }
 
-    void UICharSelect::draw_info_panel(Point<int16_t> pos) const
+    void UICharSelect::draw_slot(size_t slot, int16_t x, float alpha) const
     {
-        // Two clipped draws close the gap of the cut row: the art above it, then the rest moved up.
-        const int16_t cut = pos.y() - info_panel.get_origin().y() + WORLD_RANK_ROW;
-        using limits = std::numeric_limits<int16_t>;
-        info_panel.draw_clipped(pos, {limits::min(), cut});
-        info_panel.draw_clipped(pos - Point<int16_t>(0, WORLD_RANK_HEIGHT), {cut, limits::max()});
+        const double u = layout.unit;
+        const int16_t ground = layout.ground;
+        const float tag_box = static_cast<float>(1.2 * 8.5 * u);
+        const auto tag_rect = [&](const Text& text) {
+            const double width = text.width() * text_scale(text, tag_box) + 12 * u;
+            return make_rect(x - width / 2, ground + 5 * u, width, 13 * u);
+        };
+
+        if (slot >= characters.size())
+        {
+            const Rect ghost = make_rect(x - 21 * u, ground - 62 * u, 42 * u, 62 * u);
+            draw_ghost(ghost, u);
+            UIIcons::draw_glyph_in(UIIcons::Glyph::PLUS, UIIcons::centered_square(ghost,
+                static_cast<int16_t>(18 * u)), Color::WHITE, true);
+            const Rect tag = tag_rect(create);
+            draw_tag(tag, static_cast<int16_t>(4 * u), TAG_NEW_FILL, TAG_NEW_EDGE);
+            TypeRole::draw_box(create, tag, tag_box, Text::CENTER);
+            return;
+        }
+
+        draw_shadow(make_rect(x - 20 * u, ground - 3.5 * u, 40 * u, 7 * u));
+        const float scene = town.placement().transform.scale;
+        const bool chosen = slot == selected;
+        if (chosen)
+        {
+            const float beam_scale = static_cast<float>(BEAM_HEIGHT * u / BEAM_ART_HEIGHT);
+            const auto size = beam.get_dimensions(), origin = beam.get_origin();
+            set_draw_transform({beam_scale, x - (size.x() / 2.0f - origin.x()) * beam_scale,
+                ground - (size.y() - origin.y()) * beam_scale});
+            beam.draw(DrawArgument(), alpha);
+            set_draw_transform();
+        }
+        if (slot < charlooks.size())
+        {
+            set_draw_transform({static_cast<float>(CHARACTER_SCALE * scene), static_cast<float>(x),
+                static_cast<float>(ground)});
+            charlooks[slot].draw(DrawArgument(), alpha);
+            set_draw_transform();
+        }
+
+        const Rect tag = tag_rect(tags[slot]);
+        if (chosen)
+            draw_tag(tag, static_cast<int16_t>(4 * u), UIStyle::SELECTED, TAG_GOLD_EDGE);
+        else
+            draw_tag(tag, static_cast<int16_t>(4 * u), TAG_FILL, TAG_EDGE);
+        TypeRole::draw_box(tags[slot], tag, tag_box, Text::CENTER, chosen ? TAG_GOLD_TEXT : Color(Color::WHITE));
+    }
+
+    void UICharSelect::draw_card() const
+    {
+        const double u = layout.unit;
+        const auto box = [u](double size) { return static_cast<float>(1.2 * size * u); };
+        const auto U = [u](double units) { return static_cast<int16_t>(std::lround(units * u)); };
+        UIStyle::draw_rounded(layout.card, U(9), UIStyle::HUD_STRONG);
+
+        TypeRole::draw_box(level, layout.level, box(13), Text::CENTER, UIStyle::SELECTED);
+        TypeRole::draw_box(name, layout.name, box(selected < characters.size() ? 16 : 10), Text::CENTER,
+            selected < characters.size() ? Color(Color::WHITE) : LABEL);
+        TypeRole::draw_box(job, layout.job, box(9), Text::CENTER, JOB);
+        if (selected < characters.size())
+            for (size_t i = 0; i < layout.stats.size(); ++i)
+            {
+                const Rect& cell = layout.stats[i];
+                UIStyle::draw_rounded(cell, U(3), CELL);
+                const Rect text_rect(static_cast<int16_t>(cell.l() + U(5)), static_cast<int16_t>(cell.r() - U(5)),
+                    cell.t(), cell.b());
+                TypeRole::draw_box(stat_names[i], text_rect, box(8), Text::LEFT, LABEL);
+                TypeRole::draw_box(stat_values[i], text_rect, box(8), Text::RIGHT);
+            }
+
+        TypeRole::draw_box(channel_label, layout.label, box(7), Text::LEFT, LABEL);
+        for (size_t i = 0; i < layout.chips.size(); ++i)
+        {
+            const Rect& chip = layout.chips[i];
+            const bool current = i == channel, waiting = pending_channel && *pending_channel == i;
+            const auto state = buttons.count(BT_CHANNEL0 + i) ? buttons.at(BT_CHANNEL0 + i)->get_state() : Button::NORMAL;
+            Color fill = current ? UIStyle::STEEL : waiting ? UIStyle::shade(UIStyle::STEEL, -0.35f) : CHIP;
+            if (!current && !waiting && state == Button::MOUSEOVER) fill = UIStyle::shade(UIStyle::SLATE, -0.2f);
+            UIStyle::draw_rounded(chip, U(4), fill);
+            if (waiting)
+                UIStyle::draw_outline(chip, U(4), std::max<int16_t>(1, U(1)), UIStyle::STEEL);
+            const Rect number(chip.l(), chip.r(), static_cast<int16_t>(chip.t() + U(2)),
+                static_cast<int16_t>(chip.b() - U(7)));
+            TypeRole::draw_box(chips[i], number, box(8), Text::CENTER,
+                waiting ? Color(1.0f, 1.0f, 1.0f, 0.6f) : Color(Color::WHITE));
+            const Rect bar(static_cast<int16_t>(chip.l() + U(4)), static_cast<int16_t>(chip.r() - U(4)),
+                static_cast<int16_t>(chip.b() - U(6)), static_cast<int16_t>(chip.b() - U(3)));
+            const float load = std::clamp(channel_loads[i] / static_cast<float>(FULL_LOAD), 0.0f, 1.0f);
+            UIStyle::draw_rounded(bar, static_cast<int16_t>(bar.height() / 2), BAR_TRACK);
+            if (load > 0)
+                UIStyle::draw_rounded({bar.l(), static_cast<int16_t>(bar.l() + std::max<int>(bar.height(),
+                    std::lround(bar.width() * load))), bar.t(), bar.b()}, static_cast<int16_t>(bar.height() / 2), UIStyle::EXP);
+        }
+        if (channel_refused)
+            TypeRole::draw_box(note, layout.note, box(7.5), Text::LEFT, NOTE);
+
+        TypeRole::draw_box(rank, layout.rank, box(7.5), Text::LEFT, FOOT);
+        if (selected < characters.size())
+        {
+            const bool hovered = buttons.at(BT_DELETE)->get_state() == Button::MOUSEOVER;
+            TypeRole::draw_box(remove, layout.remove, box(7.5), Text::RIGHT, hovered ? NOTE : FOOT);
+        }
     }
 
     bool UICharSelect::switch_channel(uint8_t ch)
     {
         if (!LoginChannels::get().request(ch)) return false;
+        pending_channel = ch;
+        channel_refused = false;
         UI::get().disable();
         return true;
     }
 
-    void UICharSelect::update_screen(int16_t width, int16_t height)
+    void UICharSelect::channel_rejected()
     {
-        const auto& usable = Constants::usable_ui();
-        const bool compact = width < 800 || height < 600 ||
-            (Constants::touch_first() && (usable.width() < 800 || usable.height() < 580));
-        background_position = Point<int16_t>((width - 800) / 2, (height - 600) / 2);
-        if (compact)
-        {
-            position = usable.getlt();
-            dimension = {usable.width(), usable.height()};
-            const int16_t roster_width = dimension.x() - 196;
-            const int16_t controls_y = dimension.y() - 53;
-            const int16_t row_gap = std::max<int16_t>(83, (dimension.y() - 142) / 2);
-            roster_first = {static_cast<int16_t>(roster_width / 8), static_cast<int16_t>(controls_y - 14 - row_gap)};
-            roster_step = {static_cast<int16_t>(roster_width / 4), row_gap};
-            buttons[BT_BACK]->set_position({4, 4});
-            charinfopos = Point<int16_t>(dimension.x() - info_panel.width() / 2 - 6, dimension.y() / 2);
-            buttons[BT_CREATECHAR]->set_position(Point<int16_t>(roster_width / 2 - 115, controls_y + 5));
-            buttons[BT_DELETECHAR]->set_position(Point<int16_t>(roster_width / 2 + 5, controls_y + 5));
-            buttons[BT_PAGELEFT]->set_position(Point<int16_t>(4, controls_y));
-            buttons[BT_PAGERIGHT]->set_position(Point<int16_t>(roster_width - 43, controls_y));
-        }
-        else
-        {
-            position = background_position;
-            dimension = {800, 600};
-            roster_first = {130, 250};
-            roster_step = {120, 200};
-            buttons[BT_BACK]->set_position({10, 12});
-            charinfopos = {662, 305};
-            buttons[BT_CREATECHAR]->set_position({200, 495});
-            buttons[BT_DELETECHAR]->set_position({320, 495});
-            buttons[BT_PAGELEFT]->set_position({100, 490});
-            buttons[BT_PAGERIGHT]->set_position({490, 490});
-        }
-        buttons[BT_SELECTCHAR]->set_position(charinfopos + Point<int16_t>(-76, 72));
-        for (uint8_t i = 0; i < PAGESIZE; ++i)
-            buttons[BT_CHAR0 + i]->set_position(get_char_pos(i) - Point<int16_t>(25, 80));
+        pending_channel.reset();
+        channel_refused = true;
+        UI::get().enable();
     }
 
-    void UICharSelect::update()
+    void UICharSelect::doubleclick(Point<int16_t> cursorpos)
     {
-        UIElement::update();
-
-        emptyslot.update();
-
-        for (auto& chit : charlooks)
+        for (size_t i = 0; i < layout.slots.size(); ++i)
         {
-            chit.update(Constants::TIMESTEP);
+            const size_t slot = first_slot() + i;
+            const auto found = buttons.find(BT_SLOT0 + i);
+            if (slot < characters.size() && found != buttons.end() && found->second->bounds(position).contains(cursorpos))
+            {
+                select(slot);
+                send_selection();
+                return;
+            }
+        }
+    }
+
+    void UICharSelect::send_key(int32_t keycode, bool pressed, bool escape)
+    {
+        if (!pressed || escape || characters.empty()) return;
+        switch (keycode)
+        {
+        case KeyAction::LEFT:
+            if (selected > 0) select(selected - 1);
+            break;
+        case KeyAction::RIGHT:
+            select(selected + 1);
+            break;
+        case KeyAction::RETURN:
+            send_selection();
+            break;
+        default:
+            break;
         }
     }
 
     Button::State UICharSelect::button_pressed(uint16_t bid)
     {
-        if (bid >= BT_CHAR0 && bid < BT_BACK)
+        if (bid >= BT_SLOT0)
         {
-            const auto slot = bid - BT_CHAR0;
-            if (slot >= charcount_relative) return Button::IDENTITY;
-            clear_selection_appearance();
-            selected_relative = static_cast<uint8_t>(slot);
-            selected_absolute = selected_relative + page * PAGESIZE;
-            update_selection();
-
-            return Button::IDENTITY;
-        }
-        else
-        {
-            switch (bid)
+            const size_t slot = first_slot() + (bid - BT_SLOT0);
+            if (slot < characters.size())
+                select(slot);
+            else if (slot < slots)
             {
-            case BT_SELECTCHAR:
-                send_selection();
-                return Button::NORMAL;
-            case BT_CREATECHAR:
                 active = false;
                 UI::get().emplace<UICharcreation>();
-                return Button::NORMAL;
-            case BT_DELETECHAR:
-                send_deletion();
-                return Button::PRESSED;
-            case BT_BACK:
-                // The login screen replaces this one; the next character list replaces this element.
-                active = false;
-                return_to_login();
-                return Button::NORMAL;
-            case BT_PAGERIGHT:
-                if (static_cast<int>(page + 1) * PAGESIZE >= slots_absolute) return Button::IDENTITY;
-                clear_selection_appearance();
-                page++;
-                update_counts();
-                update_selection();
-                return Button::IDENTITY;
-            case BT_PAGELEFT:
-                if (!page) return Button::IDENTITY;
-                clear_selection_appearance();
-                page--;
-                update_counts();
-                update_selection();
-                return Button::IDENTITY;
-            default:
-                return Button::PRESSED;
             }
+            return Button::NORMAL;
         }
-    }
-
-    void UICharSelect::update_selection()
-    {
-        if (selected_absolute >= charcount_absolute || selected_relative >= charcount_relative)
+        if (bid >= BT_CHANNEL0)
         {
-            return;
-        }
-
-        charlooks[selected_absolute].set_stance(Stance::WALK1);
-        nametags[selected_absolute].set_selected(true);
-
-        buttons[BT_CHAR0 + selected_relative]->set_state(Button::PRESSED);
-        namelabel.change_text(characters[selected_absolute].stats.name);
-
-        for (size_t i = 0; i < NUM_LABELS; ++i)
-        {
-            infolabels[i].change_text(get_label_string(i));
-        }
-    }
-
-    void UICharSelect::clear_selection_appearance()
-    {
-        if (selected_absolute >= charcount_absolute) return;
-        nametags[selected_absolute].set_selected(false);
-        charlooks[selected_absolute].set_stance(Stance::STAND1);
-        buttons[BT_CHAR0 + selected_relative]->set_state(Button::NORMAL);
-    }
-
-    void UICharSelect::update_counts()
-    {
-        if (page > 0)
-        {
-            buttons[BT_PAGELEFT]->set_state(Button::NORMAL);
-        }
-        else
-        {
-            buttons[BT_PAGELEFT]->set_state(Button::DISABLED);
+            const auto ch = static_cast<uint8_t>(bid - BT_CHANNEL0);
+            if (ch != channel && !pending_channel) switch_channel(ch);
+            return Button::NORMAL;
         }
 
-        const int first_slot = page * PAGESIZE;
-        if (first_slot + PAGESIZE < slots_absolute)
+        switch (bid)
         {
-            buttons[BT_PAGERIGHT]->set_state(Button::NORMAL);
-        }
-        else
-        {
-            buttons[BT_PAGERIGHT]->set_state(Button::DISABLED);
-        }
-
-        charcount_relative = std::clamp<int>(charcount_absolute - first_slot, 0, PAGESIZE);
-        slots_relative = std::clamp<int>(slots_absolute - first_slot, 0, PAGESIZE);
-        if (selected_absolute < first_slot || selected_absolute >= first_slot + charcount_relative)
-            selected_absolute = first_slot;
-        selected_relative = selected_absolute - first_slot;
-        buttons[BT_SELECTCHAR]->set_state(charcount_relative ? Button::NORMAL : Button::DISABLED);
-
-        if (charcount_relative < slots_relative)
-        {
-            buttons[BT_CREATECHAR]->set_state(Button::NORMAL);
-        }
-        else
-        {
-            buttons[BT_CREATECHAR]->set_state(Button::DISABLED);
-        }
-
-        if (charcount_relative > 0)
-        {
-            buttons[BT_DELETECHAR]->set_state(Button::NORMAL);
-        }
-        else
-        {
-            buttons[BT_DELETECHAR]->set_state(Button::DISABLED);
-        }
-
-        for (uint8_t i = 0; i < PAGESIZE; ++i)
-        {
-            if (i < charcount_relative)
-            {
-                buttons[BT_CHAR0 + i]->set_state(Button::NORMAL);
-            }
-            else
-            {
-                buttons[BT_CHAR0 + i]->set_state(Button::DISABLED);
-            }
+        case BT_START:
+            send_selection();
+            return Button::NORMAL;
+        case BT_DELETE:
+            confirm_deletion();
+            return Button::NORMAL;
+        case BT_BACK:
+            // The login screen replaces this one; the next character list replaces this element.
+            active = false;
+            return_to_login();
+            return Button::NORMAL;
+        case BT_PAGELEFT:
+        case BT_PAGERIGHT:
+            page = bid == BT_PAGELEFT ? page - 1 : page + 1;
+            layout_controls();
+            if (first_slot() < characters.size()) select(first_slot());
+            return Button::NORMAL;
+        default:
+            return Button::NORMAL;
         }
     }
 
@@ -443,14 +624,10 @@ namespace jrc
 
     void UICharSelect::send_selection()
     {
-        if (selected_relative >= charcount_relative)
-        {
-            buttons[BT_SELECTCHAR]->set_state(Button::MOUSEOVER);
-            return;
-        }
+        if (selected >= characters.size()) return;
 
-        Setting<DefaultCharacter>::get().save(selected_absolute);
-        int32_t cid = characters[selected_absolute].cid;
+        Setting<DefaultCharacter>::get().save(static_cast<uint8_t>(selected));
+        int32_t cid = characters[selected].cid;
         switch (require_pic)
         {
         case 0:
@@ -471,72 +648,50 @@ namespace jrc
         }
     }
 
+    void UICharSelect::confirm_deletion()
+    {
+        if (selected >= characters.size()) return;
+        UI::get().emplace<UIYesNo>("Delete " + characters[selected].stats.name + "? This cannot be undone.",
+            [this](bool yes) { if (yes) send_deletion(); }, "Delete", "Cancel", "Delete character");
+    }
+
     void UICharSelect::send_deletion()
     {
-        if (selected_relative >= charcount_relative)
-        {
-            buttons[BT_DELETECHAR]->set_state(Button::MOUSEOVER);
-            return;
-        }
-
-        int32_t cid = characters[selected_absolute].cid;
-        dispatch_pic_action(PicAction::DELETE_CHARACTER, cid, AUTO_PIC, true);
+        if (selected >= characters.size()) return;
+        dispatch_pic_action(PicAction::DELETE_CHARACTER, characters[selected].cid, AUTO_PIC, true);
     }
 
     void UICharSelect::add_character(CharEntry&& character)
     {
-        characters.emplace_back(std::forward<CharEntry>(character));
-        const CharEntry& created_character = characters.back();
-        charlooks.emplace_back(created_character.look);
-        nametags.emplace_back(nametag, Text::A13M, Text::WHITE, created_character.stats.name);
-
-        if (selected_absolute < charlooks.size() - 1)
-        {
-            charlooks[selected_absolute].set_stance(Stance::STAND1);
-            nametags[selected_absolute].set_selected(false);
-
-            if (selected_relative < PAGESIZE)
-            {
-                buttons[BT_CHAR0 + selected_relative]->set_state(Button::NORMAL);
-            }
-        }
-
-        charcount_absolute++;
-        selected_absolute = charcount_absolute - 1;
-        page = selected_absolute / PAGESIZE;
-        selected_relative = selected_absolute % PAGESIZE;
-
-        update_counts();
-        update_selection();
+        characters.emplace_back(std::move(character));
+        const auto& added = characters.back();
+        tags.emplace_back(Text::A12B, Text::LEFT, Text::WHITE,
+            "Lv. " + std::to_string(added.stats.stats[Maplestat::LEVEL]) + " " + added.stats.name);
+        slots = static_cast<uint8_t>(std::max<size_t>(slots, characters.size()));
+        layout_controls();
+        select(characters.size() - 1);
     }
 
     void UICharSelect::remove_char(int32_t cid)
     {
-        size_t index = 0;
-        for (const auto& character : characters)
+        const auto found = std::find_if(characters.begin(), characters.end(),
+            [cid](const CharEntry& character) { return character.cid == cid; });
+        if (found == characters.end()) return;
+
+        const auto index = static_cast<size_t>(found - characters.begin());
+        characters.erase(found);
+        tags.erase(tags.begin() + index);
+        if (index < charlooks.size()) charlooks.erase(charlooks.begin() + index);
+        if (index < selected) --selected;
+        if (characters.empty())
         {
-            if (character.cid == cid)
-            {
-                break;
-            }
-
-            index++;
+            selected = 0;
+            prefetch.start(-1);
+            refresh_card();
         }
-
-        if (index == characters.size())
-        {
-            return;
-        }
-
-        clear_selection_appearance();
-        if (index < selected_absolute) --selected_absolute;
-        characters.erase(characters.begin() + index);
-        charlooks.erase(charlooks.begin() + index);
-        nametags.erase(nametags.begin() + index);
-
-        charcount_absolute--;
-        update_counts();
-        update_selection();
+        else
+            select(selected);
+        layout_controls();
     }
 
     const CharEntry& UICharSelect::get_character(int32_t cid)
@@ -556,54 +711,5 @@ namespace jrc
 
         static const CharEntry null_entry{ {}, {}, 0 };
         return null_entry;
-    }
-
-    std::string UICharSelect::get_label_string(size_t label) const
-    {
-        const StatsEntry& stats = characters[selected_absolute].stats;
-        switch (label)
-        {
-        case JOB:
-            return Job(stats.stats[Maplestat::JOB]).get_name();
-        case RANK:
-            return std::to_string(stats.rank.first);
-        case STR:
-            return std::to_string(stats.stats[Maplestat::STR]);
-        case DEX:
-            return std::to_string(stats.stats[Maplestat::DEX]);
-        case INT:
-            return std::to_string(stats.stats[Maplestat::INT]);
-        case LUK:
-            return std::to_string(stats.stats[Maplestat::LUK]);
-        default:
-            return "";
-        }
-    }
-
-    Point<int16_t> UICharSelect::get_label_pos(size_t label) const
-    {
-        switch (label)
-        {
-        case JOB:
-            return { 72, -48 };
-        case RANK:
-            return { 72, -24 };
-        // Stat rows sit below the removed "World Ranking" row.
-        case STR:
-            return { -5, 26 - WORLD_RANK_HEIGHT };
-        case DEX:
-            return { -5, 48 - WORLD_RANK_HEIGHT };
-        case INT:
-            return { 72, 26 - WORLD_RANK_HEIGHT };
-        case LUK:
-            return { 72, 48 - WORLD_RANK_HEIGHT };
-        default:
-            return {};
-        }
-    }
-
-    Point<int16_t> UICharSelect::get_char_pos(size_t i) const
-    {
-        return roster_first + Point<int16_t>(roster_step.x() * (i % 4), roster_step.y() * (i / 4));
     }
 }

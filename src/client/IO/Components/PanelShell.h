@@ -41,6 +41,9 @@ namespace jrc
         // Draws text at the role's size, shrunk to fit rect, centred vertically and aligned in it.
         void draw(const Text& text, const Rectangle<int16_t>& rect, double role, Text::Alignment align,
             const Color& tint = Color::WHITE);
+        // As draw, with a glyph box of box UI pixels.
+        void draw_box(const Text& text, const Rectangle<int16_t>& rect, float box, Text::Alignment align,
+            const Color& tint = Color::WHITE);
     }
 
     // Code-drawn control. BUTTON: filled button in a variant. ROUND: STEEL circle with a glyph or icon and an
@@ -63,6 +66,8 @@ namespace jrc
         // Code-drawn icon; replaces the texture icon.
         void set_glyph(UIIcons::Glyph glyph);
         void set_label(const std::string& text);
+        // BUTTON: the label's glyph box in UI pixels; 0 keeps the Button role's size.
+        void set_label_box(float box) { label_box = box; }
         // TAB: a count after the label. NAV: a line above the label, such as a locked row's unlock level.
         void set_caption(const std::string& text);
         void set_variant(Variant variant);
@@ -97,6 +102,7 @@ namespace jrc
         std::optional<UIIcons::Glyph> glyph;
         Rectangle<int16_t> area;
         bool selected = false;
+        float label_box = 0;
     };
 
     // Window frame rectangles in UI pixels: a card holding a header with the title and Close, optional left

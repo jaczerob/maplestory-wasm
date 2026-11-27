@@ -17,7 +17,12 @@
 //////////////////////////////////////////////////////////////////////////////
 #include "Configuration.h"
 
+#ifdef MS_PLATFORM_WASM
+#include <emscripten.h>
+#endif
+
 #include <fstream>
+#include <sstream>
 
 namespace jrc
 {
@@ -39,6 +44,7 @@ namespace jrc
         settings.emplace<DefaultAccount>();
         settings.emplace<DefaultChannel>();
         settings.emplace<DefaultCharacter>();
+        settings.emplace<LastTown>();
         settings.emplace<PosSTATS>();
         settings.emplace<PosEQINV>();
         settings.emplace<PosINV>();
@@ -82,53 +88,81 @@ namespace jrc
 
     void Configuration::load()
     {
-        std::unordered_map<std::string, std::string> rawsettings;
-
-        std::ifstream file(FILENAME);
-        if (file.is_open())
-        {
-            // Go through the file line for line.
-            std::string line;
-            while (getline(file, line))
-            {
-                // If the setting is not empty, load the value.
-                size_t split = line.find('=');
-                if (split != std::string::npos && split + 2 < line.size())
-                {
-                    rawsettings.emplace(
-                        line.substr(0, split - 1),
-                        line.substr(split + 2)
-                    );
-                }
+#ifdef MS_PLATFORM_WASM
+        // The browser keeps the Settings file in localStorage; it holds no passwords.
+        char* stored = (char*)EM_ASM_INT({
+            try {
+                var text = window.localStorage.getItem('kitty.settings');
+                if (text === null) return 0;
+                var length = lengthBytesUTF8(text) + 1;
+                var heap = _malloc(length);
+                stringToUTF8(text, heap, length);
+                return heap;
+            } catch (e) {
+                return 0;
             }
-        }
-
-        // Replace default values with loaded values.
-        for (auto& setting : settings)
+        });
+        if (stored)
         {
-            auto rsiter = rawsettings.find(setting.second->name);
-            if (rsiter != rawsettings.end())
-                setting.second->value = rsiter->second;
+            parse(stored);
+            free(stored);
         }
+#else
+        std::ifstream file(FILENAME);
+        parse(std::string(std::istreambuf_iterator<char>(file), {}));
+#endif
     }
 
     void Configuration::save() const
     {
-        // Open the settings file.
-        std::ofstream config(FILENAME);
-        if (config.is_open())
+        const std::string text = serialize();
+#ifdef MS_PLATFORM_WASM
+        EM_ASM({
+            try { window.localStorage.setItem('kitty.settings', UTF8ToString($0)); } catch (e) {}
+        }, text.c_str());
+#else
+        std::ofstream(FILENAME) << text;
+#endif
+    }
+
+    std::string Configuration::serialize() const
+    {
+        // Looking up an unregistered setting leaves an empty slot in the map; it has nothing to save.
+        std::string text;
+        for (auto& setting : settings)
+            if (setting.second)
+                text += setting.second->to_string() + '\n';
+        return text;
+    }
+
+    void Configuration::parse(const std::string& text)
+    {
+        std::istringstream lines(text);
+        std::string line;
+        while (getline(lines, line))
         {
-            // Save settings line by line.
+            // Lines read "name = value"; an empty value keeps the default.
+            size_t split = line.find('=');
+            if (split == std::string::npos || split == 0 || split + 2 >= line.size())
+                continue;
+            const std::string name = line.substr(0, split - 1);
             for (auto& setting : settings)
-            {
-                config << setting.second->to_string() << std::endl;
-            }
+                if (setting.second && setting.second->name == name)
+                    setting.second->value = line.substr(split + 2);
         }
+    }
+
+    void Configuration::Entry::changed()
+    {
+#ifdef MS_PLATFORM_WASM
+        Configuration::get().save();
+#endif
     }
 
     void Configuration::BoolEntry::save(bool b)
     {
         value = b ? "true" : "false";
+        changed();
     }
 
     bool Configuration::BoolEntry::load() const
@@ -138,7 +172,8 @@ namespace jrc
 
     void Configuration::StringEntry::save(std::string str)
     {
-        value = str;
+        value = std::move(str);
+        changed();
     }
 
     std::string Configuration::StringEntry::load() const
@@ -149,6 +184,7 @@ namespace jrc
     void Configuration::PointEntry::save(Point<int16_t> vec)
     {
         value = vec.to_string();
+        changed();
     }
 
     Point<int16_t> Configuration::PointEntry::load() const

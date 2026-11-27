@@ -32,7 +32,8 @@ namespace jrc
     public:
         Background(nl::node src);
 
-        void draw(double viewx, double viewy, float alpha) const;
+        // view: the visible size in map pixels, centred on the camera.
+        void draw(double viewx, double viewy, float alpha, Point<int16_t> view) const;
         void update();
 
     private:
@@ -60,16 +61,6 @@ namespace jrc
 
         void settype(Type type);
 
-        static int16_t woffset()
-        {
-            return Constants::worldwidth() / 2;
-        }
-
-        static int16_t hoffset()
-        {
-            return Constants::worldheight() / 2 - Constants::VIEWYOFFSET;
-        }
-
         Animation animation;
         bool animated;
         int16_t cx;
@@ -91,11 +82,14 @@ namespace jrc
         MapBackgrounds(nl::node src);
         MapBackgrounds();
 
-        void drawbackgrounds(double viewx, double viewy, float alpha) const;
-        void drawforegrounds(double viewx, double viewy, float alpha) const;
+        // view: the visible size in map pixels; the game world's by default.
+        void drawbackgrounds(double viewx, double viewy, float alpha, Point<int16_t> view = world_view()) const;
+        void drawforegrounds(double viewx, double viewy, float alpha, Point<int16_t> view = world_view()) const;
         void update();
 
     private:
+        static Point<int16_t> world_view() { return {Constants::worldwidth(), Constants::worldheight()}; }
+
         std::vector<Background> backgrounds;
         std::vector<Background> foregrounds;
     };

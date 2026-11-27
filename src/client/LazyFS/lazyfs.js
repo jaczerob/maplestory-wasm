@@ -680,6 +680,92 @@ var LazyFS = {
 		}
 
 		return resultOffset === length && generation === fileEntry.generation ? result : null;
+	},
+
+	// ========== BACKGROUND PREFETCH ==========
+	// The current prefetch ({ total, done, network, finished }) and the run that downloads for it.
+	prefetchJob: null,
+	prefetchRun: Promise.resolve(),
+	// Consecutive missing chunks per request.
+	PREFETCH_BATCH: 8,
+
+	/**
+	 * Fetch chunks into the memory and IndexedDB caches in the background, replacing any earlier prefetch.
+	 * The earlier run stops after its in-flight batch, so one prefetch downloads at a time.
+	 */
+	prefetch: function (filepath, chunks) {
+		const job = { total: chunks.length, done: 0, network: false, finished: false };
+		this.prefetchJob = job;
+		this.prefetchRun = this.prefetchRun
+			.then(() => this.runPrefetch(filepath, chunks, job))
+			.catch((e) => console.warn('[LazyFS] Prefetch failed:', e))
+			.finally(() => { job.finished = true; });
+	},
+
+	cancelPrefetch: function () {
+		this.prefetchJob = null;
+	},
+
+	/**
+	 * Whether IndexedDB holds a chunk, without reading it.
+	 */
+	hasCachedChunk: function (filename, versionTag, chunkIndex) {
+		if (!this.dbReady || !this.db) {
+			return Promise.resolve(false);
+		}
+
+		return new Promise((resolve) => {
+			try {
+				const store = this.db.transaction(this.STORE_NAME, 'readonly').objectStore(this.STORE_NAME);
+				const request = store.count(this.getChunkCacheKey(filename, versionTag, chunkIndex));
+				request.onsuccess = () => resolve(request.result > 0);
+				request.onerror = () => resolve(false);
+			} catch (e) {
+				resolve(false);
+			}
+		});
+	},
+
+	runPrefetch: async function (filepath, chunks, job) {
+		if (job !== this.prefetchJob) return;
+		await this.connect();
+		const fileEntry = this.files.get(filepath);
+		if (!fileEntry) return;
+		if (fileEntry.version === null) await this.getFileSize(filepath);
+		await this.initDB();
+		const versionTag = this.getFileVersionTag(fileEntry);
+		const last = Math.floor((fileEntry.size - 1) / this.CHUNK_SIZE);
+
+		const missing = [];
+		for (const index of chunks) {
+			if (job !== this.prefetchJob) return;
+			if (index > last || this.chunkCache.has(this.getChunkCacheKey(filepath, versionTag, index)) ||
+				await this.hasCachedChunk(filepath, versionTag, index)) {
+				job.done++;
+			} else {
+				missing.push(index);
+			}
+		}
+
+		job.network = missing.length > 0;
+		for (let first = 0; first < missing.length;) {
+			if (job !== this.prefetchJob) return;
+			let end = first;
+			while (end + 1 < missing.length && missing[end + 1] === missing[end] + 1 &&
+				end + 1 - first < this.PREFETCH_BATCH) end++;
+			await this.fetchChunks(filepath, missing[first], missing[end]);
+			job.done += end - first + 1;
+			first = end + 1;
+		}
+	},
+
+	/**
+	 * Percent of the current prefetch to show, or -1 when there is none, it finished, or it needs no download.
+	 */
+	prefetchPercent: function () {
+		const job = this.prefetchJob;
+		if (!job || job.finished || !job.network || !job.total) return -1;
+		return Math.min(99, Math.floor(100 * job.done / job.total));
 	}
 };
 

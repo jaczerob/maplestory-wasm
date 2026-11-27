@@ -145,6 +145,39 @@ selectable member cards; the leader gets Kick and Make Leader on a selected memb
 `refresh()` and the `set_*` methods, which only cache data; assets load in `update()`.
 Covered by `quest_map_party_panels_test`.
 
+## Entry screens
+
+Character select (`UICharSelect`) is a full-screen `UIElement`, not a shell panel. Its sizes are
+units u = `Constants::ui_zoom_for` of the screen, as on the login screen, and
+`CharSelectLayout` owns the rectangles: the back control and title at the top left, a 172 u
+`HUD_STRONG` info card and the 172 x 34 u Start button 8 u from the right, and one slot per
+server-sent slot spread over the width left of the card (slot i of n centres at
+`area · (2i + 1) / 2n`). Characters stand at 1.5 times the town's scale on its ground line with
+a soft shadow; the selected one has the `Login.img/CharSelect/effect/1` beam and a gold
+"Lv. N name" tag. Empty slots show a dashed silhouette that opens character creation. Left and
+Right move the selection, and Enter or a double-click starts. Delete... asks for confirmation
+before the PIC flow.
+
+The town is a `TownBackdrop` (`IO/Components/TownBackdrop.h`): one of five towns per visit to
+character select, never the previous visit's (`Setting<LastTown>`). `new_visit()` runs when the
+server list arrives; `visit_town()` returns the visit's town, so a channel switch keeps it.
+`TownBackdrop(visit_town())` loads the map's backgrounds, tiles and objects in its first
+`update()` and `draw()` fills the screen at 0.6 u per map pixel with the ground at 70 % of the
+height, through a draw transform (`set_draw_transform`, `ScreenTransform.h`). `placement()`
+returns the transform and the ground's screen y for anything standing on it.
+
+Channel chips call `switch_channel`; the chip shows as pending until the new character list
+arrives. The server refuses a channel with `SERVERSTATUS` (opcode 3), which
+`ServerStatusHandler` turns into `UICharSelect::channel_rejected()`: the screen re-enables with
+"Channel unavailable" under the chips. While a character is selected, `MapPrefetch` walks its
+saved map's art over several updates and hands the media chunks to `LazyFS.prefetch`, which
+skips chunks already in memory or IndexedDB and downloads one prefetch at a time. The top pill
+("Preparing <map> · NN%") shows only while chunks download.
+
+The Settings file persists in the browser's `localStorage` (`kitty.settings`): it loads when
+`Configuration` is constructed and saves after every setting change. It holds no passwords or
+PIC. Native builds keep the `Settings` file, saved on exit.
+
 ## Tests
 
 Run the floating-window regression from the repository root:
@@ -168,6 +201,10 @@ Slot cases are in the asset suites `hud_menu` and `quickslot_ui`; the Character
 and Bag windows are in `character_stats` and `item_inventory`; Skills and Key
 Config are in `skill_key_panels`; Shop, Storage, and notices are in
 `npc_shop_storage`; NPC dialogue is in `npc_chat` and `npc_dialog`.
+Entry screens: `-R entry_screens` (character select layout, town placement and rotation,
+prefetch chunks, Settings round trip), `-R login_flow` (channel refusal), `-R ui_login_order`
+(keys and double-clicks), the asset suite `character_layout`, and
+`node tests/lazyfs_prefetch_test.js` for the LazyFS prefetch.
 
 The Bag (`UIItemInventory`, opened by `INVENTORY`, `EQUIPS`, and the HUD Bag
 button) draws the equipped slots of its `UIEquipInventory` member on the left,

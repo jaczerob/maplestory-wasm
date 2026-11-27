@@ -18,24 +18,31 @@
 #pragma once
 #include "../UIElement.h"
 
-#include "../Components/Charset.h"
-#include "../Components/Nametag.h"
+#include "../Components/CharSelectLayout.h"
+#include "../Components/MapPrefetch.h"
+#include "../Components/TownBackdrop.h"
 
 #include "../../Character/Look/CharLook.h"
-#include "../../Graphics/Sprite.h"
+#include "../../Graphics/Animation.h"
+#include "../../Graphics/Text.h"
 #include "../../Net/Login.h"
 
-#include <array>
+#include <optional>
+#include <vector>
 
 namespace jrc
 {
-    // The character selection screen.
+    // Character select: the account's characters standing on a town's ground, an info card with the channel
+    // chips, and Start. Empty slots open character creation.
     class UICharSelect : public UIElement
     {
     public:
         static constexpr Type TYPE = CHARSELECT;
         static constexpr bool FOCUSED = false;
         static constexpr bool TOGGLED = false;
+
+        // Channel load the server reports for a full channel.
+        static constexpr int32_t FULL_LOAD = 800;
 
         // channel_loads: world 0's channel loads from the server list; channel: the selected (0-based) one.
         UICharSelect(std::vector<CharEntry> characters,
@@ -48,6 +55,10 @@ namespace jrc
         void draw(float alpha) const override;
         void update() override;
         void update_screen(int16_t width, int16_t height) override;
+        bool is_in_range(Point<int16_t> cursorpos) const override;
+        void doubleclick(Point<int16_t> cursorpos) override;
+        // Left and right select the previous and next character; Enter starts.
+        void send_key(int32_t keycode, bool pressed, bool escape) override;
         Button::State button_pressed(uint16_t id) override;
 
         void add_character(CharEntry&& character);
@@ -56,11 +67,18 @@ namespace jrc
         void clear_pending_pic_request();
 
         const CharEntry& get_character(int32_t cid);
+        // Index of the selected character; the character count when there is none.
+        size_t get_selected() const { return selected; }
+        const CharSelectLayout& get_layout() const { return layout; }
 
         const std::vector<int32_t>& get_channel_loads() const { return channel_loads; }
         uint8_t get_channel() const { return channel; }
         // Re-requests the character list on channel (0-based); false when out of range or a request is in flight.
         bool switch_channel(uint8_t channel);
+        // The server refused the requested channel: the screen re-enables, its chip stops pending and a note says so.
+        void channel_rejected();
+        // The channel whose list is in flight, if any.
+        std::optional<uint8_t> get_pending_channel() const { return pending_channel; }
 
     private:
         enum class PicAction
@@ -71,108 +89,54 @@ namespace jrc
             DELETE_CHARACTER
         };
 
+        enum Buttons : uint16_t
+        {
+            BT_START,
+            BT_BACK,
+            BT_DELETE,
+            BT_PAGELEFT,
+            BT_PAGERIGHT,
+            BT_CHANNEL0 = 8,
+            BT_SLOT0 = BT_CHANNEL0 + 64
+        };
+
         void dispatch_pic_action(PicAction action, int32_t cid, const std::string& pic, bool auto_submit);
         void prompt_pic_entry(PicAction action, int32_t cid);
         void send_selection();
         void send_deletion();
-        void update_selection();
-        void update_counts();
-        void clear_selection_appearance();
-        std::string get_label_string(size_t label) const;
-        Point<int16_t> get_label_pos(size_t label) const;
-        Point<int16_t> get_char_pos(size_t id) const;
+        void confirm_deletion();
+        void load_art();
+        void layout_controls();
+        // Selects a character (clamped), showing its page and prefetching its map.
+        void select(size_t index);
+        void refresh_card();
+        size_t first_slot() const { return page * layout.per_page; }
 
-        static constexpr uint8_t PAGESIZE = 8;
+        void draw_slot(size_t slot, int16_t x, float alpha) const;
+        void draw_card() const;
 
-        enum Buttons
-        {
-            BT_CREATECHAR,
-            BT_DELETECHAR,
-            BT_SELECTCHAR,
-            BT_ARBEIT,
-            BT_CARDS,
-            BT_PAGELEFT,
-            BT_PAGERIGHT,
-            BT_CHAR0,
-            // Returns to the login screen.
-            BT_BACK = BT_CHAR0 + PAGESIZE
-        };
-
-        void draw_info_panel(Point<int16_t> pos) const;
-
-        Sprite emptyslot;
-        Texture info_panel;
-        Charset levelset;
-        nl::node nametag;
-
-        Point<int16_t> charinfopos;
-        Point<int16_t> roster_first;
-        Point<int16_t> roster_step;
-        Point<int16_t> background_position;
+        TownBackdrop town;
+        MapPrefetch prefetch;
+        CharSelectLayout layout;
+        Animation beam;
 
         std::vector<CharEntry> characters;
+        // Looks build in update(), after the character data is readable.
         std::vector<CharLook> charlooks;
-        std::vector<Nametag> nametags;
+        std::vector<Text> tags;
         std::vector<int32_t> channel_loads;
         uint8_t channel;
+        std::optional<uint8_t> pending_channel;
+        bool channel_refused = false;
         int8_t require_pic;
         PicAction pending_pic_action;
         int32_t pending_pic_cid;
+        uint8_t slots;
+        size_t selected;
+        size_t page = 0;
+        bool art_loaded = false;
 
-        uint8_t charcount_absolute;
-        uint8_t charcount_relative;
-        uint8_t slots_absolute;
-        uint8_t slots_relative;
-        uint8_t selected_absolute;
-        uint8_t selected_relative;
-        uint8_t page;
-
-        struct OutlinedText
-        {
-            Text inner;
-            Text l;
-            Text r;
-            Text t;
-            Text b;
-
-            OutlinedText(Text::Font font, Text::Alignment alignment)
-            {
-                inner = Text(font, alignment, Text::WHITE);
-                l     = Text(font, alignment, Text::DARKGREY);
-                r     = Text(font, alignment, Text::DARKGREY);
-                t     = Text(font, alignment, Text::DARKGREY);
-                b     = Text(font, alignment, Text::DARKGREY);
-            }
-
-            OutlinedText() = default;
-
-            void draw(Point<int16_t> parentpos) const
-            {
-                l.draw(parentpos + Point<int16_t>(-1,  0));
-                r.draw(parentpos + Point<int16_t>( 1,  0));
-                t.draw(parentpos + Point<int16_t>( 0, -1));
-                b.draw(parentpos + Point<int16_t>( 0,  1));
-                inner.draw(parentpos);
-            }
-
-            void change_text(const std::string& text)
-            {
-                inner.change_text(text);
-                l.change_text(text);
-                r.change_text(text);
-                t.change_text(text);
-                b.change_text(text);
-            }
-        };
-        OutlinedText namelabel;
-
-        static const size_t NUM_LABELS = 6;
-        enum InfoLabel
-        {
-            JOB, RANK,
-            STR, DEX, INT,
-            LUK
-        };
-        OutlinedText infolabels[NUM_LABELS];
+        Text title, create, level, name, job, channel_label, note, rank, remove, pill;
+        std::vector<Text> stat_names, stat_values, chips;
     };
 }
