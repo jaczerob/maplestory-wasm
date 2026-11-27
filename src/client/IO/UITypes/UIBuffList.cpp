@@ -84,10 +84,11 @@ namespace jrc
         const auto layout = UnifiedHudLayout::current();
         std::vector<Rectangle<int16_t>> reserved{layout.status, layout.quest, layout.map_row, layout.party_button,
             layout.chat, layout.exp, layout.exp_label, layout.notifications, layout.joystick, layout.attack, layout.jump,
-            layout.pickup, layout.talk, layout.potion, layout.page, layout.autobattle,
+            layout.pickup, layout.talk, layout.page_dots, layout.autobattle,
             layout.action_prev, layout.action_next};
         reserved.insert(reserved.end(), layout.icon_buttons.begin(), layout.icon_buttons.end());
         reserved.insert(reserved.end(), layout.skills.begin(), layout.skills.begin() + layout.skill_count);
+        reserved.insert(reserved.end(), layout.items.begin(), layout.items.begin() + layout.item_count);
         reserved.insert(reserved.end(), layout.action_cells.begin(), layout.action_cells.end());
         if (auto tracker = UI::get().get_element<UIQuestTracker>(); tracker && tracker->is_active())
             reserved.push_back(tracker->get_bounds());

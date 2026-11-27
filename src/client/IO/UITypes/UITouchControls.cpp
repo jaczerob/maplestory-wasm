@@ -21,7 +21,10 @@ namespace jrc
 
         // The other axis must lead the held one by this percentage to switch direction.
         constexpr int HYSTERESIS = 125;
-        constexpr Color THUMB{0xFFFFFFE6u};
+        // The joystick: a faint white ring with a translucent knob that brightens while steering.
+        constexpr Color RING{0xFFFFFF40u};
+        constexpr Color KNOB{0xFFFFFF59u};
+        constexpr Color KNOB_ACTIVE{0xFFFFFF8Cu};
         // HUD_FILL at half its alpha, and the plus glyph's share of the cell, for empty quickslots.
         constexpr Color EMPTY_CELL{0x1B202A5Cu};
         constexpr int EMPTY_PLUS = 40;
@@ -72,12 +75,19 @@ namespace jrc
             return action != KeyAction::NPCCHAT;
         }
 
-        // Round HUD_FILL button; pressed buttons shrink and darken.
-        Rect draw_button(const Rect& area, bool pressed, const Color& fill)
+        // A circle, or a rounded square for item cells.
+        void fill(const Rect& area, const Color& color, bool round)
+        {
+            if (round) UIStyle::draw_circle(area, color);
+            else UIStyle::draw_rounded(area, UIStyle::CARD_RADIUS, color);
+        }
+
+        // HUD_FILL button; pressed buttons shrink and darken.
+        Rect draw_button(const Rect& area, bool pressed, const Color& color, bool round = true)
         {
             const auto inset = static_cast<int16_t>(pressed ? std::min(area.width(), area.height()) / 16 : 0);
             const Rect bounds(area.l() + inset, area.r() - inset, area.t() + inset, area.b() - inset);
-            UIStyle::draw_circle(bounds, pressed ? UIStyle::shade(fill, -0.10f) : fill);
+            fill(bounds, pressed ? UIStyle::shade(color, -0.10f) : color, round);
             return bounds;
         }
     }
@@ -187,8 +197,9 @@ namespace jrc
 
     std::pair<int, Rect> UITouchControls::quickslot_at(Point<int16_t> pos, const UnifiedHudLayout& layout) const
     {
-        if (layout.page.contains(pos)) return {PAGE, layout.page};
-        if (layout.potion.contains(pos)) return {potion, layout.potion};
+        if (layout.page_dots.contains(pos)) return {PAGE, layout.page_dots};
+        for (size_t cell = 0; cell < layout.item_count; ++cell)
+            if (layout.items[cell].contains(pos)) return {cell < items.size() ? items[cell] : NO_SLOT, layout.items[cell]};
         for (size_t cell = 0; cell < layout.skill_count; ++cell)
             if (layout.skills[cell].contains(pos)) return {pages.slot_at(cell), layout.skills[cell]};
         return {NO_SLOT, {}};
@@ -197,14 +208,20 @@ namespace jrc
     void UITouchControls::update(const UnifiedHudLayout& layout)
     {
         quickslots.update();
-        potion = present(layout.potion) ? quickslots.potion_slot() : NO_SLOT;
-        pages.refresh(quickslots, layout.skill_count, potion);
+        items.clear();
+        for (const auto type : {KeyType::ITEM, KeyType::NONE})
+            for (size_t slot = 0; slot < quickslots.size() && items.size() < layout.item_count; ++slot)
+                if (quickslots.mapping(slot).type == type) items.push_back(static_cast<int>(slot));
+        pages.refresh(quickslots, layout.skill_count, items);
     }
 
     bool UITouchControls::send_icon(const Icon& icon, Point<int16_t> pos, const UnifiedHudLayout& layout) const
     {
         const auto slot = quickslot_at(pos, layout).first;
-        return slot >= 0 && quickslots.bind(slot, icon.get_key_mapping());
+        const auto dropped = icon.get_key_mapping();
+        const bool item_cell = std::any_of(layout.items.begin(), layout.items.begin() + layout.item_count,
+            [pos](const Rect& cell) { return cell.contains(pos); });
+        return slot >= 0 && (!item_cell || dropped.type == KeyType::ITEM) && quickslots.bind(slot, dropped);
     }
 
     void UITouchControls::set_action(int id, KeyAction::Id action, const Dispatch& dispatch)
@@ -269,11 +286,16 @@ namespace jrc
                     draw_button(area, pressed(area), UIStyle::HUD_FILL), Color::WHITE, true);
 
         for (size_t cell = 0; cell < layout.skill_count; ++cell)
-            draw_quickslot(layout.skills[cell], pages.slot_at(cell));
-        if (present(layout.potion)) draw_quickslot(layout.potion, potion);
-        if (pages.paged() && present(layout.page))
-            UIIcons::draw_glyph(UIIcons::Glyph::CHEVRON_RIGHT, draw_button(layout.page, pressed(layout.page),
-                UIStyle::HUD_FILL), Color::WHITE, true);
+            draw_quickslot(layout.skills[cell], pages.slot_at(cell), true);
+        for (size_t cell = 0; cell < layout.item_count; ++cell)
+            draw_quickslot(layout.items[cell], cell < items.size() ? items[cell] : NO_SLOT, false);
+        // The arc's page dots sit just under the item row, centred on it.
+        if (pages.paged() && present(layout.page_dots))
+        {
+            const auto top = static_cast<int16_t>(layout.page_dots.t() + Constants::ui_pixels(2));
+            const auto right = layout.item_count > 0 ? layout.items[layout.item_count - 1].r() : layout.page_dots.r();
+            pages.draw_dots({layout.page_dots.l(), right, top, top}, Constants::ui_pixels(6));
+        }
     }
 
     void UITouchControls::draw_joystick(const Rect& zone) const
@@ -281,22 +303,20 @@ namespace jrc
         const auto base = stick ? stick->base : center(zone);
         const auto knob = stick ? stick->knob : base;
         const bool moving = stick && pointers.at(stick->id).action != KeyAction::NOACTION;
-        const auto ring = around(base, travel(zone));
-        UIStyle::draw_circle(ring, UIStyle::HUD_FILL);
-        const auto thumb = around(knob, zone.width() / 6);
-        UIStyle::draw_circle(thumb, moving ? Color(Color::WHITE) : THUMB);
+        UIStyle::draw_ring(around(base, travel(zone)), Constants::ui_pixels(3), RING);
+        UIStyle::draw_circle(around(knob, zone.width() / 6), moving ? KNOB_ACTIVE : KNOB);
     }
 
-    void UITouchControls::draw_quickslot(const Rect& cell, int slot) const
+    void UITouchControls::draw_quickslot(const Rect& cell, int slot, bool round) const
     {
         const bool assigned = slot >= 0 && quickslots.mapping(slot).type != KeyType::NONE;
         // Empty cells stay quiet: a fainter fill and a small plus. Key names mean nothing on touch: no chips.
-        const auto bounds = draw_button(cell, pressed(cell), assigned ? UIStyle::HUD_FILL : EMPTY_CELL);
-        if (assigned) draw_binding(bounds, slot);
+        const auto bounds = draw_button(cell, pressed(cell), assigned ? UIStyle::HUD_FILL : EMPTY_CELL, round);
+        if (assigned) draw_binding(bounds, slot, round);
         else UIIcons::draw_glyph_in(UIIcons::Glyph::PLUS, UIIcons::glyph_bounds(bounds, EMPTY_PLUS), Color::WHITE, true);
     }
 
-    void UITouchControls::draw_binding(const Rect& bounds, int slot) const
+    void UITouchControls::draw_binding(const Rect& bounds, int slot, bool round) const
     {
         if (const auto* icon = quickslots.icon(slot))
         {
@@ -314,7 +334,7 @@ namespace jrc
             draw_text_in(seconds, bounds, Text::CENTER, Color::WHITE, true);
         }
         else if (!quickslots.usable(slot))
-            UIStyle::draw_circle(bounds, UIStyle::TRACK);
+            fill(bounds, UIStyle::TRACK, round);
 
         if (const auto count = quickslots.count(slot); count >= 0)
         {

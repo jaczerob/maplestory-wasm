@@ -62,8 +62,6 @@ namespace jrc
         // Remaining share (0..1] of the longest cooldown seen for the slot's skill, 0 when ready.
         float cooldown_fraction(size_t slot) const;
         bool usable(size_t slot) const;
-        // First HP potion slot, else first MP potion slot, else -1.
-        int potion_slot() const;
         // Sends one press, plus a release for actions. False when the slot is unusable.
         bool activate(size_t slot, const Send& send) const;
         // Binds a dropped skill or item to the slot's key. False for other drops.
@@ -91,8 +89,8 @@ namespace jrc
     class QuickslotPager
     {
     public:
-        // Rebuild the page order, leaving out excluded (for example, a fixed potion slot).
-        void refresh(const QuickslotModel& model, size_t page_size, int excluded = -1);
+        // Rebuild the page order, leaving out excluded slots (for example, the touch item row).
+        void refresh(const QuickslotModel& model, size_t page_size, const std::vector<int>& excluded = {});
         // Quickslot shown in a page cell, or -1.
         int slot_at(size_t cell) const;
         // Move one page forward or back, wrapping around.
@@ -101,6 +99,8 @@ namespace jrc
         // Zero-based current page and the number of pages.
         size_t page() const;
         size_t page_count() const;
+        // One dot per page, centred across strip from its top; the current page is ORANGE.
+        void draw_dots(const Rectangle<int16_t>& strip, int16_t size) const;
 
     private:
         std::vector<int> order;
