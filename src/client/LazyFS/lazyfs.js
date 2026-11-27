@@ -44,6 +44,17 @@ var LazyFS = {
 	// File registry: Map<filepath, { size }>
 	files: new Map(),
 
+	// Chunks not yet in memory that reads waited for, and how many arrived (network or IndexedDB).
+	// The boot scene in index.html sets onProgress to drive its progress bar.
+	progress: { requested: 0, received: 0 },
+	onProgress: null,
+
+	reportProgress: function (requested, received) {
+		this.progress.requested += requested;
+		this.progress.received += received;
+		if (this.onProgress) this.onProgress(this.progress);
+	},
+
 	// ========== FETCH STATISTICS ==========
 	stats: {
 		totalRequests: 0,
@@ -411,6 +422,7 @@ var LazyFS = {
 
 		// Log
 		this.logFetch(filename, chunkIndex, chunkData.length, false);
+		this.reportProgress(0, 1);
 
 		// Resolve any pending request for this specific chunk
 		if (pendingChunk) {
@@ -473,6 +485,7 @@ var LazyFS = {
 		return new Promise((resolve, reject) => {
 			this.pendingRequests.set(key, { resolve, reject, file: filepath, generation: fileEntry.generation,
 				connectionGeneration: this.connectionGeneration, versionTag: this.getFileVersionTag(fileEntry) });
+			this.reportProgress(endChunk - startChunk + 1, 0);
 			this.send({
 				type: 'get_chunks',
 				file: filepath,
@@ -600,6 +613,7 @@ var LazyFS = {
 				// Success! Load to memory
 				this.chunkCache.set(cacheKey, cachedData);
 				this.logFetch(filepath, chunkIdx, cachedData.length, true); // Log cache hit
+				this.reportProgress(1, 1);
 
 				// End current missing range
 				if (missingStart !== -1) {
