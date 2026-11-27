@@ -472,7 +472,7 @@ TEST_CASE("Dragging the history moves it with the pointer and a release ends the
     CHECK(chat.bar.newest == 34);
 }
 
-TEST_CASE("A drag that continues outside the tray keeps scrolling; a press outside never starts one")
+TEST_CASE("A drag that continues outside the tray keeps scrolling, a press outside never starts one")
 {
     Fixture fixture;
     Chat chat(568, 320, true, true);

@@ -874,7 +874,7 @@ TEST_CASE("Dropping a stack from its popup goes through the quantity prompt and 
     viewport(800, 600);
 }
 
-TEST_CASE("Popup actions follow the item type: scrolls and setup items only drop")
+TEST_CASE("Popup actions follow the item type - scrolls and setup items only drop")
 {
     Assets assets;
     reset_doubles();

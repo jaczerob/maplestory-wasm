@@ -311,7 +311,7 @@ TEST_CASE("Pager reports the current page and page count")
     CHECK(pager.page_count() == 1);
 }
 
-TEST_CASE("Action, menu, and emote bindings map to our glyphs; skills, items, and empty keys to none")
+TEST_CASE("Action, menu, and emote bindings map to our glyphs, skills, items, and empty keys to none")
 {
     using Glyph = UIIcons::Glyph;
     CHECK(binding_glyph({KeyType::ACTION, KeyAction::ATTACK}) == Glyph::SWORD);

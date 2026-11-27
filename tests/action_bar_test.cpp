@@ -148,7 +148,7 @@ TEST_CASE("Action bar activates a clicked binding once per press and ignores rel
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }
 
-TEST_CASE("Action bar pages across 24 saved slots and wraps; one page hides the arrows")
+TEST_CASE("Action bar pages across 24 saved slots and wraps, one page hides the arrows")
 {
     test_support::HudFixture hud;
     desktop();
@@ -182,7 +182,7 @@ TEST_CASE("Action bar pages across 24 saved slots and wraps; one page hides the 
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }
 
-TEST_CASE("Dropping a skill or item on a cell binds that quickslot; other drops do nothing")
+TEST_CASE("Dropping a skill or item on a cell binds that quickslot, other drops do nothing")
 {
     test_support::HudFixture hud;
     desktop();
@@ -452,7 +452,7 @@ TEST_CASE("Action bar draws counts, cooldown sweeps with seconds, and a dim look
     CHECK_FALSE(drawn(potion, UIStyle::TRACK));
 }
 
-TEST_CASE("Hovering a cell highlights it and shows the binding tooltip; empty cells and leaving clear it")
+TEST_CASE("Hovering a cell highlights it and shows the binding tooltip, empty cells and leaving clear it")
 {
     test_support::HudFixture hud;
     desktop();

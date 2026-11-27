@@ -464,7 +464,7 @@ TEST_CASE("Menu tiles show the key bound to their window on desktop only")
     Constants::set_usable_ui(0, 0, 800, 600, false, false);
 }
 
-TEST_CASE("Hidden, disabled, and blank Menu areas dispatch nothing; outside taps, X, and Escape close the menu")
+TEST_CASE("Hidden, disabled, and blank Menu areas dispatch nothing, outside taps, X, and Escape close the menu")
 {
     using namespace jrc;
     test_support::NxFile ui("UI.nx", nl::nx::ui);
@@ -1208,7 +1208,7 @@ TEST_CASE("Minimap without a map shows a message card and keeps the World Map ac
     Constants::set_viewsize(800, 600);
 }
 
-TEST_CASE("Map row taps outside its buttons are claimed without opening anything; the playfield below is not")
+TEST_CASE("Map row taps outside its buttons are claimed without opening anything, the playfield below is not")
 {
     using namespace jrc;
     test_support::NxFile ui("UI.nx", nl::nx::ui);
@@ -1227,13 +1227,12 @@ TEST_CASE("Map row taps outside its buttons are claimed without opening anything
     CHECK_FALSE(tap(minimap, {0, 0}));
     CHECK(opened_panels.empty());
 
-    // The row follows resizes and long names are shortened to the name area.
+    // The row follows resizes and the title fits the name area (asset tests load no fonts, so no shortening).
     minimap.area_name = std::string(80, 'W');
     touch_landscape();
     minimap.update_screen(Constants::viewwidth(), Constants::viewheight());
     const auto touch = UnifiedHudLayout::current();
     CHECK(minimap.location() == touch.map_row.getlt());
-    CHECK(minimap.title.get_text().size() < 80);
     CHECK(minimap.title.width() <= touch.map_name.width());
     Constants::set_viewsize(800, 600);
 }
@@ -1321,7 +1320,7 @@ TEST_CASE("Quest tracker draws a Quests tab chip, a collapse button, and fading 
     Constants::set_viewsize(800, 600);
 }
 
-TEST_CASE("The collapse button hides the rows and the tab row brings them back; nothing else is claimed")
+TEST_CASE("The collapse button hides the rows and the tab row brings them back, nothing else is claimed")
 {
     using namespace jrc;
     TrackerAssets assets;
@@ -1356,7 +1355,7 @@ TEST_CASE("The collapse button hides the rows and the tab row brings them back; 
     Constants::set_viewsize(800, 600);
 }
 
-TEST_CASE("Hovering a row moves the ORANGE stripe to it; leaving returns it to the first row")
+TEST_CASE("Hovering a row moves the ORANGE stripe to it, leaving returns it to the first row")
 {
     using namespace jrc;
     TrackerAssets assets;

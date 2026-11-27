@@ -1618,7 +1618,7 @@ TEST_CASE("key config ignores drops outside the quick slot rows and unbindable m
     open_key_config = nullptr;
 }
 
-TEST_CASE("key config key groups switch rows in place; Game and Sound leave through the save prompt")
+TEST_CASE("key config key groups switch rows in place, Game and Sound leave through the save prompt")
 {
     Assets assets;
     default_keys(UI::get().get_keyboard());

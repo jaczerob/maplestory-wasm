@@ -120,7 +120,7 @@ TEST_CASE("The party menu offers Create when solo and Party, Invite, Leave in a 
     CHECK(UIPartyButton::items(true).size() == UnifiedHudLayout::PARTY_MENU_ROWS);
 }
 
-TEST_CASE("The party button opens its menu; solo it draws only Create, which sends one create request")
+TEST_CASE("The party button opens its menu, solo it draws only Create, which sends one create request")
 {
     Fixture fixture;
     screen(1280, 720, false);
@@ -149,7 +149,7 @@ TEST_CASE("The party button opens its menu; solo it draws only Create, which sen
     CHECK(menus.empty());
 }
 
-TEST_CASE("In a party the menu draws Party, Invite, Leave: the first two open the Party window, Leave leaves")
+TEST_CASE("In a party the menu draws Party, Invite, Leave - the first two open the Party window, Leave leaves")
 {
     Fixture fixture;
     screen(1280, 720, false);
