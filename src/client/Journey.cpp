@@ -34,10 +34,23 @@
 #include "Util/NxFiles.h"
 
 #include <iostream>
+#include <utility>
 
 
 namespace jrc
 {
+    // Calls window.MapleWasmUI[name]() so the boot scene in index.html can follow start-up.
+    static void boot_event([[maybe_unused]] const char* name)
+    {
+#ifdef MS_PLATFORM_WASM
+        EM_ASM({
+            var ui = window.MapleWasmUI;
+            var event = UTF8ToString($0);
+            if (ui && ui[event]) ui[event]();
+        }, name);
+#endif
+    }
+
     Error init()
     {
 #ifdef MS_PLATFORM_WASM
@@ -77,6 +90,7 @@ namespace jrc
             return error;
         }
 
+        boot_event("bootLogin");
         return init_game();
     }
 
@@ -138,6 +152,10 @@ namespace jrc
 
         float alpha = static_cast<float>(accumulator) / timestep;
         draw(alpha);
+
+        static bool first_frame = true;
+        if (std::exchange(first_frame, false))
+            boot_event("bootDone");
 
         bool show_fps = true; // Hardcoded or from config
         if (show_fps)
@@ -213,6 +231,7 @@ namespace jrc
             const bool  can_retry = error.can_retry();
 
             std::cout << "Error: " << message << args << std::endl;
+            boot_event("bootFailed");
 
             std::string command;
             std::cin >> command;
