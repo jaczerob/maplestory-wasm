@@ -21,8 +21,17 @@
 #include "nlnx/node.hpp"
 #include "nlnx/bitmap.hpp"
 
+#include <string>
+
 namespace jrc
 {
+    // The canvas whose pixels src shows: src, or the target of its "source" link.
+    inline nl::node pixel_source(nl::node src)
+    {
+        const std::string link = src["source"];
+        return link.empty() ? src : src.root().resolve(link.substr(link.find('/') + 1));
+    }
+
     // Represents a single image loaded from a of game data.
     class Texture
     {

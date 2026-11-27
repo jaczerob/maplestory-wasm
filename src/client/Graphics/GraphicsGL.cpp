@@ -365,13 +365,20 @@ namespace jrc
 
     Rectangle<int16_t> GraphicsGL::screen() const
     {
-        return {
+        return transform.inverse({
             0,
             ui_projection ? Constants::viewwidth() : Constants::worldwidth(),
             -Constants::VIEWYOFFSET,
             static_cast<int16_t>(-Constants::VIEWYOFFSET +
                 (ui_projection ? Constants::viewheight() : Constants::worldheight()))
-        };
+        });
+    }
+
+    void GraphicsGL::add_quad(GLfloat l, GLfloat r, GLfloat t, GLfloat b, const Offset& offset,
+        const Color& color, GLfloat angle)
+    {
+        quads.emplace_back(transform.apply_x(l), transform.apply_x(r), transform.apply_y(t), transform.apply_y(b),
+            offset, color, angle);
     }
 
     void GraphicsGL::set_ui_projection(bool enabled)
@@ -578,7 +585,7 @@ namespace jrc
             return;
         }
 
-        quads.emplace_back(rect.l(), rect.r(), rect.t(), rect.b(), getoffset(bmp), color, angle);
+        add_quad(rect.l(), rect.r(), rect.t(), rect.b(), getoffset(bmp), color, angle);
     }
 
     void GraphicsGL::draw_clipped(const nl::bitmap& bmp, const Rectangle<int16_t>& rect,
@@ -592,7 +599,7 @@ namespace jrc
         const int32_t texture_height = offset.b - offset.t;
         offset.b = offset.t + static_cast<int16_t>(texture_height * (bottom - rect.t()) / (rect.b() - rect.t()));
         offset.t += static_cast<int16_t>(texture_height * (top - rect.t()) / (rect.b() - rect.t()));
-        quads.emplace_back(rect.l(), rect.r(), top, bottom, offset, color, 0.0f);
+        add_quad(rect.l(), rect.r(), top, bottom, offset, color, 0.0f);
     }
 
     void GraphicsGL::draw_region(const nl::bitmap& bmp, const Rectangle<int16_t>& rect,
@@ -607,7 +614,7 @@ namespace jrc
         offset.r = offset.l + source.width();
         offset.t += source.t();
         offset.b = offset.t + source.height();
-        quads.emplace_back(rect.l(), rect.r(), rect.t(), rect.b(), offset, color, 0.0f);
+        add_quad(rect.l(), rect.r(), rect.t(), rect.b(), offset, color, 0.0f);
     }
 
     void GraphicsGL::draw_rgba(size_t id, int16_t width, int16_t height, const uint8_t* pixels,
@@ -621,7 +628,7 @@ namespace jrc
             glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
             offset = rgba_offsets.emplace(id, Offset(x, y, width, height)).first;
         }
-        quads.emplace_back(rect.l(), rect.r(), rect.t(), rect.b(), offset->second, color, 0.0f);
+        add_quad(rect.l(), rect.r(), rect.t(), rect.b(), offset->second, color, 0.0f);
     }
 
     Text::Layout GraphicsGL::createlayout(const std::string& text, Text::Font id,
@@ -676,9 +683,9 @@ namespace jrc
                     if (top >= bottom)
                         continue;
                 }
-                quads.emplace_back(left, right, top, bottom, nulloffset, ntcolor, 0.0f);
-                quads.emplace_back(left - 1, left, top + 1, bottom - 1, nulloffset, ntcolor, 0.0f);
-                quads.emplace_back(right, right + 1, top + 1, bottom - 1, nulloffset, ntcolor, 0.0f);
+                add_quad(left, right, top, bottom, nulloffset, ntcolor, 0.0f);
+                add_quad(left - 1, left, top + 1, bottom - 1, nulloffset, ntcolor, 0.0f);
+                add_quad(right, right + 1, top + 1, bottom - 1, nulloffset, ntcolor, 0.0f);
             }
             break;
         default:
@@ -762,7 +769,7 @@ namespace jrc
                     }
                     DrawBounds::check({static_cast<int16_t>(chx), static_cast<int16_t>(chx + chw),
                         static_cast<int16_t>(chy), static_cast<int16_t>(bottom)}, DrawBounds::Kind::TEXT);
-                    quads.emplace_back(chx, chx + chw, chy, bottom, glyph, abscolor, 0.0f);
+                    add_quad(chx, chx + chw, chy, bottom, glyph, abscolor, 0.0f);
                 }
             }
         }
@@ -779,7 +786,7 @@ namespace jrc
         if (!rect.overlaps(screen())) return;
         if (a > 0.0f)
             DrawBounds::check(rect, DrawBounds::Kind::RECTANGLE);
-        quads.emplace_back(x, x + w, y, y + h, nulloffset, Color{ r, g, b, a }, 0.0f);
+        add_quad(x, x + w, y, y + h, nulloffset, Color{ r, g, b, a }, 0.0f);
     }
 
     void GraphicsGL::drawscreenfill(float r, float g, float b, float a)
@@ -874,6 +881,7 @@ namespace jrc
             quads.clear();
             ui_start = 0;
             ui_projection = false;
+            transform = {};
         }
     }
 
@@ -887,5 +895,10 @@ namespace jrc
     {
         GraphicsGL::get().drawrectangle(rect.l(), rect.t(), rect.width(), rect.height(),
             color.r(), color.g(), color.b(), color.a());
+    }
+
+    void set_draw_transform(const ScreenTransform& transform)
+    {
+        GraphicsGL::get().set_transform(transform);
     }
 }

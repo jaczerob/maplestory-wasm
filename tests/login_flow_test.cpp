@@ -295,3 +295,24 @@ TEST_CASE("Channel switches wait for the character list in flight")
     CHECK(LoginChannels::get().get_loads().empty());
     CHECK_FALSE(LoginChannels::get().request(0));
 }
+
+TEST_CASE("A refused channel frees the request and keeps the current channel")
+{
+    reset(0);
+    // Nothing pending: a stray server status is not a refusal.
+    CHECK_FALSE(LoginChannels::get().rejected());
+
+    REQUIRE(list(world_packet(0, {10, 20})));
+    LoginChannels::get().received();
+    sent.clear();
+    REQUIRE(LoginChannels::get().request(1));
+    CHECK(LoginChannels::get().rejected());
+    CHECK_FALSE(LoginChannels::get().is_pending());
+    CHECK_FALSE(LoginChannels::get().rejected());
+    // The refused channel is neither selected nor saved, and another request may follow.
+    CHECK(LoginChannels::get().get_selected() == 0);
+    CHECK(Setting<DefaultChannel>::get().load() == 0);
+    sent.clear();
+    CHECK(LoginChannels::get().request(1));
+    check_charlist_request(1);
+}

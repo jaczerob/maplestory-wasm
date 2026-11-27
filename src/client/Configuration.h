@@ -40,8 +40,13 @@ namespace jrc
 
         // Load all settings. If something is missing, set the default value. Can be used for reloading.
         void load();
-        // Save the current settings.
+        // Save the current settings: the Settings file, and browser storage on WASM.
         void save() const;
+
+        // The settings as "name = value" lines.
+        std::string serialize() const;
+        // Replaces the values named in "name = value" lines; others keep their values.
+        void parse(const std::string& text);
 
         // Base class for an entry in the settings file.
         class Entry
@@ -52,6 +57,9 @@ namespace jrc
 
             std::string name;
             std::string value;
+
+            // Persists the settings after a value changes (WASM only; native saves on exit).
+            static void changed();
 
         private:
             friend class Configuration;
@@ -103,6 +111,7 @@ namespace jrc
             void save(T num)
             {
                 value = std::to_string(num);
+                changed();
             }
 
             T load() const
@@ -258,6 +267,12 @@ namespace jrc
     struct DefaultCharacter : public Configuration::ByteEntry
     {
         DefaultCharacter() : ByteEntry("Character", "0") {}
+    };
+
+    // The town shown behind the last character select (TownBackdrop index); out of range means none.
+    struct LastTown : public Configuration::ByteEntry
+    {
+        LastTown() : ByteEntry("LastTown", "255") {}
     };
 
     // The default position of the character stats inventory.

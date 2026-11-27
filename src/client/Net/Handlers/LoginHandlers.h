@@ -29,6 +29,12 @@ namespace jrc
         void handle(InPacket& recv) const override;
     };
 
+    // Handles the server status, which this server sends to refuse a character list request on a channel.
+    class ServerStatusHandler : public PacketHandler
+    {
+        void handle(InPacket& recv) const override;
+    };
+
     // Handles the packet that contains information on worlds and channels.
     class ServerlistHandler : public PacketHandler
     {

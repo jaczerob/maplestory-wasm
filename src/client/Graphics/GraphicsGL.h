@@ -18,6 +18,7 @@
 #pragma once
 #include "DrawArgument.h"
 #include "FontGlyph.h"
+#include "ScreenTransform.h"
 #include "Text.h"
 #include "TextDensity.h"
 #include "TextLayout.h"
@@ -56,6 +57,8 @@ namespace jrc
         void set_screensize(int16_t width, int16_t height);
         // Select the coordinate space for queued draws.
         void set_ui_projection(bool enabled);
+        // Scales and offsets later draws until replaced; the default restores identity.
+        void set_transform(const ScreenTransform& next = {}) { transform = next; }
 
         // Clear all bitmaps if most of the space is used up.
         void clear();
@@ -263,6 +266,8 @@ namespace jrc
         };
 
         Rectangle<int16_t> screen() const;
+        // Queues a quad through the draw transform.
+        void add_quad(GLfloat l, GLfloat r, GLfloat t, GLfloat b, const Offset& offset, const Color& color, GLfloat angle);
 
         static const GLshort ATLASW = 8192;
         static const GLshort ATLASH = 8192;
@@ -271,6 +276,7 @@ namespace jrc
         bool locked;
         bool ui_projection = false;
         size_t ui_start = 0;
+        ScreenTransform transform;
 
         std::vector<Quad> quads;
         GLuint vbo;

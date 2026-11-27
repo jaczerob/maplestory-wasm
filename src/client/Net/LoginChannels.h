@@ -23,6 +23,8 @@ namespace jrc
         bool request(uint8_t channel);
         // The requested character list arrived: its channel becomes the selected and saved one.
         void received();
+        // The server refused the requested channel; false when no request was pending.
+        bool rejected();
         // Forgets the channels and any request, as when returning to the login screen.
         void clear();
 

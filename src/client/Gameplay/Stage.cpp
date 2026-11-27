@@ -20,6 +20,7 @@
 #include "../Constants.h"
 
 #include "../Audio/Audio.h"
+#include "../Graphics/GraphicsGL.h"
 #include "../IO/KeyAction.h"
 #include "../IO/Messages.h"
 #include "../IO/UI.h"
@@ -135,6 +136,7 @@ namespace jrc
         double viewx = viewrpos.x();
         double viewy = viewrpos.y();
 
+        GraphicsGL::get().drawscreenfill(0.0f, 0.0f, 0.0f, 1.0f);
         backgrounds.drawbackgrounds(viewx, viewy, alpha);
         for (auto id : Layer::IDs)
         {

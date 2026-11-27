@@ -30,6 +30,7 @@
 #include "../../IO/UITypes/UILoginNotice.h"
 #include "../../IO/UITypes/UICharSelect.h"
 #include "../../IO/UITypes/UICharCreation.h"
+#include "../../IO/Components/TownBackdrop.h"
 
 namespace jrc
 {
@@ -120,13 +121,32 @@ namespace jrc
     }
 
 
+    void ServerStatusHandler::handle(InPacket& recv) const
+    {
+        // The v83 status short (2: full); only a pending character list request is answered.
+        recv.read_short();
+        if (!LoginChannels::get().rejected()) return;
+
+        auto charselect = UI::get().get_element<UICharSelect>();
+        if (charselect && charselect->is_active())
+            return charselect->channel_rejected();
+        if (auto login = UI::get().get_element<UILogin>())
+            login->show_error(UILogin::SERVER_UNAVAILABLE);
+        UI::get().enable();
+    }
+
+
     void ServerlistHandler::handle(InPacket& recv) const
     {
         // No world screen: world 0's entry requests the character list, and the end of the list reports
         // a server without channels on the login screen.
         while (recv.available())
         {
-            if (LoginChannels::get().list(LoginParser::parse_world(recv)))
+            const World world = LoginParser::parse_world(recv);
+            // Each login visits character select anew, in a town other than the last one.
+            if (world.wid == 0)
+                TownBackdrop::new_visit();
+            if (LoginChannels::get().list(world))
                 continue;
 
             if (auto login = UI::get().get_element<UILogin>())

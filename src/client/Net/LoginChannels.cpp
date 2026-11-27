@@ -4,6 +4,8 @@
 
 #include "../Configuration.h"
 
+#include <utility>
+
 namespace jrc
 {
     uint8_t LoginChannels::choose(uint8_t saved, size_t count)
@@ -37,6 +39,11 @@ namespace jrc
         pending = false;
         selected = requested;
         Setting<DefaultChannel>::get().save(selected);
+    }
+
+    bool LoginChannels::rejected()
+    {
+        return std::exchange(pending, false);
     }
 
     void LoginChannels::clear()
