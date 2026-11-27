@@ -20,6 +20,9 @@
 
 namespace jrc
 {
+    // Closes the login connection, which logs the account out, and shows the login screen on a new one.
+    void return_to_login();
+
     // Handler for a packet that contains the response to an attempt at logging in.
     class LoginResultHandler : public PacketHandler
     {

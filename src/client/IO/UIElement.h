@@ -58,7 +58,6 @@ namespace jrc
             LOGIN,
             LOGINWAIT,
             LOGINNOTICE,
-            WORLDSELECT,
             CHARSELECT,
             CHARCREATION,
             SOFTKEYBOARD,

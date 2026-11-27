@@ -31,25 +31,32 @@
 #include "../../Audio/Audio.h"
 #include "../../Console.h"
 #include "../../Character/Job.h"
+#include "../../Net/LoginChannels.h"
+#include "../../Net/Handlers/LoginHandlers.h"
 #include "../../Net/Packets/SelectCharPackets.h"
 
 #include "nlnx/nx.hpp"
 
 #include <algorithm>
+#include <limits>
 
 namespace jrc
 {
     namespace
     {
         constexpr const char* AUTO_PIC = "1010";
+        // charInfo's "World Ranking" row: its top in the art and its height, cut out when drawn.
+        constexpr int16_t WORLD_RANK_ROW = 123;
+        constexpr int16_t WORLD_RANK_HEIGHT = 22;
     }
 
     UICharSelect::UICharSelect(std::vector<CharEntry> cs,
                                uint8_t c,
                                uint8_t s,
-                               uint8_t channel_id,
-                               int8_t p)
-        : characters(cs),        require_pic(p),
+                               int8_t p,
+                               std::vector<int32_t> loads,
+                               uint8_t ch)
+        : characters(cs),        channel_loads(std::move(loads)), channel(ch), require_pic(p),
           pending_pic_action(PicAction::NONE), pending_pic_cid(-1),
           charcount_absolute(c), slots_absolute(s)
     {
@@ -58,12 +65,10 @@ namespace jrc
         page = std::min<int>(selected_absolute / PAGESIZE, std::max(0, (s - 1) / PAGESIZE));
 
         nl::node back       = nl::nx::map["Back"]["login.img"]["back"];
-        nl::node title      = nl::nx::ui["Login.img"]["Title"];
         nl::node common     = nl::nx::ui["Login.img"]["Common"];
         nl::node charselect = nl::nx::ui["Login.img"]["CharSelect"];
 
-        // Compatibility: base login background exists across more UI.nx variants
-        // than Title/worldsel.
+        // Compatibility: base login background exists across more UI.nx variants.
         if (back["11"])
         {
             sprites.emplace_back(back["11"], Point<int16_t>(370, 300));
@@ -71,12 +76,6 @@ namespace jrc
         else if (back["0"])
         {
             sprites.emplace_back(back["0"], Point<int16_t>(370, 300));
-        }
-
-        // Keep legacy world-select art as an optional overlay when available.
-        if (title["worldsel"])
-        {
-            sprites.emplace_back(title["worldsel"]);
         }
 
         if (common["frame"])
@@ -89,8 +88,6 @@ namespace jrc
         }
 
         info_panel = charselect["charInfo"];
-        world_badge = {Texture(common["selectWorld"]), Texture(charselect["selectedWorld"]["icon"]["15"]),
-            Texture(charselect["selectedWorld"]["name"]["15"]), Texture(charselect["selectedWorld"]["ch"][channel_id])};
 
         emptyslot = charselect["buyCharacter"];
         nametag   = charselect["nameTag"];
@@ -100,6 +97,7 @@ namespace jrc
         buttons[BT_DELETECHAR] = std::make_unique<MapleButton>(charselect["BtDelete"]);
         buttons[BT_PAGELEFT]   = std::make_unique<MapleButton>(charselect["pageL"]);
         buttons[BT_PAGERIGHT]  = std::make_unique<MapleButton>(charselect["pageR"]);
+        buttons[BT_BACK]       = std::make_unique<MapleButton>(common["BtStart"]);
 
         for (uint8_t i = 0; i < PAGESIZE; ++i)
         {
@@ -131,8 +129,7 @@ namespace jrc
     {
         GraphicsGL::get().drawscreenfill(0.0f, 0.0f, 0.0f, 1.0f);
         for (const auto& sprite : sprites) sprite.draw(background_position, alpha);
-        info_panel.draw(position + charinfopos);
-        for (const auto& badge : world_badge) badge.draw(position + selworldpos);
+        draw_info_panel(position + charinfopos);
         draw_buttons(alpha);
 
         for (uint8_t i = 0; i < charcount_relative; ++i)
@@ -167,6 +164,22 @@ namespace jrc
         }
     }
 
+    void UICharSelect::draw_info_panel(Point<int16_t> pos) const
+    {
+        // Two clipped draws close the gap of the cut row: the art above it, then the rest moved up.
+        const int16_t cut = pos.y() - info_panel.get_origin().y() + WORLD_RANK_ROW;
+        using limits = std::numeric_limits<int16_t>;
+        info_panel.draw_clipped(pos, {limits::min(), cut});
+        info_panel.draw_clipped(pos - Point<int16_t>(0, WORLD_RANK_HEIGHT), {cut, limits::max()});
+    }
+
+    bool UICharSelect::switch_channel(uint8_t ch)
+    {
+        if (!LoginChannels::get().request(ch)) return false;
+        UI::get().disable();
+        return true;
+    }
+
     void UICharSelect::update_screen(int16_t width, int16_t height)
     {
         const auto& usable = Constants::usable_ui();
@@ -182,7 +195,7 @@ namespace jrc
             const int16_t row_gap = std::max<int16_t>(83, (dimension.y() - 142) / 2);
             roster_first = {static_cast<int16_t>(roster_width / 8), static_cast<int16_t>(controls_y - 14 - row_gap)};
             roster_step = {static_cast<int16_t>(roster_width / 4), row_gap};
-            selworldpos = Point<int16_t>((roster_width - world_badge[0].width()) / 2, 5);
+            buttons[BT_BACK]->set_position({4, 4});
             charinfopos = Point<int16_t>(dimension.x() - info_panel.width() / 2 - 6, dimension.y() / 2);
             buttons[BT_CREATECHAR]->set_position(Point<int16_t>(roster_width / 2 - 115, controls_y + 5));
             buttons[BT_DELETECHAR]->set_position(Point<int16_t>(roster_width / 2 + 5, controls_y + 5));
@@ -195,7 +208,7 @@ namespace jrc
             dimension = {800, 600};
             roster_first = {130, 250};
             roster_step = {120, 200};
-            selworldpos = {578, 112};
+            buttons[BT_BACK]->set_position({10, 12});
             charinfopos = {662, 305};
             buttons[BT_CREATECHAR]->set_position({200, 495});
             buttons[BT_DELETECHAR]->set_position({320, 495});
@@ -221,7 +234,7 @@ namespace jrc
 
     Button::State UICharSelect::button_pressed(uint16_t bid)
     {
-        if (bid >= BT_CHAR0)
+        if (bid >= BT_CHAR0 && bid < BT_BACK)
         {
             const auto slot = bid - BT_CHAR0;
             if (slot >= charcount_relative) return Button::IDENTITY;
@@ -246,6 +259,11 @@ namespace jrc
             case BT_DELETECHAR:
                 send_deletion();
                 return Button::PRESSED;
+            case BT_BACK:
+                // The login screen replaces this one; the next character list replaces this element.
+                active = false;
+                return_to_login();
+                return Button::NORMAL;
             case BT_PAGERIGHT:
                 if (static_cast<int>(page + 1) * PAGESIZE >= slots_absolute) return Button::IDENTITY;
                 clear_selection_appearance();
@@ -547,10 +565,8 @@ namespace jrc
         {
         case JOB:
             return Job(stats.stats[Maplestat::JOB]).get_name();
-        case WORLDRANK:
+        case RANK:
             return std::to_string(stats.rank.first);
-        case JOBRANK:
-            return std::to_string(stats.jobrank.first);
         case STR:
             return std::to_string(stats.stats[Maplestat::STR]);
         case DEX:
@@ -570,18 +586,17 @@ namespace jrc
         {
         case JOB:
             return { 72, -48 };
-        case WORLDRANK:
+        case RANK:
             return { 72, -24 };
-        case JOBRANK:
-            return { 72, -4 };
+        // Stat rows sit below the removed "World Ranking" row.
         case STR:
-            return { -5, 26 };
+            return { -5, 26 - WORLD_RANK_HEIGHT };
         case DEX:
-            return { -5, 48 };
+            return { -5, 48 - WORLD_RANK_HEIGHT };
         case INT:
-            return { 72, 26 };
+            return { 72, 26 - WORLD_RANK_HEIGHT };
         case LUK:
-            return { 72, 48 };
+            return { 72, 48 - WORLD_RANK_HEIGHT };
         default:
             return {};
         }

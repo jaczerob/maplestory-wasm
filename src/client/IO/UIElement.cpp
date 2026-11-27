@@ -51,7 +51,7 @@ namespace jrc
                 return;
             static constexpr const char* kinds[] = {"button", "texture", "text", "rectangle"};
             static constexpr const char* windows[] = {
-                "NONE", "LOGIN", "LOGINWAIT", "LOGINNOTICE", "WORLDSELECT", "CHARSELECT",
+                "NONE", "LOGIN", "LOGINWAIT", "LOGINNOTICE", "CHARSELECT",
                 "CHARCREATION", "SOFTKEYBOARD", "STATUSMESSENGER", "STATUSBAR", "BUFFLIST",
                 "NOTICE", "NPCTALK", "SHOP", "STORAGE", "STATSINFO", "ITEMINVENTORY",
                 "EQUIPINVENTORY", "SKILLBOOK", "KEYCONFIG", "PARTY", "MINIMAP", "WORLDMAP",

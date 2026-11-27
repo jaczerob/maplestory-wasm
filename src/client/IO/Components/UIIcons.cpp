@@ -257,6 +257,8 @@ namespace jrc
                 };
                 return half(p) || half({1 - p.x, 1 - p.y});
             }
+            case Glyph::CHECK:
+                return capsule(p, {0.18, 0.52}, {0.40, 0.74}, 0.09) || capsule(p, {0.40, 0.74}, {0.82, 0.28}, 0.09);
             case Glyph::COUNT:
                 break;
             }

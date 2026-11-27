@@ -23,6 +23,7 @@
 #include "../../Template/Rectangle.h"
 
 #include <map>
+#include <optional>
 #include <functional>
 
 
@@ -59,6 +60,8 @@ namespace jrc
         void change_text(const std::string& text);
         void set_cryptchar(int8_t character);
         void set_browser_input(BrowserInput input) { browser_input = input; }
+        // Insets the text by padding on each side and centres it vertically in the bounds.
+        void set_padding(int16_t padding);
         void apply_browser_edit(const std::string& value, size_t caret);
         BrowserInput get_browser_input() const { return browser_input; }
         size_t get_limit() const { return limit; }
@@ -78,6 +81,7 @@ namespace jrc
         void modifytext(const std::string&);
         void update_visible_text();
         bool belowlimit() const;
+        Point<int16_t> text_offset() const;
 
         Text textlabel;
         Text visiblelabel;
@@ -93,6 +97,7 @@ namespace jrc
         int8_t crypt;
         State state;
         BrowserInput browser_input = BrowserInput::None;
+        std::optional<int16_t> padding;
         uint32_t browser_id = 0;
 
         std::map<int32_t, std::function<void(void)>> callbacks;

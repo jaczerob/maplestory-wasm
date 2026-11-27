@@ -11,6 +11,7 @@
 #include "client/IO/UITypes/UICharCreation.h"
 #include "client/IO/UITypes/UICharSelect.h"
 #include "client/IO/UITypes/UISoftKey.h"
+#include "client/Net/LoginChannels.h"
 #include "client/Net/OutPacket.h"
 #include "nlnx/nx.hpp"
 
@@ -23,6 +24,7 @@ namespace
     std::vector<std::string> drawn_texts;
     Textfield* focused_textfield = nullptr;
     uint64_t press_id = 1;
+    int returns_to_login = 0;
 
     template<class Element>
     class TestElement : public Element
@@ -95,6 +97,7 @@ namespace jrc
         Text::Color, Text::Background, const Range<int16_t>*) { drawn_texts.push_back(text); }
 
     void OutPacket::dispatch() {}
+    void return_to_login() { ++returns_to_login; }
 
     UI::UI() : cursor_press_id(1), enabled(true), quitted(false) {}
     void UI::disable() { enabled = false; }
@@ -136,7 +139,7 @@ TEST_CASE("Character selection centers populated actors, name tags and empty slo
     entry.look.skin = 0;
     entry.look.faceid = 20000;
     entry.look.hairid = 30000;
-    CharacterSelection selection({entry}, 1, 9, 0, -1);
+    CharacterSelection selection({entry}, 1, 9, -1, {}, 0);
     const size_t body = nl::nx::character["00002000.img"]["walk1"]["0"]["body"].get_bitmap().id();
     const size_t tag = ui.root()["Login.img"]["CharSelect"]["nameTag"]["1"]["0"].get_bitmap().id();
 
@@ -190,7 +193,7 @@ TEST_CASE("Character selection centers populated actors, name tags and empty slo
 
     std::vector<CharEntry> characters_on_two_pages(9, entry);
     characters_on_two_pages.back().stats.name = "SecondPageHero";
-    CharacterSelection paged(std::move(characters_on_two_pages), 9, 9, 0, -1);
+    CharacterSelection paged(std::move(characters_on_two_pages), 9, 9, -1, {}, 0);
     CHECK(paged.tap(6));
     drawn_texts.clear();
     paged.draw(1.0f);
@@ -198,6 +201,88 @@ TEST_CASE("Character selection centers populated actors, name tags and empty slo
     CHECK(std::find(drawn_texts.begin(), drawn_texts.end(), "ViewportHero") == drawn_texts.end());
     CHECK(paged.button_state(7) == Button::PRESSED);
     CHECK(paged.button_state(6) == Button::DISABLED);
+}
+
+TEST_CASE("Character selection shows no world and keeps the channel data")
+{
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    test_support::NxFile map("Map.nx", nl::nx::map);
+    test_support::NxFile characters("Character.nx", nl::nx::character);
+    test_support::NxFile strings("String.nx", nl::nx::string);
+    using namespace jrc;
+
+    ResetView reset_view;
+    Constants::set_viewsize(800, 600);
+    CharLook::init();
+    BodyDrawinfo anchors;
+    anchors.init();
+
+    CharEntry entry{};
+    entry.stats.name = "RankHero";
+    entry.stats.rank = {18, 0};
+    entry.stats.jobrank = {77, 0};
+    CharacterSelection selection({entry}, 1, 3, -1, {35, 70}, 1);
+    CHECK(selection.get_channel_loads() == std::vector<int32_t>{35, 70});
+    CHECK(selection.get_channel() == 1);
+
+    test_support::draws.clear();
+    drawn_texts.clear();
+    selection.draw(1.0f);
+    const nl::node login = nl::nx::ui["Login.img"];
+    const auto drawn = [](nl::node art) { return find_bitmap(art.get_bitmap().id()) != test_support::draws.end(); };
+    CHECK_FALSE(drawn(login["Common"]["selectWorld"]));
+    CHECK_FALSE(drawn(login["CharSelect"]["selectedWorld"]["icon"]["15"]));
+    CHECK_FALSE(drawn(login["CharSelect"]["selectedWorld"]["name"]["15"]));
+    // Plain rank stays; the "World Ranking" row and its value go.
+    CHECK(std::find(drawn_texts.begin(), drawn_texts.end(), "18") != drawn_texts.end());
+    CHECK(std::find(drawn_texts.begin(), drawn_texts.end(), "77") == drawn_texts.end());
+
+    const size_t info = login["CharSelect"]["charInfo"].get_bitmap().id();
+    std::vector<test_support::Draw> pieces;
+    std::copy_if(test_support::draws.begin(), test_support::draws.end(), std::back_inserter(pieces),
+        [info](const auto& draw) { return draw.bitmap.id() == info; });
+    REQUIRE(pieces.size() == 2);
+    CHECK(pieces[0].source_top == 0);
+    CHECK(pieces[0].source_bottom == 123);
+    CHECK(pieces[1].source_top == 145);
+    CHECK(pieces[1].source_bottom == 260);
+    CHECK(pieces[1].bounds.t() == pieces[0].bounds.b());
+
+    // Back returns to the login screen.
+    REQUIRE(selection.is_active());
+    const auto back_bounds = selection.button_bounds(15);
+    CHECK(Constants::usable_ui().contains(back_bounds.getlt()));
+    returns_to_login = 0;
+    CHECK(selection.tap(15));
+    CHECK(returns_to_login == 1);
+    CHECK_FALSE(selection.is_active());
+}
+
+TEST_CASE("Character selection switches channel only when one is free")
+{
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    test_support::NxFile map("Map.nx", nl::nx::map);
+    using namespace jrc;
+
+    ResetView reset_view;
+    Constants::set_viewsize(800, 600);
+    Setting<DefaultChannel>::get().save(0);
+    CharacterSelection selection({}, 0, 3, -1, {10, 20}, 0);
+    LoginChannels::get().clear();
+    CHECK_FALSE(selection.switch_channel(1));
+
+    World world{};
+    world.wid = 0;
+    world.chloads = {10, 20};
+    REQUIRE(LoginChannels::get().list(world));
+    // The first character list is still in flight.
+    CHECK_FALSE(selection.switch_channel(1));
+    LoginChannels::get().received();
+    CHECK_FALSE(selection.switch_channel(2));
+    CHECK(selection.switch_channel(1));
+    CHECK_FALSE(selection.switch_channel(0));
+    LoginChannels::get().received();
+    CHECK(LoginChannels::get().get_selected() == 1);
 }
 
 TEST_CASE("Character creation recenters its naming field and controls")

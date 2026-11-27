@@ -11,7 +11,6 @@
 #include "client/IO/UITypes/UILoginNotice.h"
 #include "client/IO/UITypes/UILoginWait.h"
 #include "client/IO/UITypes/UISoftKey.h"
-#include "client/IO/UITypes/UIWorldSelect.h"
 #include "client/Net/OutPacket.h"
 #include "nlnx/nx.hpp"
 
@@ -22,22 +21,34 @@ namespace
 {
     using namespace jrc;
     std::vector<float> screen_fills;
+    uint64_t press_id = 1;
 
     class LoginView : public UILogin
     {
     public:
-        Point<int16_t> location() const { return position; }
-        jrc::Rectangle<int16_t> button_bounds(uint16_t id) const { return buttons.at(id)->bounds(position); }
-    };
-
-    class WorldView : public UIWorldSelect
-    {
-    public:
-        using UIWorldSelect::UIWorldSelect;
-        Point<int16_t> location() const { return position; }
+        const LoginLayout& rects() const { return layout; }
         jrc::Rectangle<int16_t> button_bounds(uint16_t id) const { return buttons.at(id)->bounds(position); }
         bool has_button(uint16_t id) const { return buttons.count(id) != 0; }
+        Textfield::State account_state() const { return account.get_state(); }
+        const std::string& account_text() const { return account.get_text(); }
+        Textfield::State password_state() const { return password.get_state(); }
+
+        bool press(Point<int16_t> pin)
+        {
+            ++press_id;
+            const bool handled = send_cursor(true, pin).handled;
+            send_cursor(false, pin);
+            return handled;
+        }
     };
+
+    Point<int16_t> centre(const jrc::Rectangle<int16_t>& rect)
+    {
+        return {static_cast<int16_t>((rect.l() + rect.r()) / 2), static_cast<int16_t>((rect.t() + rect.b()) / 2)};
+    }
+
+    // Login button ids: Log in, Remember ID, Create account.
+    constexpr uint16_t BT_LOGIN = 0, BT_REMEMBER = 1, BT_CREATE_ACCOUNT = 2;
 
     class NoticeView : public UILoginNotice
     {
@@ -76,7 +87,7 @@ namespace jrc
     UI::UI() : cursor_press_id(1), enabled(true), quitted(false) {}
     void UI::disable() { enabled = false; }
     void UI::quit() { quitted = true; }
-    uint64_t UI::get_cursor_press_id() const { return cursor_press_id; }
+    uint64_t UI::get_cursor_press_id() const { return press_id; }
     void UI::focus_textfield(Textfield*) {}
     void UI::blur_textfield(Textfield*) {}
     void UI::remove_textfield() {}
@@ -91,60 +102,132 @@ namespace jrc
     void Sound::play() const {}
 }
 
-TEST_CASE("Login and world controls share the centered authored layout")
+TEST_CASE("Login draws its art into the unit layout")
+{
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    test_support::NxFile map("Map.nx", nl::nx::map);
+    using namespace jrc;
+
+    for (const auto& size : {std::pair{640, 360}, std::pair{800, 600}, std::pair{1075, 450}})
+    {
+        const int width = size.first, height = size.second;
+        CAPTURE(width);
+        Constants::set_viewsize(width, height);
+        LoginView login;
+        login.update();
+        const auto& layout = login.rects();
+        CHECK(layout.unit == doctest::Approx(std::min(width / 640.0, height / 360.0)));
+        test_support::draws.clear();
+        screen_fills.clear();
+        login.draw(1.0f);
+        CHECK(screen_fills == std::vector<float>{1.0f});
+
+        const auto bounds_of = [](nl::node art) {
+            const auto id = art.get_bitmap().id();
+            auto draw = std::find_if(test_support::draws.begin(), test_support::draws.end(),
+                [id](const auto& entry) { return entry.bitmap.id() == id; });
+            REQUIRE(draw != test_support::draws.end());
+            return draw->bounds;
+        };
+        const nl::node login_img = ui.root()["Login.img"];
+        CHECK(bounds_of(map.root()["Back"]["login.img"]["back"]["24"]) == layout.sky);
+        CHECK(bounds_of(login_img["RaceSelect_new"]["Back0"]["1"]["0"]) == layout.art);
+        CHECK(bounds_of(login_img["Title_new"]["MSTitle"]) == layout.logo);
+        CHECK_FALSE(layout.sky.empty());
+        CHECK(layout.art.r() < layout.window.l());
+        CHECK(login.button_bounds(BT_LOGIN) == layout.submit);
+        // Only the web build reads a website address, so the native screen has no link.
+        CHECK_FALSE(login.has_button(BT_CREATE_ACCOUNT));
+        CHECK(layout.link.empty());
+    }
+    Constants::set_viewsize(800, 600);
+}
+
+TEST_CASE("Login fields take presses anywhere in their wells")
+{
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    test_support::NxFile map("Map.nx", nl::nx::map);
+    using namespace jrc;
+
+    Setting<SaveLogin>::get().save(false);
+    Constants::set_viewsize(800, 600);
+    LoginView login;
+    login.update();
+    const auto& layout = login.rects();
+    CHECK(login.account_state() == Textfield::FOCUSED);
+    CHECK(login.press({static_cast<int16_t>(layout.password.r() - 2), static_cast<int16_t>(layout.password.b() - 2)}));
+    CHECK(login.password_state() == Textfield::FOCUSED);
+    CHECK(login.account_state() == Textfield::NORMAL);
+    CHECK(login.press(layout.account.getlt()));
+    CHECK(login.account_state() == Textfield::FOCUSED);
+    // Outside the window nothing answers, and the focused field lets go.
+    CHECK_FALSE(login.press({5, 5}));
+    CHECK(login.account_state() == Textfield::NORMAL);
+}
+
+TEST_CASE("Remember ID round-trips through the saved settings")
 {
     test_support::NxFile ui("UI.nx", nl::nx::ui);
     test_support::NxFile map("Map.nx", nl::nx::map);
     using namespace jrc;
 
     Constants::set_viewsize(800, 600);
+    Setting<SaveLogin>::get().save(false);
+    Setting<DefaultAccount>::get().save("RememberedHero");
+    {
+        LoginView login;
+        CHECK(login.account_text().empty());
+        CHECK(login.press(centre(login.button_bounds(BT_REMEMBER))));
+        CHECK(Setting<SaveLogin>::get().load());
+        // The box and its label are the target; the rest of the row is not.
+        const auto target = login.button_bounds(BT_REMEMBER);
+        CHECK(target.l() == login.rects().check.l());
+        CHECK(target.r() < login.rects().remember.r());
+    }
+    {
+        LoginView login;
+        CHECK(login.account_text() == "RememberedHero");
+        CHECK(login.password_state() == Textfield::FOCUSED);
+        CHECK(login.press(centre(login.rects().check)));
+        CHECK_FALSE(Setting<SaveLogin>::get().load());
+    }
+    LoginView forgotten;
+    CHECK(forgotten.account_text().empty());
+}
+
+TEST_CASE("Login failures show inline under the fields")
+{
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    test_support::NxFile map("Map.nx", nl::nx::map);
+    using namespace jrc;
+
+    // Banned, wrong password, unknown ID, already logged in, and the server-side failures.
+    for (int32_t reason : {2, 3, 4, 5, 7, 6, 8, 9, 10, 16})
+    {
+        CAPTURE(reason);
+        CHECK_FALSE(UILogin::failure_text(reason).empty());
+    }
+    CHECK(UILogin::failure_text(4) == "Incorrect password.");
+    CHECK(UILogin::failure_text(16) == UILogin::SERVER_UNAVAILABLE);
+    // Success, terms of service, wrong gateway and unknown reasons keep their notices.
+    for (int32_t reason : {0, 1, 14, 23, 99, -1})
+    {
+        CAPTURE(reason);
+        CHECK(UILogin::failure_text(reason).empty());
+    }
+
+    Constants::set_viewsize(640, 360);
     LoginView login;
-    CHECK(login.location() == Point<int16_t>(0, 0));
-    const auto original_button = login.button_bounds(0);
-    test_support::draws.clear();
-    screen_fills.clear();
-    login.draw(0.0f);
-    CHECK(screen_fills == std::vector<float>{1.0f});
-    const size_t password_art = ui.root()["Login.img"]["Title"]["PW"].get_bitmap().id();
-    auto placeholder = std::find_if(test_support::draws.begin(), test_support::draws.end(),
-        [password_art](const auto& draw) { return draw.bitmap.id() == password_art; });
-    REQUIRE(placeholder != test_support::draws.end());
-    const auto original_placeholder = placeholder->bounds;
-
-    Constants::set_viewsize(1200, 800);
-    login.update_screen(1200, 800);
-    login.update();
-    CHECK(login.location() == Point<int16_t>(200, 100));
-    const auto moved_button = login.button_bounds(0);
-    CHECK(moved_button.l() - original_button.l() == 200);
-    CHECK(moved_button.t() - original_button.t() == 100);
-    CHECK(login.send_cursor(true, {520, 355}).handled);
-    CHECK_FALSE(login.send_cursor(true, {320, 255}).handled);
-    screen_fills.clear();
-    test_support::draws.clear();
-    login.draw(1.0f);
-    CHECK(screen_fills == std::vector<float>{1.0f});
-    placeholder = std::find_if(test_support::draws.begin(), test_support::draws.end(),
-        [password_art](const auto& draw) { return draw.bitmap.id() == password_art; });
-    REQUIRE(placeholder != test_support::draws.end());
-    CHECK(placeholder->bounds.l() - original_placeholder.l() == 200);
-    CHECK(placeholder->bounds.t() - original_placeholder.t() == 100);
-
-    World world{};
-    world.channelcount = 2;
-    WorldView selection({world}, 1);
-    CHECK(selection.location() == Point<int16_t>(200, 100));
-    const auto world_button = selection.button_bounds(0);
-    CHECK(world_button.l() >= selection.location().x());
-    selection.update_screen(1000, 700);
-    CHECK(selection.location() == Point<int16_t>(100, 50));
-    CHECK(selection.button_bounds(0).l() - world_button.l() == -100);
-    screen_fills.clear();
-    selection.draw(0.0f);
-    CHECK(screen_fills == std::vector<float>{1.0f});
-
-    WorldView empty({}, 0);
-    CHECK_FALSE(empty.has_button(1));
+    const auto plain = login.rects();
+    login.show_error(UILogin::failure_text(5));
+    const auto shown = login.rects();
+    CHECK(plain.error.empty());
+    CHECK_FALSE(shown.error.empty());
+    CHECK(shown.error.t() > shown.password.b());
+    CHECK(shown.submit.t() > plain.submit.t());
+    CHECK(login.button_bounds(BT_LOGIN) == shown.submit);
+    login.show_error({});
+    CHECK(login.rects().window == plain.window);
     Constants::set_viewsize(800, 600);
 }
 
@@ -191,46 +274,17 @@ TEST_CASE("Landscape login keeps fields and submit above the keyboard")
     Constants::set_usable_ui(0, 0, 568, 100, true, false);
     LoginView login;
     login.update();
-    const auto account = login.location() + Point<int16_t>(320, 255);
-    const auto password = login.location() + Point<int16_t>(320, 281);
-    const auto submit = login.button_bounds(0);
     const auto area = Constants::usable_ui();
-    CHECK(area.contains(account));
-    CHECK(area.contains(password));
-    CHECK(area.contains(submit.getlt()));
-    CHECK(area.contains(submit.getrb()));
-    CHECK(login.send_cursor(true, account).handled);
-    CHECK(login.send_cursor(true, password).handled);
-    CHECK_FALSE(login.send_cursor(true, {0, 0}).handled);
+    const auto& layout = login.rects();
+    for (const auto& rect : {layout.account, layout.password, layout.submit})
+    {
+        CHECK(area.contains(rect.getlt()));
+        CHECK(area.contains(rect.getrb()));
+    }
+    CHECK(login.press(centre(layout.account)));
+    CHECK(login.press(centre(layout.password)));
+    CHECK_FALSE(login.press({0, 0}));
 
     Constants::set_usable_ui(0, 0, 568, 320, false, false);
     Constants::set_viewsize(800, 600);
-}
-
-TEST_CASE("Compact channel rows keep separate tap targets")
-{
-    test_support::NxFile ui("UI.nx", nl::nx::ui);
-    test_support::NxFile map("Map.nx", nl::nx::map);
-    using namespace jrc;
-
-    Constants::set_viewport_metrics(568, 320, 1);
-    Constants::set_usable_ui(12, 0, 556, 320, true, false);
-    World world{};
-    world.channelcount = 10;
-    WorldView selection({world}, 1);
-    const auto first = selection.button_bounds(17);
-    const auto sixth = selection.button_bounds(22);
-    CHECK(Constants::usable_ui().contains(selection.button_bounds(1).getlt()));
-    CHECK(Constants::usable_ui().contains(selection.button_bounds(0).getrb()));
-    CHECK(first.height() >= Constants::ui_pixels(44));
-    CHECK(sixth.t() > first.b());
-    CHECK_FALSE(selection.send_cursor(false, {first.l(), static_cast<int16_t>(first.b() + 1)}).handled);
-    CHECK(selection.send_cursor(true, sixth.getlt()).handled);
-    CHECK(selection.get_channel_id() == 5);
-
-    Constants::set_usable_ui(0, 0, 568, 320, false, false);
-    Constants::set_viewsize(800, 600);
-    selection.update_screen(800, 600);
-    CHECK(selection.get_channel_id() == 5);
-    CHECK(selection.button_bounds(17).height() < first.height());
 }

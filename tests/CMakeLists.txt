@@ -103,6 +103,9 @@ client_test(textfield_test unit)
 target_sources(textfield_test PRIVATE "${CLIENT}/IO/Components/Textfield.cpp")
 client_test(ui_login_order_test unit)
 target_sources(ui_login_order_test PRIVATE "${CLIENT}/IO/UIStateLogin.cpp" "${CLIENT}/IO/Components/Textfield.cpp")
+client_test(login_flow_test unit)
+target_sources(login_flow_test PRIVATE "${CLIENT}/Net/LoginChannels.cpp"
+    "${CLIENT}/Net/Handlers/Helpers/LoginParser.cpp" "${CLIENT}/Configuration.cpp")
 client_test(job_requirements_test unit)
 client_test(npc_menu_test unit)
 client_test(recovery_packet_test unit)
@@ -281,13 +284,14 @@ if(TEST_ASSETS)
     target_sources(npc_chat_test PRIVATE "${CLIENT}/IO/Components/Textfield.cpp")
     target_sources(npc_chat_test PRIVATE "${CLIENT}/IO/UITypes/UINpcTalk.cpp"
         "${CLIENT}/Gameplay/MapleMap/MapNpcs.cpp" "${CLIENT}/Gameplay/MapleMap/MapObjects.cpp")
-    client_test(login_layout_test assets test_texture_capture test_asset_client test_asset_support)
+    client_test(login_layout_test assets test_texture_capture test_asset_client test_asset_support test_rgba_stub)
     target_sources(login_layout_test PRIVATE
         "${CLIENT}/Configuration.cpp" "${CLIENT}/Graphics/Geometry.cpp"
         "${CLIENT}/IO/Components/Textfield.cpp"
         "${CLIENT}/IO/UITypes/UILogin.cpp" "${CLIENT}/IO/UITypes/UILoginWait.cpp"
         "${CLIENT}/IO/UITypes/UILoginNotice.cpp" "${CLIENT}/IO/UITypes/UISoftKey.cpp"
-        "${CLIENT}/IO/UITypes/UIWorldSelect.cpp")
+        "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
+        "${CLIENT}/IO/Components/UIStyle.cpp" "${CLIENT}/IO/Components/UIIcons.cpp")
     client_test(edge_hud_test assets test_texture_capture test_asset_client test_asset_support test_rgba_stub)
     target_sources(edge_hud_test PRIVATE
         "${CLIENT}/IO/UITypes/UIBuffList.cpp" "${CLIENT}/IO/Components/UIStyle.cpp"
@@ -316,7 +320,8 @@ if(TEST_ASSETS)
         "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Nametag.cpp"
         "${CLIENT}/IO/Components/Textfield.cpp"
         "${CLIENT}/IO/UITypes/UICharSelect.cpp" "${CLIENT}/IO/UITypes/UICharCreation.cpp"
-        "${CLIENT}/IO/UITypes/UISoftKey.cpp" "${CLIENT}/IO/UITypes/UILoginNotice.cpp")
+        "${CLIENT}/IO/UITypes/UISoftKey.cpp" "${CLIENT}/IO/UITypes/UILoginNotice.cpp"
+        "${CLIENT}/Net/LoginChannels.cpp")
 endif()
 
 # Slice 6a: panel shell, Menu grid, and the first shell adopters.
