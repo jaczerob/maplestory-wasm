@@ -1090,15 +1090,16 @@ TEST_CASE("the touch well is the HUD's attack button and skill arc in miniature,
         CHECK(attack.width() > panel.cell_bounds(0).width());
         CHECK(panel.cell_bounds(hud.skill_count).empty());
 
-        // One scale for every offset from the attack button keeps the arc's shape; the lowest cell, directly left
-        // of the attack button, gives it.
+        // One scale for every offset from the attack button keeps the arc's shape; the lowest cell, at the attack
+        // button's lower left, gives it.
         const auto offset = [](const Rectangle<int16_t>& box, const Rectangle<int16_t>& from) {
             return std::pair{center(box).x() - center(from).x(), center(box).y() - center(from).y()};
         };
         const double scale = offset(panel.cell_bounds(0), attack).first /
             static_cast<double>(offset(hud.skills[0], hud.attack).first);
+        // The compact MSM cluster may fill the well at a little over its HUD size.
         CHECK(scale > 0.3);
-        CHECK(scale < 1.0);
+        CHECK(scale < 1.5);
         for (size_t cell = 0; cell < hud.skill_count; ++cell)
         {
             CAPTURE(cell);
@@ -1108,13 +1109,9 @@ TEST_CASE("the touch well is the HUD's attack button and skill arc in miniature,
             CHECK(std::abs(x - hud_x * scale) <= 2);
             CHECK(std::abs(y - hud_y * scale) <= 2);
             CHECK(std::abs(box.width() - hud.skills[cell].width() * scale) <= 2);
-            // Arc order: from the left of the attack button up to above it.
-            CHECK(center(box).x() <= center(attack).x() + 1);
-            if (cell > 0)
-            {
-                CHECK(center(box).y() < center(panel.cell_bounds(cell - 1)).y());
-                CHECK(center(box).x() > center(panel.cell_bounds(cell - 1)).x());
-            }
+            // Arc order: from the lower left of the attack button round over its top to its upper right.
+            if (cell > 0) CHECK(center(box).x() > center(panel.cell_bounds(cell - 1)).x());
+            CHECK((cell == 0 || center(box).y() < center(attack).y()));
         }
     }
 }

@@ -35,6 +35,8 @@ namespace jrc
             LOCK, CHEVRON_UP, CHEVRON_DOWN, FACE, SIT, CROWN, SORT,
             // Item types: empty equipment slots and Bag tabs.
             CAP, GLASSES, EARRING, PANTS, SHOES, GLOVE, CAPE, SHIELD, RING, PENDANT, MEDAL, BELT, POTION, BOX,
+            // The touch page button.
+            SWAP,
             COUNT
         };
 

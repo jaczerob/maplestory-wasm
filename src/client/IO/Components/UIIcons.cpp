@@ -248,6 +248,15 @@ namespace jrc
                 // A crate under a wider lid, with a hand slot.
                 return box(p, 0.12, 0.20, 0.88, 0.36, 0.04) ||
                     (box(p, 0.17, 0.40, 0.83, 0.86, 0.04) && !box(p, 0.40, 0.50, 0.60, 0.58, 0.04));
+            case Glyph::SWAP:
+            {
+                // Two arrows chasing each other round a circle: the upper arc ends in a down arrow on the left.
+                const auto half = [](P q) {
+                    return (ring(q, {0.5, 0.5}, 0.30, 0.08) && q.y < 0.46 && q.x < 0.66) ||
+                        polygon(q, {{0.06, 0.44}, {0.34, 0.44}, {0.20, 0.64}});
+                };
+                return half(p) || half({1 - p.x, 1 - p.y});
+            }
             case Glyph::COUNT:
                 break;
             }
