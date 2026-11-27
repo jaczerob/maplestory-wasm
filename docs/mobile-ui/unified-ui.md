@@ -218,7 +218,7 @@ layout and drawing change.
 - **Reference captures** stay outside the repository (third-party art). Agents
   receive cropped captures by path.
 - **Zoom (Revision 2):** `UI::change_state` turns on `Constants::zoom_game_ui`
-  for the game state only (the Cash Shop keeps `fit_shop_ui`). The zoom is
+  for the login and game states (the Cash Shop keeps `fit_shop_ui`). The zoom is
   `Constants::ui_zoom_for`; `Constants::ui_per_css()` is the one UI-per-CSS
   ratio (1.25 in every zoomed game view) and `ui_pixels` uses it, so code never
   divides `viewwidth()` by `csswidth()` itself. World scale, pointer mapping,

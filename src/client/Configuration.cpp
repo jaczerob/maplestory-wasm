@@ -37,7 +37,6 @@ namespace jrc
         settings.emplace<SFXMuted>();
         settings.emplace<SaveLogin>();
         settings.emplace<DefaultAccount>();
-        settings.emplace<DefaultWorld>();
         settings.emplace<DefaultChannel>();
         settings.emplace<DefaultCharacter>();
         settings.emplace<PosSTATS>();

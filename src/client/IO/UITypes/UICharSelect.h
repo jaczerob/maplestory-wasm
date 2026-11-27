@@ -37,11 +37,13 @@ namespace jrc
         static constexpr bool FOCUSED = false;
         static constexpr bool TOGGLED = false;
 
+        // channel_loads: world 0's channel loads from the server list; channel: the selected (0-based) one.
         UICharSelect(std::vector<CharEntry> characters,
                      uint8_t count,
                      uint8_t slots,
-                     uint8_t channel_id,
-                     int8_t pic);
+                     int8_t pic,
+                     std::vector<int32_t> channel_loads,
+                     uint8_t channel);
 
         void draw(float alpha) const override;
         void update() override;
@@ -54,6 +56,11 @@ namespace jrc
         void clear_pending_pic_request();
 
         const CharEntry& get_character(int32_t cid);
+
+        const std::vector<int32_t>& get_channel_loads() const { return channel_loads; }
+        uint8_t get_channel() const { return channel; }
+        // Re-requests the character list on channel (0-based); false when out of range or a request is in flight.
+        bool switch_channel(uint8_t channel);
 
     private:
         enum class PicAction
@@ -75,6 +82,8 @@ namespace jrc
         Point<int16_t> get_label_pos(size_t label) const;
         Point<int16_t> get_char_pos(size_t id) const;
 
+        static constexpr uint8_t PAGESIZE = 8;
+
         enum Buttons
         {
             BT_CREATECHAR,
@@ -84,18 +93,18 @@ namespace jrc
             BT_CARDS,
             BT_PAGELEFT,
             BT_PAGERIGHT,
-            BT_CHAR0
+            BT_CHAR0,
+            // Returns to the login screen.
+            BT_BACK = BT_CHAR0 + PAGESIZE
         };
 
-        static constexpr uint8_t PAGESIZE = 8;
+        void draw_info_panel(Point<int16_t> pos) const;
 
         Sprite emptyslot;
         Texture info_panel;
-        std::array<Texture, 4> world_badge;
         Charset levelset;
         nl::node nametag;
 
-        Point<int16_t> selworldpos;
         Point<int16_t> charinfopos;
         Point<int16_t> roster_first;
         Point<int16_t> roster_step;
@@ -104,6 +113,8 @@ namespace jrc
         std::vector<CharEntry> characters;
         std::vector<CharLook> charlooks;
         std::vector<Nametag> nametags;
+        std::vector<int32_t> channel_loads;
+        uint8_t channel;
         int8_t require_pic;
         PicAction pending_pic_action;
         int32_t pending_pic_cid;
@@ -155,11 +166,11 @@ namespace jrc
         };
         OutlinedText namelabel;
 
-        static const size_t NUM_LABELS = 7;
+        static const size_t NUM_LABELS = 6;
         enum InfoLabel
         {
-            JOB, WORLDRANK, JOBRANK,
-            STR, DEX,       INT,
+            JOB, RANK,
+            STR, DEX, INT,
             LUK
         };
         OutlinedText infolabels[NUM_LABELS];

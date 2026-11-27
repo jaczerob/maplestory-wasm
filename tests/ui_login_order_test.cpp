@@ -59,6 +59,7 @@ namespace jrc
     void Text::change_text(const std::string& value) { text = value; }
     uint16_t Text::advance(size_t pos) const { return static_cast<uint16_t>(pos * 8); }
     void Text::draw(const DrawArgument&) const {}
+    Text::Metrics Text::metrics() const { return {}; }
 
     UI::UI() {}
     void UI::quit() {}

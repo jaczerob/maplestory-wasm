@@ -248,13 +248,7 @@ namespace jrc
         DefaultAccount() : StringEntry("Account", "") {}
     };
 
-    // The last used world.
-    struct DefaultWorld : public Configuration::ByteEntry
-    {
-        DefaultWorld() : ByteEntry("World", "0") {}
-    };
-
-    // The last used channel.
+    // The last used channel (0-based); character select opens on it.
     struct DefaultChannel : public Configuration::ByteEntry
     {
         DefaultChannel() : ByteEntry("Channel", "0") {}
