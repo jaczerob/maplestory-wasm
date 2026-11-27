@@ -533,7 +533,7 @@ TEST_CASE("Dropping a skill on a touch quickslot binds it and drops elsewhere ar
         {3, {KeyType::SKILL, SKILL + 2}}, {5, {KeyType::ITEM, RED_POTION + 1}}}));
 }
 
-TEST_CASE("Action buttons draw their glyphs and the swap button its dots; hidden Talk and single pages draw none")
+TEST_CASE("Action buttons draw their glyphs and the swap button its dots, while hidden Talk draws none")
 {
     using UIIcons::Glyph;
     Touch paged(12);
@@ -579,13 +579,12 @@ TEST_CASE("Action buttons draw their glyphs and the swap button its dots; hidden
     paged.draw(false);
     CHECK_FALSE(test_support::drew_glyph(Glyph::TALK, layout.talk));
 
-    // One page: no button or dots, and taps on the button do nothing.
-    Touch single(4);
-    single.draw(true);
-    CHECK_FALSE(drawn_inside(single.layout.page_dots, UIStyle::ORANGE));
-    CHECK_FALSE(drawn_inside(single.layout.page_button, UIStyle::HUD_FILL));
-    CHECK(test_support::drew_glyph(Glyph::SWORD, single.layout.attack));
-    CHECK_FALSE(single.touch(1, TouchPhase::Down, center(single.layout.page_button)));
+    // The fewest quickslots a keyboard holds (eight) still make two pages: the button stays, with two dots.
+    Touch fewest(8);
+    fewest.draw(true);
+    CHECK(test_support::drew_glyph(Glyph::SWAP, circle));
+    CHECK(in_strip(UIStyle::ORANGE) == 1);
+    CHECK(in_strip(Color(0xFFFFFFB3u)) == 1);
 }
 
 TEST_CASE("Page dots stay on screen when 24 quickslots make six pages")
@@ -607,7 +606,7 @@ TEST_CASE("Page dots stay on screen when 24 quickslots make six pages")
     CHECK(dots == 6);
 }
 
-TEST_CASE("Skill arc cells draw action glyphs without key chips; empty cells are a faint fill with a small plus")
+TEST_CASE("Skill arc cells draw action glyphs without key chips, and empty cells are a faint fill with a small plus")
 {
     using UIIcons::Glyph;
     // EMPTY_CELL: HUD_FILL at 60 % alpha.
@@ -624,6 +623,8 @@ TEST_CASE("Skill arc cells draw action glyphs without key chips; empty cells are
     };
     Touch fixture(12);
     const auto& layout = fixture.layout;
+    // 25 potions: a count that is no key's display name.
+    test_support::held_items[RED_POTION] = 25;
     fixture.draw();
     // The first page shows quickslots 0..3: the skill, the potion, the Jump action, then an empty slot.
     for (size_t cell = 0; cell < 3; ++cell)
@@ -650,7 +651,7 @@ TEST_CASE("Skill arc cells draw action glyphs without key chips; empty cells are
     // Item cells are rounded squares: the potion on HUD_FILL with its count, the rest faint with a small plus.
     CHECK(drawn_inside(layout.items[0], UIStyle::HUD_FILL));
     CHECK_FALSE(drawn(layout.items[0], UIStyle::HUD_FILL));
-    CHECK(text_drawn("5"));
+    CHECK(text_drawn("25"));
     for (size_t cell = 1; cell < layout.item_count; ++cell)
     {
         CAPTURE(cell);
