@@ -16,6 +16,7 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #pragma once
+#include "CursorRouter.h"
 #include "UIState.h"
 
 #include "Components/EquipTooltip.h"
@@ -80,7 +81,7 @@ namespace jrc
         EnumMap<UIElement::Type, UIElement::UPtr, UIElement::NUM_TYPES> elements;
         std::list<UIElement::Type> elementorder;
         UIElement::Type focused;
-        UIElement::Type cursor_captured;
+        CursorRouter router;
 
         EquipTooltip eqtooltip;
         ItemTooltip ittooltip;

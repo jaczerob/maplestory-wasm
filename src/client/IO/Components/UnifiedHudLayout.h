@@ -46,7 +46,7 @@ namespace jrc
         std::array<Rect, ICON_BUTTONS> icon_buttons{};
         Rect map_row, map_name, minimap_button, worldmap_button, minimap_card;
         Rect party_button, party_menu;
-        // Bottom: auto-battle button with its On/Off pill, chat, and the EXP line with its label strip.
+        // Bottom: auto-battle button with its label pill, chat, and the EXP line with its label strip.
         Rect autobattle, autobattle_pill;
         Rect chat, chat_tray, exp, exp_label, notifications, panel;
 
@@ -66,7 +66,7 @@ namespace jrc
 
     inline UnifiedHudLayout UnifiedHudLayout::current()
     {
-        return compute(Constants::usable_ui(), Constants::viewwidth() / Constants::csswidth(),
+        return compute(Constants::usable_ui(), Constants::ui_per_css(),
             Constants::touch_first());
     }
 
@@ -92,7 +92,9 @@ namespace jrc
         const int width = right - left;
         const int chat_width = px(360), chat_height = touch ? target : px(28);
         const int auto_size = px(52), pill_height = px(16), pill_gap = px(2);
-        const int auto_height = auto_size + pill_gap + pill_height;
+        const int auto_height = auto_size + pill_gap + pill_height, pill_half = px(29);
+        // From the auto-battle button's right edge to the left of the button or its wider pill.
+        const int auto_reach = std::max(auto_size, auto_size - auto_size / 2 + pill_half);
         // The EXP line runs along the usable bottom edge; controls stay above its label strip.
         const int exp_top = usable.b() - px(3), label_top = exp_top - px(16);
         const int action_bottom = std::min(bottom, label_top - small_gap);
@@ -123,12 +125,14 @@ namespace jrc
             return minimal;
         };
 
-        // The auto-battle button and its pill, bottom at b, right edge at r.
+        // The auto-battle button and its pill, bottom at b, right edge at r. The pill fits "Auto-Battle" in A11B
+        // and may reach past the button's sides.
         const auto place_autobattle = [&](int r, int b) {
             layout.autobattle = rect(r - auto_size, b - auto_height, r, b - pill_height - pill_gap);
-            const int pill_left = layout.autobattle.get_horizontal().center() - px(18);
-            layout.autobattle_pill = rect(pill_left, b - pill_height, pill_left + px(36), b);
+            const int pill_left = layout.autobattle.get_horizontal().center() - pill_half;
+            layout.autobattle_pill = rect(pill_left, b - pill_height, pill_left + 2 * pill_half, b);
         };
+        const auto autobattle_left = [&]() { return std::min(layout.autobattle.l(), layout.autobattle_pill.l()); };
 
         bool compact = false;
         int action_top = action_bottom;
@@ -171,7 +175,7 @@ namespace jrc
                     if (cell(n, n - 1).t() < at.bottom + gap) return false;
                     for (size_t k = 0; k < n; ++k)
                         if (cell(n, k).overlaps(party_rect(at))) return false;
-                    return potion_right(n) - target - auto_size - 2 * gap >= layout.joystick.r() + gap;
+                    return potion_right(n) - target - auto_reach - 2 * gap >= layout.joystick.r() + gap;
                 };
                 size_t n = SKILL_CELLS;
                 while (n > 0 && !clear(n)) --n;
@@ -188,9 +192,9 @@ namespace jrc
             layout.potion = rect(potion_r - target, action_bottom - target, potion_r, action_bottom);
             layout.page = rect(potion_r - target, action_bottom - 2 * target - gap, potion_r, action_bottom - target - gap);
             place_autobattle(layout.potion.l() - gap, action_bottom);
-            if (layout.autobattle.l() - gap < layout.joystick.r()) return chat_only();
+            if (autobattle_left() - gap < layout.joystick.r()) return chat_only();
             action_top = std::min<int>({inner_top, layout.page.t(), layout.autobattle.t()});
-            action_left = layout.autobattle.l();
+            action_left = autobattle_left();
             // The quest column leaves room for the chat button above the joystick, which may give up its
             // top down to a full knob travel (a third of its width) on each side of the base.
             left_limit = layout.joystick.b() - 2 * (layout.joystick.width() / 3) - target - gap;
@@ -201,7 +205,7 @@ namespace jrc
             // Twelve cells right-aligned; the auto-battle button sits on their left, or above them when narrow.
             const int nav = std::max(16, px(20));
             const int fixed = 11 * small_gap + 2 * (nav + small_gap);
-            const int cell = std::max(34, std::min(px(40), (width - fixed - auto_size - gap) / 12));
+            const int cell = std::max(34, std::min(px(40), (width - fixed - auto_reach - gap) / 12));
             if (action_bottom - top < auto_height + gap + target) return chat_only();
             const int bar_width = 12 * cell + fixed;
             const int bar_left = std::max(left, right - bar_width);
@@ -214,10 +218,10 @@ namespace jrc
             }
             const int next_left = layout.action_cells.back().r() + small_gap;
             layout.action_next = rect(next_left, cell_top, next_left + nav, action_bottom);
-            if (bar_left - gap - auto_size >= left) place_autobattle(bar_left - gap, action_bottom);
-            else place_autobattle(bar_left + auto_size, cell_top - gap);
+            if (bar_left - gap - auto_reach >= left) place_autobattle(bar_left - gap, action_bottom);
+            else place_autobattle(bar_left + auto_reach, cell_top - gap);
             action_top = std::min<int>(cell_top, layout.autobattle.t());
-            action_left = std::min<int>(bar_left, layout.autobattle.l());
+            action_left = std::min<int>(bar_left, autobattle_left());
             cluster_top = action_top;
         }
 

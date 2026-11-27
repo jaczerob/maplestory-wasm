@@ -214,6 +214,21 @@ layout and drawing change.
   window; both keep their packet handling.
 - **Reference captures** stay outside the repository (third-party art). Agents
   receive cropped captures by path.
+- **Zoom (Revision 2):** `UI::change_state` turns on `Constants::zoom_game_ui`
+  for the game state only (the Cash Shop keeps `fit_shop_ui`). The zoom is
+  `Constants::ui_zoom_for`; `Constants::ui_per_css()` is the one UI-per-CSS
+  ratio (1.25 in every zoomed game view) and `ui_pixels` uses it, so code never
+  divides `viewwidth()` by `csswidth()` itself. World scale, pointer mapping,
+  and usable insets are unchanged; the cursor draws at
+  `Constants::unzoomed_scale()` to keep its on-screen size.
+- **Text (Revision 2):** advances come from the 6× raster
+  (`TextDensity::RASTER_SCALE`) and stay fractional through
+  `TextLayout::build` and `GraphicsGL::drawtext`; `Text::Layout` widths and
+  caret advances round to whole pixels.
+- **Input (Revision 2):** `CursorRouter` routes game pointer events. A covered
+  element loses its hover, the top one keeps it, and the element that handled
+  a press keeps the rest of it; once that element closes, the press reaches
+  nothing else.
 
 ## Revision 2
 

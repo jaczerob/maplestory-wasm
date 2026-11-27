@@ -88,7 +88,6 @@ namespace jrc
     UIStateGame::UIStateGame(bool cash_shop) : cash_shop(cash_shop)
     {
         focused       = UIElement::NONE;
-        cursor_captured = UIElement::NONE;
         tooltipparent = Tooltip::NONE;
         view_width    = Constants::viewwidth();
         view_height   = Constants::viewheight();
@@ -109,7 +108,7 @@ namespace jrc
         emplace<UIStatusMessenger>();
         emplace<UIStatusbar>();
         emplace<UIPlayerStatus>(stats);
-        emplace<UIHudButtons>(UI::get().get_keyboard());
+        emplace<UIHudButtons>();
         emplace<UIActionBar>(UI::get().get_keyboard(), &inventory, skill_cooldown,
             &Stage::get().get_player().get_skills());
         emplace<UIMiniMap>(stats);
@@ -546,105 +545,28 @@ namespace jrc
                 const auto type = modal->get_type();
                 const bool chat = type == UIElement::STATUSBAR;
                 const bool outside = chat ? !UnifiedHudLayout::current().chat_tray.contains(pos) : !modal->is_in_range(pos);
-                if (outside && cursor_captured != type &&
+                if (outside && router.captured != type &&
                     (chat || type == UIElement::MAINMENU || type == UIElement::SYSTEMMENU))
                 {
                     if (clicked)
                     {
                         if (chat) static_cast<UIStatusbar*>(modal)->dismiss_chat();
                         else modal->deactivate();
-                        cursor_captured = UIElement::NONE;
+                        router.captured = UIElement::NONE;
                     }
                     return Cursor::IDLE;
                 }
                 clear_cursors(clicked, pos, type);
                 const auto result = modal->send_cursor(clicked, pos);
-                cursor_captured = clicked && result.handled && touch_modal() == modal ? type : UIElement::NONE;
+                if (clicked && result.handled) router.hold(type);
+                else router.captured = UIElement::NONE;
                 return result.state;
             }
-            if (UIElement* capturedelement = get(cursor_captured))
-            {
-                if (capturedelement->is_active())
-                {
-                    clear_cursors(clicked, pos, cursor_captured);
-                    UIElement::CursorResult result = capturedelement->send_cursor(clicked, pos);
-                    if (!clicked)
-                    {
-                        cursor_captured = UIElement::NONE;
-                    }
-                    return result.state;
-                }
-
-                cursor_captured = UIElement::NONE;
-            }
-
-            if (UIElement* focusedelement = get(focused))
-            {
-                if (focusedelement->is_active())
-                {
-                    clear_cursors(clicked, pos, focused);
-                    UIElement::CursorResult result = focusedelement->send_cursor(clicked, pos);
-                    if (clicked && result.handled)
-                    {
-                        cursor_captured = focused;
-                    }
-                    return result.state;
-                }
-                else
-                {
-                    focused = UIElement::NONE;
-                    return mst;
-                }
-            }
-            else
-            {
-                UIElement*      front     = nullptr;
-                UIElement::Type fronttype = UIElement::NONE;
-
-                for (const auto& type : elementorder)
-                {
-                    auto& element = elements[type];
-                    if (element && element->is_active())
-                    {
-                        bool found =
-                            element->is_in_range(pos) ?
-                                true :
-                                element->remove_cursor(clicked, pos);
-                        if (found)
-                        {
-                            if (front)
-                            {
-                                element->remove_cursor(false, pos);
-                            }
-
-                            front     = element.get();
-                            fronttype = type;
-                        }
-                    }
-                }
-
-                if (front)
-                {
-                    if (clicked)
-                    {
-                        elementorder.remove(fronttype);
-                        elementorder.push_back(fronttype);
-                    }
-                    clear_cursors(clicked, pos, fronttype);
-                    UIElement::CursorResult result = front->send_cursor(clicked, pos);
-                    if (clicked && result.handled)
-                    {
-                        cursor_captured = fronttype;
-                    }
-                    return result.state;
-                }
-                else
-                {
-                    cursor_captured = UIElement::NONE;
-                    clear_cursors(clicked, pos, UIElement::NONE);
-                    return Stage::get().send_cursor(clicked, pos);
-                }
-            }
+            const auto clear = [&](UIElement::Type except) { clear_cursors(clicked, pos, except); };
+            if (const auto state = router.route(elements, elementorder, focused, mst, pos, clear))
+                return *state;
+            clear_cursors(clicked, pos, UIElement::NONE);
+            return Stage::get().send_cursor(clicked, pos);
         }
     }
 
@@ -816,7 +738,7 @@ namespace jrc
                 // A modal can open during an inventory click. Clear both the
                 // hover and capture so mouse-up cannot restore its old tooltip.
                 clear_tooltip(tooltipparent);
-                cursor_captured = UIElement::NONE;
+                router.captured = UIElement::NONE;
                 focused = type;
             }
 
@@ -831,9 +753,9 @@ namespace jrc
             focused = UIElement::NONE;
         }
 
-        if (type == cursor_captured)
+        if (type == router.captured)
         {
-            cursor_captured = UIElement::NONE;
+            router.captured = UIElement::NONE;
         }
 
         if (tooltip_parent_for_type(type) == tooltipparent)

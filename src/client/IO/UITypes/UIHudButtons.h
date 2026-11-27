@@ -19,11 +19,10 @@
 #include "../UIElement.h"
 
 #include "../Components/UnifiedHudLayout.h"
-#include "../../Graphics/Text.h"
 
 namespace jrc
 {
-    // Top-right glyph buttons: Menu, Inventory, Quests, and Cash Shop, each with its bound key's chip at its top left.
+    // Top-right glyph buttons: Menu, Inventory, Quests, and Cash Shop. No key chips: they would cover the glyphs.
     class UIHudButtons : public UIElement
     {
     public:
@@ -31,9 +30,8 @@ namespace jrc
         static constexpr bool FOCUSED = false;
         static constexpr bool TOGGLED = false;
 
-        explicit UIHudButtons(const Keyboard& keyboard);
+        UIHudButtons();
 
-        void draw(float alpha) const override;
         void update() override;
         void update_screen(int16_t width, int16_t height) override;
         bool is_in_range(Point<int16_t> cursorpos) const override;
@@ -46,12 +44,7 @@ namespace jrc
 
     private:
         void update_layout();
-        // Follows the lowest key bound to each button's menu.
-        void update_keys();
 
-        const Keyboard& keyboard;
         std::array<Rectangle<int16_t>, UnifiedHudLayout::ICON_BUTTONS> areas{};
-        std::array<int32_t, UnifiedHudLayout::ICON_BUTTONS> keys{};
-        std::array<Text, UnifiedHudLayout::ICON_BUTTONS> key_labels;
     };
 }

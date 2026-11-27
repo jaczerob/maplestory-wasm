@@ -965,7 +965,7 @@ namespace jrc
         }
 
         const auto area = Constants::usable_ui();
-        const double scale = Constants::viewwidth() / Constants::csswidth();
+        const double scale = Constants::ui_per_css();
         const bool touch = Constants::touch_first();
         bool footer = false;
         for (auto id : {NEXT, OK, PREV, YES, NO})

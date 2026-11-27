@@ -44,8 +44,8 @@ namespace jrc
 
         if (hide_counter < HIDE_AFTER)
         {
-            animations[state]
-                .draw(position, alpha);
+            const auto scale = static_cast<float>(Constants::unzoomed_scale());
+            animations[state].draw(DrawArgument(position, scale, scale), alpha);
         }
     }
 

@@ -160,3 +160,70 @@ TEST_CASE("Authored shop fits the safe area without shrinking again during editi
     REQUIRE(Constants::fit_shop_ui(false));
     CHECK(Constants::uiscale() == 0.8);
 }
+
+TEST_CASE("The game UI zooms to a 640 x 360 CSS layout while the world and cursor keep their size")
+{
+    struct View { double css_width, css_height; int16_t width, height; double zoom; };
+    for (const View view : {View{1920, 1080, 800, 450, 3}, View{1280, 800, 800, 500, 2},
+             View{1024, 768, 800, 600, 1.6}, View{568, 320, 710, 400, 1}, View{2560, 720, 1600, 450, 2}})
+    {
+        CAPTURE(view.css_width);
+        Constants::set_viewport_metrics(view.css_width, view.css_height, 1);
+        Constants::set_usable_ui(0, 0, view.css_width, view.css_height, false, false);
+        const Point<int16_t> world(Constants::worldwidth(), Constants::worldheight());
+        const double plain_scale = Constants::uiscale();
+
+        REQUIRE(Constants::zoom_game_ui(true));
+        CHECK_FALSE(Constants::zoom_game_ui(true));
+        CHECK(Constants::viewwidth() == view.width);
+        CHECK(Constants::viewheight() == view.height);
+        CHECK(Constants::ui_zoom() == doctest::Approx(view.zoom));
+        // Every zoomed view matches the phone's proportions: 1.25 UI pixels per CSS pixel.
+        CHECK(Constants::ui_per_css() == doctest::Approx(1.25));
+        CHECK(Constants::ui_pixels(44) == 55);
+        CHECK(Constants::worldwidth() == world.x());
+        CHECK(Constants::worldheight() == world.y());
+        CHECK(Constants::unzoomed_scale() * Constants::uiscale() == doctest::Approx(plain_scale));
+        CHECK_FALSE(Constants::touch_first());
+        const auto corner = Constants::ui_pointer(view.css_width, view.css_height, false);
+        CHECK(corner.first == view.width);
+        CHECK(corner.second == view.height - Constants::VIEWYOFFSET);
+
+        REQUIRE(Constants::zoom_game_ui(false));
+        CHECK(Constants::uiscale() == doctest::Approx(plain_scale));
+        CHECK(Constants::ui_zoom() == 1.0);
+        CHECK(Constants::unzoomed_scale() == 1.0);
+    }
+}
+
+TEST_CASE("The zoom follows resizes and keeps insets, touch, and the shop fit")
+{
+    Constants::set_viewport_metrics(1920, 1080, 1);
+    Constants::set_usable_ui(0, 0, 1920, 1080, false, false);
+    REQUIRE(Constants::zoom_game_ui(true));
+
+    // A resize applies the zoom before the browser reports new insets.
+    Constants::set_viewport_metrics(1280, 800, 2);
+    CHECK(Constants::viewwidth() == 800);
+    CHECK(Constants::viewheight() == 500);
+    CHECK(Constants::ui_per_css() == doctest::Approx(1.25));
+
+    Constants::set_usable_ui(32, 20, 1248, 800, true, false);
+    CHECK(Constants::touch_first());
+    CHECK(Constants::usable_ui().l() == 20);
+    CHECK(Constants::usable_ui().t() == 3);
+    CHECK(Constants::usable_ui().r() == 780);
+    CHECK(Constants::viewwidth() == 800);
+
+    // Leaving the game for the Cash Shop drops the zoom and fits the shop as before.
+    REQUIRE(Constants::zoom_game_ui(false));
+    REQUIRE(Constants::fit_shop_ui(true));
+    CHECK(Constants::ui_zoom() == 1.0);
+    CHECK(Constants::ui_per_css() == doctest::Approx(Constants::viewwidth() / Constants::csswidth()));
+    CHECK(Constants::uiscale() <= Constants::ui_scale_for(1280, 800));
+
+    // A legacy fixed view never zooms.
+    Constants::set_viewsize(800, 600);
+    CHECK(Constants::ui_zoom() == 1.0);
+    CHECK(Constants::ui_pixels(44) == 44);
+}

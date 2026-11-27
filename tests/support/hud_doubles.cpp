@@ -129,6 +129,6 @@ namespace jrc
     Cursor::Cursor() : state(IDLE), hide_counter(0) {}
     Animation::Animation() {}
     ScrollingNotice::ScrollingNotice() : active(false) {}
-    Sound::Sound(Name) : id(0) {}
-    void Sound::play() const {}
+    Sound::Sound(Name name) : id(name) {}
+    void Sound::play() const { test_support::played_sounds.push_back(id); }
 }

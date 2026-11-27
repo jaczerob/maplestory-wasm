@@ -391,7 +391,7 @@ namespace jrc
         const auto& usable = Constants::usable_ui();
         const bool tabs = std::any_of(chrome.begin() + FIRST_TAB, chrome.end(),
             [](const auto& button) { return button->is_visible(); });
-        frame = PanelFrame::compute(usable, Constants::viewwidth() / Constants::csswidth(),
+        frame = PanelFrame::compute(usable, Constants::ui_per_css(),
             tabs && style == NAVIGATION, tabs && style == UNDERLINE, Constants::touch_first());
         // Bounds cover the whole canvas; the frame keeps content inside the usable rect.
         const auto screen = Constants::screen_ui();

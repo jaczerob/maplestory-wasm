@@ -25,7 +25,7 @@ namespace jrc
 
         int16_t px(double css) { return Constants::ui_pixels(css); }
 
-        double ui_per_css() { return Constants::viewwidth() / Constants::csswidth(); }
+        double ui_per_css() { return Constants::ui_per_css(); }
 
         Rect make_rect(int l, int r, int t, int b)
         {

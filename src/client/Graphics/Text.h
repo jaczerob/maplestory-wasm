@@ -99,13 +99,16 @@ namespace jrc
                 Point<int16_t> position;
             };
 
-            Layout(const std::vector<Line>& lines, const std::vector<int16_t>& advances,
+            Layout(const std::vector<Line>& lines, const std::vector<float>& advances,
                 int16_t width, int16_t height, int16_t endx, int16_t endy);
             Layout();
 
             int16_t width() const;
             int16_t height() const;
+            // Pen position before the character at index, rounded to whole pixels.
             int16_t advance(size_t index) const;
+            // The same position with its fraction, for drawing.
+            float exact_advance(size_t index) const;
             Point<int16_t> get_dimensions() const;
             Point<int16_t> get_endoffset() const;
 
@@ -115,7 +118,7 @@ namespace jrc
 
         private:
             std::vector<Line> lines;
-            std::vector<int16_t> advances;
+            std::vector<float> advances;
             Point<int16_t> dimensions;
             Point<int16_t> endoffset;
         };

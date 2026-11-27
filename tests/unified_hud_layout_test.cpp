@@ -224,6 +224,44 @@ TEST_CASE("Desktop and touch layouts fit 1280x720, 1920x1080, and 2560x1440 at f
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }
 
+TEST_CASE("The zoomed game views 800x450, 800x500, 800x600, and 710x400 fit the whole HUD")
+{
+    struct View { double css_width, css_height; int16_t width, height; };
+    for (const View view : {View{1920, 1080, 800, 450}, View{1280, 800, 800, 500}, View{1024, 768, 800, 600},
+             View{568, 320, 710, 400}})
+        for (const bool touch : {false, true})
+        {
+            CAPTURE(view.css_width);
+            CAPTURE(touch);
+            Constants::set_viewport_metrics(view.css_width, view.css_height, 1);
+            Constants::set_usable_ui(0, 0, view.css_width, view.css_height, touch, false);
+            REQUIRE(Constants::zoom_game_ui(true));
+            REQUIRE(Constants::viewwidth() == view.width);
+            REQUIRE(Constants::viewheight() == view.height);
+            const auto layout = UnifiedHudLayout::current();
+            check_fits(layout);
+            check_pieces(layout);
+            // The pill holds the "Auto-Battle" label: about 60 UI px of A11B.
+            CHECK(layout.autobattle_pill.width() >= 70);
+            CHECK(layout.autobattle_pill.height() >= 18);
+            if (touch)
+            {
+                check_touch_targets(layout);
+                CHECK(layout.skill_count >= 4);
+            }
+            else
+            {
+                for (const auto& cell : layout.action_cells) CHECK(cell.width() >= 34);
+                CHECK(layout.action_cells.back().r() <= Constants::usable_ui().r());
+                MESSAGE(view.width << "x" << view.height << ": cell " << layout.action_cells[0].width()
+                    << ", bar " << layout.action_prev.l() << ".." << layout.action_next.r() << ", chat "
+                    << layout.chat.l() << "," << layout.chat.t() << ".." << layout.chat.r() << "," << layout.chat.b());
+            }
+            REQUIRE(Constants::zoom_game_ui(false));
+        }
+    Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
+}
+
 TEST_CASE("Height pressure collapses the quest tracker before shrinking controls")
 {
     const auto tall = surface(568, 420, true);
@@ -250,8 +288,7 @@ TEST_CASE("A fractional scale keeps integer rects separated and touch targets at
 TEST_CASE("The pure overload matches current and rejects degenerate surfaces")
 {
     const auto layout = surface(1280, 720, false);
-    const auto pure = UnifiedHudLayout::compute(Constants::usable_ui(),
-        Constants::viewwidth() / Constants::csswidth(), false);
+    const auto pure = UnifiedHudLayout::compute(Constants::usable_ui(), Constants::ui_per_css(), false);
     CHECK(pure.badge == layout.badge);
     CHECK(pure.minimap_card == layout.minimap_card);
     CHECK(pure.action_cells[11].getrb() == layout.action_cells[11].getrb());

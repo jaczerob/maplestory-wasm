@@ -5,7 +5,6 @@
 
 #include "client/Constants.h"
 #include "client/IO/UI.h"
-#include "client/IO/Components/PanelControls.h"
 #include "client/IO/Components/UIStyle.h"
 #include "client/IO/Components/UnifiedHudLayout.h"
 #include "client/IO/UITypes/UIHudButtons.h"
@@ -73,8 +72,7 @@ TEST_CASE("Icon buttons are round targets of at least 44 CSS px that dispatch th
     for (const bool touch : {false, true})
     {
         screen(568, 320, touch);
-        Keyboard keyboard;
-        UIHudButtons buttons(keyboard);
+        UIHudButtons buttons;
         const auto layout = UnifiedHudLayout::current();
         for (size_t i = 0; i < layout.icon_buttons.size(); ++i)
         {
@@ -102,8 +100,7 @@ TEST_CASE("Each icon button draws its own glyph inside its circle")
     for (const bool touch : {false, true})
     {
         screen(touch ? 568 : 1280, touch ? 320 : 800, touch);
-        Keyboard keyboard;
-        UIHudButtons buttons(keyboard);
+        UIHudButtons buttons;
         const auto layout = UnifiedHudLayout::current();
         test_support::rgba_draws.clear();
         buttons.draw(1.0f);
@@ -120,8 +117,7 @@ TEST_CASE("A held press dispatches once and presses outside every button dispatc
 {
     Fixture fixture;
     screen(1280, 720, false);
-    Keyboard keyboard;
-    UIHudButtons buttons(keyboard);
+    UIHudButtons buttons;
     const auto layout = UnifiedHudLayout::current();
     const auto menu = center(layout.icon_buttons[UnifiedHudLayout::MENU]);
 
@@ -149,8 +145,7 @@ TEST_CASE("Buttons show hover and pressed states and return to normal")
 {
     Fixture fixture;
     screen(1280, 720, false);
-    Keyboard keyboard;
-    UIHudButtons buttons(keyboard);
+    UIHudButtons buttons;
     const auto layout = UnifiedHudLayout::current();
     const auto at = center(layout.icon_buttons[UnifiedHudLayout::INVENTORY]);
     const auto away = Point<int16_t>{0, 0};
@@ -182,8 +177,7 @@ TEST_CASE("Buttons follow the layout and vanish when it has no room")
 {
     Fixture fixture;
     screen(1280, 720, false);
-    Keyboard keyboard;
-    UIHudButtons buttons(keyboard);
+    UIHudButtons buttons;
     const auto menu = UnifiedHudLayout::current().icon_buttons[UnifiedHudLayout::MENU];
     CHECK(buttons.is_in_range(center(menu)));
     CHECK(drawn_with(buttons, UIStyle::SHADOW));
@@ -204,101 +198,27 @@ TEST_CASE("Buttons follow the layout and vanish when it has no room")
     CHECK(menu_actions.empty());
 }
 
-TEST_CASE("Each icon shows its bound key as a chip on the glyph's top left, following rebinding")
+TEST_CASE("The icon row draws only its glyphs, without key chips, on desktop and touch")
 {
     Fixture fixture;
-    screen(1280, 720, false);
-    Keyboard keyboard;
-    UIHudButtons buttons(keyboard);
-    const auto layout = UnifiedHudLayout::current();
-    const auto glyph = [&](size_t i) { return UIIcons::centered_square(layout.icon_buttons[i], Constants::ui_pixels(28)); };
-    const auto chip_drawn = [&](size_t i, const std::string& name) {
-        const Text label(Text::A11B, Text::LEFT, Text::WHITE, name);
-        const auto chip = key_chip_bounds(glyph(i), label, true);
-        return std::any_of(test_support::rgba_draws.begin(), test_support::rgba_draws.end(), [&](const auto& draw) {
-            return chip.contains(draw.bounds.getlt()) && chip.contains(draw.bounds.getrb()) &&
-                draw.color.a() > 0.85f && draw.color.r() == UIStyle::HUD_FILL.r();
-        }) && std::count(test_support::drawn_text.begin(), test_support::drawn_text.end(), name) == 1;
-    };
-
-    // Unbound menus show no chips.
-    test_support::drawn_text.clear();
-    buttons.draw(1.0f);
-    CHECK(test_support::drawn_text.empty());
-
-    // Maple keys 50 (M), 23 (I), 16 (Q), and 35 (H).
-    keyboard.assign(50, static_cast<uint8_t>(KeyType::MENU), KeyAction::MAINMENU);
-    keyboard.assign(23, static_cast<uint8_t>(KeyType::MENU), KeyAction::INVENTORY);
-    keyboard.assign(16, static_cast<uint8_t>(KeyType::MENU), KeyAction::QUESTLOG);
-    keyboard.assign(35, static_cast<uint8_t>(KeyType::MENU), KeyAction::CASHSHOP);
-    buttons.update();
-    test_support::rgba_draws.clear();
-    test_support::drawn_text.clear();
-    buttons.draw(1.0f);
-    const uint8_t keys[] = {50, 23, 16, 35};
-    for (size_t i = 0; i < 4; ++i)
-    {
-        CAPTURE(i);
-        const auto name = Keyboard::display_name(keys[i]);
-        REQUIRE_FALSE(name.empty());
-        CHECK(chip_drawn(i, name));
-        // The chip starts at the glyph's top-left corner and stays inside the hit box.
-        const auto chip = key_chip_bounds(glyph(i), Text(Text::A11B, Text::LEFT, Text::WHITE, name), true);
-        CHECK(chip.l() == glyph(i).l() - 3);
-        CHECK(chip.t() == glyph(i).t() - 3);
-        CHECK(layout.icon_buttons[i].contains(chip.getlt()));
-    }
-
-    // Rebinding moves the chip to the new key; removing it clears the chip.
-    keyboard.assign(50, static_cast<uint8_t>(KeyType::MENU), KeyAction::SKILLBOOK);
-    keyboard.assign(18, static_cast<uint8_t>(KeyType::MENU), KeyAction::MAINMENU);
-    keyboard.remove(35);
-    buttons.update();
-    test_support::rgba_draws.clear();
-    test_support::drawn_text.clear();
-    buttons.draw(1.0f);
-    CHECK(chip_drawn(0, Keyboard::display_name(18)));
-    CHECK(std::count(test_support::drawn_text.begin(), test_support::drawn_text.end(), Keyboard::display_name(50)) == 0);
-    CHECK(std::count(test_support::drawn_text.begin(), test_support::drawn_text.end(), Keyboard::display_name(35)) == 0);
-}
-
-TEST_CASE("Icon-row key chips are readable and on the canvas on desktop, and absent on touch")
-{
-    Fixture fixture;
-    Keyboard keyboard;
-    keyboard.assign(26, static_cast<uint8_t>(KeyType::MENU), KeyAction::MAINMENU);
-    keyboard.assign(41, static_cast<uint8_t>(KeyType::MENU), KeyAction::INVENTORY);
     for (const bool touch : {false, true})
     {
         CAPTURE(touch);
         screen(1280, 800, touch);
-        UIHudButtons buttons(keyboard);
-        const auto layout = UnifiedHudLayout::current();
+        UIHudButtons buttons;
         test_support::rgba_draws.clear();
         test_support::drawn_text.clear();
         buttons.draw(1.0f);
-        const auto chips = std::count_if(test_support::rgba_draws.begin(), test_support::rgba_draws.end(),
-            [](const auto& draw) { return draw.color.a() > 0.85f && draw.color.r() == UIStyle::HUD_FILL.r(); });
-        if (touch)
+        CHECK(test_support::drawn_text.empty());
+        const auto layout = UnifiedHudLayout::current();
+        for (const auto& draw : test_support::rgba_draws)
         {
-            CHECK(chips == 0);
-            CHECK(test_support::drawn_text.empty());
-            continue;
+            // Chips were opaque HUD_FILL plates; the glyphs draw white with a dark shadow.
+            CHECK_FALSE((draw.color.a() > 0.85f && draw.color.r() == UIStyle::HUD_FILL.r() &&
+                draw.color.g() == UIStyle::HUD_FILL.g()));
+            CHECK(std::any_of(layout.icon_buttons.begin(), layout.icon_buttons.end(),
+                [&](const auto& area) { return area.contains(draw.bounds.getlt()); }));
         }
-        CHECK(chips > 0);
-        for (const uint8_t key : {uint8_t{26}, uint8_t{41}})
-        {
-            const Text label(Text::A11B, Text::LEFT, Text::WHITE, Keyboard::display_name(key));
-            const auto index = key == 26 ? UnifiedHudLayout::MENU : UnifiedHudLayout::INVENTORY;
-            const auto chip = key_chip_bounds(UIIcons::centered_square(layout.icon_buttons[index],
-                Constants::ui_pixels(28)), label, true);
-            CHECK(std::count(test_support::drawn_text.begin(), test_support::drawn_text.end(), label.get_text()) == 1);
-            // Tall enough for the glyphs and at least 14 CSS px, wide enough for the label, inside the canvas.
-            CHECK(chip.height() >= label.metrics().ascent + label.metrics().descent + 2);
-            CHECK(chip.height() >= Constants::ui_pixels(14));
-            CHECK(chip.width() >= label.width());
-            CHECK(chip.t() >= Constants::screen_ui().t());
-            CHECK(chip.l() >= Constants::screen_ui().l());
-        }
+        CHECK_FALSE(test_support::rgba_draws.empty());
     }
 }
