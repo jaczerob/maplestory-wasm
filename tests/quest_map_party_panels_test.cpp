@@ -13,6 +13,7 @@
 #include "client/Graphics/GraphicsGL.h"
 #include "client/Graphics/RgbaTexture.h"
 #include "client/IO/Components/QuestText.h"
+#include "client/IO/Components/UIStyle.h"
 #include "client/IO/UI.h"
 #include "client/IO/UITypes/UINotice.h"
 #include "client/IO/UITypes/UIParty.h"
@@ -25,6 +26,7 @@
 #include "nlnx/nx.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -36,6 +38,7 @@ namespace
     std::vector<std::vector<int8_t>> packets;
     std::vector<std::pair<std::string, Rectangle<int16_t>>> rendered_text;
     std::vector<Rectangle<int16_t>> shapes;
+    std::vector<std::pair<Rectangle<int16_t>, Color>> fills;
     std::vector<std::string> tooltips;
     std::vector<std::string> status_lines;
     std::vector<int16_t> toggled_quests;
@@ -134,6 +137,7 @@ namespace
     {
         rendered_text.clear();
         shapes.clear();
+        fills.clear();
         panel.draw(0.0f);
         const auto bounds = panel.get_bounds();
         CHECK_FALSE(shapes.empty());
@@ -164,13 +168,17 @@ namespace
         using UIQuestLog::TAB_AVAILABLE;
         using UIQuestLog::TAB_COMPLETED;
         using UIQuestLog::TAB_IN_PROGRESS;
+        using UIQuestLog::band_rect;
         using UIQuestLog::body_rect;
         using UIQuestLog::detail_body;
         using UIQuestLog::detail_first;
         using UIQuestLog::detail_rect;
         using UIQuestLog::detail_scrollable;
         using UIQuestLog::list_rect;
+        using UIQuestLog::preview_rect;
         using UIQuestLog::quest_list;
+        using UIQuestLog::reward_bounds;
+        using UIQuestLog::reward_tiles;
         using UIQuestLog::row_count;
         using UIQuestLog::row_quest;
         using UIQuestLog::selected_quest;
@@ -182,6 +190,7 @@ namespace
         Rectangle<int16_t> button_area(uint16_t id) const { return buttons.at(id)->bounds(position); }
         bool button_shown(uint16_t id) const { return buttons.at(id)->is_active(); }
         void press(uint16_t id) { click(*this, center(button_area(id))); }
+        Rectangle<int16_t> panel_body() const { return UIPanel::body(); }
         size_t first_row() const { return quest_list().first(); }
         size_t visible_rows() const { return quest_list().visible(); }
         bool has_quest(int16_t qid) const
@@ -219,17 +228,90 @@ namespace
         log.add_completed(TRAINING, 0);
     }
 
+    // CSS viewports giving the UI sizes every device gets: 800x450, 800x500, 800x600, and a 710x400 phone.
+    struct View
+    {
+        double width, height;
+        bool touch;
+    };
+    constexpr View VIEWS[] = {{640, 360, false}, {640, 400, false}, {640, 480, false}, {568, 320, true}};
+
+    bool contains(const Rectangle<int16_t>& outer, const Rectangle<int16_t>& inner)
+    {
+        return !inner.empty() && inner.l() >= outer.l() && inner.r() <= outer.r() && inner.t() >= outer.t() &&
+            inner.b() <= outer.b();
+    }
+
+    // A fill of color spans rect's height inside it (a rounded rectangle's middle strip).
+    bool filled(const Rectangle<int16_t>& rect, const Color& color)
+    {
+        return std::any_of(fills.begin(), fills.end(), [&](const auto& fill) {
+            const auto& area = fill.first;
+            return area.t() == rect.t() && area.b() == rect.b() && area.l() >= rect.l() && area.r() <= rect.r() &&
+                fill.second.r() == color.r() && fill.second.g() == color.g() && fill.second.b() == color.b() &&
+                fill.second.a() == color.a();
+        });
+    }
+
+    // Tiles the details should show for a quest: EXP, mesos (a fee is not a reward), and items either gender of a
+    // beginner can receive.
+    size_t expected_rewards(int16_t qid)
+    {
+        const auto& data = QuestData::get(qid);
+        size_t count = (data.get_exp_reward() > 0) + (data.get_meso_reward() > 0);
+        for (const auto& reward : data.get_item_rewards())
+            count += reward.count > 0 && (QuestData::is_reward_eligible(reward, false, 0) ||
+                QuestData::is_reward_eligible(reward, true, 0));
+        return count;
+    }
+
+    // First valid quest whose reward tile count passes the test.
+    template <class Test>
+    int16_t quest_with(Test test)
+    {
+        for (int32_t qid : QuestData::all_quests())
+            if (qid < 32000 && QuestData::get(qid).is_valid() && test(expected_rewards(static_cast<int16_t>(qid))))
+                return static_cast<int16_t>(qid);
+        return -1;
+    }
+
     void check_quest_fit(QuestProbe& panel)
     {
         panel.update();
+        const auto body = panel.panel_body(), list = panel.list_rect(), detail = panel.detail_rect();
         const int16_t target = Constants::ui_pixels(44);
-        CHECK(inside(panel, panel.list_rect()));
-        CHECK(inside(panel, panel.detail_rect()));
-        CHECK(panel.visible_rows() >= 1);
-        CHECK(panel.quest_list().row_bounds(0).height() >= target);
-        CHECK(panel.list_rect().width() >= Constants::ui_pixels(80));
-        CHECK(panel.detail_rect().width() >= Constants::ui_pixels(80));
-        CHECK(panel.list_rect().r() <= panel.detail_rect().l());
+        // Cards fill the list pane beside a 35% detail pane, both inside the body.
+        CHECK(contains(body, list));
+        CHECK(contains(body, detail));
+        CHECK(list.r() <= detail.l());
+        CHECK(detail.r() == body.r());
+        CHECK(std::abs(detail.width() - body.width() * 35 / 100) <= 1);
+        CHECK(panel.visible_rows() >= 4);
+        const auto card = panel.quest_list().row_bounds(0);
+        CHECK(contains(list, card));
+        CHECK(card.height() >= body.height() * 13 / 100);
+        if (Constants::touch_first()) CHECK(card.height() >= target);
+
+        // Details, top down and inside the pane: preview, title band, reward row, description, buttons.
+        const auto tile = panel.reward_bounds(0), text = panel.body_rect();
+        for (const auto& part : {panel.preview_rect(), panel.band_rect(), tile, text})
+            CHECK(contains(detail, part));
+        CHECK(panel.preview_rect().b() <= panel.band_rect().t());
+        CHECK(panel.band_rect().b() < tile.t());
+        CHECK(tile.b() <= text.t());
+        CHECK(text.height() >= Constants::ui_pixels(16));
+        for (size_t i = 1; panel.reward_bounds(i).width() > 0; ++i)
+        {
+            CHECK(contains(detail, panel.reward_bounds(i)));
+            CHECK(panel.reward_bounds(i).l() > panel.reward_bounds(i - 1).r());
+        }
+        for (uint16_t id : {QuestProbe::BT_FORFEIT, QuestProbe::BT_TRACK})
+        {
+            const auto button = panel.button_area(id);
+            CHECK(contains(detail, button));
+            CHECK(button.t() >= text.b());
+            CHECK(button.height() >= target);
+        }
         check_contained(panel);
     }
 
@@ -364,13 +446,15 @@ namespace jrc
     {
         rendered_text.emplace_back(text, Rectangle<int16_t>(args.getpos(), args.getpos() + Point<int16_t>(0, layout.height())));
     }
-    void draw_rgba(size_t, int16_t, int16_t, const uint8_t*, const Rectangle<int16_t>& rect, const Color&)
+    void draw_rgba(size_t, int16_t, int16_t, const uint8_t*, const Rectangle<int16_t>& rect, const Color& color)
     {
         shapes.push_back(rect);
+        fills.emplace_back(rect, color);
     }
-    void draw_solid(const Rectangle<int16_t>& rect, const Color&)
+    void draw_solid(const Rectangle<int16_t>& rect, const Color& color)
     {
         shapes.push_back(rect);
+        fills.emplace_back(rect, color);
     }
     Cursor::Cursor() : state(IDLE), hide_counter(0) {}
     ScrollingNotice::ScrollingNotice() : active(false) {}
@@ -481,7 +565,7 @@ TEST_CASE("quest navigation lists in progress, available, and completed quests")
     CHECK(panel.selected_quest() == -1);
 }
 
-TEST_CASE("quest cards show the title, progress, and region")
+TEST_CASE("quest cards show a region tag over the title, and the progress")
 {
     Assets assets;
     viewport(1280, 720, false);
@@ -491,15 +575,30 @@ TEST_CASE("quest cards show the title, progress, and region")
     panel.update();
     rendered_text.clear();
     panel.draw(0.0f);
-    for (int16_t qid : {ROGER, EXCAVATION})
+    const auto text_at = [](const std::string& text) {
+        const auto at = std::find_if(rendered_text.begin(), rendered_text.end(), [&](const auto& entry) {
+            return entry.first == text;
+        });
+        return at == rendered_text.end() ? Rectangle<int16_t>() : at->second;
+    };
+    for (size_t i = 0; i < panel.row_count(); ++i)
     {
-        CHECK(drawn(QuestData::get(qid).get_name()));
-        if (!QuestText::category(qid).empty()) CHECK(drawn(QuestText::category(qid)));
+        const int16_t qid = panel.row_quest(i);
+        const auto card = panel.quest_list().row_bounds(i);
+        const auto tag = text_at("[" + QuestText::category(qid) + "]"), title = text_at(QuestData::get(qid).get_name());
+        CHECK(card.contains(tag.getlt()));
+        CHECK(card.contains(title.getlt()));
+        CHECK(tag.t() < title.t());
     }
     // Excavation needs items or kills, so its card counts them.
     CHECK(std::any_of(rendered_text.begin(), rendered_text.end(), [](const auto& entry) {
         return entry.first.find('/') != std::string::npos || entry.first == "Ready";
     }));
+    // Completed quests have no progress, so their cards keep the whole width for the title.
+    panel.select_tab(QuestProbe::TAB_COMPLETED);
+    panel.update();
+    REQUIRE(panel.has_quest(TRAINING));
+    CHECK(panel.quest_list().action_bounds(0).empty());
     // Cards are grouped by region, then sorted by name.
     for (size_t i = 1; i < panel.row_count(); ++i)
         CHECK(QuestText::category(panel.row_quest(i - 1)) <= QuestText::category(panel.row_quest(i)));
@@ -546,11 +645,22 @@ TEST_CASE("selecting a quest shows its title, objectives, and rewards in the det
     CHECK(panel.detail_body().find("\\n") == std::string::npos);
     CHECK(panel.detail_body().find('#') == std::string::npos);
     rendered_text.clear();
+    fills.clear();
     panel.draw(0.0f);
+    // The card and the detail band both name the quest.
     CHECK(std::count_if(rendered_text.begin(), rendered_text.end(), [](const auto& entry) {
         return entry.first == QuestData::get(EXCAVATION).get_name();
     }) == 2);
     CHECK_FALSE(drawn("Select a quest to see its details."));
+    // Only the selected card fills SELECTED; the others stay white.
+    CHECK(filled(panel.quest_list().row_bounds(index), UIStyle::SELECTED));
+    CHECK_FALSE(filled(panel.quest_list().row_bounds(index), UIStyle::CARD));
+    for (size_t i = 0; i < panel.row_count(); ++i)
+        if (i != index)
+        {
+            CHECK(filled(panel.quest_list().row_bounds(i), UIStyle::CARD));
+            CHECK_FALSE(filled(panel.quest_list().row_bounds(i), UIStyle::SELECTED));
+        }
 
     // Clicks below the last card select nothing.
     const auto before = panel.selected_quest();
@@ -635,11 +745,16 @@ TEST_CASE("track and forfeit buttons act only on a selected in-progress quest")
     panel.update();
     REQUIRE(panel.button_shown(QuestProbe::BT_TRACK));
     REQUIRE(panel.button_shown(QuestProbe::BT_FORFEIT));
-    CHECK(panel.button_area(QuestProbe::BT_TRACK).width() >= Constants::ui_pixels(96));
-    CHECK(panel.button_area(QuestProbe::BT_TRACK).height() >= Constants::ui_pixels(44));
-    CHECK(inside(panel, panel.button_area(QuestProbe::BT_TRACK)));
-    CHECK(panel.detail_rect().contains(panel.button_area(QuestProbe::BT_FORFEIT).getlt()));
-    CHECK(panel.button_area(QuestProbe::BT_FORFEIT).r() < panel.button_area(QuestProbe::BT_TRACK).l());
+    // Forfeit and Track split the bottom of the details evenly, Track on the right.
+    const auto track = panel.button_area(QuestProbe::BT_TRACK), forfeit = panel.button_area(QuestProbe::BT_FORFEIT);
+    CHECK(contains(panel.detail_rect(), track));
+    CHECK(contains(panel.detail_rect(), forfeit));
+    CHECK(track.height() >= Constants::ui_pixels(44));
+    CHECK(forfeit.r() < track.l());
+    CHECK(std::abs(track.width() - forfeit.width()) <= 1);
+    CHECK(track.t() == forfeit.t());
+    const auto text_bottom = panel.body_rect().b();
+    CHECK(text_bottom <= track.t());
 
     panel.press(QuestProbe::BT_TRACK);
     REQUIRE(toggled_quests.size() == 1);
@@ -647,11 +762,13 @@ TEST_CASE("track and forfeit buttons act only on a selected in-progress quest")
     panel.press(QuestProbe::BT_TRACK);
     CHECK(toggled_quests.size() == 2);
 
-    // Completed quests offer neither action.
+    // Completed quests offer neither action, and their description takes the buttons' space.
     panel.show_quest(TRAINING);
     panel.update();
     CHECK_FALSE(panel.button_shown(QuestProbe::BT_TRACK));
     CHECK_FALSE(panel.button_shown(QuestProbe::BT_FORFEIT));
+    CHECK(panel.body_rect().b() > track.t());
+    CHECK(contains(panel.detail_rect(), panel.body_rect()));
     CHECK(packets.empty());
 }
 
@@ -699,26 +816,134 @@ TEST_CASE("escape closes the quest panel and a second panel closes the first")
     CHECK(second.is_active());
 }
 
-TEST_CASE("quest panel fits 568x320, 1280x720, and 1920x1080")
+TEST_CASE("quest panel lays out inside its body at 800x450, 800x500, 800x600, and 710x400")
 {
     Assets assets;
     QuestWorld world;
     fill(world.log);
-    for (const auto& size : {std::pair<double, double>{568, 320}, {1280, 720}, {1920, 1080}})
+    const int16_t rewarded = quest_with([](size_t count) { return count >= 2; });
+    REQUIRE(rewarded > 0);
+    world.log.add_started(rewarded, "");
+    for (const auto& view : VIEWS)
     {
-        for (bool touch : {false, true})
-        {
-            viewport(size.first, size.second, touch);
-            QuestProbe panel(world.stats, world.inventory, world.log);
-            panel.update();
-            panel.show_quest(EXCAVATION);
-            panel.update();
-            check_quest_fit(panel);
-            CHECK(panel.selected_quest() == EXCAVATION);
-            CHECK(inside(panel, panel.body_rect()));
-            CHECK(panel.detail_rect().contains(panel.body_rect().getlt()));
-        }
+        CAPTURE(view.height);
+        viewport(view.width, view.height, view.touch);
+        QuestProbe panel(world.stats, world.inventory, world.log);
+        panel.update();
+        panel.show_quest(rewarded);
+        panel.update();
+        REQUIRE(panel.selected_quest() == rewarded);
+        check_quest_fit(panel);
+        // At least four reward tiles fit side by side.
+        CHECK(panel.reward_bounds(1).width() > 0);
+        CHECK(panel.detail_rect().width() - 2 * Constants::ui_pixels(8) >= 4 * panel.reward_bounds(0).width());
     }
+}
+
+TEST_CASE("quest details show the character, title band, starting level, and reward tiles")
+{
+    Assets assets;
+    viewport(640, 360, false);
+    StatsEntry entry{};
+    entry.name = "berry";
+    QuestWorld world{CharStats(entry)};
+    const int16_t rewarded = quest_with([](size_t count) { return count >= 2 && count <= 4; });
+    REQUIRE(rewarded > 0);
+    world.log.add_started(rewarded, "");
+    QuestProbe panel(world.stats, world.inventory, world.log);
+    panel.update();
+    panel.show_quest(rewarded);
+    panel.update();
+    rendered_text.clear();
+    panel.draw(0.0f);
+
+    const auto& data = QuestData::get(rewarded);
+    CHECK(drawn("berry"));
+    CHECK(drawn("Starting Lv."));
+    CHECK(drawn("Lv. " + std::to_string(std::max<int>(1, data.get_min_level()))));
+    CHECK(drawn("Rewards"));
+    CHECK_FALSE(drawn("No rewards listed"));
+    // The title sits in its band, under the preview.
+    CHECK(std::any_of(rendered_text.begin(), rendered_text.end(), [&](const auto& entry) {
+        return entry.first == data.get_name() && panel.band_rect().contains(entry.second.getlt());
+    }));
+
+    // One tile per reward, EXP first and then mesos, each with its count.
+    const auto& tiles = panel.reward_tiles();
+    REQUIRE(tiles.size() == expected_rewards(rewarded));
+    CHECK(tiles.front().exp == (data.get_exp_reward() > 0));
+    if (data.get_exp_reward() > 0)
+        CHECK(drawn("EXP"));
+    if (data.get_meso_reward() > 0)
+        CHECK(tiles[data.get_exp_reward() > 0].count.get_text().front() == 'x');
+    for (size_t i = 0; i < tiles.size(); ++i)
+    {
+        CHECK(drawn(tiles[i].count.get_text()));
+        CHECK(panel.reward_bounds(i).width() > 0);
+    }
+    CHECK_FALSE(drawn("+1"));
+    CHECK(panel.reward_bounds(tiles.size()).empty());
+    // Rewards are tiles now, not description text.
+    CHECK(panel.detail_body().find("Rewards") == std::string::npos);
+}
+
+TEST_CASE("a quest without rewards says so, and extra rewards collapse into a count tile")
+{
+    Assets assets;
+    viewport(640, 360, false);
+    QuestWorld world;
+    const int16_t bare = quest_with([](size_t count) { return count == 0; });
+    const int16_t generous = quest_with([](size_t count) { return count > 4; });
+    REQUIRE(bare > 0);
+    REQUIRE(generous > 0);
+    world.log.add_started(bare, "");
+    world.log.add_started(generous, "");
+    QuestProbe panel(world.stats, world.inventory, world.log);
+    panel.update();
+
+    panel.show_quest(bare);
+    panel.update();
+    rendered_text.clear();
+    panel.draw(0.0f);
+    CHECK(panel.reward_tiles().empty());
+    CHECK(panel.reward_bounds(0).empty());
+    CHECK(drawn("No rewards listed"));
+    CHECK(drawn("Starting Lv."));
+
+    // Tiles fill the row; the last one counts itself and the rewards that did not fit.
+    panel.show_quest(generous);
+    panel.update();
+    rendered_text.clear();
+    panel.draw(0.0f);
+    const size_t total = panel.reward_tiles().size();
+    size_t shown = 0;
+    while (panel.reward_bounds(shown).width() > 0) ++shown;
+    REQUIRE(shown >= 4);
+    REQUIRE(total > shown);
+    CHECK(drawn("+" + std::to_string(total - shown + 1)));
+    CHECK_FALSE(drawn("No rewards listed"));
+    CHECK(panel.reward_bounds(shown - 1).r() <= panel.detail_rect().r());
+}
+
+TEST_CASE("the quest details show the character and a hint before a quest is selected")
+{
+    Assets assets;
+    viewport(568, 320, true);
+    StatsEntry entry{};
+    entry.name = "berry";
+    QuestWorld world{CharStats(entry)};
+    fill(world.log);
+    QuestProbe panel(world.stats, world.inventory, world.log);
+    panel.update();
+    rendered_text.clear();
+    panel.draw(0.0f);
+    CHECK(panel.selected_quest() == -1);
+    CHECK(drawn("berry"));
+    CHECK(drawn("Select a quest to see its details."));
+    CHECK_FALSE(drawn("Starting Lv."));
+    CHECK_FALSE(drawn("Rewards"));
+    CHECK(panel.reward_bounds(0).empty());
+    CHECK(contains(panel.detail_rect(), panel.preview_rect()));
 }
 
 TEST_CASE("the quest details scroll when the text is longer than the pane")

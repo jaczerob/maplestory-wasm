@@ -262,6 +262,7 @@ namespace jrc
     CharStats& Player::get_stats() { throw std::logic_error("unexpected quest log player access"); }
     Inventory& Player::get_inventory() { throw std::logic_error("unexpected quest log player access"); }
     Questlog& Player::get_quests() { throw std::logic_error("unexpected quest log player access"); }
+    CharLook& Char::get_look() { throw std::logic_error("unexpected quest log player access"); }
     UIWorldMap::UIWorldMap() : UIPanel("World Map") {}
     void UIWorldMap::update() {}
     void UIWorldMap::toggle_active() {}
@@ -274,8 +275,8 @@ namespace jrc
     bool UIWorldMap::remove_window_cursor(bool, Point<int16_t>) { return false; }
     UIElement::CursorResult UIWorldMap::send_window_cursor(bool, Point<int16_t>) { return {}; }
     Button::State UIWorldMap::button_pressed(uint16_t) { return Button::NORMAL; }
-    UIQuestLog::UIQuestLog(const CharStats& stats, const Inventory& inventory, const Questlog& questlog)
-        : UIPanel("Quests"), stats(stats), inventory(inventory), questlog(questlog) {}
+    UIQuestLog::UIQuestLog(const CharStats& stats, const Inventory& inventory, const Questlog& questlog,
+        const CharLook* look) : UIPanel("Quests"), stats(stats), inventory(inventory), questlog(questlog), look(look) {}
     void UIQuestLog::update() {}
     void UIQuestLog::send_scroll(double) {}
     void UIQuestLog::load_art() {}

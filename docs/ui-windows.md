@@ -133,8 +133,10 @@ action) and `UIYesNo` takes button labels and a title (party invites use Accept 
 Item data loads in `update()`.
 
 Quests (`UIQuestLog`), World map (`UIWorldMap`), and Party (`UIParty`) use the shell.
-Quests has In Progress, Available, and Completed navigation, quest cards (title, progress,
-region), and a detail pane with Track and Forfeit. World map lists the world and its regions
+Quests has In Progress, Available, and Completed navigation, quest cards (an "[Area]" tag over
+the bold title, progress at the right, `SELECTED` fill when chosen), and a 35% detail pane: the
+character, a title band, "Starting Lv.", reward tiles (EXP, mesos, and items from `Act.img`; the
+last tile counts any that do not fit), the scrolling description, and Forfeit and Track. World map lists the world and its regions
 in the navigation (read on the first update), draws the region art on a card with code-drawn
 markers, and shows the selected map's name, NPCs, and monsters in a right pane. Party shows
 selectable member cards; the leader gets Kick and Make Leader on a selected member, and

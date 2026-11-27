@@ -67,9 +67,10 @@ namespace jrc
         return text + " mesos";
     }
 
-    void PanelList::set_area(const Rectangle<int16_t>& area)
+    void PanelList::set_area(const Rectangle<int16_t>& area, int16_t row, bool show_wells)
     {
-        row_height = px(ROW);
+        row_height = row > 0 ? row : px(ROW);
+        wells = show_wells;
         gap = px(GAP);
         const int16_t bar = px(BAR);
         list = {area.l(), static_cast<int16_t>(area.r() - bar - gap), area.t(), area.b()};
@@ -91,14 +92,18 @@ namespace jrc
 
     void PanelList::build_lines()
     {
-        const int text_width = std::max(0, list.width() - px(WELL) - 3 * px(PAD) - action_width);
+        const int well = wells ? px(WELL) + px(PAD) : 0;
+        const int text_width = std::max(0, list.width() - well - 2 * px(PAD) - action_width);
         lines.clear();
         lines.reserve(rows.size());
         for (const auto& row : rows)
         {
-            Line line{{Text::A12M, Text::LEFT, Text::WHITE, row.name}, {Text::A11B, Text::LEFT, Text::WHITE, row.detail},
-                {Text::A11M, Text::LEFT, Text::WHITE, row.note}, {Text::A11M, Text::LEFT, Text::WHITE, row.description},
-                {Text::A11B, Text::LEFT, Text::WHITE, row.count > 1 ? std::to_string(row.count) : ""}};
+            Line line{{row.tag.empty() ? Text::A12M : Text::A13B, Text::LEFT, Text::WHITE, row.name},
+                {Text::A11B, Text::LEFT, Text::WHITE, row.detail}, {Text::A11M, Text::LEFT, Text::WHITE, row.note},
+                {Text::A11M, Text::LEFT, Text::WHITE, row.description},
+                {Text::A11B, Text::LEFT, Text::WHITE, row.count > 1 ? std::to_string(row.count) : ""},
+                {Text::A12M, Text::LEFT, Text::WHITE, row.tag}};
+            fit_text(line.tag, static_cast<int16_t>(text_width));
             fit_text(line.name, static_cast<int16_t>(text_width));
             fit_text(line.detail, static_cast<int16_t>(text_width));
             fit_text(line.note, static_cast<int16_t>(std::max(0, text_width - line.detail.width() - px(PAD))));
@@ -154,24 +159,36 @@ namespace jrc
         for (size_t i = scroll.first(); i < rows.size() && i < scroll.first() + visible_rows; ++i)
         {
             const auto card = row_bounds(i);
+            const bool chosen = static_cast<int>(i) == selection;
             UIStyle::draw_rounded(make_rect(card.l(), card.r(), card.t() + 1, card.b() + 1), UIStyle::CARD_RADIUS,
-                UIStyle::DIVIDER);
-            UIStyle::draw_rounded(card, UIStyle::CARD_RADIUS, UIStyle::CARD);
+                chosen ? UIStyle::shade(UIStyle::SELECTED, -0.2f) : UIStyle::DIVIDER);
+            UIStyle::draw_rounded(card, UIStyle::CARD_RADIUS, chosen ? UIStyle::SELECTED : UIStyle::CARD);
 
-            const int top = card.t() + (card.height() - well) / 2;
-            const auto icon_well = make_rect(card.l() + pad, card.l() + pad + well, top, top + well);
-            UIStyle::draw_rounded(icon_well, UIStyle::SLOT_RADIUS, UIStyle::WELL);
-            if (rows[i].icon.is_valid())
-                rows[i].icon.draw(Point<int16_t>(icon_well.get_horizontal().center(), icon_well.get_vertical().center()) -
-                    rows[i].icon.get_dimensions() / 2 + rows[i].icon.get_origin());
             const auto& text = lines[i];
-            draw_text_in(text.count, make_rect(icon_well.l(), icon_well.r() - 2, icon_well.b() - line, icon_well.b() - 1),
-                Text::RIGHT, Color::WHITE, true);
+            int left = card.l() + pad;
+            if (wells)
+            {
+                const int top = card.t() + (card.height() - well) / 2;
+                const auto icon_well = make_rect(left, left + well, top, top + well);
+                UIStyle::draw_rounded(icon_well, UIStyle::SLOT_RADIUS, UIStyle::WELL);
+                if (rows[i].icon.is_valid())
+                    rows[i].icon.draw(Point<int16_t>(icon_well.get_horizontal().center(),
+                        icon_well.get_vertical().center()) - rows[i].icon.get_dimensions() / 2 + rows[i].icon.get_origin());
+                draw_text_in(text.count, make_rect(icon_well.l(), icon_well.r() - 2, icon_well.b() - line,
+                    icon_well.b() - 1), Text::RIGHT, Color::WHITE, true);
+                left = icon_well.r() + pad;
+            }
 
-            // Title, the meta line, and the description, stacked and centred beside the well.
-            const int count = 1 + (!text.detail.empty() || !text.note.empty()) + !text.description.empty();
-            const int left = icon_well.r() + pad, right = card.r() - pad - action_width;
+            // Tag, title, the meta line, and the description, stacked and centred beside the well.
+            const int count = !text.tag.empty() + 1 + (!text.detail.empty() || !text.note.empty()) +
+                !text.description.empty();
+            const int right = card.r() - pad - action_width;
             int y = card.t() + (card.height() - count * line) / 2;
+            if (!text.tag.empty())
+            {
+                draw_text_in(text.tag, make_rect(left, right, y, y + line), Text::LEFT, UIStyle::TEXT_MUTED);
+                y += line;
+            }
             draw_text_in(text.name, make_rect(left, right, y, y + line), Text::LEFT, UIStyle::TEXT);
             if (!text.detail.empty() || !text.note.empty())
             {
@@ -185,8 +202,6 @@ namespace jrc
                 y += line;
                 draw_text_in(text.description, make_rect(left, right, y, y + line), Text::LEFT, UIStyle::TEXT_MUTED);
             }
-            if (static_cast<int>(i) == selection)
-                UIStyle::draw_outline(card, UIStyle::CARD_RADIUS, px(2), UIStyle::ORANGE);
         }
         scroll.draw();
     }
