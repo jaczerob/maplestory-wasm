@@ -22,7 +22,7 @@
 #include "../QuestDelivery.h"
 #include "../Stage.h"
 
-#include "../../Net/Packets/NpcInteractionPackets.h"
+#include "../../Net/NpcTalk.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -38,7 +38,7 @@ namespace jrc
         bool interact_with_npc(const Npc& npc)
         {
             if (!QuestDelivery::offer_quests(npc.get_id(), npc.get_oid(), npc.isscripted()))
-                TalkToNPCPacket(npc.get_oid()).dispatch();
+                npc_talk::talk(npc.get_oid());
             return true;
         }
     }

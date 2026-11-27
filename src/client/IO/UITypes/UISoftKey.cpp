@@ -28,8 +28,8 @@
 
 namespace jrc
 {
-    UISoftkey::UISoftkey(Callback c)
-        : callback(c) {
+    UISoftkey::UISoftkey(Callback c, std::function<void()> on_cancel)
+        : callback(std::move(c)), cancelled(std::move(on_cancel)) {
 
         nl::node src = nl::nx::ui["Login.img"]["Common"]["SoftKey"];
 
@@ -76,7 +76,11 @@ namespace jrc
 
     Button::State UISoftkey::button_pressed(uint16_t id)
     {
+#ifdef KITTY_TYPED_GAME
+        auto& entered = code;
+#else
         std::string entered = entry.get_text();
+#endif
 
         switch (id)
         {
@@ -106,6 +110,7 @@ namespace jrc
             break;
         case BT_CANCEL:
             active = false;
+            if (cancelled) cancelled();
             break;
         case BT_OK:
             if (entered.size() >= MIN_SIZE && callback)
@@ -138,7 +143,12 @@ namespace jrc
             break;
         }
 
+#ifdef KITTY_TYPED_GAME
+        if (!active) entered.clear();
+        entry.change_text(std::string(entered.size(), '*'));
+#else
         entry.change_text(entered);
+#endif
 
         return Button::IDENTITY;
     }

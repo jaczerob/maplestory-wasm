@@ -16,6 +16,10 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #include "UICharSelect.h"
+#include "../../Net/TypedLogin.h"
+#ifdef KITTY_TYPED_GAME
+#include "UINotice.h"
+#endif
 
 #include "UISoftKey.h"
 #include "UICharCreation.h"
@@ -41,7 +45,9 @@ namespace jrc
 {
     namespace
     {
+#ifndef KITTY_TYPED_GAME
         constexpr const char* AUTO_PIC = "1010";
+#endif
     }
 
     UICharSelect::UICharSelect(std::vector<CharEntry> cs,
@@ -89,8 +95,14 @@ namespace jrc
         }
 
         info_panel = charselect["charInfo"];
+#ifdef KITTY_TYPED_GAME
+        world_badge[0] = Texture(common["selectWorld"]);
+        world_badge[3] = Texture(charselect["selectedWorld"]["ch"][channel_id]);
+        world_label = {Text::A13B, Text::LEFT, Text::BLACK, game::TypedLogin::get().world_name(), 136, false};
+#else
         world_badge = {Texture(common["selectWorld"]), Texture(charselect["selectedWorld"]["icon"]["15"]),
             Texture(charselect["selectedWorld"]["name"]["15"]), Texture(charselect["selectedWorld"]["ch"][channel_id])};
+#endif
 
         emptyslot = charselect["buyCharacter"];
         nametag   = charselect["nameTag"];
@@ -133,6 +145,9 @@ namespace jrc
         for (const auto& sprite : sprites) sprite.draw(background_position, alpha);
         info_panel.draw(position + charinfopos);
         for (const auto& badge : world_badge) badge.draw(position + selworldpos);
+#ifdef KITTY_TYPED_GAME
+        world_label.draw(position + selworldpos + Point<int16_t>(12, 18));
+#endif
         draw_buttons(alpha);
 
         for (uint8_t i = 0; i < charcount_relative; ++i)
@@ -240,6 +255,13 @@ namespace jrc
                 send_selection();
                 return Button::NORMAL;
             case BT_CREATECHAR:
+#ifdef KITTY_TYPED_GAME
+                if (charcount_absolute >= slots_absolute || !game::TypedLogin::get().can_create())
+                {
+                    UI::get().emplace<UILoginNotice>(std::string("Character creation is unavailable."));
+                    return Button::NORMAL;
+                }
+#endif
                 active = false;
                 UI::get().emplace<UICharcreation>();
                 return Button::NORMAL;
@@ -369,13 +391,25 @@ namespace jrc
         switch (action)
         {
         case PicAction::REGISTER:
+#ifdef KITTY_TYPED_GAME
+            game::TypedLogin::get().register_code(cid, pic);
+#else
             RegisterPicPacket(cid, pic).dispatch();
+#endif
             break;
         case PicAction::SELECT:
+#ifdef KITTY_TYPED_GAME
+            game::TypedLogin::get().select_character(cid, pic);
+#else
             SelectCharPicPacket(pic, cid).dispatch();
+#endif
             break;
         case PicAction::DELETE_CHARACTER:
+#ifdef KITTY_TYPED_GAME
+            game::TypedLogin::get().delete_character(cid, pic);
+#else
             DeleteCharPacket(pic, cid).dispatch();
+#endif
             break;
         case PicAction::NONE:
             clear_pending_pic_request();
@@ -436,16 +470,28 @@ namespace jrc
         switch (require_pic)
         {
         case 0:
+#ifdef KITTY_TYPED_GAME
+            prompt_pic_entry(PicAction::REGISTER, cid);
+#else
             dispatch_pic_action(PicAction::REGISTER, cid, AUTO_PIC, true);
+#endif
             break;
         case 1:
+#ifdef KITTY_TYPED_GAME
+            prompt_pic_entry(PicAction::SELECT, cid);
+#else
             dispatch_pic_action(PicAction::SELECT, cid, AUTO_PIC, true);
+#endif
             break;
         case 2:
             clear_pending_pic_request();
             UI::get().disable();
             Sound(Sound::SELECTCHAR).play();
+#ifdef KITTY_TYPED_GAME
+            game::TypedLogin::get().select_character(cid);
+#else
             SelectCharPacket(cid).dispatch();
+#endif
             break;
         default:
             Console::get().print("require_pic = " + std::to_string(require_pic));
@@ -462,7 +508,17 @@ namespace jrc
         }
 
         int32_t cid = characters[selected_absolute].cid;
+#ifdef KITTY_TYPED_GAME
+        UI::get().emplace<UIYesNo>("Delete " + characters[selected_absolute].stats.name + "?", [this, cid](bool yes) {
+            if (!yes) return;
+            if (game::TypedLogin::get().delete_requires_code())
+                prompt_pic_entry(PicAction::DELETE_CHARACTER, cid);
+            else
+                dispatch_pic_action(PicAction::DELETE_CHARACTER, cid, "", false);
+        }, "Delete", "Cancel", "Delete character");
+#else
         dispatch_pic_action(PicAction::DELETE_CHARACTER, cid, AUTO_PIC, true);
+#endif
     }
 
     void UICharSelect::add_character(CharEntry&& character)

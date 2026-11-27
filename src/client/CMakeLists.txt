@@ -79,6 +79,18 @@ list(APPEND SOURCES
 
 add_executable(JourneyClient ${SOURCES} Journey.cpp)
 
+option(KITTY_TYPED_GAME "Link the direct gameplay protocol candidate" OFF)
+if(KITTY_TYPED_GAME)
+    if(NOT EMSCRIPTEN)
+        message(FATAL_ERROR "The candidate game client requires browser WebSockets")
+    endif()
+    target_compile_definitions(JourneyClient PRIVATE KITTY_TYPED_GAME=1)
+    target_link_options(JourneyClient PRIVATE "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/Net/game-login.js")
+    set_property(TARGET JourneyClient APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Net/game-login.js")
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../protocol" game-protocol)
+    target_link_libraries(JourneyClient PRIVATE kitty_game_protocol)
+endif()
+
 if(EMSCRIPTEN)
     set_property(TARGET JourneyClient APPEND PROPERTY LINK_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/LazyFS/lazyfs.js")

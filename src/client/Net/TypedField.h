@@ -1,0 +1,79 @@
+#pragma once
+#ifdef KITTY_TYPED_GAME
+#include "DirectSession.h"
+#include "FieldTransfer.h"
+#include "../Gameplay/Physics/PhysicsObject.h"
+#include <deque>
+#include <tuple>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+namespace jrc::game {
+// Owns the active field: snapshot activation, ordered deltas and the owner's movement reports.
+class TypedField {
+public:
+    static TypedField& get();
+    // Applies one channel event; false means the field state is unrecoverable.
+    bool receive(Received event, DirectSession& session, uint8_t channel);
+    // Applies events buffered while the field loads; false after a movement send failure.
+    bool update();
+    void clear();
+    void report(const PhysicsObject& body, uint8_t state, bool facing_right, uint32_t climbable, bool underwater);
+    // Requests a cross-map portal; movement pauses until the next snapshot or a refusal.
+    bool portal(const std::string& name);
+    // NPC conversation commands; replies carry the held dialogue and step identity.
+    // Requests a basic melee attack; the server selects the action and resolves hits.
+    bool melee();
+    // Sends key slot changes already applied by the key configuration UI.
+    void change_keys(const std::vector<std::tuple<int32_t, uint8_t, int32_t>>& updates);
+    void talk(int32_t oid);
+    void advance(bool forward);
+    void answer(bool accepted);
+    void select(int32_t option);
+    void number(int32_t value);
+    void text(const std::string& reply);
+    void cancel_dialogue();
+    // Queues a controlled mob's AI transition for the next batch.
+    void report_mob(int32_t oid, const PhysicsObject& body, uint8_t pose, bool facing_right);
+    bool active() const { return active_; }
+
+private:
+    bool apply(const ServerEnvelope& event);
+    bool ready(uint64_t snapshot_id);
+    void activate(FieldSnapshot snapshot);
+    void populate(const kitty_game_v1_FieldSnapshot& snapshot);
+    bool delta(const kitty_game_v1_FieldDelta& delta);
+    bool reset(const kitty_game_v1_MovementReset& reset);
+    void show(const kitty_game_v1_DialoguePrompt& prompt);
+    void control(const kitty_game_v1_FieldMob& mob);
+    bool mob_results(uint64_t request, const kitty_game_v1_MobMovementBatchResult& result);
+    bool flush_mobs();
+    void damaged(const kitty_game_v1_MobDamaged& hit);
+    void apply_controls(const kitty_game_v1_OwnerControls& controls);
+    void reply(ClientEnvelope& cmd);
+    bool flush();
+    uint64_t send(ClientEnvelope& cmd);
+
+    static constexpr size_t report_samples = 6, idle_flush = 4, max_samples = 32, max_reports = 4, max_buffered = 1024;
+    FieldTransfer transfer_;
+    DirectSession* session_ = nullptr;
+    uint8_t channel_ = 0;
+    uint64_t revision_ = 0, core_revision_ = 0, drop_revision_ = 0, profile_revision_ = 0, stats_revision_ = 0;
+    uint64_t motion_revision_ = 0, next_report_ = 1, generation_ = 0, portal_ = 0, dialogue_ = 0, step_ = 0, melee_ = 0;
+    int32_t owner_ = 0;
+    size_t idle_ = 0;
+    bool active_ = false, loading_ = false, failed_ = false, entered_ = false;
+    Point<int16_t> endpoint_;
+    kitty_game_v1_MotionState last_state_{};
+    std::unordered_set<uint64_t> reports_;
+    std::vector<kitty_game_v1_MotionSample> samples_;
+    std::deque<Received> buffered_;
+    struct MobControl { uint64_t generation, next; };
+    std::unordered_map<int32_t, MobControl> controlled_;
+    std::unordered_map<int32_t, uint16_t> levels_;
+    std::vector<kitty_game_v1_MobMovementReport> mob_reports_;
+    std::unordered_set<uint64_t> mob_batches_;
+};
+}
+#endif

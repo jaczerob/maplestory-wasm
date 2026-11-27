@@ -37,7 +37,7 @@ namespace jrc
         static constexpr bool FOCUSED = true;
         static constexpr bool TOGGLED = false;
 
-        UISoftkey(Callback callback);
+        UISoftkey(Callback callback, std::function<void()> cancelled = {});
 
         void draw(float alpha) const override;
         void update_screen(int16_t width, int16_t height) override;
@@ -73,7 +73,11 @@ namespace jrc
         static constexpr uint8_t NUM_KEYS = 10;
 
         Callback callback;
+        std::function<void()> cancelled;
         Text entry;
+#ifdef KITTY_TYPED_GAME
+        std::string code;
+#endif
         Randomizer random;
         std::array<Texture, 3> backgrounds;
         std::array<Rectangle<int16_t>, BT_OK + 1> key_art;

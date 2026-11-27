@@ -16,12 +16,14 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #include "UIWorldSelect.h"
+#include "../../Net/TypedLogin.h"
 
 #include "../../Configuration.h"
 #include "../../Graphics/Sprite.h"
 #include "../../Graphics/GraphicsGL.h"
 #include "../../IO/UI.h"
 #include "../../IO/Components/MapleButton.h"
+#include "../../IO/Components/AreaButton.h"
 #include "../../IO/Components/TwoSpriteButton.h"
 #include "../../Net/Packets/LoginPackets.h"
 
@@ -90,14 +92,32 @@ namespace jrc
             return;
         }
 
-        const World& world = worlds.front();
-
+        channel_panel = {channelsrc["layer:bg"], CHANNEL_PANEL};
+#ifdef KITTY_TYPED_GAME
+        offered_worlds = std::move(worlds);
+        worldid = std::min<size_t>(worldid, offered_worlds.size() - 1);
+        buttons[BT_WORLD0] = std::make_unique<AreaButton>(WORLD_BUTTON, Point<int16_t>(138, 46));
+        world_name = {Text::A13B, Text::LEFT, Text::WHITE};
+        configure_channels(offered_worlds[worldid]);
+#else
         buttons[BT_WORLD0] = std::make_unique<MapleButton>(worldsrc["button:15"], WORLD_BUTTON);
         buttons[BT_WORLD0]->set_state(Button::PRESSED);
-
-        channel_panel = {channelsrc["layer:bg"], CHANNEL_PANEL};
         channel_title = {channelsrc["release"]["layer:15"], CHANNEL_PANEL};
+        configure_channels(worlds.front());
+#endif
+    }
 
+    void UIWorldSelect::configure_channels(const World& world)
+    {
+        nl::node channelsrc = nl::nx::ui["Login.img"]["WorldSelect"]["BtChannel"];
+#ifdef KITTY_TYPED_GAME
+        world_name.change_text(world.name + (offered_worlds.size() > 1 ? "  >" : ""));
+        for (uint8_t i = 0; i < channelcount; ++i) buttons.erase(BT_CHANNEL0 + i);
+        const auto first = std::find_if(world.chloads.begin(), world.chloads.end(), [](int load) { return load >= 0; });
+        if (channelid >= world.channelcount || world.chloads[channelid] < 0)
+            channelid = static_cast<uint8_t>(first - world.chloads.begin());
+        buttons[BT_ENTERWORLD]->set_state(first == world.chloads.end() ? Button::DISABLED : Button::NORMAL);
+#endif
         if (channelid >= world.channelcount)
             channelid = 0;
 
@@ -107,6 +127,12 @@ namespace jrc
         {
             nl::node chnode = channelsrc["button:" + std::to_string(i)];
             buttons[BT_CHANNEL0 + i] = std::make_unique<ChannelButton>(chnode);
+#ifdef KITTY_TYPED_GAME
+            if (world.chloads[i] < 0) {
+                buttons[BT_CHANNEL0 + i]->set_active(false);
+                continue;
+            }
+#endif
             if (i == channelid)
                 buttons[BT_CHANNEL0 + i]->set_state(Button::PRESSED);
         }
@@ -122,6 +148,10 @@ namespace jrc
         channel_panel.draw(position + channel_shift, alpha);
         channel_title.draw(position + channel_shift, alpha);
         UIElement::draw(alpha);
+#ifdef KITTY_TYPED_GAME
+        world_name.draw(position + world_shift + WORLD_BUTTON + Point<int16_t>(5, 24));
+        world_name.draw(position + channel_shift + CHANNEL_PANEL + Point<int16_t>(14, 11));
+#endif
     }
 
     void UIWorldSelect::update()
@@ -184,16 +214,25 @@ namespace jrc
         {
             UI::get().disable();
 
+#ifdef KITTY_TYPED_GAME
+            game::TypedLogin::get().select_channel(worldid, channelid, offered_worlds[worldid].name);
+#else
             CharlistRequestPacket(worldid, channelid)
                 .dispatch();
+#endif
 
             return Button::PRESSED;
         }
         else if (id >= BT_WORLD0 && id < BT_CHANNEL0)
         {
+#ifdef KITTY_TYPED_GAME
+            worldid = (worldid + 1) % offered_worlds.size();
+            configure_channels(offered_worlds[worldid]);
+#else
             if (auto previous = buttons.find(BT_WORLD0 + worldid); previous != buttons.end())
                 previous->second->set_state(Button::NORMAL);
             worldid = static_cast<uint8_t>(id - BT_WORLD0);
+#endif
             return Button::PRESSED;
         }
         else

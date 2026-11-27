@@ -16,6 +16,7 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #include "UICharCreation.h"
+#include "../../Net/TypedLogin.h"
 
 #include "../Components/MapleButton.h"
 #include "../UI.h"
@@ -80,6 +81,22 @@ namespace jrc
         wepname = { Text::A11M, Text::CENTER, Text::BLACK };
         gendername = { Text::A11M, Text::CENTER, Text::BLACK };
 
+#ifdef KITTY_TYPED_GAME
+        for (bool f : {false, true})
+        {
+            auto options = game::TypedLogin::get().creation_options(f);
+            if (!options) continue;
+            faces[f].assign(options->face_ids, options->face_ids + options->face_ids_count);
+            hairs[f].assign(options->hair_ids, options->hair_ids + options->hair_ids_count);
+            haircolors[f].assign(options->hair_colors, options->hair_colors + options->hair_colors_count);
+            skins[f].assign(options->skin_colors, options->skin_colors + options->skin_colors_count);
+            tops[f].assign(options->top_item_ids, options->top_item_ids + options->top_item_ids_count);
+            bots[f].assign(options->bottom_item_ids, options->bottom_item_ids + options->bottom_item_ids_count);
+            shoes[f].assign(options->shoes_item_ids, options->shoes_item_ids + options->shoes_item_ids_count);
+            weapons[f].assign(options->weapon_item_ids, options->weapon_item_ids + options->weapon_item_ids_count);
+        }
+        female = faces[false].empty();
+#else
         nl::node mkinfo = nl::nx::etc["MakeCharInfo.img"]["Info"];
         for (int32_t i = 0; i < 2; i++)
         {
@@ -134,6 +151,7 @@ namespace jrc
         }
 
         female = false;
+#endif
         randomize_look();
 
         newchar.set_direction(true);
@@ -191,7 +209,12 @@ namespace jrc
                 int32_t cbot = bots[female][bot];
                 int32_t cshoe = shoes[female][shoe];
                 int32_t cwep = weapons[female][weapon];
+#ifdef KITTY_TYPED_GAME
+                game::TypedLogin::get().create_character({cname.data(), cjob, female, cskin,
+                    cface, chair, chairc, ctop, cbot, cshoe, cwep});
+#else
                 CreateCharPacket(cname, cjob, cface, chair, chairc, cskin, ctop, cbot, cshoe, cwep, female).dispatch();
+#endif
                 return Button::PRESSED;
             }
             else
@@ -203,7 +226,11 @@ namespace jrc
 
                     UI::get().disable();
                     UI::get().focus_textfield(nullptr);
+#ifdef KITTY_TYPED_GAME
+                    game::TypedLogin::get().check_name(name);
+#else
                     NameCharPacket(name).dispatch();
+#endif
                     return Button::PRESSED;
                 }
                 else
@@ -317,6 +344,7 @@ namespace jrc
                 break;
             case BT_CHARC_GENDERL:
             case BT_CHARC_GEMDERR:
+                if (faces[!female].empty()) break;
                 female = !female;
                 randomize_look();
                 break;

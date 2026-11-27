@@ -173,6 +173,7 @@ class AssetServer:
             if msg_type == "get_size":
                 await websocket.send(json.dumps({"type": "size", "file": filename,
                                                  "size": await self.get_file_size_async(filename),
+                                                 "source_hash": self.manifest["source_hash"],
                                                  "version": self.get_file_version(filename)}))
             elif msg_type in ("get_chunks", "get_chunk"):
                 chunk_size = data.get("chunk_size", CHUNK_SIZE)

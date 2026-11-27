@@ -1,0 +1,13 @@
+{
+  "package": "kitty.game.v1",
+  "major": 1,
+  "minor": 2,
+  "descriptor": "1.2.binpb",
+  "descriptor_sha256": "cd1bf68a19c127c94a4df54904c83277fd21acce15ee133998f9555f607a08d5",
+  "fixtures": "fixtures-1.2.json",
+  "fixtures_sha256": "b4f3fcc8d10287fcc6581173f1e69a912c6f2c3574851781a2581cd66b3fa269",
+  "buf": "1.72.0",
+  "protoc_gen_go": "v1.36.11",
+  "go_protobuf": "v1.36.11",
+  "baseline_schema_source": "4587e911677cc7a01f0d7295c3ae66aafafdbf32"
+}

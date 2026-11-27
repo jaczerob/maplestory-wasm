@@ -1,0 +1,812 @@
+#ifdef KITTY_TYPED_GAME
+#include "TypedField.h"
+#include "TypedLogin.h"
+
+#include "../Audio/Audio.h"
+#include "../Gameplay/CashShop.h"
+#include "../Gameplay/Stage.h"
+#include "../Graphics/GraphicsGL.h"
+#include "../IO/UI.h"
+#include "../IO/UITypes/UINpcTalk.h"
+#include "../IO/Window.h"
+#include "../Timer.h"
+#include <algorithm>
+#include <cstdio>
+
+namespace jrc::game {
+namespace {
+using Pose = kitty_game_v1_MotionPose;
+
+Point<int16_t> point(const kitty_game_v1_MotionPosition& position)
+{
+    return {static_cast<int16_t>(position.x), static_cast<int16_t>(position.y)};
+}
+
+// Character states are even; the stance byte adds one when facing right.
+uint8_t char_state(int pose)
+{
+    switch (pose) {
+    case kitty_game_v1_MotionPose_MOTION_POSE_WALK: return Char::WALK;
+    case kitty_game_v1_MotionPose_MOTION_POSE_FALL: return Char::FALL;
+    case kitty_game_v1_MotionPose_MOTION_POSE_PRONE: return Char::PRONE;
+    case kitty_game_v1_MotionPose_MOTION_POSE_SIT: return Char::SIT;
+    case kitty_game_v1_MotionPose_MOTION_POSE_SWIM: return Char::SWIM;
+    case kitty_game_v1_MotionPose_MOTION_POSE_LADDER: return Char::LADDER;
+    case kitty_game_v1_MotionPose_MOTION_POSE_ROPE: return Char::ROPE;
+    case kitty_game_v1_MotionPose_MOTION_POSE_DEAD: return Char::DIED;
+    case kitty_game_v1_ActorPose_ACTOR_POSE_ALERT: return Char::ALERT;
+    default: return Char::STAND;
+    }
+}
+
+Pose motion_pose(uint8_t state)
+{
+    switch (state) {
+    case Char::WALK: return kitty_game_v1_MotionPose_MOTION_POSE_WALK;
+    case Char::FALL: return kitty_game_v1_MotionPose_MOTION_POSE_FALL;
+    case Char::PRONE: return kitty_game_v1_MotionPose_MOTION_POSE_PRONE;
+    case Char::SIT: return kitty_game_v1_MotionPose_MOTION_POSE_SIT;
+    case Char::SWIM: return kitty_game_v1_MotionPose_MOTION_POSE_SWIM;
+    case Char::LADDER: return kitty_game_v1_MotionPose_MOTION_POSE_LADDER;
+    case Char::ROPE: return kitty_game_v1_MotionPose_MOTION_POSE_ROPE;
+    case Char::DIED: return kitty_game_v1_MotionPose_MOTION_POSE_DEAD;
+    default: return kitty_game_v1_MotionPose_MOTION_POSE_STAND;
+    }
+}
+
+std::vector<Movement> movements(const kitty_game_v1_MotionSample* samples, pb_size_t count)
+{
+    std::vector<Movement> result;
+    for (pb_size_t i = 0; i < count; ++i) {
+        const auto& s = samples[i];
+        const auto at = point(s.state.position), from = point(s.previous_position);
+        result.emplace_back(at.x(), at.y(), from.x(), from.y(),
+                            Movement::stance_byte(char_state(s.state.pose), s.state.facing_right),
+                            static_cast<int16_t>(s.duration_ms));
+    }
+    return result;
+}
+
+InventoryType::Id inventory_type(kitty_game_v1_InventoryKind kind)
+{
+    switch (kind) {
+    case kitty_game_v1_InventoryKind_INVENTORY_KIND_EQUIPPED: return InventoryType::EQUIPPED;
+    case kitty_game_v1_InventoryKind_INVENTORY_KIND_EQUIPMENT: return InventoryType::EQUIP;
+    case kitty_game_v1_InventoryKind_INVENTORY_KIND_CONSUMABLE: return InventoryType::USE;
+    case kitty_game_v1_InventoryKind_INVENTORY_KIND_SETUP: return InventoryType::SETUP;
+    case kitty_game_v1_InventoryKind_INVENTORY_KIND_ETC: return InventoryType::ETC;
+    case kitty_game_v1_InventoryKind_INVENTORY_KIND_CASH: return InventoryType::CASH;
+    default: return InventoryType::NONE;
+    }
+}
+
+// Equipped slots are negative on the wire and positive in the client inventory.
+int16_t inventory_slot(const kitty_game_v1_InventoryEntry& entry)
+{
+    return static_cast<int16_t>(entry.inventory_kind == kitty_game_v1_InventoryKind_INVENTORY_KIND_EQUIPPED ? -entry.slot : entry.slot);
+}
+
+void add_item(Inventory& inventory, const kitty_game_v1_InventoryEntry& entry)
+{
+    const auto type = inventory_type(entry.inventory_kind);
+    const auto slot = inventory_slot(entry);
+    if (type == InventoryType::NONE || slot <= 0) return;
+    const std::string owner = entry.owner_label ? entry.owner_label : "";
+    if (entry.has_equipment) {
+        const auto& e = entry.equipment;
+        EnumMap<Equipstat::Id, uint16_t> stats;
+        stats[Equipstat::STR] = e.strength; stats[Equipstat::DEX] = e.dexterity;
+        stats[Equipstat::INT] = e.intelligence; stats[Equipstat::LUK] = e.luck;
+        stats[Equipstat::HP] = e.hp; stats[Equipstat::MP] = e.mp;
+        stats[Equipstat::WATK] = e.weapon_attack; stats[Equipstat::MAGIC] = e.magic_attack;
+        stats[Equipstat::WDEF] = e.weapon_defense; stats[Equipstat::MDEF] = e.magic_defense;
+        stats[Equipstat::ACC] = e.accuracy; stats[Equipstat::AVOID] = e.avoid;
+        stats[Equipstat::HANDS] = e.hands; stats[Equipstat::SPEED] = e.speed; stats[Equipstat::JUMP] = e.jump;
+        inventory.add_equip(type, slot, entry.item_id, entry.cash, entry.expiration, e.upgrade_slots, e.level,
+                            stats, owner, entry.flags, e.item_level, e.item_exp, e.vicious);
+    } else if (entry.pet_id) {
+        inventory.add_pet(type, slot, entry.item_id, entry.cash, entry.expiration, owner, 1, 0, 100);
+    } else {
+        inventory.add_item(type, slot, entry.item_id, entry.cash, entry.expiration, entry.quantity, owner, entry.flags);
+    }
+}
+
+void add_quest(Questlog& quests, const kitty_game_v1_QuestState& quest)
+{
+    if (quest.status == 1) {
+        std::string data;
+        for (pb_size_t i = 0; i < quest.progress_count; ++i)
+            if (quest.progress[i].value) data += quest.progress[i].value;
+        quests.add_started(static_cast<int16_t>(quest.quest_id), data);
+    } else if (quest.status == 2) {
+        // The v83 log stores completion as a Windows FILETIME.
+        constexpr int64_t epoch = 116444736000000000LL;
+        const int64_t time = quest.time_unix_seconds > 0 ? epoch + int64_t{quest.time_unix_seconds} * 10000000LL : -2;
+        quests.add_completed(static_cast<int16_t>(quest.quest_id), time);
+    }
+}
+
+void spawn_actor(const kitty_game_v1_FieldActor& actor)
+{
+    const auto entry = character_entry(actor.character);
+    const auto stance = Movement::stance_byte(char_state(actor.pose), actor.facing_right);
+    Stage::get().get_chars().spawn({entry.cid, entry.look, static_cast<uint8_t>(actor.character.level),
+                                    static_cast<int16_t>(actor.character.job_id), entry.stats.name,
+                                    static_cast<int8_t>(stance), point(actor.position)});
+}
+
+void spawn_npc(const kitty_game_v1_FieldNpc& npc)
+{
+    Stage::get().get_npcs().spawn({npc.object_id, npc.template_id, point(npc.position), npc.facing_left,
+                                   static_cast<uint16_t>(npc.has_foothold_id ? npc.foothold_id : 0)});
+}
+
+// Mob stance bytes are pose * 2, plus one when facing left.
+void spawn_mob(const kitty_game_v1_FieldMob& mob)
+{
+    const auto stance = static_cast<int8_t>(mob.pose * 2 + (mob.facing_right ? 0 : 1));
+    Stage::get().get_mobs().spawn({mob.object_id, mob.template_id, 0, stance,
+                                   static_cast<uint16_t>(mob.has_foothold_id ? mob.foothold_id : 0), false,
+                                   static_cast<int8_t>(mob.team), point(mob.position)});
+}
+
+void spawn_drop(const kitty_game_v1_FieldDrop& drop, int32_t owner)
+{
+    const bool meso = drop.meso > 0;
+    // Mode 2 shows an existing drop at rest; mode 1 animates a fresh drop from its source.
+    const int8_t mode = drop.age_ms ? 2 : 1;
+    Stage::get().get_drops().spawn({drop.object_id, meso ? drop.meso : drop.item_id, meso, owner,
+                                    point(drop.source_position), point(drop.position), 0, mode, false});
+}
+}
+
+TypedField& TypedField::get()
+{
+    static TypedField field;
+    return field;
+}
+
+void TypedField::clear()
+{
+    const auto generation = generation_ + 1; // Fence any pending field fade.
+    *this = TypedField{};
+    generation_ = generation;
+}
+
+uint64_t TypedField::send(ClientEnvelope& cmd)
+{
+    cmd.field_epoch = transfer_.epoch();
+    return session_ ? session_->send(cmd) : 0;
+}
+
+bool TypedField::receive(Received event, DirectSession& session, uint8_t channel)
+{
+    session_ = &session;
+    channel_ = channel;
+    const auto epoch = event->field_epoch;
+    switch (event->which_body) {
+    case kitty_game_v1_ServerEnvelope_snapshot_begin_tag:
+        active_ = false;
+        portal_ = dialogue_ = step_ = melee_ = 0;
+        controlled_.clear();
+        mob_reports_.clear();
+        mob_batches_.clear();
+        buffered_.clear();
+        reports_.clear();
+        samples_.clear();
+        return transfer_.begin(epoch, event->body.snapshot_begin);
+    case kitty_game_v1_ServerEnvelope_snapshot_part_tag:
+        return transfer_.part(epoch, event->body.snapshot_part);
+    case kitty_game_v1_ServerEnvelope_snapshot_end_tag:
+        return transfer_.finish(epoch, event->body.snapshot_end) && ready(event->body.snapshot_end.snapshot_id);
+    case kitty_game_v1_ServerEnvelope_field_activated_tag: {
+        auto snapshot = transfer_.activate(epoch, event->body.field_activated);
+        if (!snapshot) return false;
+        activate(std::move(snapshot));
+        return true;
+    }
+    default:
+        if (epoch && epoch != transfer_.epoch()) return true; // Late event from a replaced field.
+        if (loading_ || !buffered_.empty()) { // Preserve order behind events held during the fade.
+            if (buffered_.size() >= max_buffered) return false;
+            buffered_.push_back(std::move(event));
+            return true;
+        }
+        return active_ && apply(*event);
+    }
+}
+
+bool TypedField::ready(uint64_t snapshot_id)
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_field_ready_tag;
+    cmd.body.field_ready.snapshot_id = snapshot_id;
+    return send(cmd) != 0;
+}
+
+void TypedField::activate(FieldSnapshot snapshot)
+{
+    loading_ = true;
+    const auto generation = ++generation_;
+    auto* staged = snapshot.release();
+    GraphicsGL::get().lock();
+    Stage::get().clear();
+    Timer::get().start();
+    Window::get().fadeout(0.025f, [this, generation, staged]() {
+        FieldSnapshot owned(staged);
+        if (generation != generation_) {
+            GraphicsGL::get().unlock();
+            return;
+        }
+        GraphicsGL::get().clear();
+        populate(*owned);
+        UI::get().enable();
+        Timer::get().start();
+        GraphicsGL::get().unlock();
+    });
+}
+
+void TypedField::populate(const kitty_game_v1_FieldSnapshot& field)
+{
+    owner_ = field.owner_actor_id;
+    revision_ = field.field_revision;
+    core_revision_ = field.owner_core.revision;
+    drop_revision_ = field.owner_drops.revision;
+    profile_revision_ = field.owner_profile.revision;
+    stats_revision_ = field.owner_movement_stats.revision;
+    motion_revision_ = field.owner_motion.movement_revision;
+    next_report_ = 1;
+    endpoint_ = point(field.owner_motion.state.position);
+    last_state_ = field.owner_motion.state;
+
+    for (pb_size_t i = 0; i < field.actors_count; ++i) {
+        const auto& actor = field.actors[i];
+        if (actor.character.character_id != owner_) continue;
+        auto entry = character_entry(actor.character);
+        const auto& core = field.owner_core;
+        auto& stats = entry.stats.stats;
+        stats[Maplestat::HP] = core.hp; stats[Maplestat::MAXHP] = core.max_hp;
+        stats[Maplestat::MP] = core.mp; stats[Maplestat::MAXMP] = core.max_mp;
+        stats[Maplestat::STR] = core.strength; stats[Maplestat::DEX] = core.dexterity;
+        stats[Maplestat::INT] = core.intelligence; stats[Maplestat::LUK] = core.luck;
+        stats[Maplestat::AP] = core.remaining_ap; stats[Maplestat::SP] = core.remaining_sp;
+        stats[Maplestat::FAME] = core.fame;
+        entry.stats.exp = core.experience;
+        entry.stats.mapid = field.map.map_id;
+        Stage::get().loadplayer(entry);
+    }
+    auto& player = Stage::get().get_player();
+    auto& inventory = player.get_inventory();
+    inventory.set_meso(field.owner_core.meso);
+    const InventoryType::Id kinds[] = {InventoryType::EQUIP, InventoryType::USE, InventoryType::SETUP,
+                                       InventoryType::ETC, InventoryType::CASH};
+    for (pb_size_t i = 0; i < field.owner_core.inventory_capacities_count && i < 5; ++i)
+        inventory.set_slotmax(kinds[i], static_cast<uint8_t>(field.owner_core.inventory_capacities[i]));
+    for (pb_size_t i = 0; i < field.owner_profile.items_count; ++i) add_item(inventory, field.owner_profile.items[i]);
+    for (pb_size_t i = 0; i < field.owner_profile.quests_count; ++i) add_quest(player.get_quests(), field.owner_profile.quests[i]);
+    if (field.has_owner_controls) apply_controls(field.owner_controls);
+    player.refresh_equips();
+    player.get_stats().set_channel(channel_);
+    player.recalc_stats(true);
+
+    Stage::get().load(field.map.map_id, endpoint_);
+    for (pb_size_t i = 0; i < field.actors_count; ++i) {
+        levels_[field.actors[i].character.character_id] = static_cast<uint16_t>(field.actors[i].character.level);
+        if (field.actors[i].character.character_id != owner_) spawn_actor(field.actors[i]);
+    }
+    for (pb_size_t i = 0; i < field.npcs_count; ++i) spawn_npc(field.npcs[i]);
+    for (pb_size_t i = 0; i < field.mobs_count; ++i) {
+        spawn_mob(field.mobs[i]);
+        control(field.mobs[i]);
+    }
+    for (pb_size_t i = 0; i < field.reactors_count; ++i) {
+        const auto& r = field.reactors[i];
+        Stage::get().get_reactors().spawn({r.object_id, r.template_id, static_cast<int8_t>(r.state), point(r.position)});
+    }
+    for (pb_size_t i = 0; i < field.public_drops_count; ++i) spawn_drop(field.public_drops[i], 0);
+    for (pb_size_t i = 0; i < field.owner_drops.drops_count; ++i) spawn_drop(field.owner_drops.drops[i], owner_);
+
+    if (!entered_) {
+        entered_ = true;
+        Sound(Sound::GAMESTART).play();
+        CashShop::get().closed();
+        UI::get().change_state(UI::GAME);
+    }
+    loading_ = false;
+    active_ = true;
+}
+
+bool TypedField::update()
+{
+    while (active_ && !buffered_.empty()) {
+        auto event = std::move(buffered_.front());
+        buffered_.pop_front();
+        if (!apply(*event)) {
+            std::printf("Typed field rejected buffered body %u\n", static_cast<unsigned>(event->which_body));
+            return false;
+        }
+    }
+    return !failed_ && flush_mobs();
+}
+
+bool TypedField::apply(const ServerEnvelope& event)
+{
+    switch (event.which_body) {
+    case kitty_game_v1_ServerEnvelope_field_delta_tag:
+        return delta(event.body.field_delta);
+    case kitty_game_v1_ServerEnvelope_actor_moved_tag: {
+        const auto& moved = event.body.actor_moved;
+        if (moved.actor_id != owner_)
+            Stage::get().get_chars().send_movement(moved.actor_id, movements(moved.samples, moved.samples_count));
+        return true;
+    }
+    case kitty_game_v1_ServerEnvelope_movement_accepted_tag:
+        return reports_.erase(event.in_reply_to) == 1;
+    case kitty_game_v1_ServerEnvelope_melee_attack_accepted_tag:
+    case kitty_game_v1_ServerEnvelope_melee_attack_rejected_tag:
+        if (event.in_reply_to != melee_) return false;
+        std::printf("Typed melee %s\n", event.which_body == kitty_game_v1_ServerEnvelope_melee_attack_accepted_tag ? "accepted" : "rejected");
+        melee_ = 0;
+        return true;
+    case kitty_game_v1_ServerEnvelope_mob_damaged_tag:
+        std::printf("Typed mob %d damaged by %u lines\n", event.body.mob_damaged.object_id, static_cast<unsigned>(event.body.mob_damaged.lines_count));
+        damaged(event.body.mob_damaged);
+        return true;
+    case kitty_game_v1_ServerEnvelope_mob_health_percent_tag: {
+        const auto& hp = event.body.mob_health_percent;
+        Stage::get().get_mobs().send_mobhp(hp.object_id, static_cast<int8_t>(hp.percent),
+                                           Stage::get().get_player().get_stats().get_stat(Maplestat::LEVEL));
+        return true;
+    }
+    case kitty_game_v1_ServerEnvelope_key_bindings_changed_tag:
+        apply_controls(event.body.key_bindings_changed.controls);
+        return true;
+    case kitty_game_v1_ServerEnvelope_mob_movement_batch_result_tag:
+        return mob_results(event.in_reply_to, event.body.mob_movement_batch_result);
+    case kitty_game_v1_ServerEnvelope_portal_rejected_tag:
+        if (event.in_reply_to != portal_) return false;
+        portal_ = 0;
+        return true;
+    case kitty_game_v1_ServerEnvelope_dialogue_opened_tag:
+        show(event.body.dialogue_opened.prompt);
+        return true;
+    case kitty_game_v1_ServerEnvelope_dialogue_changed_tag:
+        show(event.body.dialogue_changed.prompt);
+        return true;
+    case kitty_game_v1_ServerEnvelope_dialogue_closed_tag:
+        if (event.body.dialogue_closed.dialogue_id == dialogue_) {
+            dialogue_ = step_ = 0;
+            UI::get().remove(UIElement::NPCTALK);
+        }
+        UI::get().enable();
+        return true;
+    case kitty_game_v1_ServerEnvelope_npc_interaction_rejected_tag:
+    case kitty_game_v1_ServerEnvelope_dialogue_reply_rejected_tag:
+        UI::get().enable();
+        return true;
+    case kitty_game_v1_ServerEnvelope_movement_reset_tag:
+        return reset(event.body.movement_reset);
+    case kitty_game_v1_ServerEnvelope_error_tag:
+        std::printf("Typed field error %d: %s\n", static_cast<int>(event.body.error.code), event.body.error.safe_message ? event.body.error.safe_message : "");
+        if (event.in_reply_to && event.in_reply_to == melee_) melee_ = 0;
+        // A refused movement report leaves the server cursor behind ours.
+        return reports_.count(event.in_reply_to) == 0;
+    default:
+        return true; // Families without a typed presenter yet.
+    }
+}
+
+bool TypedField::reset(const kitty_game_v1_MovementReset& reset)
+{
+    const auto& baseline = reset.baseline;
+    if (!reset.has_baseline || !baseline.has_state || baseline.movement_revision <= motion_revision_) return false;
+    motion_revision_ = baseline.movement_revision;
+    next_report_ = 1;
+    reports_.clear();
+    samples_.clear();
+    endpoint_ = point(baseline.state.position);
+    auto& player = Stage::get().get_player();
+    player.respawn(endpoint_, player.is_underwater());
+    return true;
+}
+
+bool TypedField::delta(const kitty_game_v1_FieldDelta& d)
+{
+    auto next = [](uint64_t& current, uint64_t revision) { return revision == current + 1 ? (current = revision, true) : false; };
+    if (d.field_revision && !next(revision_, d.field_revision)) {
+        std::printf("Typed field revision %llu after %llu (change %u)\n", static_cast<unsigned long long>(d.field_revision),
+                    static_cast<unsigned long long>(revision_), static_cast<unsigned>(d.which_change));
+        return false;
+    }
+    auto& stage = Stage::get();
+    switch (d.which_change) {
+    case kitty_game_v1_FieldDelta_actor_added_tag:
+        levels_[d.change.actor_added.character.character_id] = static_cast<uint16_t>(d.change.actor_added.character.level);
+        if (d.change.actor_added.character.character_id != owner_) spawn_actor(d.change.actor_added);
+        return true;
+    case kitty_game_v1_FieldDelta_actor_updated_tag: {
+        const auto& summary = d.change.actor_updated.character;
+        const auto level = static_cast<uint16_t>(summary.level);
+        if (summary.character_id == owner_) {
+            auto& player = stage.get_player();
+            auto& stats = player.get_stats();
+            if (level > stats.get_stat(Maplestat::LEVEL)) stage.show_character_effect(owner_, CharEffect::LEVELUP);
+            stats.set_stat(Maplestat::LEVEL, level);
+            if (summary.job_id != stats.get_stat(Maplestat::JOB)) player.change_job(static_cast<uint16_t>(summary.job_id));
+            return true;
+        }
+        auto& known = levels_[summary.character_id];
+        if (known && level > known) stage.show_character_effect(summary.character_id, CharEffect::LEVELUP);
+        known = level;
+        stage.get_chars().update_look(summary.character_id, character_entry(summary).look);
+        return true;
+    }
+    case kitty_game_v1_FieldDelta_actor_removed_tag:
+        stage.get_chars().remove(d.change.actor_removed.actor_id);
+        return true;
+    case kitty_game_v1_FieldDelta_actor_moved_tag: {
+        const auto& moved = d.change.actor_moved;
+        if (moved.actor_id != owner_)
+            stage.get_chars().send_movement(moved.actor_id, movements(moved.samples, moved.samples_count));
+        return true;
+    }
+    case kitty_game_v1_FieldDelta_npc_added_tag: spawn_npc(d.change.npc_added); return true;
+    case kitty_game_v1_FieldDelta_npc_removed_tag: stage.get_npcs().remove(d.change.npc_removed.object_id); return true;
+    case kitty_game_v1_FieldDelta_mob_added_tag:
+        spawn_mob(d.change.mob_added);
+        control(d.change.mob_added);
+        return true;
+    case kitty_game_v1_FieldDelta_mob_updated_tag: {
+        const auto& mob = d.change.mob_updated;
+        control(mob);
+        if (mob.controller_character_id != owner_) {
+            const auto at = point(mob.position);
+            const auto fh = static_cast<uint16_t>(mob.has_foothold_id ? mob.foothold_id : 0);
+            stage.get_mobs().send_movement(mob.object_id, at, {Movement(Movement::_ABSOLUTE, 0, at.x(), at.y(), at.x(), at.y(), fh,
+                static_cast<uint8_t>(mob.pose * 2 + (mob.facing_right ? 0 : 1)), 0)});
+        }
+        return true;
+    }
+    case kitty_game_v1_FieldDelta_mob_removed_tag:
+        controlled_.erase(d.change.mob_removed.object_id);
+        stage.get_mobs().remove(d.change.mob_removed.object_id,
+                                d.change.mob_removed.mode == kitty_game_v1_MobRemovalMode_MOB_REMOVAL_MODE_DIE ? 1 : 0);
+        return true;
+    case kitty_game_v1_FieldDelta_reactor_added_tag: {
+        const auto& r = d.change.reactor_added;
+        stage.get_reactors().spawn({r.object_id, r.template_id, static_cast<int8_t>(r.state), point(r.position)});
+        return true;
+    }
+    case kitty_game_v1_FieldDelta_public_drop_added_tag: spawn_drop(d.change.public_drop_added, 0); return true;
+    case kitty_game_v1_FieldDelta_public_drop_removed_tag:
+        stage.get_drops().remove(d.change.public_drop_removed.object_id, 0, nullptr);
+        return true;
+    case kitty_game_v1_FieldDelta_owner_core_tag: {
+        const auto& core = d.change.owner_core;
+        if (!next(core_revision_, core.revision)) return false;
+        auto& stats = stage.get_player().get_stats();
+        stats.set_stat(Maplestat::HP, core.hp); stats.set_stat(Maplestat::MAXHP, core.max_hp);
+        stats.set_stat(Maplestat::MP, core.mp); stats.set_stat(Maplestat::MAXMP, core.max_mp);
+        stats.set_stat(Maplestat::STR, core.strength); stats.set_stat(Maplestat::DEX, core.dexterity);
+        stats.set_stat(Maplestat::INT, core.intelligence); stats.set_stat(Maplestat::LUK, core.luck);
+        stats.set_stat(Maplestat::AP, core.remaining_ap); stats.set_stat(Maplestat::SP, core.remaining_sp);
+        stats.set_stat(Maplestat::FAME, core.fame);
+        stats.set_exp(core.experience);
+        stage.get_player().get_inventory().set_meso(core.meso);
+        stage.get_player().recalc_stats(false);
+        return true;
+    }
+    case kitty_game_v1_FieldDelta_owner_movement_stats_tag:
+        return next(stats_revision_, d.change.owner_movement_stats.revision);
+    case kitty_game_v1_FieldDelta_owner_drop_tag: {
+        const auto& change = d.change.owner_drop;
+        if (!next(drop_revision_, change.revision)) return false;
+        if (change.which_change == kitty_game_v1_OwnerDropChange_added_tag) spawn_drop(change.change.added, owner_);
+        else stage.get_drops().remove(change.change.removed.object_id, 0, nullptr);
+        return true;
+    }
+    case kitty_game_v1_FieldDelta_owner_profile_patch_tag: {
+        const auto& patch = d.change.owner_profile_patch;
+        if (patch.base_revision != profile_revision_ || patch.revision != profile_revision_ + 1) return false;
+        profile_revision_ = patch.revision;
+        auto& player = stage.get_player();
+        for (pb_size_t i = 0; i < patch.inventory_changes_count; ++i) {
+            const auto& change = patch.inventory_changes[i];
+            if (change.which_change == kitty_game_v1_InventoryChange_upsert_tag) {
+                const auto& entry = change.change.upsert;
+                player.get_inventory().modify(inventory_type(entry.inventory_kind), inventory_slot(entry), Inventory::REMOVE, 0, Inventory::MOVE_NONE);
+                add_item(player.get_inventory(), entry);
+            } else {
+                const auto& slot = change.change.removed;
+                kitty_game_v1_InventoryEntry entry{};
+                entry.inventory_kind = slot.inventory_kind;
+                entry.slot = slot.slot;
+                player.get_inventory().modify(inventory_type(slot.inventory_kind), inventory_slot(entry), Inventory::REMOVE, 0, Inventory::MOVE_NONE);
+            }
+        }
+        for (pb_size_t i = 0; i < patch.quest_changes_count; ++i)
+            if (patch.quest_changes[i].which_change == kitty_game_v1_QuestChange_upsert_tag)
+                add_quest(player.get_quests(), patch.quest_changes[i].change.upsert);
+        player.refresh_equips();
+        player.recalc_stats(true);
+        return true;
+    }
+    case kitty_game_v1_FieldDelta_melee_attack_started_tag: {
+        const auto& action = d.change.melee_attack_started.action;
+        if (action.actor_id != owner_ && action.action_name)
+            if (auto other = stage.get_chars().get_char(action.actor_id)) other->attack(std::string(action.action_name));
+        return true;
+    }
+    default:
+        return true; // NPC and reactor updates belong to their family presenters.
+    }
+}
+
+void TypedField::report(const PhysicsObject& body, uint8_t state, bool facing_right, uint32_t climbable, bool underwater)
+{
+    if (!active_ || failed_ || portal_) return;
+    kitty_game_v1_MotionSample sample{};
+    sample.has_state = sample.has_previous_position = true;
+    auto& s = sample.state;
+    s.has_position = true;
+    s.position = {body.get_x(), body.get_y()};
+    s.pose = motion_pose(state);
+    s.facing_right = facing_right;
+    s.grounded = body.onground;
+    s.mode = climbable ? kitty_game_v1_MotionMode_MOTION_MODE_CLIMBING
+           : underwater ? kitty_game_v1_MotionMode_MOTION_MODE_SWIMMING : kitty_game_v1_MotionMode_MOTION_MODE_NORMAL;
+    s.has_foothold_id = body.onground && body.fhid;
+    s.foothold_id = body.fhid;
+    s.has_climbable_id = climbable != 0;
+    s.climbable_id = climbable;
+    const auto& last = samples_.empty() ? last_state_ : samples_.back().state;
+    const Point<int16_t> at = point(s.position);
+    if (at == endpoint_ && s.pose == last.pose && s.facing_right == last.facing_right && s.mode == last.mode) {
+        // Physics can hold a position for a tick mid-motion; only a settled pause flushes the tail.
+        if (++idle_ >= idle_flush && !samples_.empty() && !flush()) failed_ = true;
+        return;
+    }
+    idle_ = 0;
+    sample.previous_position = {endpoint_.x(), endpoint_.y()};
+    sample.duration_ms = 8;
+    endpoint_ = at;
+    last_state_ = s;
+    samples_.push_back(sample);
+    if (samples_.size() >= report_samples && !flush()) failed_ = true;
+}
+
+bool TypedField::portal(const std::string& name)
+{
+    if (!active_ || portal_ || (!samples_.empty() && !flush())) return false;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_use_portal_tag;
+    cmd.body.use_portal.portal_name = const_cast<char*>(name.c_str());
+    portal_ = send(cmd);
+    return portal_ != 0;
+}
+
+void TypedField::apply_controls(const kitty_game_v1_OwnerControls& controls)
+{
+    for (uint8_t key = 0; key < 90; ++key) UI::get().add_keymapping(key, 0, 0);
+    for (pb_size_t i = 0; i < controls.bindings_count; ++i) {
+        const auto& b = controls.bindings[i];
+        UI::get().add_keymapping(static_cast<uint8_t>(b.key), static_cast<uint8_t>(b.type), b.action);
+    }
+}
+
+void TypedField::change_keys(const std::vector<std::tuple<int32_t, uint8_t, int32_t>>& updates)
+{
+    if (!active_ || updates.empty() || updates.size() > 90) return;
+    std::vector<kitty_game_v1_KeyBinding> bindings;
+    for (const auto& [key, type, action] : updates) bindings.push_back({key, type, action});
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_change_key_bindings_tag;
+    cmd.body.change_key_bindings.bindings = bindings.data();
+    cmd.body.change_key_bindings.bindings_count = static_cast<pb_size_t>(bindings.size());
+    send(cmd);
+}
+
+bool TypedField::melee()
+{
+    if (!active_ || portal_ || melee_ || (!samples_.empty() && !flush())) return false;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_begin_melee_attack_tag;
+    melee_ = send(cmd);
+    std::printf("Typed melee requested %llu\n", static_cast<unsigned long long>(melee_));
+    return melee_ != 0;
+}
+
+void TypedField::damaged(const kitty_game_v1_MobDamaged& hit)
+{
+    std::vector<std::pair<int32_t, bool>> lines;
+    for (pb_size_t i = 0; i < hit.lines_count; ++i) lines.emplace_back(hit.lines[i].amount, hit.lines[i].critical);
+    const auto attacker = hit.has_melee_impact ? hit.melee_impact.actor_id : owner_;
+    const bool toleft = hit.has_melee_impact && !hit.melee_impact.facing_right;
+    Stage::get().get_combat().show_hit(attacker, hit.object_id, lines, toleft);
+}
+
+void TypedField::control(const kitty_game_v1_FieldMob& mob)
+{
+    const bool mine = owner_ && mob.controller_character_id == owner_;
+    auto it = controlled_.find(mob.object_id);
+    if (mine && (it == controlled_.end() || it->second.generation != mob.control_generation))
+        controlled_[mob.object_id] = {mob.control_generation, mob.movement_sequence + 1};
+    else if (!mine && it != controlled_.end())
+        controlled_.erase(it);
+    Stage::get().get_mobs().set_control(mob.object_id, mine);
+}
+
+void TypedField::report_mob(int32_t oid, const PhysicsObject& body, uint8_t pose, bool facing_right)
+{
+    auto it = controlled_.find(oid);
+    if (!active_ || portal_ || it == controlled_.end()) return;
+    auto pending = std::find_if(mob_reports_.begin(), mob_reports_.end(), [oid](const auto& r) { return r.object_id == oid; });
+    if (pending == mob_reports_.end()) {
+        if (mob_reports_.size() >= max_samples) return; // The AI picks another transition shortly.
+        mob_reports_.push_back({});
+        pending = mob_reports_.end() - 1;
+        pending->report_sequence = it->second.next++;
+    }
+    pending->object_id = oid;
+    pending->control_generation = it->second.generation;
+    pending->has_position = true;
+    pending->position = {body.get_x(), body.get_y()};
+    pending->pose = static_cast<kitty_game_v1_MobPose>(pose / 2);
+    pending->facing_right = facing_right;
+    pending->has_foothold_id = body.onground && body.fhid;
+    pending->foothold_id = body.fhid;
+    pending->last_foothold_id = body.fhid;
+}
+
+bool TypedField::flush_mobs()
+{
+    if (!active_ || mob_reports_.empty() || mob_batches_.size() >= max_reports) return true;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_report_mob_movement_batch_tag;
+    cmd.body.report_mob_movement_batch.reports = mob_reports_.data();
+    cmd.body.report_mob_movement_batch.reports_count = static_cast<pb_size_t>(mob_reports_.size());
+    const auto sequence = send(cmd);
+    if (!sequence) return false;
+    mob_batches_.insert(sequence);
+    mob_reports_.clear();
+    return true;
+}
+
+bool TypedField::mob_results(uint64_t request, const kitty_game_v1_MobMovementBatchResult& result)
+{
+    if (!mob_batches_.erase(request)) return false;
+    for (pb_size_t i = 0; i < result.results_count; ++i) {
+        const auto& r = result.results[i];
+        auto it = controlled_.find(r.object_id);
+        if (it == controlled_.end() || it->second.generation != r.control_generation) continue;
+        if (r.outcome == kitty_game_v1_MobMovementOutcome_MOB_MOVEMENT_OUTCOME_NOT_CONTROLLED) {
+            controlled_.erase(it);
+            Stage::get().get_mobs().set_control(r.object_id, false);
+        } else if (r.outcome == kitty_game_v1_MobMovementOutcome_MOB_MOVEMENT_OUTCOME_STALE_SEQUENCE) {
+            it->second.next = std::max(it->second.next, r.report_sequence + 1);
+        }
+    }
+    return true;
+}
+
+void TypedField::show(const kitty_game_v1_DialoguePrompt& p)
+{
+    dialogue_ = p.dialogue_id;
+    step_ = p.step_revision;
+    UI::get().emplace<UINpcTalk>();
+    UI::get().enable();
+    auto talk = UI::get().get_element<UINpcTalk>();
+    if (!talk) return;
+    const std::string text = p.text ? p.text : "";
+    const int8_t speaker = p.show_speaker ? 0 : 1;
+    const int32_t npc = p.npc_template_id;
+    // The v83 dialogue types drive the existing buttons and layout.
+    switch (p.which_kind) {
+    case kitty_game_v1_DialoguePrompt_text_prompt_tag: {
+        const auto& nav = p.kind.text_prompt;
+        talk->change_text(npc, 0, static_cast<int16_t>((nav.previous ? 0x0001 : 0) | (nav.next ? 0x0100 : 0)), true, speaker, text);
+        break;
+    }
+    case kitty_game_v1_DialoguePrompt_confirmation_tag:
+        talk->change_text(npc, p.kind.confirmation.kind == kitty_game_v1_DialogueConfirmationKind_DIALOGUE_CONFIRMATION_KIND_ACCEPT_DECLINE ? 12 : 2,
+                          0, false, speaker, text);
+        break;
+    case kitty_game_v1_DialoguePrompt_menu_tag:
+        talk->change_text(npc, 4, 0, false, speaker, text);
+        break;
+    case kitty_game_v1_DialoguePrompt_text_input_tag:
+        talk->show_input_prompt(npc, speaker, text, std::nullopt);
+        break;
+    case kitty_game_v1_DialoguePrompt_number_input_tag: {
+        const auto& n = p.kind.number_input;
+        talk->show_input_prompt(npc, speaker, text, UINpcTalk::NumberPrompt{n.default_value, n.min_value, n.max_value});
+        break;
+    }
+    default: // Appearance styles need the style picker presenter.
+        talk->change_text(npc, 0, 0, true, speaker, text);
+        break;
+    }
+}
+
+void TypedField::reply(ClientEnvelope& cmd)
+{
+    if (dialogue_ && send(cmd)) UI::get().disable();
+}
+
+void TypedField::talk(int32_t oid)
+{
+    if (!active_ || dialogue_) return;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_talk_to_npc_tag;
+    cmd.body.talk_to_npc.npc_object_id = oid;
+    if (send(cmd)) UI::get().disable();
+}
+
+void TypedField::advance(bool forward)
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_advance_dialogue_tag;
+    cmd.body.advance_dialogue = {dialogue_, step_, forward ? kitty_game_v1_DialogueDirection_DIALOGUE_DIRECTION_FORWARD
+                                                           : kitty_game_v1_DialogueDirection_DIALOGUE_DIRECTION_BACKWARD};
+    reply(cmd);
+}
+
+void TypedField::answer(bool accepted)
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_answer_dialogue_tag;
+    cmd.body.answer_dialogue = {dialogue_, step_, accepted};
+    reply(cmd);
+}
+
+void TypedField::select(int32_t option)
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_select_dialogue_option_tag;
+    cmd.body.select_dialogue_option = {dialogue_, step_, option};
+    reply(cmd);
+}
+
+void TypedField::number(int32_t value)
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_submit_dialogue_number_tag;
+    cmd.body.submit_dialogue_number = {dialogue_, step_, value};
+    reply(cmd);
+}
+
+void TypedField::text(const std::string& value)
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_submit_dialogue_text_tag;
+    cmd.body.submit_dialogue_text = {dialogue_, step_, const_cast<char*>(value.c_str())};
+    reply(cmd);
+}
+
+void TypedField::cancel_dialogue()
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_cancel_dialogue_tag;
+    cmd.body.cancel_dialogue = {dialogue_, step_};
+    reply(cmd);
+}
+
+bool TypedField::flush()
+{
+    if (reports_.size() >= max_reports) return samples_.size() < max_samples;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_report_movement_tag;
+    auto& report = cmd.body.report_movement;
+    report.report_sequence = next_report_;
+    report.movement_revision = motion_revision_;
+    report.samples = samples_.data();
+    report.samples_count = static_cast<pb_size_t>(samples_.size());
+    const auto sequence = send(cmd);
+    if (!sequence) return false;
+    reports_.insert(sequence);
+    ++next_report_;
+    samples_.clear();
+    return true;
+}
+}
+#endif

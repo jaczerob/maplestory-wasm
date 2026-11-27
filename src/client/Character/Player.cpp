@@ -28,6 +28,9 @@
 #include "../Net/Packets/GameplayPackets.h"
 #include "../Net/Packets/InventoryPackets.h"
 #include "../Net/Packets/PlayerPackets.h"
+#ifdef KITTY_TYPED_GAME
+#include "../Net/TypedField.h"
+#endif
 
 #include <algorithm>
 
@@ -318,6 +321,9 @@ namespace jrc
             }
         }
 
+#ifdef KITTY_TYPED_GAME
+        game::TypedField::get().report(phobj, state, flip, ladder ? ladder->get_id() : 0, underwater);
+#else
         uint8_t stancebyte = Movement::stance_byte(state, flip);
         Movement newmove(phobj, stancebyte);
         bool needupdate = lastmove.hasmoved(newmove);
@@ -326,6 +332,7 @@ namespace jrc
             MovePlayerPacket(newmove).dispatch();
             lastmove = newmove;
         }
+#endif
 
         return get_layer();
     }

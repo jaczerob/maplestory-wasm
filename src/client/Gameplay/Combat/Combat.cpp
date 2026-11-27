@@ -27,6 +27,10 @@
 #include "nlnx/nx.hpp"
 
 #include <algorithm>
+#ifdef KITTY_TYPED_GAME
+#include "../../Net/TypedField.h"
+#include <cstdio>
+#endif
 
 namespace jrc
 {
@@ -173,11 +177,35 @@ namespace jrc
         return mobs.in_range(oid, attack);
     }
 
+    void Combat::show_hit(int32_t attacker, int32_t oid, const std::vector<std::pair<int32_t, bool>>& lines, bool toleft)
+    {
+        if (!mobs.contains(oid) || lines.empty())
+            return;
+        const Char* user = &player;
+        Optional<OtherChar> other = chars.get_char(attacker);
+        if (attacker != player.get_oid() && other)
+            user = other.get();
+        AttackUser attackuser = {0, user->get_level(), user->is_twohanded(), !toleft};
+        std::vector<DamageNumber> numbers = place_numbers(oid, lines);
+        for (size_t i = 0; i < numbers.size(); i++)
+            damageeffects.emplace(0, attackuser, numbers[i], lines[i].first, toleft, oid, 0);
+    }
+
     void Combat::apply_move(const SpecialMove& move)
     {
         if (move.is_attack())
         {
             Attack attack = player.prepare_attack(move.is_skill());
+#ifdef KITTY_TYPED_GAME
+            // The server resolves damage. Other attack kinds wait for their typed families.
+            std::printf("Typed attack move %d type %d\n", move.get_id(), static_cast<int>(attack.type));
+            if (move.get_id() != 0 || attack.type != Attack::CLOSE || !game::TypedField::get().melee())
+                return;
+            move.apply_useeffects(player);
+            move.apply_actions(player, attack.type);
+            player.set_afterimage(move.get_id());
+            return;
+#endif
 
             move.apply_useeffects(player);
             move.apply_actions(player, attack.type);

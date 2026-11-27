@@ -26,6 +26,7 @@
 #include "../IO/UI.h"
 #include "../IO/Window.h"
 #include "../Net/Session.h"
+#include "../Net/TypedLogin.h"
 
 namespace jrc
 {
@@ -55,6 +56,10 @@ namespace jrc
         if (!CashShop::get().active())
             Stage::get().update();
         UI::get().update();
+#ifdef KITTY_TYPED_GAME
+        game::TypedLogin::get().update();
+#else
         Session::get().read();
+#endif
     }
 }

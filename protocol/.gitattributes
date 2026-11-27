@@ -1,0 +1,3 @@
+release/*.binpb binary
+release/*.json text eol=lf
+generated/* text eol=lf

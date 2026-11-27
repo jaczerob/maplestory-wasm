@@ -8,7 +8,7 @@
 #include "../IO/Components/QuestText.h"
 #include "../IO/UITypes/UINpcTalk.h"
 #include "../Net/Packets/QuestPackets.h"
-#include "../Net/Packets/NpcInteractionPackets.h"
+#include "../Net/NpcTalk.h"
 
 #include "nlnx/node.hpp"
 #include "nlnx/nx.hpp"
@@ -151,7 +151,7 @@ namespace jrc
                 const auto selected = options[selection];
                 if (selected.action == Action::TALK)
                 {
-                    TalkToNPCPacket(oid).dispatch();
+                    npc_talk::talk(oid);
                     return;
                 }
                 // Rebuild from current state: hand-ins may lose requirements,

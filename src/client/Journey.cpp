@@ -67,11 +67,13 @@ namespace jrc
         loadConfigString("AssetsServerProtocol", Setting<AssetsServerProtocol>::get());
 #endif
 
+#ifndef KITTY_TYPED_GAME
         if (Error error = Session::get().init())
         {
             return error;
         }
 
+#endif
         if (Error error = NxFiles::init())
         {
             return error;
@@ -98,8 +100,11 @@ namespace jrc
 
     bool running()
     {
-        return Session::get().is_connected()
-            && UI::get().not_quitted()
+        return
+#ifndef KITTY_TYPED_GAME
+            Session::get().is_connected() &&
+#endif
+            UI::get().not_quitted()
             && Window::get().not_closed();
     }
 
@@ -118,6 +123,7 @@ namespace jrc
             return;
         }
 
+#ifndef KITTY_TYPED_GAME
         if (!Session::get().is_connected())
         {
             emscripten_cancel_main_loop();
@@ -129,6 +135,7 @@ namespace jrc
             return;
         }
 
+#endif
         Stage::get().set_foreground(!EM_ASM_INT({ return document.hidden || !document.hasFocus(); }));
         // Hidden tabs must not replay a backlog of automated gameplay on return.
         int64_t elapsed = std::min<int64_t>(Timer::get().stop(), 100000);

@@ -50,6 +50,8 @@ namespace jrc
 
         // Loads the map to display.
         void load(int32_t mapid, int8_t portalid);
+        /// Load a map and place the player at a server-authoritative position.
+        void load(int32_t mapid, Point<int16_t> position);
         // Remove all map objects and graphics.
         void clear();
 
@@ -106,6 +108,7 @@ namespace jrc
     private:
         void load_map(int32_t mapid);
         void respawn(int8_t portalid);
+        void respawn_at(Point<int16_t> position);
         void check_portals();
         void check_seats();
         void check_ladders(bool up);

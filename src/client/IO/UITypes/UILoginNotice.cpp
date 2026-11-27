@@ -16,6 +16,9 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #include "UILoginNotice.h"
+#ifdef KITTY_TYPED_GAME
+#include <emscripten.h>
+#endif
 
 #include "../Components/MapleButton.h"
 
@@ -41,10 +44,33 @@ namespace jrc
         active = true;
     }
 
+    UILoginNotice::UILoginNotice(const std::string& message) : UILoginNotice(UNKNOWN_ERROR)
+    {
+        message_text = {Text::A13M, Text::LEFT, Text::BLACK, message, 215, false};
+#ifdef KITTY_TYPED_GAME
+        EM_ASM({
+            const notice = document.createElement('span');
+            notice.id = 'game-login-notice';
+            notice.setAttribute('role', 'alert');
+            notice.style.cssText = 'position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden';
+            document.body.appendChild(notice);
+            notice.textContent = UTF8ToString($0);
+        }, message.c_str());
+#endif
+    }
+
+#ifdef KITTY_TYPED_GAME
+    UILoginNotice::~UILoginNotice()
+    {
+        EM_ASM({ document.getElementById('game-login-notice')?.remove(); });
+    }
+#endif
+
     void UILoginNotice::draw(float alpha) const
     {
         background.draw(position);
-        text.draw(position, alpha);
+        if (message_text.empty()) text.draw(position, alpha);
+        else message_text.draw(position + Point<int16_t>(17, 18));
 
         UIElement::draw(alpha);
     }
@@ -65,6 +91,9 @@ namespace jrc
 
     Button::State UILoginNotice::button_pressed(uint16_t)
     {
+#ifdef KITTY_TYPED_GAME
+        EM_ASM({ document.getElementById('game-login-notice')?.remove(); });
+#endif
         active = false;
         return Button::PRESSED;
     }

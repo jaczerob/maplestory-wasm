@@ -6,6 +6,14 @@ if(EMSCRIPTEN)
 endif()
 
 enable_testing()
+
+add_subdirectory("../protocol" game-protocol)
+add_executable(direct_session_test direct_session_test.cpp)
+target_link_libraries(direct_session_test PRIVATE kitty_game_protocol)
+add_test(NAME unit.direct_session COMMAND direct_session_test)
+add_executable(field_transfer_test field_transfer_test.cpp)
+target_link_libraries(field_transfer_test PRIVATE kitty_game_protocol)
+add_test(NAME unit.field_transfer COMMAND field_transfer_test)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -242,7 +250,7 @@ if(TEST_ASSETS)
     client_test(quickslot_ui_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(quickslot_ui_test PRIVATE "${CLIENT}/IO/UITypes/UIQuickSlot.cpp" "${CLIENT}/IO/Keyboard.cpp")
     client_test(quickslot_binding_test assets test_texture_capture test_asset_client test_asset_support)
-    target_sources(quickslot_binding_test PRIVATE "${CLIENT}/IO/UITypes/UIKeyConfig.cpp" "${CLIENT}/IO/Keyboard.cpp" "${CLIENT}/Data/SkillData.cpp")
+    target_sources(quickslot_binding_test PRIVATE "${CLIENT}/IO/UITypes/UIKeyConfig.cpp" "${CLIENT}/Net/KeyBindings.cpp" "${CLIENT}/IO/Keyboard.cpp" "${CLIENT}/Data/SkillData.cpp")
     client_test(mob_foothold_assets_test assets test_asset_client test_asset_support)
     client_test(autobattle_test assets test_texture_capture test_asset_client test_asset_support)
     file(GLOB AUTOBATTLE_COMBAT_SOURCES "${CLIENT}/Gameplay/Combat/*.cpp")
@@ -279,7 +287,7 @@ if(TEST_ASSETS)
     target_sources(hud_menu_test PRIVATE "${CLIENT}/Configuration.cpp" "${CLIENT}/IO/Components/Textfield.cpp")
     client_test(npc_chat_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(npc_chat_test PRIVATE "${CLIENT}/IO/Components/Textfield.cpp")
-    target_sources(npc_chat_test PRIVATE "${CLIENT}/IO/UITypes/UINpcTalk.cpp"
+    target_sources(npc_chat_test PRIVATE "${CLIENT}/IO/UITypes/UINpcTalk.cpp" "${CLIENT}/Net/NpcTalk.cpp"
         "${CLIENT}/Gameplay/MapleMap/MapNpcs.cpp" "${CLIENT}/Gameplay/MapleMap/MapObjects.cpp")
     client_test(login_layout_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(login_layout_test PRIVATE
@@ -364,7 +372,7 @@ endif()
 if(TEST_ASSETS)
     client_test(skill_key_panels_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(skill_key_panels_test PRIVATE
-        "${CLIENT}/IO/UITypes/UISkillBook.cpp" "${CLIENT}/IO/UITypes/UIKeyConfig.cpp"
+        "${CLIENT}/IO/UITypes/UISkillBook.cpp" "${CLIENT}/IO/UITypes/UIKeyConfig.cpp" "${CLIENT}/Net/KeyBindings.cpp"
         "${CLIENT}/IO/UITypes/UIQuickSlot.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp"
         "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/UIStyle.cpp"
         "${CLIENT}/IO/Components/ActionButton.cpp"

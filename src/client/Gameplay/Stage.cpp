@@ -29,6 +29,9 @@
 #include "../Util/Misc.h"
 
 #include "nlnx/nx.hpp"
+#ifdef KITTY_TYPED_GAME
+#include "../Net/TypedField.h"
+#endif
 
 namespace jrc
 {
@@ -111,12 +114,23 @@ namespace jrc
         // `clear()` already resets stale effects before starting a map change.
     }
 
+    void Stage::load(int32_t mapid, Point<int16_t> position)
+    {
+        if (state == INACTIVE)
+            load_map(mapid);
+        respawn_at(position);
+        state = ACTIVE;
+    }
+
     void Stage::respawn(int8_t portalid)
     {
-        Music(mapinfo.get_bgm()).play();
-
         Point<int16_t> spawnpoint = portals.get_portal_by_id(static_cast<uint8_t>(portalid));
-        Point<int16_t> startpos   = physics.get_y_below(spawnpoint);
+        respawn_at(physics.get_y_below(spawnpoint));
+    }
+
+    void Stage::respawn_at(Point<int16_t> startpos)
+    {
+        Music(mapinfo.get_bgm()).play();
 
         player.respawn(startpos, mapinfo.is_underwater());
         camera.set_view(mapinfo.get_walls(), mapinfo.get_borders());
@@ -255,7 +269,12 @@ namespace jrc
         }
         else if (warpinfo.valid)
         {
+#ifdef KITTY_TYPED_GAME
+            if (!game::TypedField::get().portal(warpinfo.name))
+                return;
+#else
             ChangeMapPacket(false, -1, warpinfo.name, false).dispatch();
+#endif
             if (warpinfo.has_target_map())
             {
                 player.get_stats().set_mapid(warpinfo.mapid);

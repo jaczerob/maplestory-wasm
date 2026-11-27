@@ -43,6 +43,8 @@ namespace jrc
 
         // Make the player use a special move. Returns true if the move was used.
         bool use_move(int32_t move_id);
+        /// Present server-resolved damage lines on one mob.
+        void show_hit(int32_t attacker, int32_t oid, const std::vector<std::pair<int32_t, bool>>& lines, bool toleft);
         bool can_use_move(int32_t move_id);
         bool can_hit(int32_t move_id, int32_t oid);
         bool can_hit_at(int32_t move_id, int32_t oid, Point<int16_t> origin);

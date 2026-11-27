@@ -28,7 +28,7 @@
 #include "../../Data/ItemData.h"
 #include "../../Gameplay/Stage.h"
 #include "../KeyAction.h"
-#include "../../Net/Packets/NpcInteractionPackets.h"
+#include "../../Net/NpcTalk.h"
 #include "../../Net/Packets/QuestPackets.h"
 #include "../../Util/Misc.h"
 
@@ -492,40 +492,40 @@ namespace jrc
                 if (!expanded)
                     break;
                 int32_t selection = selections.empty() ? 0 : selections[selected];
-                NpcTalkMorePacket::selection(type, selection).dispatch();
+                npc_talk::select(type, selection);
                 active = false;
             }
             else
             {
-                NpcTalkMorePacket(type, 1).dispatch();
+                npc_talk::advance(type, true);
                 active = false;
             }
             break;
         case NEXT:
             if (dialogue_mode == DialogueMode::TEXT)
             {
-                NpcTalkMorePacket(type, 1).dispatch();
+                npc_talk::advance(type, true);
                 active = false;
             }
             break;
         case PREV:
             if (dialogue_mode == DialogueMode::TEXT)
             {
-                NpcTalkMorePacket(type, 0).dispatch();
+                npc_talk::advance(type, false);
                 active = false;
             }
             break;
         case YES:
             if (dialogue_mode == DialogueMode::YES_NO || dialogue_mode == DialogueMode::ACCEPT_DECLINE)
             {
-                NpcTalkMorePacket(type, 1).dispatch();
+                npc_talk::answer(type, true);
                 active = false;
             }
             break;
         case NO:
             if (dialogue_mode == DialogueMode::YES_NO || dialogue_mode == DialogueMode::ACCEPT_DECLINE)
             {
-                NpcTalkMorePacket(type, 0).dispatch();
+                npc_talk::answer(type, false);
                 active = false;
             }
             break;
@@ -560,10 +560,10 @@ namespace jrc
                 reveal_end = true;
                 return false;
             }
-            NpcTalkMorePacket::selection(type, value).dispatch();
+            npc_talk::number(type, value);
         }
         else
-            NpcTalkMorePacket(reply).dispatch();
+            npc_talk::text(reply);
 
         input.set_state(Textfield::DISABLED);
         input.change_text("");
@@ -579,11 +579,11 @@ namespace jrc
             input.change_text("");
             if (!number_prompt)
             {
-                NpcTalkMorePacket(std::string{}, -1).dispatch();
+                npc_talk::cancel(type, true);
                 return;
             }
         }
-        NpcTalkMorePacket::close(type).dispatch();
+        npc_talk::cancel(type, false);
     }
 
     Button::State UINpcTalk::quest_button_pressed(uint16_t buttonid)

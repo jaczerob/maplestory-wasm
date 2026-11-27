@@ -19,6 +19,7 @@
 #include "../UIWindow.h"
 
 #include "../../Graphics/Sprite.h"
+#include "../../Graphics/Text.h"
 #include "../../Graphics/Texture.h"
 
 namespace jrc
@@ -94,6 +95,10 @@ namespace jrc
         };
 
         UILoginNotice(int8_t message);
+        explicit UILoginNotice(const std::string& message);
+#ifdef KITTY_TYPED_GAME
+        ~UILoginNotice() override;
+#endif
 
         void draw(float alpha) const override;
         void update_screen(int16_t width, int16_t height) override;
@@ -109,6 +114,7 @@ namespace jrc
 
         Texture background;
         Sprite text;
+        Text message_text;
         bool saveid;
     };
 }

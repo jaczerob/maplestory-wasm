@@ -130,6 +130,8 @@ namespace jrc
 
     Ladder::Ladder(nl::node src)
     {
+        const auto& name = src.name();
+        id = !name.empty() && name.find_first_not_of("0123456789") == std::string::npos && name.size() < 10 ? std::stoul(name) : 0;
         x = src["x"];
         y1 = src["y1"];
         y2 = src["y2"];

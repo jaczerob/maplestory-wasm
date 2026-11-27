@@ -19,6 +19,9 @@
 #include "../UIElement.h"
 
 #include "../../Net/Login.h"
+#ifdef KITTY_TYPED_GAME
+#include "../../Graphics/Text.h"
+#endif
 
 namespace jrc
 {
@@ -49,6 +52,11 @@ namespace jrc
             BT_CHANNEL0 = 17
         };
 
+#ifdef KITTY_TYPED_GAME
+        std::vector<World> offered_worlds;
+        Text world_name;
+#endif
+        void configure_channels(const World& world);
         uint8_t worldid;
         uint8_t channelid;
         uint8_t channelcount = 0;

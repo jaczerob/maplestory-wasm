@@ -50,8 +50,11 @@ namespace jrc
         int16_t get_x() const;
         int16_t top() const { return y1; }
         int16_t bottom() const { return y2; }
+        /// WZ ladderRope node name, the identity shared with the server geometry.
+        uint32_t get_id() const { return id; }
 
     private:
+        uint32_t id;
         int16_t x;
         int16_t y1;
         int16_t y2;

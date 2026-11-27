@@ -12,6 +12,7 @@
 #include "../../Constants.h"
 #include "../../Net/Packets/ExtendedQuickslotPackets.h"
 #include "../../Net/Packets/PlayerPackets.h"
+#include "../../Net/KeyBindings.h"
 
 #include <algorithm>
 #include <array>
@@ -478,7 +479,7 @@ namespace jrc
 
         if (!updates.empty())
         {
-            ChangeKeyMapPacket(updates).dispatch();
+            key_bindings::change(updates);
             for (const auto& [key_id, type, action] : updates)
             {
                 if (type == KeyType::NONE)
@@ -516,7 +517,7 @@ namespace jrc
     {
         const Updates updates = pending_updates();
         if (!updates.empty())
-            ChangeKeyMapPacket(updates).dispatch();
+            key_bindings::change(updates);
         for (const auto& [keycode, type, action] : updates)
         {
             if (type == KeyType::NONE)

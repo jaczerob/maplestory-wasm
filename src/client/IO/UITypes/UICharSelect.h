@@ -92,6 +92,9 @@ namespace jrc
         Sprite emptyslot;
         Texture info_panel;
         std::array<Texture, 4> world_badge;
+#ifdef KITTY_TYPED_GAME
+        Text world_label;
+#endif
         Charset levelset;
         nl::node nametag;
 

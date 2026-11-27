@@ -6,6 +6,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 
 MODULE_PATH = Path(__file__).with_name("assets_server.py")
@@ -76,6 +77,21 @@ class AssetServerTests(unittest.TestCase):
         (self.root / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
         with self.assertRaisesRegex(RuntimeError, "source_hash mismatch"):
             assets_server.AssetServer(self.root)
+
+    def test_size_response_identifies_the_verified_game_bundle(self):
+        server = assets_server.AssetServer(self.root)
+        socket = AsyncMock()
+        def request_size(filename):
+            asyncio.run(server.handle_message(socket, json.dumps({"type": "get_size", "file": filename})))
+            return json.loads(socket.send.await_args.args[0])
+
+        size = request_size("Map.nx")
+        self.assertEqual(size["type"], "size")
+        self.assertEqual(size["size"], 15)
+        self.assertEqual(size["source_hash"], server.manifest["source_hash"])
+        missing = request_size("Missing.nx")
+        self.assertEqual(missing["type"], "error")
+        self.assertNotIn("source_hash", missing)
 
     def test_missing_component_error_is_correlated_to_chunk_request(self):
         class Socket:

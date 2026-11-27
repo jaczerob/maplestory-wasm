@@ -16,6 +16,7 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #include "UILogin.h"
+#include "../../Net/TypedLogin.h"
 #include "UILoginWait.h"
 
 #include "../UI.h"
@@ -149,6 +150,9 @@ namespace jrc
         password.set_enter_callback([&](std::string) {
             login();
         });
+#ifdef KITTY_TYPED_GAME
+        password.set_limit(128);
+#endif
         password.set_cryptchar('*');
         password.set_browser_input(Textfield::BrowserInput::Password);
         passwordbg = title["PW"];
@@ -224,10 +228,15 @@ namespace jrc
         account.set_state(Textfield::NORMAL);
         password.set_state(Textfield::NORMAL);
 
+#ifdef KITTY_TYPED_GAME
+        game::TypedLogin::get().login(account.get_text(), password.get_text());
+        password.change_text("");
+#else
         LoginPacket(
             account.get_text(),
             password.get_text()
         ).dispatch();
+#endif
     }
 
     Button::State UILogin::button_pressed(uint16_t id)

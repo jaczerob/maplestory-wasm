@@ -324,6 +324,7 @@ var LazyFS = {
 			const msg = JSON.parse(data);
 
 			if (msg.type === 'size') {
+				if (/^[a-f0-9]{64}$/.test(msg.source_hash)) this.contentSourceHash = msg.source_hash;
 				if (this.files.has(msg.file)) {
 					const fileEntry = this.files.get(msg.file);
 					if (fileEntry.version !== null && fileEntry.version !== msg.version) {

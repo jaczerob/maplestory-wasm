@@ -1,0 +1,286 @@
+[
+  {
+    "name": "error_go",
+    "type": "ServerEnvelope",
+    "wireHex": "08081004920109080510011a03626164",
+    "protoJson": {
+      "sequence": "8",
+      "inReplyTo": "4",
+      "error": {
+        "code": "ERROR_CODE_INVALID_ARGUMENT",
+        "retryable": true,
+        "safeMessage": "bad"
+      }
+    }
+  },
+  {
+    "name": "hello_go",
+    "type": "ClientEnvelope",
+    "wireHex": "0801523008011a0a676f2d6669787475726522201111111111111111111111111111111111111111111111111111111111111111",
+    "protoJson": {
+      "sequence": "1",
+      "hello": {
+        "major": 1,
+        "clientBuild": "go-fixture",
+        "contentSourceHash": "ERERERERERERERERERERERERERERERERERERERERERE="
+      }
+    }
+  },
+  {
+    "name": "movement_go",
+    "type": "ClientEnvelope",
+    "wireHex": "08021004920124080110021a1e0a130a05081710c6011001180320012801300138071205081710c8011808",
+    "protoJson": {
+      "sequence": "2",
+      "fieldEpoch": "4",
+      "reportMovement": {
+        "reportSequence": "1",
+        "movementRevision": "2",
+        "samples": [
+          {
+            "state": {
+              "position": {
+                "x": -12,
+                "y": 99
+              },
+              "mode": "MOTION_MODE_NORMAL",
+              "pose": "MOTION_POSE_FALL",
+              "facingRight": true,
+              "grounded": true,
+              "footholdId": 1,
+              "climbableId": 7
+            },
+            "previousPosition": {
+              "x": -12,
+              "y": 100
+            },
+            "durationMs": 8
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "movement_rust",
+    "type": "ClientEnvelope",
+    "wireHex": "08091009920123080210031a1d0a0e0a0808feff0310ffff0310011801120808feff0310ffff03188002",
+    "protoJson": {
+      "sequence": "9",
+      "fieldEpoch": "9",
+      "reportMovement": {
+        "reportSequence": "2",
+        "movementRevision": "3",
+        "samples": [
+          {
+            "state": {
+              "position": {
+                "x": 32767,
+                "y": -32768
+              },
+              "mode": "MOTION_MODE_NORMAL",
+              "pose": "MOTION_POSE_STAND"
+            },
+            "previousPosition": {
+              "x": 32767,
+              "y": -32768
+            },
+            "durationMs": 256
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "selection_go",
+    "type": "ServerEnvelope",
+    "wireHex": "08071002620410022801",
+    "protoJson": {
+      "sequence": "7",
+      "inReplyTo": "2",
+      "charactersListed": {
+        "channelId": 2,
+        "deleteRequiresVerification": true
+      }
+    }
+  },
+  {
+    "name": "selection_rust",
+    "type": "ClientEnvelope",
+    "wireHex": "08ffffffffffffffffff01620610ffffffff07",
+    "protoJson": {
+      "sequence": "18446744073709551615",
+      "selectWorld": {
+        "channelId": 2147483647
+      }
+    }
+  },
+  {
+    "name": "select_world",
+    "type": "ClientEnvelope",
+    "wireHex": "080362021002",
+    "protoJson": {
+      "sequence": "3",
+      "selectWorld": {
+        "worldId": 0,
+        "channelId": 2
+      }
+    }
+  },
+  {
+    "name": "roster",
+    "type": "ServerEnvelope",
+    "wireHex": "080310032001624110021a2d082a120a53616d706c654865726f180a20642a1918a09c0120b0ea012a0f08f0bb4f10f5ffffffffffffffff01320a082a1023180c2004280438034001",
+    "protoJson": {
+      "sequence": "3",
+      "inReplyTo": "3",
+      "responseEnd": true,
+      "charactersListed": {
+        "worldId": 0,
+        "channelId": 2,
+        "characterSlots": 3,
+        "characters": [
+          {
+            "characterId": 42,
+            "name": "SampleHero",
+            "level": 10,
+            "jobId": 100,
+            "appearance": {
+              "faceId": 20000,
+              "hairId": 30000,
+              "equippedItems": [
+                {
+                  "itemId": 1302000,
+                  "slot": -11
+                }
+              ]
+            }
+          }
+        ],
+        "selectionDetails": [
+          {
+            "characterId": 42,
+            "strength": 35,
+            "dexterity": 12,
+            "intelligence": 4,
+            "luck": 4
+          }
+        ],
+        "selectionCodePolicy": "CHARACTER_SELECTION_CODE_POLICY_DISABLED"
+      }
+    }
+  },
+  {
+    "name": "report_movement",
+    "type": "ClientEnvelope",
+    "wireHex": "08111007920122080210011a1c0a110a05085810f001100118022001280130041205085010f0011810",
+    "protoJson": {
+      "sequence": "17",
+      "fieldEpoch": "7",
+      "reportMovement": {
+        "reportSequence": "2",
+        "movementRevision": "1",
+        "samples": [
+          {
+            "previousPosition": {
+              "x": 40,
+              "y": 120
+            },
+            "state": {
+              "position": {
+                "x": 44,
+                "y": 120
+              },
+              "mode": "MOTION_MODE_NORMAL",
+              "pose": "MOTION_POSE_WALK",
+              "facingRight": true,
+              "grounded": true,
+              "footholdId": 4
+            },
+            "durationMs": 16
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "movement_accepted",
+    "type": "ServerEnvelope",
+    "wireHex": "08191011180720019a0117080210011a110a05085810f00110011802200128013004",
+    "protoJson": {
+      "sequence": "25",
+      "inReplyTo": "17",
+      "responseEnd": true,
+      "fieldEpoch": "7",
+      "movementAccepted": {
+        "throughReportSequence": "2",
+        "movementRevision": "1",
+        "finalState": {
+          "position": {
+            "x": 44,
+            "y": 120
+          },
+          "mode": "MOTION_MODE_NORMAL",
+          "pose": "MOTION_POSE_WALK",
+          "facingRight": true,
+          "grounded": true,
+          "footholdId": 4
+        }
+      }
+    }
+  },
+  {
+    "name": "actor_moved",
+    "type": "ServerEnvelope",
+    "wireHex": "081f1809aa0122082a10011a1c0a110a05085810f001100118022001280130041205085010f0011810",
+    "protoJson": {
+      "sequence": "31",
+      "fieldEpoch": "9",
+      "actorMoved": {
+        "actorId": 42,
+        "movementRevision": "1",
+        "samples": [
+          {
+            "previousPosition": {
+              "x": 40,
+              "y": 120
+            },
+            "state": {
+              "position": {
+                "x": 44,
+                "y": 120
+              },
+              "mode": "MOTION_MODE_NORMAL",
+              "pose": "MOTION_POSE_WALK",
+              "facingRight": true,
+              "grounded": true,
+              "footholdId": 4
+            },
+            "durationMs": 16
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "begin_melee_attack",
+    "type": "ClientEnvelope",
+    "wireHex": "08121007820200",
+    "protoJson": {
+      "sequence": "18",
+      "fieldEpoch": "7",
+      "beginMeleeAttack": {}
+    }
+  },
+  {
+    "name": "melee_attack_rejected",
+    "type": "ServerEnvelope",
+    "wireHex": "081a101218072001ba0200",
+    "protoJson": {
+      "sequence": "26",
+      "inReplyTo": "18",
+      "fieldEpoch": "7",
+      "responseEnd": true,
+      "meleeAttackRejected": {}
+    }
+  }
+]
