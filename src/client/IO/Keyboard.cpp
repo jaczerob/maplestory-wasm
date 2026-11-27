@@ -72,8 +72,6 @@ namespace jrc
         keymap[GLFW_KEY_DOWN]  = { KeyType::ACTION, KeyAction::DOWN  };
         keymap[GLFW_KEY_ENTER] = { KeyType::ACTION, KeyAction::RETURN };
         keymap[GLFW_KEY_KP_ENTER] = { KeyType::ACTION, KeyAction::RETURN };
-        // Fallback defaults until keymap packet arrives.
-        keymap[GLFW_KEY_Z]     = { KeyType::ACTION, KeyAction::PICKUP };
 
         textactions[GLFW_KEY_BACKSPACE] = KeyAction::BACK;
         textactions[GLFW_KEY_ENTER]     = KeyAction::RETURN;

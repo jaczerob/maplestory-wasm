@@ -5,8 +5,13 @@ const vm = require('node:vm');
 function target() {
     const listeners = new Map();
     return {
-        addEventListener(name, listener) { listeners.set(name, listener); },
-        emit(name, data = {}) { listeners.get(name)?.(data); }
+        addEventListener(name, listener) { listeners.set(name, [...(listeners.get(name) ?? []), listener]); },
+        emit(name, data = {}) {
+            let stopped = false;
+            const event = { stopImmediatePropagation() { stopped = true; }, ...data };
+            for (const listener of listeners.get(name) ?? []) if (!stopped) listener(event);
+            return event;
+        }
     };
 }
 
@@ -31,6 +36,14 @@ const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
     .find(([, content]) => content.includes('createMapleBrowserInput'))[1];
 vm.runInNewContext(script, { Module, document, window });
 const input = window.MapleWasmUI.input;
+// Emscripten's GLFW registers later, in the capture phase, and prevents Backspace.
+const glfw = [];
+window.addEventListener('keydown', event => {
+    glfw.push(event.key);
+    if (event.key === 'Backspace' || event.key === 'Tab') event.preventDefault();
+}, true);
+const press = (target, key, keyCode = 0, repeat = false) => window.emit('keydown', { target, key, keyCode, repeat,
+    isComposing: false, prevented: false, preventDefault() { this.prevented = true; } });
 const pointer = (id, x, y) => ({ pointerId: id, pointerType: 'touch',
     clientX: x, clientY: y, preventDefault() {} });
 
@@ -61,7 +74,7 @@ editor.emit('compositionstart');
 editor.value = 'pasted';
 editor.emit('input');
 editor.emit('compositionend');
-editor.emit('keydown', { key: 'Enter', preventDefault() {}, stopPropagation() {} });
+assert.equal(press(editor, 'Enter').prevented, true);
 input.flush();
 assert.deepEqual(calls.splice(0), [
     ['browserText', 1, 3, '', 0],
@@ -70,6 +83,39 @@ assert.deepEqual(calls.splice(0), [
     ['browserText', 1, 2, 'pasted', 6]
 ]);
 assert.equal(editor.value, '');
+assert.equal(editor.hidden, true);
+
+// Soft-keyboard deletion stays native: iOS Backspace (held, it repeats) and Android's 229 reach the editor unprevented.
+canvas.emit('pointerdown', pointer(19, 150, 70));
+canvas.emit('pointerup', pointer(19, 150, 70));
+editor.value = 'abc';
+editor.emit('input');
+for (const [key, keyCode, repeat] of [['Backspace', 8, false], ['Backspace', 8, true], ['Unidentified', 229, false]]) {
+    assert.equal(press(editor, key, keyCode, repeat).prevented, false);
+    editor.value = editor.value.slice(0, -1);
+    editor.emit('input');
+}
+editor.value = 'xz';
+editor.selectionEnd = 1;
+assert.equal(press(editor, 'Backspace', 8).prevented, false);
+editor.emit('input');
+delete editor.selectionEnd;
+assert.deepEqual(glfw, []);
+// Game keys outside the editor still reach GLFW.
+assert.equal(press(canvas, 'Backspace', 8).prevented, true);
+assert.deepEqual(glfw, ['Backspace']);
+assert.equal(press(editor, 'Enter').prevented, true);
+input.flush();
+assert.deepEqual(calls.splice(0), [
+    ['browserText', 1, 3, '', 0],
+    ['browserText', 1, 0, 'abc', 3],
+    ['browserText', 1, 0, 'ab', 2],
+    ['browserText', 1, 0, 'a', 1],
+    ['browserText', 1, 0, '', 0],
+    ['browserText', 1, 0, 'xz', 1],
+    ['browserText', 1, 1, 'xz', 2],
+    ['browserText', 1, 2, 'xz', 2]
+]);
 assert.equal(editor.hidden, true);
 
 canvas.emit('pointerdown', pointer(14, 150, 70));

@@ -121,3 +121,35 @@ TEST_CASE("Browser edits keep the caret and enforce the current field limits")
     field.apply_browser_edit("", 0);
     CHECK(field.empty());
 }
+
+TEST_CASE("Soft-keyboard deletions match desktop Backspace at the caret")
+{
+    using namespace jrc;
+    Textfield browser(Text::A11M, Text::LEFT, Text::LIGHTGREY, {{0, 0}, {300, 20}}, 0);
+    Textfield desktop(Text::A11M, Text::LEFT, Text::LIGHTGREY, {{0, 0}, {300, 20}}, 0);
+    browser.set_browser_input(Textfield::BrowserInput::Text);
+    browser.apply_browser_edit("abcd", 4);
+    desktop.change_text("abcd");
+
+    // One character per press, then mid-text: the caret stays in the gap for the next letter.
+    browser.apply_browser_edit("abc", 3);
+    desktop.send_key(KeyType::ACTION, KeyAction::BACK, true);
+    CHECK(browser.get_text() == desktop.get_text());
+    browser.apply_browser_edit("ac", 1);
+    desktop.send_key(KeyType::ACTION, KeyAction::LEFT, true);
+    desktop.send_key(KeyType::ACTION, KeyAction::BACK, true);
+    for (auto* field : {&browser, &desktop})
+        field->send_key(KeyType::LETTER, 'x', true);
+    CHECK(browser.get_text() == "axc");
+    CHECK(desktop.get_text() == "axc");
+
+    // Held to empty, and once more on an empty field, is harmless.
+    browser.apply_browser_edit("", 0);
+    browser.apply_browser_edit("", 0);
+    CHECK(browser.empty());
+
+    // A caret past the end clamps to it.
+    browser.apply_browser_edit("ab", 99);
+    browser.send_key(KeyType::LETTER, 'z', true);
+    CHECK(browser.get_text() == "abz");
+}

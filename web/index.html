@@ -435,14 +435,16 @@
                 editor.value = '';
                 editor.hidden = true;
             });
-            editor.addEventListener('keydown', event => {
-                event.stopPropagation();
+            // Runs before Emscripten's GLFW capture listener, which would prevent Backspace's native deletion.
+            window.addEventListener('keydown', event => {
+                if (event.target !== editor) return;
+                event.stopImmediatePropagation();
                 if (event.key === 'Enter' && !event.isComposing && !composing) {
                     event.preventDefault();
                     sendText(1);
                     closeEditor();
                 }
-            });
+            }, true);
             editor.addEventListener('keyup', event => event.stopPropagation());
 
             return {

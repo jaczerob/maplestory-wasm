@@ -68,7 +68,7 @@ namespace jrc
             EQUIPENHANCE = 40,
             EQUIPENHANCE2 = 41,
             MTS = 42,
-            PICKUP = 50,
+            PICKUP = 50, // Unhandled: looting is automatic, but saved keymaps may still bind it.
             SIT = 51,
             ATTACK = 52,
             JUMP = 53,

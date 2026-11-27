@@ -113,6 +113,7 @@ namespace jrc
         void handle_held_actions();
         void handle_directional_context(KeyAction::Id action, bool down);
         void update_directional_context();
+        // Auto-loot: request a drop the living player overlaps.
         void check_drops();
         void update_intro_warp();
         bool is_intro_input_locked() const;
@@ -132,8 +133,6 @@ namespace jrc
         Optional<Playable> playable;
         State state;
         int32_t mapid;
-
-        uint64_t last_pickup_time;
 
         MapInfo mapinfo;
         MapTilesObjs tilesobjs;

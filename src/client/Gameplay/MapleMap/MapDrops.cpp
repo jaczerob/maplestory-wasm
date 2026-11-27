@@ -35,12 +35,12 @@ namespace jrc
     {
         constexpr int16_t PICKUP_RADIUS = 30;
         constexpr int32_t PICKUP_RADIUS_SQ = PICKUP_RADIUS * PICKUP_RADIUS;
+        // The server sees at most one pickup per interval, and one per drop until its request lapses.
+        constexpr uint64_t REQUEST_INTERVAL_MS = 150;
+        constexpr uint64_t REQUEST_PENDING_MS = 1000;
     }
 
-    MapDrops::MapDrops()
-    {
-        lootenabled = false;
-    }
+    MapDrops::MapDrops() = default;
 
     void MapDrops::init()
     {
@@ -92,8 +92,7 @@ namespace jrc
         }
 
         drops.update(physics);
-
-        lootenabled = true;
+        elapsed += Constants::TIMESTEP;
     }
 
     void MapDrops::spawn(DropSpawn&& spawn)
@@ -112,6 +111,7 @@ namespace jrc
     void MapDrops::clear()
     {
         drops.clear();
+        requests.clear();
     }
 
     void MapDrops::try_pickup(int32_t oid, const Drop& drop, Point<int16_t> playerpos, int32_t& closest_distance_sq, Loot& closest_loot) const
@@ -143,8 +143,11 @@ namespace jrc
 
     MapDrops::Loot MapDrops::find_loot_at(Point<int16_t> playerpos)
     {
-        if (!lootenabled)
+        if (elapsed < next_request)
             return { 0, {} };
+
+        for (auto it = requests.begin(); it != requests.end();)
+            it = it->second <= elapsed ? requests.erase(it) : std::next(it);
 
         int32_t closest_distance_sq = std::numeric_limits<int32_t>::max();
         Loot closest_loot = { 0, {} };
@@ -152,7 +155,7 @@ namespace jrc
         for (auto& mmo : drops)
         {
             Optional<const Drop> drop = mmo.second.get();
-            if (!drop)
+            if (!drop || !drop->lootable() || requests.count(mmo.first))
             {
                 continue;
             }
@@ -161,7 +164,8 @@ namespace jrc
 
         if (closest_loot.first)
         {
-            lootenabled = false;
+            requests[closest_loot.first] = elapsed + REQUEST_PENDING_MS;
+            next_request = elapsed + REQUEST_INTERVAL_MS;
         }
 
         return closest_loot;

@@ -109,7 +109,8 @@ cancels, and fixed keys (arrows, Enter, Escape) refuse. Quick Slots rows set eac
 cell's key (`Keyboard::place_quickslot_key`). Reset and Delete All stage defaults or an
 empty keymap; Save sends the keymap and quickslot packets. Picking a key group in Options
 commits it and sends `KEYCONFIG`; picking Game or Sound in Key Config closes it (asking to
-save) and opens Options at that section.
+save) and opens Options at that section. Looting is automatic, so there is no Pick Up row or
+default key; a Pick Up binding in a saved keymap is kept and does nothing.
 
 NPC Shop pairs merchant `PanelList` cards, each with its own Buy, with the Bag's tabs and a
 `SlotGrid` (`IO/Components/SlotGrid.h`) with Sell and Recharge (stars and bullets on the Use
