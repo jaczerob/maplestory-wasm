@@ -141,6 +141,9 @@ namespace jrc
 
         // Return the items given on completion.
         const std::vector<ItemReward>& get_item_rewards() const;
+        // Return the EXP and mesos given on completion (0 if none; negative mesos are a fee).
+        int32_t get_exp_reward() const;
+        int32_t get_meso_reward() const;
 
         // Return whether a reward item can be received by the given player.
         // Mirrors the server's eligibility filter, which also determines the
@@ -171,5 +174,7 @@ namespace jrc
         bool end_scripted;
         std::array<std::vector<std::string>, 2> dialogs;
         std::vector<ItemReward> item_rewards;
+        int32_t exp_reward;
+        int32_t meso_reward;
     };
 }

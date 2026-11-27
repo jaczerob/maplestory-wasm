@@ -3,13 +3,17 @@
 #include "UIQuestTracker.h"
 #include "UINotice.h"
 #include "../UI.h"
+#include "../Components/PanelControls.h"
 #include "../Components/QuestText.h"
 #include "../Components/TextFit.h"
 #include "../../Character/CharStats.h"
 #include "../../Character/Inventory/Inventory.h"
+#include "../../Character/Look/CharLook.h"
 #include "../../Constants.h"
+#include "../../Data/ItemData.h"
 #include "../../Data/QuestData.h"
 #include "../../Net/Packets/QuestPackets.h"
+#include "../../Util/Misc.h"
 #include "nlnx/nx.hpp"
 #include "nlnx/node.hpp"
 
@@ -24,13 +28,23 @@ namespace jrc
 
         // CSS pixel metrics; Constants::ui_pixels scales them with the UI.
         constexpr double PAD = 12;
+        constexpr double INSET = 8;
         constexpr double GAP = 8;
+        constexpr double TILE_GAP = 6;
         constexpr double TARGET = 44;
-        constexpr double TITLE = 20;
-        constexpr double SUBTITLE = 16;
+        constexpr double LINE = 16;
+        constexpr double BAND = 26;
+        constexpr double TILE = 48;
+        constexpr double STRIP = 14;
         constexpr double BAR = 10;
         constexpr double MIN_TEXT = 40;
         constexpr double SCROLL_STEP = 16;
+        // Shares of the body: the detail pane's width and a quest card's height; the preview's share of the pane.
+        constexpr int DETAIL_PERCENT = 35;
+        constexpr int CARD_PERCENT = 13;
+        constexpr int PREVIEW_PERCENT = 26;
+        // Reward tiles fit at least this many to a row.
+        constexpr int TILES = 4;
 
         int16_t px(double css) { return Constants::ui_pixels(css); }
 
@@ -38,6 +52,39 @@ namespace jrc
         {
             if (r <= l || b <= t) return {};
             return {static_cast<int16_t>(l), static_cast<int16_t>(r), static_cast<int16_t>(t), static_cast<int16_t>(b)};
+        }
+
+        Rect inset(const Rect& rect, int by)
+        {
+            return make_rect(rect.l() + by, rect.r() - by, rect.t() + by, rect.b() - by);
+        }
+
+        // Single-line text centred in rect, shrunk when wider than it.
+        void draw_fitted(const Text& text, const Rect& rect, const Color& tint)
+        {
+            const float scale = text_fit_scale(text, rect);
+            if (scale > 0 && scale < 1) draw_text_scaled_in(text, rect, tint, scale);
+            else draw_text_in(text, rect, Text::CENTER, tint);
+        }
+
+        // Icon centred in area, shrunk to fit it.
+        void draw_icon_in(const Texture& icon, const Rect& area)
+        {
+            const auto size = icon.get_dimensions();
+            const int largest = std::max<int>(size.x(), size.y());
+            if (largest <= 0) return;
+            const double scale = std::min(1.0, std::min(area.width(), area.height()) / static_cast<double>(largest));
+            const Point<int16_t> stretch(static_cast<int16_t>(size.x() * scale), static_cast<int16_t>(size.y() * scale));
+            const Point<int16_t> corner(static_cast<int16_t>(area.get_horizontal().center() - stretch.x() / 2),
+                static_cast<int16_t>(area.get_vertical().center() - stretch.y() / 2));
+            icon.draw(DrawArgument(corner + icon.get_origin(), stretch));
+        }
+
+        std::string number(int64_t value)
+        {
+            std::string text = std::to_string(value);
+            string_format::split_number(text);
+            return text;
         }
 
         const char* empty_message(size_t tab)
@@ -51,22 +98,24 @@ namespace jrc
         }
     }
 
-    UIQuestLog::UIQuestLog(const CharStats& in_stats, const Inventory& in_inventory, const Questlog& in_questlog)
+    UIQuestLog::UIQuestLog(const CharStats& in_stats, const Inventory& in_inventory, const Questlog& in_questlog,
+        const CharLook* in_look)
         : UIPanel("Quests", {"In Progress", "Available", "Completed"}, NAVIGATION),
-          stats(in_stats), inventory(in_inventory), questlog(in_questlog)
+          stats(in_stats), inventory(in_inventory), questlog(in_questlog), look(in_look),
+          level_label(Text::A12M, Text::LEFT, Text::WHITE, "Starting Lv."),
+          rewards_label(Text::A12M, Text::LEFT, Text::WHITE, "Rewards"),
+          no_rewards(Text::A12M, Text::LEFT, Text::WHITE, "No rewards listed"),
+          exp_mark(Text::A13B, Text::LEFT, Text::WHITE, "EXP")
     {
-        buttons[BT_TRACK] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Track", PanelButton::SECONDARY);
-        buttons[BT_FORFEIT] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Forfeit", PanelButton::TERTIARY);
+        buttons[BT_TRACK] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Track", PanelButton::PRIMARY);
+        buttons[BT_FORFEIT] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Forfeit", PanelButton::SECONDARY);
         update_screen(Constants::viewwidth(), Constants::viewheight());
     }
 
     void UIQuestLog::load_art()
     {
-        const auto art = nl::nx::ui["UIWindow.img"]["Quest"];
-        icons[ICON_AVAILABLE] = Texture(art["icon0"]);
-        icons[ICON_PROGRESS] = Texture(art["icon2"]["0"]);
-        icons[ICON_READY] = Texture(art["icon3"]["0"]);
-        icons[ICON_DONE] = Texture(art["icon4"]);
+        const auto raw = nl::nx::item["Special"]["0900.img"]["09000003"]["iconRaw"];
+        meso_icon = Texture(raw["0"] ? raw["0"] : raw);
     }
 
     void UIQuestLog::update()
@@ -171,22 +220,25 @@ namespace jrc
     void UIQuestLog::build_cards()
     {
         std::vector<PanelList::Row> rows;
+        progress_text.clear();
+        int16_t widest = 0;
         for (int16_t qid : entries)
         {
-            const std::string meta = progress(qid);
-            const Icon icon = selected_tab() == TAB_AVAILABLE ? ICON_AVAILABLE : selected_tab() == TAB_COMPLETED ?
-                ICON_DONE : meta == "Ready" ? ICON_READY : ICON_PROGRESS;
-            PanelList::Row row{icons[icon], QuestData::get(qid).get_name(), meta};
-            row.note = QuestText::category(qid);
+            PanelList::Row row{{}, QuestData::get(qid).get_name()};
+            row.tag = "[" + QuestText::category(qid) + "]";
             rows.push_back(std::move(row));
+            progress_text.emplace_back(Text::A12B, Text::LEFT, Text::WHITE, progress(qid));
+            widest = std::max(widest, progress_text.back().width());
         }
         cards.set_rows(rows);
+        cards.set_action_width(widest);
         const auto at = std::find(entries.begin(), entries.end(), selected);
         cards.select(at == entries.end() ? -1 : static_cast<int>(at - entries.begin()));
     }
 
     void UIQuestLog::build_detail()
     {
+        rewards.clear();
         if (selected < 0) return layout_detail();
         const auto& data = QuestData::get(selected);
         const bool available = selected_tab() == TAB_AVAILABLE;
@@ -196,9 +248,6 @@ namespace jrc
         const std::string npc = QuestText::npc_name(npc_id);
 
         title_string = data.get_name();
-        subtitle_string = (data.get_min_level() ? "Level " + std::to_string(data.get_min_level()) + "+" : "All levels") +
-            (npc.empty() ? "" : "  -  " + npc);
-
         const auto phase = available ? QuestData::NOT_STARTED : in_progress ? QuestData::IN_PROGRESS : QuestData::COMPLETED;
         std::string desc = data.get_desc(phase);
         if (desc.empty()) desc = data.get_desc(QuestData::NOT_STARTED);
@@ -222,32 +271,51 @@ namespace jrc
         else if (available && !npc.empty())
             body_string += "\n\nTalk to " + npc + " to begin this quest.";
 
-        if (selected_tab() != TAB_COMPLETED)
-        {
-            // Gender is not known here, so a reward is listed when either gender can receive it.
-            const auto job = stats.get_job().get_id();
-            std::string rewards;
-            for (const auto& reward : data.get_item_rewards())
-                if (reward.count > 0 && (QuestData::is_reward_eligible(reward, false, job) ||
-                    QuestData::is_reward_eligible(reward, true, job)))
-                    rewards += QuestText::item_name(reward.id) + " x" + std::to_string(reward.count) +
-                        (reward.prop < 0 ? " (choose one)" : "") + "\n";
-            if (!rewards.empty()) body_string += "\n\nRewards\n" + rewards;
-        }
+        build_rewards(selected);
         layout_detail();
+    }
+
+    void UIQuestLog::build_rewards(int16_t qid)
+    {
+        const auto& data = QuestData::get(qid);
+        const auto tile = [this](Texture icon, const std::string& count, bool exp = false) {
+            rewards.push_back({std::move(icon), Text(Text::A11B, Text::LEFT, Text::WHITE, count), exp});
+        };
+        if (data.get_exp_reward() > 0) tile({}, number(data.get_exp_reward()), true);
+        if (data.get_meso_reward() > 0) tile(meso_icon, "x" + number(data.get_meso_reward()));
+        // Gender is not known here, so an item is listed when either gender can receive it.
+        const auto job = stats.get_job().get_id();
+        for (const auto& reward : data.get_item_rewards())
+            if (reward.count > 0 && (QuestData::is_reward_eligible(reward, false, job) ||
+                QuestData::is_reward_eligible(reward, true, job)))
+                tile(ItemData::get(reward.id).get_icon(false), "x" + number(reward.count));
+    }
+
+    bool UIQuestLog::actionable() const
+    {
+        return selected >= 0 && selected_tab() == TAB_IN_PROGRESS;
     }
 
     void UIQuestLog::layout_detail()
     {
+        const int gap = px(GAP);
         hint = Text(Text::A12M, Text::CENTER, Text::WHITE, "Select a quest to see its details.",
-            std::max<int16_t>(px(MIN_TEXT), detail.width() - px(2 * PAD)), false);
+            std::max<int16_t>(px(MIN_TEXT), detail.width() - 2 * px(INSET)), false);
         notice = Text(Text::A12M, Text::CENTER, Text::WHITE, empty_message(selected_tab()),
             std::max<int16_t>(px(MIN_TEXT), list.width() - px(2 * PAD)), false);
+        name = Text(Text::A12M, Text::LEFT, Text::WHITE, stats.get_name());
+        fit_text(name, preview.width());
+        // The description fills the pane between the reward row and the buttons, or the bottom without them.
+        body = make_rect(tiles.l(), tiles.r() - px(BAR) - gap, tiles.b() + gap, actionable() ? footer.t() - gap : footer.b());
+        detail_scroll.set_area(make_rect(tiles.r() - px(BAR), tiles.r(), body.t(), body.b()));
         if (selected < 0) return;
         title = Text(Text::A13B, Text::LEFT, Text::WHITE, title_string);
-        fit_text(title, head.width());
-        subtitle = Text(Text::A11M, Text::LEFT, Text::WHITE, subtitle_string);
-        fit_text(subtitle, head.width());
+        fit_text(title, band.width() - 2 * gap);
+        const auto& data = QuestData::get(selected);
+        level_value = Text(Text::A12B, Text::LEFT, Text::WHITE, "Lv. " + std::to_string(std::max<int>(1, data.get_min_level())));
+        const size_t shown = shown_rewards();
+        more = Text(Text::A13B, Text::LEFT, Text::WHITE, rewards.size() > shown ?
+            "+" + std::to_string(rewards.size() - shown + 1) : "");
         body_text = Text(Text::A12M, Text::LEFT, Text::SLATE, body_string, std::max<int16_t>(px(MIN_TEXT), body.width()),
             false);
     }
@@ -262,28 +330,45 @@ namespace jrc
 
     void UIQuestLog::sync_buttons()
     {
-        const bool shown = selected >= 0 && selected_tab() == TAB_IN_PROGRESS;
-        buttons.at(BT_TRACK)->set_active(shown);
-        buttons.at(BT_FORFEIT)->set_active(shown);
+        buttons.at(BT_TRACK)->set_active(actionable());
+        buttons.at(BT_FORFEIT)->set_active(actionable());
+    }
+
+    size_t UIQuestLog::shown_rewards() const
+    {
+        const int tile = tiles.height(), tile_gap = px(TILE_GAP);
+        const auto fit = static_cast<size_t>(tile > 0 ? (tiles.width() + tile_gap) / (tile + tile_gap) : 0);
+        return std::min(rewards.size(), fit);
+    }
+
+    Rectangle<int16_t> UIQuestLog::reward_bounds(size_t index) const
+    {
+        if (index >= shown_rewards()) return {};
+        const int left = tiles.l() + static_cast<int>(index) * (tiles.height() + px(TILE_GAP));
+        return make_rect(left, left + tiles.height(), tiles.t(), tiles.b());
     }
 
     void UIQuestLog::layout_content()
     {
-        const auto columns = panes({55, 45});
-        const int pad = px(PAD), gap = px(GAP), target = px(TARGET);
-        list = make_rect(columns[0].l() + pad, columns[0].r() - pad, columns[0].t() + pad, columns[0].b() - pad);
+        const auto columns = panes({100 - DETAIL_PERCENT, DETAIL_PERCENT});
+        const int gap = px(GAP), line = px(LINE), target = px(TARGET);
+        list = inset(columns[0], px(PAD));
         detail = columns[1];
-        cards.set_area(list);
+        const int card = std::max<int>(UIPanel::body().height() * CARD_PERCENT / 100, Constants::touch_first() ? target : 0);
+        cards.set_area(list, static_cast<int16_t>(card), false);
 
-        // Detail: title and subtitle, the scrolling body, and Forfeit and Track at the bottom.
-        const auto inner = make_rect(detail.l() + pad, detail.r() - pad, detail.t() + pad, detail.b() - pad);
-        head = make_rect(inner.l(), inner.r(), inner.t(), inner.t() + px(TITLE) + px(SUBTITLE));
-        const int footer = inner.b() - target;
-        body = make_rect(inner.l(), inner.r() - px(BAR) - gap, head.b() + gap, footer - gap);
-        detail_scroll.set_area(make_rect(inner.r() - px(BAR), inner.r(), body.t(), body.b()));
+        // Detail, top down: the character, the title band, the starting level, the reward row under its label, the
+        // description, and Forfeit and Track at the bottom.
+        const auto inner = inset(detail, px(INSET));
+        preview = make_rect(inner.l(), inner.r(), inner.t(), inner.t() + inner.height() * PREVIEW_PERCENT / 100);
+        band = make_rect(inner.l(), inner.r(), preview.b() + gap, preview.b() + gap + px(BAND));
+        level_row = make_rect(inner.l(), inner.r(), band.b() + gap / 2, band.b() + gap / 2 + line);
+        const int tile = std::min<int>(px(TILE), (inner.width() - (TILES - 1) * px(TILE_GAP)) / TILES);
+        tiles = make_rect(inner.l(), inner.r(), level_row.b() + line, level_row.b() + line + tile);
+        footer = make_rect(inner.l(), inner.r(), inner.b() - target, inner.b());
         PanelButton::place_row({static_cast<PanelButton*>(buttons.at(BT_TRACK).get()),
             static_cast<PanelButton*>(buttons.at(BT_FORFEIT).get())},
-            Rect(Point<int16_t>(inner.l(), footer) - position, inner.getrb() - position));
+            Rect(footer.getlt() - position, footer.getrb() - position), true);
 
         layout_detail();
         update_extents();
@@ -294,20 +379,60 @@ namespace jrc
         UIStyle::draw_rounded(detail, 0, UIStyle::CARD);
         UIStyle::draw_rounded(make_rect(detail.l(), detail.l() + 1, detail.t(), detail.b()), 0, UIStyle::DIVIDER);
         cards.draw();
+        for (size_t i = cards.first(); i < entries.size() && i < cards.first() + cards.visible(); ++i)
+            if (const auto area = cards.action_bounds(i); !area.empty())
+                draw_text_in(progress_text[i], area, Text::RIGHT,
+                    static_cast<int>(i) == cards.selected() ? UIStyle::TEXT : UIStyle::ORANGE);
         if (!stale && entries.empty())
             draw_text_in(notice, list, Text::CENTER, UIStyle::TEXT_MUTED);
 
+        // The character over its name on a soft backdrop.
+        const int line = px(LINE);
+        draw_backdrop(preview);
+        const auto name_row = make_rect(preview.l(), preview.r(), preview.b() - line - px(INSET) / 2,
+            preview.b() - px(INSET) / 2);
+        if (look)
+            look->draw({preview.get_horizontal().center(), name_row.t()}, false, Stance::STAND1, Expression::DEFAULT);
+        draw_text_in(name, name_row, Text::CENTER, UIStyle::TEXT_MUTED);
+
         if (selected < 0)
         {
-            hint.draw(DrawArgument(Point<int16_t>(detail.get_horizontal().center(),
-                static_cast<int16_t>(detail.get_vertical().center() - hint.height() / 2)), UIStyle::TEXT_MUTED));
+            const auto rest = make_rect(detail.l(), detail.r(), preview.b(), detail.b());
+            hint.draw(DrawArgument(Point<int16_t>(rest.get_horizontal().center(),
+                static_cast<int16_t>(rest.get_vertical().center() - hint.height() / 2)), UIStyle::TEXT_MUTED));
             return;
         }
-        draw_text_in(title, make_rect(head.l(), head.r(), head.t(), head.t() + px(TITLE)), Text::LEFT, UIStyle::TEXT);
-        draw_text_in(subtitle, make_rect(head.l(), head.r(), head.b() - px(SUBTITLE), head.b()), Text::LEFT,
-            UIStyle::TEXT_MUTED);
-        UIStyle::draw_rounded(make_rect(head.l(), detail.r() - px(PAD), head.b() + px(GAP) / 2 - 1,
-            head.b() + px(GAP) / 2), 0, UIStyle::DIVIDER);
+        UIStyle::draw_rounded(band, UIStyle::SLOT_RADIUS, UIStyle::WELL);
+        draw_text_in(title, band, Text::CENTER, UIStyle::TEXT);
+        draw_text_in(level_label, level_row, Text::LEFT, UIStyle::TEXT);
+        draw_text_in(level_value, level_row, Text::RIGHT, UIStyle::ORANGE);
+        draw_text_in(rewards_label, make_rect(tiles.l(), tiles.r(), level_row.b(), tiles.t()), Text::LEFT, UIStyle::TEXT);
+        if (rewards.empty())
+            draw_text_in(no_rewards, tiles, Text::LEFT, UIStyle::TEXT_MUTED);
+
+        // Reward tiles: the icon (or EXP lettering) over a dark count strip; the last tile counts any left over.
+        const size_t shown = shown_rewards();
+        for (size_t i = 0; i < shown; ++i)
+        {
+            const auto tile = reward_bounds(i);
+            UIStyle::draw_rounded(tile, UIStyle::SLOT_RADIUS, UIStyle::SLOT);
+            if (i + 1 == shown && !more.empty())
+            {
+                draw_text_in(more, tile, Text::CENTER, UIStyle::TEXT);
+                continue;
+            }
+            // The strip overlays the lower part of the icon, as in MSM.
+            const int strip_height = px(STRIP);
+            const auto strip = make_rect(tile.l(), tile.r(), tile.b() - strip_height, tile.b());
+            const auto& reward = rewards[i];
+            if (reward.exp)
+                draw_fitted(exp_mark, make_rect(tile.l(), tile.r(), tile.t(), strip.t()), UIStyle::ORANGE);
+            else
+                draw_icon_in(reward.icon, make_rect(tile.l(), tile.r(), tile.t(), tile.b() - strip_height / 2));
+            UIStyle::draw_rounded(strip, 0, UIStyle::TRACK);
+            draw_fitted(reward.count, inset(strip, 1), Color::WHITE);
+        }
+
         body_text.draw_clipped({body.l(), static_cast<int16_t>(body.t() - static_cast<int16_t>(detail_scroll.first() * step))},
             {body.t(), body.b()});
         detail_scroll.draw();

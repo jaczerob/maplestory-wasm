@@ -217,7 +217,10 @@ namespace jrc
         // Completion rewards are stored in Quest.wz/Act.img.
         // Reward selection indices use Cosmic's numeric WZ entry order,
         // not the lexicographic order of children in the NX file.
-        for (nl::node entry : numbered_children(nl::nx::quest["Act.img"][strid]["1"]["item"]))
+        nl::node act = nl::nx::quest["Act.img"][strid]["1"];
+        exp_reward = act["exp"];
+        meso_reward = act["money"];
+        for (nl::node entry : numbered_children(act["item"]))
         {
             ItemReward reward;
             reward.id = entry["id"];
@@ -346,6 +349,16 @@ namespace jrc
     const std::vector<QuestData::ItemReward>& QuestData::get_item_rewards() const
     {
         return item_rewards;
+    }
+
+    int32_t QuestData::get_exp_reward() const
+    {
+        return exp_reward;
+    }
+
+    int32_t QuestData::get_meso_reward() const
+    {
+        return meso_reward;
     }
 
     bool QuestData::is_reward_eligible(const ItemReward& reward, bool female, uint16_t job_id)

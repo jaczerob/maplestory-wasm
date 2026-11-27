@@ -448,7 +448,8 @@ namespace jrc
                     emplace<UIQuestLog>(
                         Stage::get().get_player().get_stats(),
                         Stage::get().get_player().get_inventory(),
-                        Stage::get().get_player().get_quests()
+                        Stage::get().get_player().get_quests(),
+                        &Stage::get().get_player().get_look()
                     );
                     break;
                 case KeyAction::KEYCONFIG:

@@ -222,7 +222,8 @@ namespace jrc
         if (!UI::get().get_element<UIQuestLog>())
         {
             auto& player = Stage::get().get_player();
-            UI::get().emplace<UIQuestLog>(player.get_stats(), player.get_inventory(), player.get_quests());
+            UI::get().emplace<UIQuestLog>(player.get_stats(), player.get_inventory(), player.get_quests(),
+                &player.get_look());
         }
         if (auto journal = UI::get().get_element<UIQuestLog>())
         {
