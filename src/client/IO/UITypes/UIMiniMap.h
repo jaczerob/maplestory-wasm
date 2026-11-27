@@ -86,6 +86,8 @@ namespace jrc
         Rectangle<int16_t> name_area;
         Rectangle<int16_t> toggle_area;
         Rectangle<int16_t> world_area;
+        Rectangle<int16_t> toggle_face;
+        Rectangle<int16_t> world_face;
         Rectangle<int16_t> card_area;
         bool expanded = false;
         bool assets_loaded = false;

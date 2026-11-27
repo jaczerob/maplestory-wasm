@@ -211,9 +211,7 @@ namespace jrc
 
     Rectangle<int16_t> UIChatbar::bar() const
     {
-        const auto inset = static_cast<int16_t>(std::max(0, launcher.height() - Constants::ui_pixels(36)) / 2);
-        return {launcher.l(), launcher.r(), static_cast<int16_t>(launcher.t() + inset),
-            static_cast<int16_t>(launcher.b() - inset)};
+        return face;
     }
 
     Rectangle<int16_t> UIChatbar::preview_area() const
@@ -295,6 +293,7 @@ namespace jrc
 
     void UIChatbar::set_layout(const UnifiedHudLayout& layout)
     {
+        face = layout.chat_face;
         if (launcher == layout.chat && tray == layout.chat_tray) return;
 
         launcher = layout.chat;

@@ -241,8 +241,10 @@ namespace jrc
             }
             const auto [l, t] = ui_pointer(left, top, false);
             const auto [r, b] = ui_pointer(right, bottom, false);
-            if (l < r && std::max<int16_t>(0, t) < b)
-                runtime_usable_ui = {l, r, std::max<int16_t>(0, t), b};
+            // The canvas top is UI y = -VIEWYOFFSET: touch keeps it, desktop starts at 0.
+            const auto usable_top = touch ? t : std::max<int16_t>(0, t);
+            if (l < r && usable_top < b)
+                runtime_usable_ui = {l, r, usable_top, b};
             runtime_touch_first = touch;
             runtime_portrait_blocked = touch && portrait;
             ++runtime_viewport_revision;

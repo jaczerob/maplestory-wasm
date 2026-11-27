@@ -176,6 +176,7 @@ TEST_CASE("Touch buffs leave the HUD targets and notification slot available")
     {
         for (const auto& button : layout.icon_buttons)
             CHECK_FALSE(draw.bounds.overlaps(button));
+        CHECK_FALSE(draw.bounds.overlaps(layout.band));
         CHECK_FALSE(draw.bounds.overlaps(layout.map_row));
         CHECK_FALSE(draw.bounds.overlaps(layout.party_button));
         CHECK_FALSE(draw.bounds.overlaps(layout.quest));

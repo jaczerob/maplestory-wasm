@@ -28,7 +28,8 @@
 namespace jrc
 {
     // Every in-game HUD rectangle in UI pixels. Input only changes the bottom action area.
-    // Sizes: docs/mobile-ui/unified-ui.md#gameplay-hud. Touch hit boxes are at least 44 CSS px.
+    // Sizes: docs/mobile-ui/unified-ui.md#gameplay-hud. Touch hit boxes of Attack, Jump, skill and item cells are at
+    // least 44 CSS px (items 40); smaller touch buttons grow their hit boxes into the gaps around their faces.
     struct UnifiedHudLayout
     {
         using Rect = Rectangle<int16_t>;
@@ -44,18 +45,19 @@ namespace jrc
 
         // Top left: level badge, then the name and bars beside it; status bounds them all.
         Rect status, badge, name, hp_bar, mp_bar, buffs, quest, quest_panel;
-        // Top right: icon row, map row (name, minimap toggle, world map), party button and its menu column.
+        // Top right: icon row (on touch over a dark band reaching the screen's top and right edges), map row (name,
+        // minimap toggle, world map), party button and its menu column.
         std::array<Rect, ICON_BUTTONS> icon_buttons{};
-        Rect map_row, map_name, minimap_button, worldmap_button, minimap_card;
+        Rect band, map_row, map_name, minimap_button, worldmap_button, minimap_card;
         Rect party_button, party_menu;
-        // Bottom: the round auto-battle button, chat, and the EXP line with its label strip.
+        // Bottom: the round auto-battle button, chat, and the EXP line along the screen's bottom with its label strip.
         Rect autobattle;
         Rect chat, chat_tray, exp, exp_label, notifications, panel;
 
         // Touch controls: Attack and Jump at the bottom right, the skill arc around Attack, page_button over Jump
-        // (page_dots, above it, spans its visible circle), and the item row above the arc with Pick Up on its left.
-        // Talk sits above Pick Up when clear, else above Auto-Battle; its rect exists whether or not an NPC is near.
-        Rect joystick, attack, jump, pickup, talk, page_button, page_dots;
+        // (page_dots, above it, spans its visible circle), and the item row above the arc. Talk sits left of the
+        // arc's second cell; its rect exists whether or not an NPC is near.
+        Rect joystick, attack, jump, talk, page_button, page_dots;
         std::array<Rect, SKILL_CELLS> skills{};
         size_t skill_count = 0;
         std::array<Rect, ITEM_CELLS> items{};
@@ -65,9 +67,15 @@ namespace jrc
         std::array<Rect, ACTION_CELLS> action_cells{};
         Rect action_prev, action_next;
 
+        // The drawn shapes inside the hit boxes above (equal on desktop), and the icon glyph's size (0: the default).
+        Rect minimap_face, worldmap_face, party_face, autobattle_face, chat_face;
+        std::array<Rect, ITEM_CELLS> item_faces{};
+        int16_t icon_glyph = 0;
+
         static UnifiedHudLayout current();
         // ui_per_css converts CSS pixels to UI pixels; scale shrinks shapes but not the boxes that fit text.
-        static UnifiedHudLayout compute(Rect usable, double ui_per_css, bool touch, double scale = 1.0);
+        static UnifiedHudLayout compute(Rect usable, double ui_per_css, bool touch, double scale = 1.0,
+            Rect screen = Constants::screen_ui());
     };
 
     inline UnifiedHudLayout UnifiedHudLayout::current()
@@ -76,7 +84,8 @@ namespace jrc
             Constants::touch_first(), Constants::hud_scale());
     }
 
-    inline UnifiedHudLayout UnifiedHudLayout::compute(Rect usable, double ui_per_css, bool touch, double scale)
+    inline UnifiedHudLayout UnifiedHudLayout::compute(Rect usable, double ui_per_css, bool touch, double scale,
+        Rect screen)
     {
         constexpr double QUARTER_TURN = 1.57079632679489661923;
         const auto text_px = [ui_per_css](double css) { return static_cast<int>(std::ceil(css * ui_per_css)); };
@@ -88,8 +97,15 @@ namespace jrc
             return {static_cast<int16_t>(l), static_cast<int16_t>(r), static_cast<int16_t>(t), static_cast<int16_t>(b)};
         };
         const int gap = px(8), small_gap = px(4), target = px(44);
-        const int left = usable.l() + gap, right = usable.r() - gap;
-        const int top = usable.t() + gap, bottom = usable.b() - gap;
+        // Touch hugs the safe area as MSM does: a 2 px side edge and the badge on the top edge.
+        const int edge = touch ? px(2) : gap;
+        const int left = usable.l() + edge, right = usable.r() - edge;
+        const int top = usable.t() + (touch ? 0 : gap), bottom = usable.b() - edge;
+        // Touch hit boxes grow into the small gap around their faces and stay a pixel apart.
+        const int pad = touch ? (small_gap - 1) / 2 : 0;
+        const auto grow = [&](const Rect& face) {
+            return rect(face.l() - pad, face.t() - pad, face.r() + pad, face.b() + pad);
+        };
 
         UnifiedHudLayout layout;
         layout.touch = touch;
@@ -97,28 +113,30 @@ namespace jrc
         layout.panel = rect(left, top, right, bottom);
 
         const int width = right - left;
-        // Touch chat needs room for its open glyph and a short line between the joystick and the auto-battle button.
-        const int chat_width = px(360), chat_height = touch ? target : px(28), chat_min = 2 * target;
-        const int auto_size = target;
-        // The EXP line runs along the usable bottom edge; controls stay above its label strip.
-        const int exp_top = usable.b() - px(3), label_top = exp_top - text_px(16);
+        // Touch chat shows a 20 tall bar at the bottom of a 32 tall hit box.
+        const int chat_width = px(360), chat_height = px(touch ? 32 : 28), chat_min = 2 * target;
+        const auto chat_face = [&](const Rect& chat) {
+            return rect(chat.l(), chat.b() - px(touch ? 20 : 28), chat.r(), chat.b());
+        };
+        // The EXP line runs along the screen's bottom edge through the safe insets; its label strip sits on it from
+        // the left safe edge, and controls stay above the strip.
+        const int exp_top = screen.b() - px(touch ? 4 : 3), label_top = exp_top - text_px(16);
         const int action_bottom = std::min(bottom, label_top - small_gap);
-        const int icons_left = right - 4 * target - 3 * small_gap;
-        const int button = hit(32), party_size = hit(40);
 
-        // Right column: the icon row, then the map row ending at the right edge, then the party button.
-        // Compact (short touch surfaces, where that column would reach the item row): the map buttons
-        // join the icon row on its left and the party button sits under them.
-        struct Column { int row_right, row_top, party_top, bottom; };
-        const auto column = [&](bool compact) {
-            const int row_top = compact ? top : top + target + small_gap;
-            const int party_top = row_top + button + small_gap;
-            return Column{compact ? icons_left - gap : right, row_top, party_top,
-                compact ? top + target : party_top + party_size};
-        };
-        const auto party_rect = [&](const Column& at) {
-            return rect(at.row_right - party_size, at.party_top, at.row_right, at.party_top + party_size);
-        };
+        // Right column: the icon row (touch: 32 apart on a 38 tall band), the map row under it ending at the right
+        // edge, then the party button.
+        const int icon_step = touch ? px(32) : target + small_gap, icon_width = touch ? icon_step - 1 : target;
+        const int icon_height = touch ? px(38) : target;
+        const int icons_left = right - static_cast<int>(ICON_BUTTONS - 1) * icon_step - icon_width;
+        const int row_top = top + icon_height + small_gap, map_size = px(touch ? 21 : 32);
+        const int party_top = row_top + map_size + small_gap, party_size = px(touch ? 25 : 40);
+        layout.worldmap_face = rect(right - map_size, row_top, right, row_top + map_size);
+        layout.minimap_face = rect(layout.worldmap_face.l() - small_gap - map_size, row_top,
+            layout.worldmap_face.l() - small_gap, row_top + map_size);
+        layout.party_face = rect(right - party_size, party_top, right, party_top + party_size);
+        layout.worldmap_button = grow(layout.worldmap_face);
+        layout.minimap_button = grow(layout.minimap_face);
+        layout.party_button = grow(layout.party_face);
 
         // Too short (for example, with the software keyboard open): keep chat only.
         const auto chat_only = [&]() {
@@ -126,14 +144,11 @@ namespace jrc
             minimal.touch = touch;
             minimal.panel = layout.panel;
             minimal.chat = rect(left, bottom - chat_height, left + std::min(width, chat_width), bottom);
+            minimal.chat_face = chat_face(minimal.chat);
             minimal.chat_tray = rect(left, std::max(top, minimal.chat.b() - px(200)), minimal.chat.r(), minimal.chat.b());
             return minimal;
         };
 
-        // The auto-battle button with its bottom right corner at (r, b).
-        const auto place_autobattle = [&](int r, int b) { layout.autobattle = rect(r - auto_size, b - auto_size, r, b); };
-
-        bool compact = false;
         int action_top = action_bottom;
         int action_left = right;
         int left_limit = action_bottom;
@@ -141,10 +156,10 @@ namespace jrc
         const int quest_right = left + std::min(px(260), width / 2);
         if (touch)
         {
-            // MSM's cluster: Attack and Jump side by side at the bottom right and four skill cells on an arc around
-            // Attack, at these angles (degrees counter-clockwise from the right, lowest first).
+            // MSM's cluster: Attack and Jump side by side 4 inside the right edge, and four skill cells on an arc
+            // around Attack at these angles (degrees counter-clockwise from the right, lowest first).
             constexpr std::array<double, SKILL_CELLS> ANGLES{198, 152, 106, 62};
-            const int circle = px(68), cell = px(48), item_gap = px(6), joystick = 3 * target;
+            const int circle = px(70), cell = px(48), item = px(38), inner = usable.r() - small_gap;
             const auto turn = [](double degrees) { return degrees * QUARTER_TURN / 90; };
             // About 80 from Attack's centre; more only when rounding would make neighbouring hit boxes touch.
             double spread = 1;
@@ -162,7 +177,7 @@ namespace jrc
                 sink = std::max(sink, offsets[k].second + cell - cell / 2);
             }
             const int cy = action_bottom - sink, circle_t = cy - circle / 2;
-            layout.jump = rect(right - circle, circle_t, right, circle_t + circle);
+            layout.jump = rect(inner - circle, circle_t, inner, circle_t + circle);
             layout.attack = rect(layout.jump.l() - small_gap - circle, circle_t, layout.jump.l() - small_gap,
                 circle_t + circle);
             const int cx = layout.attack.l() + circle / 2;
@@ -175,63 +190,55 @@ namespace jrc
             }
             layout.skill_count = SKILL_CELLS;
 
-            // The page button's 36 circle is right-aligned over Jump; its hit box reaches the usable edge, clear of
-            // the arc. The dots strip above spans the circle.
-            const int swap = px(36), swap_b = layout.jump.t() - small_gap;
-            layout.page_button = rect(usable.r() - target, swap_b - target, usable.r(), swap_b);
-            layout.page_dots = rect(right - swap, layout.page_button.t() - px(12), right, layout.page_button.t());
+            // The swap button's 25 circle sits right-aligned over Jump; its hit box reaches the usable edge, and the
+            // dots' strip above spans the circle.
+            const int swap = px(25), swap_b = layout.jump.t() - small_gap;
+            layout.page_button = rect(inner - swap - pad, swap_b - swap - pad, usable.r(), swap_b + pad);
+            layout.page_dots = rect(inner - swap, layout.page_button.t() - px(12), inner, layout.page_button.t());
 
-            // The item row needs room under the icon row.
-            int row_b = arc_top - px(25), row_t = row_b - target;
-            if (row_t < top + target + gap) return chat_only();
-
-            // Bottom row: Auto-Battle left of the lowest cell, then chat centred between it and the joystick.
-            layout.joystick = rect(left, action_bottom - joystick, left + joystick, action_bottom);
-            place_autobattle(layout.skills[0].l() - gap, layout.skills[0].b());
-            const int chat_l = layout.joystick.r() + gap, chat_r = layout.autobattle.l() - gap;
-            if (chat_r - chat_l < chat_min) return chat_only();
-            const int chat_w = std::min(chat_r - chat_l, chat_width), chat_x = (chat_l + chat_r - chat_w) / 2;
-            layout.chat = rect(chat_x, action_bottom - chat_height, chat_x + chat_w, action_bottom);
-
-            // Item row: right-aligned above the arc with Pick Up on its left. When the right column would reach the
-            // row, it joins the icon row; the row then comes down towards the arc (no closer than 8) if that clears
-            // the party button, else cells drop from the left until Pick Up clears it.
-            compact = column(false).bottom + gap > row_t;
-            const Column at = column(compact);
-            const Rect party = party_rect(at);
-            if (const int drop = party.b() + small_gap - row_t; drop > 0 && drop <= px(25) - px(8))
+            // The item row: four 38 cells, 4 apart, 25 above the arc and below the map row, right-aligned with Jump
+            // or, when the party button reaches the row, on its left.
+            const int row_b = arc_top - px(25), row_t = row_b - item;
+            if (row_t - pad <= layout.worldmap_button.b()) return chat_only();
+            const int row_r = layout.party_button.b() >= row_t - pad ? layout.party_button.l() - small_gap : inner;
+            layout.item_count = ITEM_CELLS;
+            for (size_t i = 0; i < ITEM_CELLS; ++i)
             {
-                row_t += drop;
-                row_b += drop;
+                const int x = row_r - static_cast<int>(ITEM_CELLS - i) * (item + small_gap) + small_gap;
+                layout.item_faces[i] = rect(x, row_t, x + item, row_b);
+                layout.items[i] = grow(layout.item_faces[i]);
             }
-            const auto pickup_right = [&](size_t n) { return right - static_cast<int>(n) * (target + item_gap); };
-            size_t count = ITEM_CELLS;
-            while (count > 0 && party.b() >= row_t && pickup_right(count) - target <= party.r()) --count;
-            layout.item_count = count;
-            for (size_t i = 0; i < count; ++i)
-            {
-                const int x = pickup_right(count - i) + item_gap;
-                layout.items[i] = rect(x, row_t, x + target, row_b);
-            }
-            layout.pickup = rect(pickup_right(count) - target, row_t, pickup_right(count), row_b);
 
-            // Talk, drawn only near an NPC, sits directly above Pick Up when that is clear of the top-right controls
-            // (the icon row, the map buttons with the longest map name, the party button), else above Auto-Battle.
-            const Rect above = rect(layout.pickup.l(), row_t - item_gap - target, layout.pickup.r(), row_t - item_gap);
-            const Rect top_right[] = {rect(icons_left, top, right, top + target), party,
-                rect(at.row_right - 2 * button - 2 * small_gap - px(200), at.row_top, at.row_right, at.row_top + button)};
-            const bool clear = above.t() >= top && std::none_of(std::begin(top_right), std::end(top_right),
-                [&](const Rect& control) { return control.overlaps(above); });
-            const auto& autobattle = layout.autobattle;
-            layout.talk = clear ? above :
-                rect(autobattle.l(), autobattle.t() - gap - target, autobattle.r(), autobattle.t() - gap);
+            // Talk, drawn only near an NPC, sits left of the arc's second cell, clear of the rows above and below.
+            const auto& beside = layout.skills[1];
+            const int talk_t = beside.get_vertical().center() - target / 2;
+            layout.talk = rect(beside.l() - small_gap - target, talk_t, beside.l() - small_gap, talk_t + target);
 
-            action_top = std::min<int>(layout.attack.t(), autobattle.t());
-            cluster_top = std::min<int>(row_t, layout.talk.t());
+            // Bottom row: the joystick zone, whose ring (two thirds of it) is 140 across, centred 125 from the left
+            // edge and 110 above the bottom; then Auto-Battle (32) and the chat bar on its right, centred between the
+            // zone and the arc and bottom-aligned with the lowest cell. When the row needs room, the zone moves left,
+            // then narrows.
+            const int auto_size = px(32), row_end = layout.skills[0].l() - small_gap;
+            const int zone_end = row_end - (pad + auto_size + small_gap + chat_min) - small_gap;
+            const int half = std::min(px(105), (zone_end - left) / 2);
+            if (2 * half < 3 * target) return chat_only();
+            const int stick_x = std::min(usable.l() + px(125), zone_end - half);
+            const int stick_y = std::min(usable.b() - px(110), action_bottom - half);
+            layout.joystick = rect(stick_x - half, stick_y - half, stick_x + half, stick_y + half);
+            const int row_start = layout.joystick.r() + small_gap;
+            const int chat_w = std::min(px(195), row_end - row_start - pad - auto_size - small_gap);
+            const int auto_l = row_start + pad + (row_end - row_start - pad - auto_size - small_gap - chat_w) / 2;
+            layout.autobattle_face = rect(auto_l, action_bottom - auto_size, auto_l + auto_size, action_bottom);
+            layout.autobattle = grow(layout.autobattle_face);
+            const int chat_l = layout.autobattle_face.r() + small_gap;
+            layout.chat = rect(chat_l, action_bottom - chat_height, chat_l + chat_w, action_bottom);
+
+            action_top = std::min<int>(layout.attack.t(), layout.autobattle.t());
+            cluster_top = std::min<int>(layout.items[0].t(), layout.talk.t());
             // The quest column ends above the joystick, which may give up its top down to a full knob travel (a third
             // of its width) on each side of the base, and above the item row and Talk where they meet it.
             left_limit = layout.joystick.b() - 2 * (layout.joystick.width() / 3);
-            for (const Rect& control : {layout.pickup, layout.talk})
+            for (const Rect& control : {layout.items[0], layout.talk})
                 if (control.l() < quest_right + gap) left_limit = std::min<int>(left_limit, control.t());
         }
         else
@@ -239,6 +246,8 @@ namespace jrc
             // Twelve cells in two right-aligned rows of six between the page arrows; the auto-battle button sits
             // on their left, or above them when narrow.
             constexpr int COLUMNS = static_cast<int>(ACTION_CELLS / 2);
+            const int auto_size = target;
+            const auto place_autobattle = [&](int r, int b) { layout.autobattle = rect(r - auto_size, b - auto_size, r, b); };
             const int nav = std::max(16, px(20));
             const int fixed = (COLUMNS - 1) * small_gap + 2 * (nav + small_gap);
             const int cell = std::max(34, std::min(px(40), (width - fixed - auto_size - gap) / COLUMNS));
@@ -256,15 +265,13 @@ namespace jrc
             layout.action_next = rect(next_left, bar_top, next_left + nav, action_bottom);
             if (bar_left - gap - auto_size >= left) place_autobattle(bar_left - gap, action_bottom);
             else place_autobattle(bar_left + auto_size, bar_top - gap);
+            layout.autobattle_face = layout.autobattle;
             action_top = std::min<int>(bar_top, layout.autobattle.t());
             action_left = std::min<int>(bar_left, layout.autobattle.l());
             cluster_top = action_top;
-        }
 
-        // Desktop chat on the left of the bar, up to the auto-battle button; without room for its glyph and a
-        // line of text it rises above the bar.
-        if (!touch)
-        {
+            // Chat on the left of the bar, up to the auto-battle button; without room for its glyph and a line of
+            // text it rises above the bar.
             const int chat_right = std::min(left + chat_width, action_left - gap);
             if (chat_right - left >= px(160))
                 layout.chat = rect(left, action_bottom - chat_height, chat_right, action_bottom);
@@ -275,38 +282,39 @@ namespace jrc
                 left_limit = std::min<int>(left_limit, layout.chat.t());
             }
         }
+        layout.chat_face = chat_face(layout.chat);
 
-        // Right column.
-        const Column at = column(compact);
+        // The icon row, over its band on touch.
         for (size_t i = 0; i < ICON_BUTTONS; ++i)
         {
-            const int x = icons_left + static_cast<int>(i) * (target + small_gap);
-            layout.icon_buttons[i] = rect(x, top, x + target, top + target);
+            const int x = icons_left + static_cast<int>(i) * icon_step;
+            layout.icon_buttons[i] = rect(x, top, x + icon_width, top + icon_height);
         }
-        layout.worldmap_button = rect(at.row_right - button, at.row_top, at.row_right, at.row_top + button);
-        layout.minimap_button = rect(layout.worldmap_button.l() - small_gap - button, at.row_top,
-            layout.worldmap_button.l() - small_gap, at.row_top + button);
-        layout.party_button = party_rect(at);
+        if (touch)
+        {
+            layout.band = rect(icons_left - small_gap, screen.t(), screen.r(), top + icon_height);
+            layout.icon_glyph = static_cast<int16_t>(px(30));
+        }
         const int menu_height = static_cast<int>(PARTY_MENU_ROWS) * hit(32) + 2 * small_gap;
-        layout.party_menu = rect(layout.party_button.l() - gap - px(120), at.party_top, layout.party_button.l() - gap,
-            std::min(bottom, at.party_top + menu_height));
+        layout.party_menu = rect(layout.party_button.l() - gap - px(120), layout.party_button.t(),
+            layout.party_button.l() - gap, std::min(bottom, layout.party_button.t() + menu_height));
 
-        // Top left: badge, then the name and bars, which leave the map name some room in the compact row.
+        // Top left: badge, then the name and bars, which end before the icon row.
         // Two gaps keep the bar values clear of the map name.
         layout.badge = rect(left, top, left + text_px(44), top + text_px(52));
         const int bars_left = layout.badge.r() + gap;
-        const int bars_limit = compact ? layout.minimap_button.l() - small_gap - px(60) - 2 * gap : icons_left - gap;
-        const int bars_right = bars_left + std::clamp(bars_limit - bars_left, target, px(180));
+        const int bars_right = bars_left + std::clamp(icons_left - gap - bars_left, target, px(180));
         const int hp_top = top + px(26), mp_top = hp_top + px(8) + px(6);
         layout.name = rect(bars_left, top, bars_right, top + px(20));
         layout.hp_bar = rect(bars_left, hp_top, bars_right, hp_top + px(8));
         layout.mp_bar = rect(bars_left, mp_top, bars_right, mp_top + px(6));
         layout.status = rect(left, top, bars_right, layout.badge.b());
         layout.buffs = rect(left, layout.status.b() + small_gap, layout.status.r(), layout.status.b() + small_gap + px(24));
-        layout.map_name = rect(std::max(layout.status.r() + 2 * gap, layout.minimap_button.l() - small_gap - px(200)),
-            at.row_top, layout.minimap_button.l() - small_gap, at.row_top + button);
-        layout.map_row = rect(layout.map_name.empty() ? layout.minimap_button.l() : layout.map_name.l(), at.row_top,
-            at.row_right, at.row_top + button);
+        const auto& toggle = layout.minimap_button;
+        layout.map_name = rect(std::max(layout.status.r() + 2 * gap, toggle.l() - small_gap - px(200)), toggle.t(),
+            toggle.l() - small_gap, toggle.b());
+        layout.map_row = rect(layout.map_name.empty() ? toggle.l() : layout.map_name.l(), toggle.t(),
+            layout.worldmap_button.r(), toggle.b());
 
         const int quest_top = layout.buffs.b() + small_gap;
         const int quest_height = px(120);
@@ -322,7 +330,7 @@ namespace jrc
 
         // The joystick's top moves down below the quest tracker when it needs the room.
         if (touch)
-            layout.joystick = rect(left, std::max<int>(layout.joystick.t(),
+            layout.joystick = rect(layout.joystick.l(), std::max<int>(layout.joystick.t(),
                 (layout.quest.empty() ? layout.buffs.b() : layout.quest.b()) + gap), layout.joystick.r(),
                 layout.joystick.b());
         // The open tray keeps the full chat width from the chat's left edge, inside the panel, and grows up from
@@ -335,10 +343,9 @@ namespace jrc
         const int card_top = layout.party_button.b() + small_gap;
         const int card_bottom = cluster_top - gap - card_top >= px(48) ? std::min(card_top + px(160), cluster_top - gap) :
             std::min(card_top + px(160), bottom);
-        layout.minimap_card = rect(std::max(left, at.row_right - std::min(px(300), width / 2)), card_top, at.row_right,
-            card_bottom);
+        layout.minimap_card = rect(std::max(left, right - std::min(px(300), width / 2)), card_top, right, card_bottom);
 
-        layout.exp = rect(usable.l(), exp_top, usable.r(), usable.b());
+        layout.exp = rect(screen.l(), exp_top, screen.r(), screen.b());
         layout.exp_label = rect(usable.l(), label_top, usable.l() + std::min<int>(usable.width(), text_px(140)), exp_top);
         const int notice_top = std::max<int>(layout.status.b(), layout.party_button.b()) + gap;
         layout.notifications = rect(left + width / 4, notice_top, right - width / 4,

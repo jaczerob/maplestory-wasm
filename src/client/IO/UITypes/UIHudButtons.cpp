@@ -19,6 +19,7 @@
 
 #include "../UI.h"
 #include "../Components/UIIcons.h"
+#include "../Components/UIStyle.h"
 
 #include <algorithm>
 
@@ -43,6 +44,12 @@ namespace jrc
         for (uint16_t id = 0; id < GLYPHS.size(); ++id)
             buttons[id] = std::make_unique<GlyphButton>(GLYPHS[id]);
         update_layout();
+    }
+
+    void UIHudButtons::draw(float alpha) const
+    {
+        if (!band.empty()) UIStyle::draw_rounded(band, 0, UIStyle::HUD_FILL);
+        UIElement::draw(alpha);
     }
 
     void UIHudButtons::update()
@@ -89,11 +96,12 @@ namespace jrc
     void UIHudButtons::update_layout()
     {
         const auto layout = UnifiedHudLayout::current();
-        if (areas == layout.icon_buttons) return;
+        if (areas == layout.icon_buttons && band == layout.band) return;
         areas = layout.icon_buttons;
+        band = layout.band;
         position = {};
         dimension = {Constants::viewwidth(), Constants::viewheight()};
         for (uint16_t id = 0; id < areas.size(); ++id)
-            static_cast<GlyphButton&>(*buttons.at(id)).place(areas[id]);
+            static_cast<GlyphButton&>(*buttons.at(id)).place(areas[id], layout.icon_glyph);
     }
 }

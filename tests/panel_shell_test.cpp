@@ -227,10 +227,10 @@ TEST_CASE("Window frame proportions follow the card, its aspect is capped, and t
     CHECK(reference.header.height() == 50);
     CHECK(reference.nav.width() == 122);
     CHECK(reference.nav_row == 50);
-    // The 710 x 400 phone (usable 710 x 390): 640 x 376.
+    // The 710 x 400 phone (usable 710 x 400 from the canvas top): 640 x 384.
     viewport(568, 320, true);
     CHECK(PanelFrame::compute(Constants::usable_ui(), Constants::ui_per_css(), false, false, true).card ==
-        Rectangle<int16_t>(35, 675, 7, 383));
+        Rectangle<int16_t>(35, 675, -2, 382));
     viewport(800, 600);
 }
 

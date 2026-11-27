@@ -38,6 +38,7 @@ namespace jrc
         std::function<bool()> toggle;
         std::function<void(const std::string&)> notify;
         Rectangle<int16_t> button;
+        Rectangle<int16_t> face;
         Text auto_label, battle_label;
         bool hovered = false;
         uint64_t last_press = 0;

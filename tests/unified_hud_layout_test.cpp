@@ -15,17 +15,18 @@ namespace
 
     bool present(const Rect& rect) { return rect.width() > 0 && rect.height() > 0; }
 
+    int px(double css) { return Constants::ui_pixels(css); }
+
     // Every control that must stay visible, separate, and inside the usable rect.
     std::vector<Rect> controls(const UnifiedHudLayout& layout)
     {
-        std::vector<Rect> rects{layout.badge, layout.name, layout.hp_bar, layout.mp_bar, layout.buffs, layout.quest,
+        std::vector<Rect> rects{layout.badge, layout.name, layout.hp_bar, layout.buffs, layout.quest,
             layout.map_name, layout.minimap_button, layout.worldmap_button, layout.party_button, layout.autobattle,
-            layout.chat, layout.exp};
+            layout.chat};
         rects.insert(rects.end(), layout.icon_buttons.begin(), layout.icon_buttons.end());
         if (layout.touch)
         {
-            rects.insert(rects.end(), {layout.joystick, layout.attack, layout.jump, layout.pickup,
-                layout.talk, layout.page_button});
+            rects.insert(rects.end(), {layout.joystick, layout.attack, layout.jump, layout.talk, layout.page_button});
             rects.insert(rects.end(), layout.skills.begin(), layout.skills.begin() + layout.skill_count);
             rects.insert(rects.end(), layout.items.begin(), layout.items.begin() + layout.item_count);
         }
@@ -46,10 +47,29 @@ namespace
         return UnifiedHudLayout::current();
     }
 
+    // The in-game view: as surface, with the game zoom on (turn it off with Constants::zoom_game_ui(false)).
+    UnifiedHudLayout live(double width, double height, double side_inset = 0, double bottom_inset = 0)
+    {
+        surface(width, height, true, side_inset, side_inset, 0, bottom_inset);
+        REQUIRE(Constants::zoom_game_ui(true));
+        return UnifiedHudLayout::current();
+    }
+
+    bool inside(const Rect& outer, const Rect& rect)
+    {
+        return present(rect) && outer.contains(rect.getlt()) && outer.contains(rect.getrb());
+    }
+
     bool inside_usable(const Rect& rect)
     {
-        const auto& usable = Constants::usable_ui();
-        return present(rect) && usable.contains(rect.getlt()) && usable.contains(rect.getrb());
+        return inside(Constants::usable_ui(), rect);
+    }
+
+    // The bottom of the controls: 4 above the EXP label, inside the usable rect's 2 px edge.
+    int action_bottom(const UnifiedHudLayout& layout)
+    {
+        const int edge = layout.touch ? px(2) : Constants::hud_pixels(8);
+        return std::min<int>(Constants::usable_ui().b() - edge, layout.exp_label.t() - Constants::hud_pixels(4));
     }
 
     void check_fits(const UnifiedHudLayout& layout)
@@ -67,60 +87,90 @@ namespace
         }
         // Popovers and decorations may cover the playfield but stay on screen.
         for (const auto& area : {layout.status, layout.map_row, layout.minimap_card, layout.party_menu,
-             layout.chat_tray, layout.exp_label, layout.panel, layout.notifications})
+             layout.chat_tray, layout.panel, layout.notifications})
             CHECK(inside_usable(area));
-        if (layout.touch) CHECK(inside_usable(layout.page_dots));
-        // The label strip sits directly on the EXP line, which spans the usable width at its bottom edge.
+        // Every face lies inside its hit box.
+        for (const auto& [face, hit] : {std::pair{layout.minimap_face, layout.minimap_button},
+             std::pair{layout.worldmap_face, layout.worldmap_button}, std::pair{layout.party_face, layout.party_button},
+             std::pair{layout.autobattle_face, layout.autobattle}, std::pair{layout.chat_face, layout.chat}})
+            CHECK(inside(hit, face));
+        for (size_t i = 0; i < layout.item_count; ++i) CHECK(inside(layout.items[i], layout.item_faces[i]));
+
+        // The EXP line spans the screen's bottom edge through the safe insets; its label strip sits on it from the
+        // left safe edge, and every control stays above the strip.
+        const auto screen = Constants::screen_ui();
+        CHECK(layout.exp == Rect(screen.l(), screen.r(),
+            static_cast<int16_t>(screen.b() - Constants::hud_pixels(layout.touch ? 4 : 3)), screen.b()));
         CHECK(layout.exp_label.b() == layout.exp.t());
-        CHECK(layout.exp.l() == Constants::usable_ui().l());
-        CHECK(layout.exp.r() == Constants::usable_ui().r());
-        CHECK(layout.exp.b() == Constants::usable_ui().b());
-        CHECK(layout.exp.height() == Constants::hud_pixels(3));
-        CHECK(layout.exp_label.height() == Constants::ui_pixels(16));
+        CHECK(layout.exp_label.l() == Constants::usable_ui().l());
+        CHECK(layout.exp_label.height() == px(16));
+        for (const auto& rect : rects) CHECK(rect.b() < layout.exp_label.t());
+        if (layout.touch)
+        {
+            CHECK(inside_usable(layout.page_dots));
+            // The band runs from the icon row's left pad to the screen's top and right edges, behind the icons.
+            CHECK(layout.band.t() == screen.t());
+            CHECK(layout.band.r() == screen.r());
+            CHECK(layout.band.l() == layout.icon_buttons[0].l() - Constants::hud_pixels(4));
+            CHECK(layout.band.b() == layout.icon_buttons[0].b());
+            for (const auto& icon : layout.icon_buttons) CHECK(inside(layout.band, icon));
+        }
+        else
+            CHECK_FALSE(present(layout.band));
     }
 
+    // Touch targets: Attack, Jump and the skill cells at least 44, item cells at least 40; smaller buttons grow
+    // their hit boxes past their faces.
     void check_touch_targets(const UnifiedHudLayout& layout)
     {
-        const auto target = Constants::ui_pixels(44);
-        std::vector<Rect> targets{layout.minimap_button, layout.worldmap_button, layout.party_button, layout.autobattle,
-            layout.page_button, layout.pickup, layout.talk, layout.jump, layout.attack};
-        targets.insert(targets.end(), layout.icon_buttons.begin(), layout.icon_buttons.end());
-        targets.insert(targets.end(), layout.skills.begin(), layout.skills.begin() + layout.skill_count);
-        targets.insert(targets.end(), layout.items.begin(), layout.items.begin() + layout.item_count);
-        for (const auto& rect : targets)
+        std::vector<Rect> large{layout.jump, layout.attack};
+        large.insert(large.end(), layout.skills.begin(), layout.skills.begin() + layout.skill_count);
+        for (const auto& rect : large)
         {
-            CHECK(rect.width() >= target);
-            CHECK(rect.height() >= target);
+            CHECK(rect.width() >= px(44));
+            CHECK(rect.height() >= px(44));
         }
-        CHECK(layout.chat.height() >= target);
-        CHECK(layout.joystick.width() >= 3 * target);
+        for (size_t i = 0; i < layout.item_count; ++i)
+        {
+            CHECK(layout.items[i].width() >= px(40));
+            CHECK(layout.items[i].height() >= px(40));
+        }
+        for (const auto& [face, hit] : {std::pair{layout.minimap_face, layout.minimap_button},
+             std::pair{layout.worldmap_face, layout.worldmap_button}, std::pair{layout.party_face, layout.party_button},
+             std::pair{layout.autobattle_face, layout.autobattle}})
+        {
+            CHECK(hit.width() > face.width());
+            CHECK(hit.height() > face.height());
+        }
+        CHECK(layout.page_button.width() > layout.page_dots.width());
+        CHECK(layout.chat.height() == px(32));
+        CHECK(layout.chat.height() > layout.chat_face.height());
+        CHECK(layout.joystick.width() >= 3 * px(44));
     }
 
-    // Revision 3 touch cluster as MSM: Attack and Jump, the four-cell arc, the page button, the item row with Pick Up
-    // and Talk, then Auto-Battle and chat on the bottom row.
+    // The MSM touch cluster: Attack and Jump, the four-cell arc, the swap button, the item row and Talk, then the
+    // joystick, Auto-Battle and chat on the bottom row.
     void check_cluster(const UnifiedHudLayout& layout)
     {
-        const auto px = [](double css) { return Constants::ui_pixels(css); };
         const auto& usable = Constants::usable_ui();
-        const int right = usable.r() - px(8);
-        const int action_bottom = std::min<int>(usable.b() - px(8), layout.exp_label.t() - px(4));
+        const int bottom = action_bottom(layout), inner = usable.r() - px(4);
 
-        // Attack and Jump: equal 68 circles side by side, 4 apart, Jump at the right edge.
+        // Attack and Jump: equal 70 circles side by side, 4 apart, Jump 4 inside the right edge.
         for (const auto& circle : {layout.attack, layout.jump})
         {
-            CHECK(circle.width() == px(68));
-            CHECK(circle.height() == px(68));
+            CHECK(circle.width() == px(70));
+            CHECK(circle.height() == px(70));
         }
         CHECK(layout.attack.t() == layout.jump.t());
-        CHECK(layout.jump.r() == right);
+        CHECK(layout.jump.r() == inner);
         CHECK(layout.jump.l() - layout.attack.r() == px(4));
-        CHECK(layout.attack.b() <= action_bottom);
+        CHECK(layout.attack.b() <= bottom);
 
-        // Four 48 cells about 80 from Attack's centre at the measured angles; the lowest ends on action_bottom.
+        // Four 48 cells about 80 from Attack's centre at the measured angles; the lowest ends on the bottom.
         REQUIRE(layout.skill_count == 4);
         constexpr double ANGLES[] = {198, 152, 106, 62};
         const auto attack = std::pair{layout.attack.get_horizontal().center(), layout.attack.get_vertical().center()};
-        int lowest = 0, arc_top = action_bottom;
+        int arc_top = bottom;
         for (size_t k = 0; k < layout.skill_count; ++k)
         {
             CAPTURE(k);
@@ -133,138 +183,144 @@ namespace
             CHECK(std::hypot(dx, dy) <= px(88) + 2);
             const double angle = std::fmod(std::atan2(dy, dx) * 180 / 3.14159265358979 + 360, 360);
             CHECK(std::abs(angle - ANGLES[k]) <= 2);
-            CHECK(cell.b() <= action_bottom);
-            lowest = std::max<int>(lowest, cell.b());
+            CHECK(cell.b() <= bottom);
             arc_top = std::min<int>(arc_top, cell.t());
         }
-        CHECK(lowest == action_bottom);
-        CHECK(layout.skills[0].b() == action_bottom);
+        CHECK(layout.skills[0].b() == bottom);
 
-        // The page button over Jump: a 44 hit box from the usable edge, clear of the arc, with the dots' strip above
-        // spanning its 36 circle, right-aligned with Jump.
+        // The swap button: a 25 circle right-aligned with Jump just above it, its dots' strip above, and a hit box
+        // reaching the usable edge, clear of the arc.
         const auto& page = layout.page_button;
+        CHECK(layout.page_dots.width() == px(25));
+        CHECK(layout.page_dots.r() == layout.jump.r());
+        CHECK(layout.page_dots.b() == page.t());
         CHECK(page.r() == usable.r());
         CHECK(page.b() < layout.jump.t());
         CHECK(page.b() + px(8) >= layout.jump.t());
-        CHECK(layout.page_dots.b() == page.t());
-        CHECK(layout.page_dots.r() == layout.jump.r());
-        CHECK(layout.page_dots.width() == px(36));
-        for (size_t k = 0; k < layout.skill_count; ++k)
-        {
-            CHECK(page.l() > layout.skills[k].r());
-            CHECK_FALSE(layout.page_dots.overlaps(layout.skills[k]));
-        }
+        for (size_t k = 0; k < layout.skill_count; ++k) CHECK(page.l() > layout.skills[k].r());
 
-        // Item row: up to four 44 squares, 6 apart, right-aligned to the cluster's edge and 25 above the arc (down
-        // to 8 when that clears the party button beside it), with Pick Up on its left, clear of the right column.
-        const auto& pickup = layout.pickup;
-        CHECK(layout.item_count <= UnifiedHudLayout::ITEM_CELLS);
-        CHECK(arc_top - pickup.b() <= px(25));
-        CHECK(arc_top - pickup.b() >= px(8));
-        if (pickup.t() > layout.party_button.b() + px(25)) CHECK(arc_top - pickup.b() == px(25));
-        CHECK(pickup.width() == px(44));
-        std::vector<Rect> row{pickup};
+        // Item row: four 38 squares, 4 apart, 25 above the arc, right-aligned with Jump unless the party button
+        // reaches the row, then on its left.
+        REQUIRE(layout.item_count == UnifiedHudLayout::ITEM_CELLS);
+        const auto& faces = layout.item_faces;
         for (size_t i = 0; i < layout.item_count; ++i)
         {
             CAPTURE(i);
-            const auto& item = layout.items[i];
-            CHECK(item.width() == px(44));
-            CHECK(item.height() == px(44));
-            CHECK(item.t() == pickup.t());
-            CHECK(item.l() - row.back().r() == px(6));
-            row.push_back(item);
+            CHECK(faces[i].width() == px(38));
+            CHECK(faces[i].height() == px(38));
+            CHECK(faces[i].t() == faces[0].t());
+            if (i > 0) CHECK(faces[i].l() - faces[i - 1].r() == px(4));
         }
-        CHECK(row.back().r() == right);
-        for (const auto& rect : row)
-        {
-            CHECK_FALSE(rect.overlaps(layout.map_row));
-            CHECK_FALSE(rect.overlaps(layout.quest));
-            for (const auto& icon : layout.icon_buttons) CHECK_FALSE(rect.overlaps(icon));
-            CHECK_FALSE(rect.overlaps(layout.party_button));
-        }
+        CHECK(arc_top - faces[0].b() == px(25));
+        const auto& last = layout.items[layout.item_count - 1];
+        if (layout.party_button.b() < layout.items[0].t()) CHECK(faces[layout.item_count - 1].r() == inner);
+        else CHECK(last.r() < layout.party_button.l());
 
-        // Talk: a 44 button directly above Pick Up, or else above Auto-Battle; check_fits keeps it clear of the rest.
+        // Talk: a 44 button left of the arc's second cell, centred on it.
         const auto& talk = layout.talk;
         CHECK(talk.width() == px(44));
         CHECK(talk.height() == px(44));
-        const bool over_pickup = talk.l() == pickup.l() && pickup.t() - talk.b() == px(6);
-        const bool over_autobattle = talk.l() == layout.autobattle.l() && layout.autobattle.t() - talk.b() == px(8);
-        CHECK((over_pickup || over_autobattle));
+        CHECK(layout.skills[1].l() - talk.r() == px(4));
+        CHECK(std::abs(talk.get_vertical().center() - layout.skills[1].get_vertical().center()) <= 1);
 
-        // Bottom row: Auto-Battle left of the lowest cell and bottom-aligned, then the 44 chat bar centred between
-        // the joystick and it.
-        CHECK(layout.skills[0].l() - layout.autobattle.r() == px(8));
-        CHECK(layout.autobattle.b() == layout.skills[0].b());
-        CHECK(layout.chat.height() == px(44));
-        CHECK(layout.chat.b() == layout.joystick.b());
-        CHECK(layout.chat.b() == action_bottom);
-        CHECK(layout.chat.l() >= layout.joystick.r() + px(8));
-        CHECK(layout.chat.r() + px(8) <= layout.autobattle.l());
-        CHECK(layout.chat.width() >= 2 * px(44));
-        CHECK(std::abs((layout.chat.l() - layout.joystick.r()) - (layout.autobattle.l() - layout.chat.r())) <= 1);
+        // Bottom row: the joystick zone (ring 140, two thirds of it), then Auto-Battle (32) immediately left of the
+        // chat bar (20 visible in a 32 hit box, up to 195 wide), both bottom-aligned with the lowest cell.
+        CHECK(layout.joystick.width() <= 2 * px(105));
+        CHECK(layout.joystick.b() <= bottom);
         CHECK(layout.joystick.height() >= 2 * (layout.joystick.width() / 3));
+        CHECK(layout.joystick.l() >= usable.l() + px(2));
+        CHECK(layout.autobattle_face.width() == px(32));
+        CHECK(layout.autobattle_face.height() == px(32));
+        CHECK(layout.autobattle_face.b() == bottom);
+        CHECK(layout.chat_face.l() - layout.autobattle_face.r() == px(4));
+        CHECK(layout.chat_face.height() == px(20));
+        CHECK(layout.chat_face.b() == bottom);
+        CHECK(layout.chat.b() == bottom);
+        CHECK(layout.chat.width() <= px(195));
+        CHECK(layout.chat.width() >= 2 * px(44));
+        CHECK(layout.autobattle.l() > layout.joystick.r());
+        CHECK(layout.chat.r() < layout.skills[0].l());
     }
 
-    // The new HUD pieces keep their spec sizes and places.
+    // The HUD pieces keep their spec sizes and places.
     void check_pieces(const UnifiedHudLayout& layout)
     {
-        const auto px = [](double css) { return Constants::hud_pixels(css); };
-        CHECK(layout.badge.width() == Constants::ui_pixels(44));
-        CHECK(layout.badge.height() == Constants::ui_pixels(52));
-        CHECK(layout.hp_bar.height() == px(8));
-        CHECK(layout.mp_bar.height() == px(6));
+        const auto hud = [](double css) { return Constants::hud_pixels(css); };
+        const auto& usable = Constants::usable_ui();
+        CHECK(layout.badge.width() == px(44));
+        CHECK(layout.badge.height() == px(52));
+        CHECK(layout.hp_bar.height() == hud(8));
+        CHECK(layout.mp_bar.height() == hud(6));
         CHECK(layout.hp_bar.width() == layout.mp_bar.width());
-        CHECK(layout.hp_bar.width() <= px(180));
+        CHECK(layout.hp_bar.width() <= hud(180));
         CHECK(layout.name.b() <= layout.hp_bar.t());
         CHECK(layout.hp_bar.b() < layout.mp_bar.t());
         CHECK(layout.name.l() > layout.badge.r());
         CHECK(layout.buffs.t() > layout.badge.b());
-        CHECK(layout.buffs.height() == px(24));
-        CHECK(layout.quest.width() <= px(260));
+        CHECK(layout.buffs.height() == hud(24));
+        CHECK(layout.quest.width() <= hud(260));
 
-        // Map row (name, minimap toggle, world map) under the icon row and right-aligned, or, compact,
-        // on the icon row's left.
-        if (layout.map_row.t() == layout.icon_buttons[0].t())
-            CHECK(layout.worldmap_button.r() < layout.icon_buttons[0].l());
-        else
-        {
-            CHECK(layout.map_row.t() > layout.icon_buttons[0].b());
-            CHECK(layout.worldmap_button.r() == layout.icon_buttons.back().r());
-        }
+        // Map row (name, minimap toggle, world map) under the icon row and right-aligned, then the party button.
+        CHECK(layout.map_row.t() > layout.icon_buttons[0].b());
+        CHECK(layout.worldmap_face.r() == layout.icon_buttons.back().r());
         CHECK(layout.minimap_button.r() < layout.worldmap_button.l());
         CHECK(layout.map_name.r() < layout.minimap_button.l());
         // Two 8 px gaps keep the bar values clear of the map name.
-        CHECK(layout.map_name.l() >= layout.status.r() + 2 * px(8));
-        // Party button under the map row, its menu column to its left.
+        CHECK(layout.map_name.l() >= layout.status.r() + 2 * hud(8));
         CHECK(layout.party_button.t() > layout.map_row.b());
-        CHECK(layout.party_button.r() == layout.worldmap_button.r());
+        CHECK(layout.party_face.r() == layout.worldmap_face.r());
         CHECK(layout.party_menu.r() < layout.party_button.l());
         CHECK(layout.party_menu.t() == layout.party_button.t());
-        CHECK(layout.party_menu.width() == px(120));
+        CHECK(layout.party_menu.width() == hud(120));
         // Minimap card under them, right-aligned, at most 300 x 160.
         CHECK(layout.minimap_card.t() > layout.party_button.b());
-        CHECK(layout.minimap_card.r() == layout.worldmap_button.r());
-        CHECK(layout.minimap_card.width() <= px(300));
-        CHECK(layout.minimap_card.height() <= px(160));
-        // Auto-battle: a 44 circle beside the bottom-right controls.
-        CHECK(layout.autobattle.width() == px(44));
-        CHECK(layout.autobattle.height() == px(44));
+        CHECK(layout.minimap_card.r() == layout.worldmap_face.r());
+        CHECK(layout.minimap_card.width() <= hud(300));
+        CHECK(layout.minimap_card.height() <= hud(160));
         CHECK(layout.chat_tray.b() == layout.chat.b());
-        CHECK(layout.chat_tray.width() == std::min<int>(px(360), Constants::usable_ui().width() - 2 * px(8)));
-        CHECK(layout.chat.width() <= px(360));
+        CHECK(layout.chat_tray.width() == std::min<int>(hud(360), layout.panel.width()));
+        CHECK(layout.chat.width() <= hud(360));
         if (layout.touch)
         {
+            // MSM hugs the safe area: a 2 px side edge, the badge on the top edge, and a smaller icon row and map
+            // buttons (30 glyphs 32 apart on a 38 band, 21 map circles, a 25 party circle), each 4 below the last.
+            CHECK(layout.badge.t() == usable.t());
+            CHECK(layout.badge.l() == usable.l() + px(2));
+            CHECK(layout.worldmap_face.r() == usable.r() - px(2));
+            for (size_t i = 1; i < layout.icon_buttons.size(); ++i)
+            {
+                CHECK(layout.icon_buttons[i].l() - layout.icon_buttons[i - 1].l() == px(32));
+                CHECK_FALSE(layout.icon_buttons[i].overlaps(layout.icon_buttons[i - 1]));
+            }
+            CHECK(layout.icon_buttons[0].height() == px(38));
+            CHECK(layout.icon_glyph == px(30));
+            for (const auto& face : {layout.minimap_face, layout.worldmap_face})
+            {
+                CHECK(face.width() == px(21));
+                CHECK(face.height() == px(21));
+                CHECK(face.t() - layout.band.b() == px(4));
+            }
+            CHECK(layout.party_face.width() == px(25));
+            CHECK(layout.party_face.t() - layout.worldmap_face.b() == px(4));
             check_cluster(layout);
             // The open tray starts at the bar's left edge unless that would push it off the right side.
             CHECK(layout.chat_tray.l() <= layout.chat.l());
-            CHECK(layout.chat_tray.r() <= Constants::usable_ui().r() - px(8));
+            CHECK(layout.chat_tray.r() <= usable.r() - px(2));
         }
         else
         {
-            CHECK(layout.chat_tray.l() == Constants::usable_ui().l() + px(8));
-            CHECK(layout.minimap_button.width() == px(32));
-            CHECK(layout.party_button.width() == px(40));
-            CHECK(layout.chat.height() == px(28));
+            CHECK(layout.chat_tray.l() == usable.l() + hud(8));
+            CHECK(layout.minimap_button.width() == hud(32));
+            CHECK(layout.party_button.width() == hud(40));
+            CHECK(layout.autobattle.width() == hud(44));
+            CHECK(layout.chat.height() == hud(28));
+            CHECK(layout.icon_glyph == 0);
+            CHECK(layout.item_count == 0);
+            // Desktop draws its hit boxes.
+            CHECK(layout.minimap_face == layout.minimap_button);
+            CHECK(layout.party_face == layout.party_button);
+            CHECK(layout.autobattle_face == layout.autobattle);
+            CHECK(layout.chat_face == layout.chat);
             // Room for the open glyph's square and a line of text.
             CHECK(layout.chat.width() >= 3 * layout.chat.height());
             CHECK(layout.autobattle.r() < layout.action_prev.l());
@@ -273,79 +329,81 @@ namespace
     }
 }
 
-TEST_CASE("Touch layout fits a 568x320 landscape phone with asymmetric safe insets")
+TEST_CASE("The live 844x390 phone holds MSM's proportions inside its safe insets")
+{
+    // iPhone landscape: 47 CSS px side insets and a 21 px home-indicator inset.
+    const auto layout = live(844, 390, 47, 21);
+    const auto& usable = Constants::usable_ui();
+    const auto screen = Constants::screen_ui();
+    check_fits(layout);
+    check_touch_targets(layout);
+    check_pieces(layout);
+    // The badge sits on the screen's top edge; the EXP bar lies under the home indicator at the screen's bottom.
+    CHECK(usable.t() == screen.t());
+    CHECK(layout.badge.t() == screen.t());
+    CHECK(layout.exp.b() == screen.b());
+    CHECK(layout.exp.b() > usable.b());
+    CHECK(layout.exp.l() < usable.l());
+    CHECK(layout.exp.r() > usable.r());
+    // There is room for the whole chat bar (within rounding), the full 140 ring centred 125 from the left edge, and
+    // four items beside Jump below the party button.
+    CHECK(layout.chat.width() >= px(195) - 2);
+    CHECK(layout.joystick.width() == 2 * px(105));
+    CHECK(layout.joystick.get_horizontal().center() == usable.l() + px(125));
+    CHECK(layout.item_count == UnifiedHudLayout::ITEM_CELLS);
+    CHECK(layout.item_faces.back().r() == layout.jump.r());
+    REQUIRE(Constants::zoom_game_ui(false));
+    Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
+}
+
+TEST_CASE("Zoomed phone and tablet touch views hold the MSM cluster with four item cells")
+{
+    struct View { double width, height, side, bottom; };
+    for (const View view : {View{568, 320, 0, 0}, View{844, 390, 47, 21}, View{932, 430, 59, 21},
+             View{1280, 720, 0, 0}})
+    {
+        CAPTURE(view.width);
+        const auto layout = live(view.width, view.height, view.side, view.bottom);
+        check_fits(layout);
+        check_touch_targets(layout);
+        check_pieces(layout);
+        CHECK(layout.skill_count == 4);
+        CHECK(layout.item_count >= 3);
+        CHECK(layout.badge.t() == Constants::screen_ui().t());
+        CHECK(layout.exp.b() == Constants::screen_ui().b());
+        REQUIRE(Constants::zoom_game_ui(false));
+    }
+    Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
+}
+
+TEST_CASE("A 568x320 phone with asymmetric insets moves the item row beside the party button and the joystick left")
 {
     const auto layout = surface(568, 320, true, 24, 12, 0, 0);
     CHECK(layout.touch);
     check_fits(layout);
     check_touch_targets(layout);
     check_pieces(layout);
-    // The right column would reach the item row: the map buttons share the icon row, and the party button under
-    // them sits beside the row, which keeps three cells with Pick Up just right of it. Talk moves above Auto-Battle.
-    CHECK(layout.skill_count == 4);
-    CHECK(layout.map_row.t() == layout.icon_buttons[0].t());
-    CHECK(layout.action_cells[0].width() == 0);
-    CHECK(layout.pickup.t() <= layout.party_button.b());
-    CHECK(layout.pickup.l() > layout.party_button.r());
-    CHECK(layout.item_count == 3);
-    CHECK(layout.talk.l() == layout.autobattle.l());
+    // The party button reaches the row: its four cells sit on the button's left.
+    CHECK(layout.party_button.b() >= layout.items[0].t());
+    CHECK(layout.items[3].r() < layout.party_button.l());
+    CHECK(layout.item_count == UnifiedHudLayout::ITEM_CELLS);
+    // The chat keeps its minimum width; the joystick zone gives way, starting at the left edge.
+    CHECK(layout.chat.width() == 2 * px(44));
+    CHECK(layout.joystick.l() == Constants::usable_ui().l() + px(2));
+    CHECK(layout.joystick.get_horizontal().center() < Constants::usable_ui().l() + px(125));
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }
 
-TEST_CASE("Zoomed phone and tablet touch views hold the MSM cluster, and only the 568x320 phone drops an item cell")
+TEST_CASE("Touch keeps the canvas top as the usable top while desktop keeps its 0 origin")
 {
-    for (const auto size : {std::pair{568.0, 320.0}, std::pair{844.0, 390.0}, std::pair{932.0, 430.0},
-             std::pair{1280.0, 720.0}})
-    {
-        CAPTURE(size.first);
-        // As the browser sets them: CSS viewport and framebuffer at DPR 1, then the whole viewport as usable.
-        Constants::set_viewport_metrics(size.first, size.second, 1, size.first, size.second);
-        Constants::set_usable_ui(0, 0, size.first, size.second, true, false);
-        REQUIRE(Constants::zoom_game_ui(true));
-        // The UI's y origin sits VIEWYOFFSET below the canvas top, so the usable rect ends that far above the view.
-        CHECK(Constants::usable_ui().b() == Constants::viewheight() - Constants::VIEWYOFFSET);
-        const auto layout = UnifiedHudLayout::current();
-        check_fits(layout);
-        check_touch_targets(layout);
-        check_pieces(layout);
-        CHECK(layout.skill_count == 4);
-        // The short phone's party button sits beside the item row; taller views keep all four cells.
-        CHECK(layout.item_count == (size.first == 568.0 ? 3 : UnifiedHudLayout::ITEM_CELLS));
-        CHECK(layout.chat.width() >= Constants::ui_pixels(120));
-        // No round chat button remains at the left edge.
-        CHECK(layout.chat.l() > layout.joystick.r());
-        REQUIRE(Constants::zoom_game_ui(false));
-    }
-    Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
-}
-
-TEST_CASE("Talk sits directly above Pick Up when that is clear, else above Auto-Battle, and never takes row space")
-{
-    const auto px = [](double css) { return Constants::ui_pixels(css); };
-    // A tall surface: the right column ends well above the row, so Talk goes over Pick Up.
-    const auto tall = surface(1280, 720, true);
-    check_fits(tall);
-    CHECK(tall.item_count == UnifiedHudLayout::ITEM_CELLS);
-    CHECK(tall.talk.l() == tall.pickup.l());
-    CHECK(tall.talk.r() == tall.pickup.r());
-    CHECK(tall.pickup.t() - tall.talk.b() == px(6));
-
-    // The live 844x390 phone: the party button sits over Pick Up, so Talk goes above Auto-Battle; all four cells stay.
-    Constants::set_viewport_metrics(844, 390, 1, 844, 390);
-    Constants::set_usable_ui(0, 0, 844, 390, true, false);
-    REQUIRE(Constants::zoom_game_ui(true));
-    const auto phone = UnifiedHudLayout::current();
-    check_fits(phone);
-    CHECK(phone.item_count == UnifiedHudLayout::ITEM_CELLS);
-    const Rect over_pickup(phone.pickup.l(), phone.pickup.r(), static_cast<int16_t>(phone.pickup.t() - px(50)),
-        static_cast<int16_t>(phone.pickup.t() - px(6)));
-    CHECK(over_pickup.overlaps(phone.party_button));
-    CHECK(phone.talk.l() == phone.autobattle.l());
-    CHECK(phone.talk.r() == phone.autobattle.r());
-    CHECK(phone.autobattle.t() - phone.talk.b() == px(8));
-    // Pick Up stays the row's left end: Talk is never in the row.
-    CHECK((phone.talk.b() < phone.pickup.t() || phone.talk.t() > phone.pickup.b()));
-    REQUIRE(Constants::zoom_game_ui(false));
+    surface(844, 390, true);
+    CHECK(Constants::usable_ui().t() == -Constants::VIEWYOFFSET);
+    // A real top inset still counts.
+    surface(844, 390, true, 0, 0, 20);
+    CHECK(Constants::usable_ui().t() > -Constants::VIEWYOFFSET);
+    CHECK(UnifiedHudLayout::current().badge.t() == Constants::usable_ui().t());
+    surface(844, 390, false);
+    CHECK(Constants::usable_ui().t() == 0);
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }
 
@@ -364,13 +422,13 @@ TEST_CASE("Touch controls stay whole down to the shortest surface that fits the 
             check_fits(layout);
             check_touch_targets(layout);
             check_pieces(layout);
-            CHECK(layout.pickup.t() >= layout.icon_buttons[0].b() + Constants::ui_pixels(8));
+            CHECK(layout.items[0].t() > layout.worldmap_button.b());
         }
         else
         {
             chat_only = true;
             CHECK_FALSE(present(layout.page_button));
-            CHECK_FALSE(present(layout.pickup));
+            CHECK_FALSE(present(layout.talk));
             CHECK(layout.skill_count == 0);
             CHECK(layout.item_count == 0);
             CHECK_FALSE(present(layout.badge));
@@ -407,7 +465,6 @@ TEST_CASE("Desktop and touch layouts fit 1280x720, 1920x1080, and 2560x1440 at f
             CHECK(layout.minimap_card.width() == Constants::hud_pixels(300));
             CHECK(layout.minimap_card.height() == Constants::hud_pixels(160));
             CHECK_FALSE(layout.quest_collapsed);
-            CHECK(layout.map_row.t() > layout.icon_buttons[0].b());
             if (touch)
             {
                 check_touch_targets(layout);
@@ -450,12 +507,34 @@ TEST_CASE("The zoomed game views 800x450, 800x500, 800x600, and 710x400 fit the 
             {
                 for (const auto& cell : layout.action_cells) CHECK(cell.width() >= 34);
                 CHECK(layout.action_cells.back().r() <= Constants::usable_ui().r());
-                MESSAGE(view.width << "x" << view.height << ": cell " << layout.action_cells[0].width()
-                    << ", bar " << layout.action_prev.l() << ".." << layout.action_next.r() << ", chat "
-                    << layout.chat.l() << "," << layout.chat.t() << ".." << layout.chat.r() << "," << layout.chat.b());
             }
             REQUIRE(Constants::zoom_game_ui(false));
         }
+    Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
+}
+
+TEST_CASE("The 800x450 desktop HUD keeps its rects")
+{
+    Constants::set_viewport_metrics(1920, 1080, 1);
+    Constants::set_usable_ui(0, 0, 1920, 1080, false, false);
+    REQUIRE(Constants::zoom_game_ui(true));
+    const auto layout = UnifiedHudLayout::current();
+    CHECK(layout.badge == Rect(8, 63, 8, 73));
+    CHECK(layout.hp_bar == Rect(71, 251, 34, 42));
+    CHECK(layout.icon_buttons[0] == Rect(604, 648, 8, 52));
+    CHECK(layout.icon_buttons[3] == Rect(748, 792, 8, 52));
+    CHECK(layout.map_name == Rect(520, 720, 56, 88));
+    CHECK(layout.minimap_button == Rect(724, 756, 56, 88));
+    CHECK(layout.worldmap_button == Rect(760, 792, 56, 88));
+    CHECK(layout.party_button == Rect(752, 792, 92, 132));
+    CHECK(layout.party_menu == Rect(624, 744, 92, 196));
+    CHECK(layout.minimap_card == Rect(492, 792, 136, 296));
+    CHECK(layout.autobattle == Rect(432, 476, 368, 412));
+    CHECK(layout.chat == Rect(8, 368, 383, 412));
+    CHECK(layout.exp == Rect(0, 800, 436, 440));
+    CHECK(layout.exp_label == Rect(0, 175, 416, 436));
+    CHECK(layout.notifications == Rect(204, 596, 140, 240));
+    REQUIRE(Constants::zoom_game_ui(false));
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }
 
@@ -487,9 +566,10 @@ TEST_CASE("The pure overload matches current and rejects degenerate surfaces")
 {
     const auto layout = surface(1280, 720, false);
     const auto pure = UnifiedHudLayout::compute(Constants::usable_ui(), Constants::ui_per_css(), false,
-        Constants::hud_scale());
+        Constants::hud_scale(), Constants::screen_ui());
     CHECK(pure.badge == layout.badge);
     CHECK(pure.minimap_card == layout.minimap_card);
+    CHECK(pure.exp == layout.exp);
     CHECK(pure.action_cells[11].getrb() == layout.action_cells[11].getrb());
 
     const auto tiny = UnifiedHudLayout::compute({0, 40, 0, 40}, 1.0, true);
@@ -498,6 +578,7 @@ TEST_CASE("The pure overload matches current and rejects degenerate surfaces")
     CHECK_FALSE(present(tiny.chat));
     CHECK_FALSE(present(tiny.badge));
     CHECK_FALSE(present(tiny.autobattle));
+    CHECK_FALSE(present(tiny.band));
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }
 
@@ -509,9 +590,10 @@ TEST_CASE("A software keyboard leaves only chat on short touch surfaces")
     CHECK_FALSE(present(editing.attack));
     CHECK_FALSE(present(editing.page_button));
     CHECK_FALSE(present(editing.page_dots));
-    CHECK_FALSE(present(editing.pickup));
+    CHECK_FALSE(present(editing.talk));
     CHECK(editing.item_count == 0);
     CHECK_FALSE(present(editing.badge));
+    CHECK_FALSE(present(editing.band));
     CHECK_FALSE(present(editing.map_row));
     CHECK_FALSE(present(editing.party_button));
     CHECK_FALSE(present(editing.autobattle));
@@ -520,7 +602,9 @@ TEST_CASE("A software keyboard leaves only chat on short touch surfaces")
     REQUIRE(present(editing.chat_tray));
     CHECK(inside_usable(editing.chat_tray));
     CHECK(inside_usable(editing.chat));
-    CHECK(editing.chat.height() == Constants::ui_pixels(44));
+    CHECK(editing.chat.height() == px(32));
+    CHECK(editing.chat_face.height() == px(20));
+    CHECK(editing.chat_face.b() == editing.chat.b());
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }
 

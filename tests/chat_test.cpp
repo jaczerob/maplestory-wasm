@@ -631,7 +631,7 @@ TEST_CASE("Taps inside the tray are claimed even on empty space")
     CHECK_FALSE(tap(chat.bar, {static_cast<int16_t>(chat.bar.tray.r() + 5), chat.bar.tray.t()}));
 }
 
-TEST_CASE("Touch chat is a bottom bar 36 px tall in a 44 px target that shows the latest line and opens the tray")
+TEST_CASE("Touch chat is a bottom bar 20 px tall at the foot of a 32 px target that shows the latest line and opens the tray")
 {
     Fixture fixture;
     for (const int16_t width : {568, 844})
@@ -640,12 +640,13 @@ TEST_CASE("Touch chat is a bottom bar 36 px tall in a 44 px target that shows th
         Chat chat(width, width == 568 ? 320 : 390, true);
         const auto target = chat.layout.chat;
         REQUIRE(target.width() >= 2 * target.height());
-        REQUIRE(target.height() == Constants::ui_pixels(44));
+        REQUIRE(target.height() == Constants::ui_pixels(32));
         const auto bar = chat.bar.bar();
-        CHECK(bar.height() == Constants::ui_pixels(36));
+        CHECK(bar == chat.layout.chat_face);
+        CHECK(bar.height() == Constants::ui_pixels(20));
         CHECK(bar.l() == target.l());
         CHECK(bar.r() == target.r());
-        CHECK(std::abs(bar.get_vertical().center() - target.get_vertical().center()) <= 1);
+        CHECK(bar.b() == target.b());
 
         redraw(chat.bar);
         CHECK(drawn("Chat"));
@@ -661,7 +662,7 @@ TEST_CASE("Touch chat is a bottom bar 36 px tall in a 44 px target that shows th
         CHECK(drawn("hello"));
         CHECK_FALSE(drawn("Chat"));
 
-        // The whole 44 px target opens the tray, which grows up from the bar's bottom.
+        // The whole 32 px target, above the bar too, opens the tray, which grows up from the bar's bottom.
         CHECK(tap(chat.bar, {static_cast<int16_t>(target.l() + 1), static_cast<int16_t>(target.t() + 1)}));
         CHECK(chat.bar.is_tray_open());
         CHECK(chat.layout.chat_tray.b() == target.b());

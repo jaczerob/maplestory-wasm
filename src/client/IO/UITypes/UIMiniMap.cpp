@@ -34,9 +34,8 @@ namespace jrc
 {
     namespace
     {
-        // CSS pixel metrics: card inset, round button diameter, and the card height without a map.
+        // CSS pixel metrics: card inset and the card height without a map.
         constexpr double INSET = 6;
-        constexpr double BUTTON = 32;
         constexpr double EMPTY_CARD = 64;
 
         Point<int16_t> scale_map_point(Point<int16_t> point, float scale)
@@ -58,11 +57,10 @@ namespace jrc
                 bounds.getrb() - bounds.getlt()).with_clip(bounds));
         }
 
-        // HUD_BUTTON circle with a shadowed glyph, centred in its hit box.
-        void draw_control(const Rectangle<int16_t>& area, UIIcons::Glyph glyph)
+        // HUD_BUTTON circle with a shadowed glyph.
+        void draw_control(const Rectangle<int16_t>& circle, UIIcons::Glyph glyph)
         {
-            if (area.empty()) return;
-            const auto circle = UIIcons::centered_square(area, Constants::hud_pixels(BUTTON));
+            if (circle.empty()) return;
             UIStyle::draw_circle(circle, UIStyle::HUD_BUTTON);
             UIIcons::draw_glyph(glyph, circle, Color::WHITE, true);
         }
@@ -117,8 +115,8 @@ namespace jrc
     {
         if (row.empty()) return;
         draw_text_in(title, name_area, Text::RIGHT, Color::WHITE, true);
-        draw_control(toggle_area, expanded ? UIIcons::Glyph::CLOSE : UIIcons::Glyph::QUICK_SLOTS);
-        draw_control(world_area, UIIcons::Glyph::WORLD_MAP);
+        draw_control(toggle_face, expanded ? UIIcons::Glyph::CLOSE : UIIcons::Glyph::QUICK_SLOTS);
+        draw_control(world_face, UIIcons::Glyph::WORLD_MAP);
 
         const auto box = card();
         if (box.empty()) return;
@@ -186,6 +184,8 @@ namespace jrc
         name_area = layout.map_name;
         toggle_area = layout.minimap_button;
         world_area = layout.worldmap_button;
+        toggle_face = layout.minimap_face;
+        world_face = layout.worldmap_face;
         card_area = layout.minimap_card;
         dragarea = {};
         position = row.getlt();

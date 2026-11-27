@@ -63,10 +63,10 @@ namespace jrc
             return dy < 0 ? KeyAction::UP : KeyAction::DOWN;
         }
 
-        std::array<std::pair<Rect, KeyAction::Id>, 4> buttons(const UnifiedHudLayout& layout, bool can_talk)
+        std::array<std::pair<Rect, KeyAction::Id>, 3> buttons(const UnifiedHudLayout& layout, bool can_talk)
         {
             return {{{layout.attack, KeyAction::ATTACK}, {layout.jump, KeyAction::JUMP},
-                {layout.pickup, KeyAction::PICKUP}, {can_talk ? layout.talk : Rect{}, KeyAction::NPCCHAT}}};
+                {can_talk ? layout.talk : Rect{}, KeyAction::NPCCHAT}}};
         }
 
         // Talk starts a conversation on press and has nothing to release.
@@ -286,9 +286,9 @@ namespace jrc
                     draw_button(area, pressed(area), UIStyle::HUD_FILL), Color::WHITE, true);
 
         for (size_t cell = 0; cell < layout.skill_count; ++cell)
-            draw_quickslot(layout.skills[cell], pages.slot_at(cell), true);
+            draw_quickslot(layout.skills[cell], layout.skills[cell], pages.slot_at(cell), true);
         for (size_t cell = 0; cell < layout.item_count; ++cell)
-            draw_quickslot(layout.items[cell], cell < items.size() ? items[cell] : NO_SLOT, false);
+            draw_quickslot(layout.items[cell], layout.item_faces[cell], cell < items.size() ? items[cell] : NO_SLOT, false);
         // The page button is a small circle with the swap glyph under the dots' strip, which it spans; the dots sit
         // centred on the strip, kept on screen.
         if (pages.paged() && present(layout.page_button))
@@ -298,7 +298,8 @@ namespace jrc
             const Rect circle(strip.l(), strip.r(), circle_t, static_cast<int16_t>(circle_t + strip.width()));
             const auto bounds = draw_button(circle, pressed(layout.page_button), UIStyle::HUD_FILL);
             UIIcons::draw_glyph(UIIcons::Glyph::SWAP, bounds, Color::WHITE, true);
-            const auto dot = Constants::ui_pixels(6);
+            // MSM's small dots: three fit over the 25 px circle.
+            const auto dot = Constants::ui_pixels(4);
             const auto top = static_cast<int16_t>(strip.get_vertical().center() - dot / 2);
             const auto left = static_cast<int16_t>(std::min<int>(strip.l(),
                 strip.r() - static_cast<int>(2 * pages.page_count() - 1) * dot));
@@ -315,11 +316,11 @@ namespace jrc
         UIStyle::draw_circle(around(knob, zone.width() / 6), moving ? KNOB_ACTIVE : KNOB);
     }
 
-    void UITouchControls::draw_quickslot(const Rect& cell, int slot, bool round) const
+    void UITouchControls::draw_quickslot(const Rect& cell, const Rect& face, int slot, bool round) const
     {
         const bool assigned = slot >= 0 && quickslots.mapping(slot).type != KeyType::NONE;
         // Empty cells stay quiet: a fainter fill and a small plus. Key names mean nothing on touch: no chips.
-        const auto bounds = draw_button(cell, pressed(cell), assigned ? UIStyle::HUD_FILL : EMPTY_CELL, round);
+        const auto bounds = draw_button(face, pressed(cell), assigned ? UIStyle::HUD_FILL : EMPTY_CELL, round);
         if (assigned) draw_binding(bounds, slot, round);
         else UIIcons::draw_glyph_in(UIIcons::Glyph::PLUS, UIIcons::glyph_bounds(bounds, EMPTY_PLUS), Color::WHITE, true);
     }

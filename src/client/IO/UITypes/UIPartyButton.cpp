@@ -15,8 +15,7 @@ namespace jrc
     namespace
     {
         constexpr const char* LABELS[UIPartyButton::NUM_ITEMS] = {"Create", "Party", "Invite", "Leave"};
-        // CSS px: the party circle, the visible menu button height, and the gap between rows.
-        constexpr double CIRCLE = 40;
+        // CSS px: the visible menu button height and the gap between rows.
         constexpr double BUTTON = 32;
         constexpr double GAP = 4;
 
@@ -43,8 +42,6 @@ namespace jrc
     void UIPartyButton::draw(float) const
     {
         if (button.empty()) return;
-        // A 40 px circle inside the (touch-sized) hit box.
-        const auto circle = UIIcons::centered_square(button, Constants::hud_pixels(CIRCLE));
         UIStyle::draw_circle(circle, hovered ? UIStyle::shade(UIStyle::PARTY, 0.06f) : UIStyle::PARTY);
         UIIcons::draw_glyph(UIIcons::Glyph::PARTY, circle, Color::WHITE, true);
         if (!open) return;
@@ -153,6 +150,7 @@ namespace jrc
     {
         const auto layout = UnifiedHudLayout::current();
         button = layout.party_button;
+        circle = layout.party_face;
         menu = layout.party_menu;
         if (button.empty()) open = false;
         position = {};
