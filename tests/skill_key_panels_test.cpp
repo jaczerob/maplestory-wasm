@@ -1025,7 +1025,7 @@ TEST_CASE("skills window fills its panes at 800x450, 800x500, 800x600 and the 71
     }
 }
 
-TEST_CASE("the desktop well shows the 12 quickslots in two rows of six in action bar order with key chips")
+TEST_CASE("the desktop well shows the 12 quickslots in three rows of four in quickslot order with key chips")
 {
     Assets assets;
     const auto stats = make_stats(100, 30, 0);
@@ -1038,31 +1038,33 @@ TEST_CASE("the desktop well shows the 12 quickslots in two rows of six in action
         viewport(view.width, view.height, false);
         SkillsProbe panel(stats, book);
         panel.update();
-        const auto bar = UnifiedHudLayout::compute(Constants::usable_ui(), Constants::ui_per_css(), false).action_cells;
         REQUIRE(panel.cell_count() == SkillsProbe::CELLS);
         CHECK(panel.page_count() == 1);
         CHECK(panel.attack_bounds().empty());
         CHECK(panel.dots_bounds().empty());
-        // Every cell shows its own quickslot, placed as on the action bar.
+        // Every cell shows its own quickslot in reading order: four columns, three rows.
         for (size_t a = 0; a < SkillsProbe::CELLS; ++a)
         {
             CAPTURE(a);
             CHECK(panel.cell_slot(a) == static_cast<int>(a));
             for (size_t b = 0; b < SkillsProbe::CELLS; ++b)
             {
-                CHECK(sign(panel.cell_bounds(a).l() - panel.cell_bounds(b).l()) == sign(bar[a].l() - bar[b].l()));
-                CHECK(sign(panel.cell_bounds(a).t() - panel.cell_bounds(b).t()) == sign(bar[a].t() - bar[b].t()));
+                const int column = sign(static_cast<int>(a % 4) - static_cast<int>(b % 4));
+                const int row = sign(static_cast<int>(a / 4) - static_cast<int>(b / 4));
+                CHECK(sign(panel.cell_bounds(a).l() - panel.cell_bounds(b).l()) == column);
+                CHECK(sign(panel.cell_bounds(a).t() - panel.cell_bounds(b).t()) == row);
+                if (a != b) CHECK_FALSE(panel.cell_bounds(a).overlaps(panel.cell_bounds(b)));
             }
         }
-        CHECK(panel.cell_bounds(6).l() == panel.cell_bounds(0).l());
-        CHECK(panel.cell_bounds(6).t() > panel.cell_bounds(0).b());
+        CHECK(panel.cell_bounds(4).l() == panel.cell_bounds(0).l());
+        CHECK(panel.cell_bounds(8).t() > panel.cell_bounds(4).b());
         CHECK(panel.cell_slot(SkillsProbe::CELLS) == -1);
         rendered_text.clear();
         panel.draw(0.0f);
         for (uint8_t key : UI::get().get_keyboard().get_quickslots())
             CHECK(drawn(Keyboard::display_name(key)));
         // A tap below the cells turns no page.
-        click(panel, {center(panel.cell_bounds(0)).x(), static_cast<int16_t>(panel.cell_bounds(6).b() + 2)});
+        click(panel, {center(panel.cell_bounds(0)).x(), static_cast<int16_t>(panel.cell_bounds(8).b() + 2)});
         CHECK(panel.cell_slot(0) == 0);
     }
 }

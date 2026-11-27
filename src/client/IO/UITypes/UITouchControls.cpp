@@ -25,8 +25,8 @@ namespace jrc
         constexpr Color RING{0xFFFFFF40u};
         constexpr Color KNOB{0xFFFFFF59u};
         constexpr Color KNOB_ACTIVE{0xFFFFFF8Cu};
-        // HUD_FILL at half its alpha, and the plus glyph's share of the cell, for empty quickslots.
-        constexpr Color EMPTY_CELL{0x1B202A5Cu};
+        // HUD_FILL at 60 % alpha (visible over bright scenes), and the plus glyph's share of the cell, for empty quickslots.
+        constexpr Color EMPTY_CELL{0x1B202A99u};
         constexpr int EMPTY_PLUS = 40;
 
         bool present(const Rect& area)

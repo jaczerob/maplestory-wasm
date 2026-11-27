@@ -285,7 +285,7 @@ decisions replace any conflicting text above. Metrics are CSS pixels through
 
 | Topic | Desktop | Touch |
 | --- | --- | --- |
-| Skills well | The 12 quickslot cells in two rows of six, like the desktop action bar, with key chips. | The HUD's battle layout in miniature: the attack button outline (not bindable) with the page's skill cells on its arc, scaled from `UnifiedHudLayout::compute` run on the well rect with `touch = true`, plus page dots for the 12 cells. |
+| Skills well | The 12 quickslot cells in three rows of four, in quickslot order, with key chips (two rows of six left the well mostly empty). | The HUD's battle layout in miniature: the attack button outline (not bindable) with the page's skill cells on its arc, scaled into the well from `UnifiedHudLayout::compute` on the usable rect with `touch = true`, plus page dots for the 12 cells. |
 | Joystick | — | A faint ring (white 25 %, 3 px) with a translucent knob; no solid base. |
 | Chat | Unchanged bar at the bottom left. | A wide bar at the bottom centre (between the joystick and the action cluster, up to 360 wide, 36 tall) showing the latest line; tapping opens the tray. The round chat button goes away. |
 | Item row | — | The potion and page buttons become a row of up to four item quickslot cells (square, `HUD_FILL`, radius 6) above the skill arc, with page dots under it. Cells show the quickslot model's item mappings; no new bindings or packets. |

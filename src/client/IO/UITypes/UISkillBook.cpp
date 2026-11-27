@@ -341,13 +341,13 @@ namespace jrc
 
     void UISkillbook::place_grid(const Rectangle<int16_t>& area)
     {
-        // Two rows of six in action bar order, as large as the area allows, centred.
-        constexpr int COLUMNS = static_cast<int>(CELLS / 2);
+        // Three rows of four in quickslot order, as large as the area allows, centred.
+        constexpr int COLUMNS = 4, ROWS = static_cast<int>(CELLS) / COLUMNS;
         const int gap = px(CELL_GAP);
         const int size = std::max(0, std::min((area.width() - (COLUMNS - 1) * gap) / COLUMNS,
-            (area.height() - gap) / 2));
+            (area.height() - (ROWS - 1) * gap) / ROWS));
         const int left = area.l() + (area.width() - COLUMNS * size - (COLUMNS - 1) * gap) / 2;
-        const int top = area.t() + (area.height() - 2 * size - gap) / 2;
+        const int top = area.t() + (area.height() - ROWS * size - (ROWS - 1) * gap) / 2;
         for (size_t cell = 0; cell < CELLS; ++cell)
         {
             const int x = left + static_cast<int>(cell) % COLUMNS * (size + gap);

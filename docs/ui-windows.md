@@ -179,8 +179,8 @@ stacks drop through `UIEnterNumber`. Desktop double-click and drag still work.
 `UIStatsinfo` is the Character window (a character card beside Base, Attack,
 Defense, and Other section cards, with AP buttons on the base rows) and
 `UISkillbook` the Skills window: locked job tiers show their unlock level, and a
-well over a Skill Points box holds the quickslot cells (desktop: two rows of six
-in action bar order with key chips; touch: the HUD's attack outline and skill arc
+well over a Skill Points box holds the quickslot cells (desktop: three rows of four
+in quickslot order with key chips; touch: the HUD's attack outline and skill arc
 from `UnifiedHudLayout::compute`, scaled into the well and paged over all 12 cells
 by its page dots). Skill cards expand in place with the description and a current
 to next level table; on narrow cards the levels share a line and the buttons sit
