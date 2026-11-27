@@ -17,12 +17,15 @@
 #include "nlnx/nx.hpp"
 
 #include <algorithm>
+#include <set>
 
 namespace
 {
     using namespace jrc;
     std::vector<float> screen_fills;
     std::vector<std::string> drawn_texts;
+    // Texts laid out without MapleStory formatting codes, in which "#" starts a code.
+    std::set<std::string> plain_texts;
     Textfield* focused_textfield = nullptr;
     uint64_t press_id = 1;
     int returns_to_login = 0;
@@ -95,7 +98,11 @@ namespace jrc
     void GraphicsGL::drawrectangle(int16_t, int16_t, int16_t, int16_t, float, float, float, float) {}
     void GraphicsGL::draw(const nl::bitmap&, const Rectangle<int16_t>&, const Color&, float) {}
     void GraphicsGL::addbitmap(const nl::bitmap&) {}
-    Text::Layout GraphicsGL::createlayout(const std::string&, Text::Font, Text::Alignment, int16_t, bool) { return {}; }
+    Text::Layout GraphicsGL::createlayout(const std::string& text, Text::Font, Text::Alignment, int16_t, bool formatted)
+    {
+        if (!formatted) plain_texts.insert(text);
+        return {};
+    }
     void GraphicsGL::drawtext(const DrawArgument&, const std::string& text, const Text::Layout&, Text::Font,
         Text::Color, Text::Background, const Range<int16_t>*) { drawn_texts.push_back(text); }
 
@@ -202,6 +209,7 @@ TEST_CASE("Character select stands characters on the town's ground with tags, be
     CHECK(drew_text("Lv. 10"));
     CHECK(drew_text("ViewportHero"));
     CHECK(drew_text("Rank #18"));
+    CHECK(plain_texts.count("Rank #18") == 1);
     CHECK(drew_text("CHANNEL"));
     CHECK(drew_text("1"));
     CHECK(drew_text("2"));
@@ -362,6 +370,30 @@ TEST_CASE("Character select fits phones and pins the card inside the safe area")
     CHECK(layout.card.r() < Constants::usable_ui().r());
     REQUIRE(layout.slots.size() == 3);
     CHECK(layout.slots.back() < layout.card.l());
+}
+
+TEST_CASE("Character select shows the overall rank as Rank #N and hides an unknown rank")
+{
+    EntryAssets assets;
+    CharEntry unranked = hero("Fresh", 2, 1, 10000);
+    unranked.stats.rank = {0, 0};
+    CharacterSelection selection({hero("Ranked", 1, 30, 100000000), unranked}, 2, 3, -1, {0, 0}, 0);
+    // The rank reads the same on every channel: the overall rank, laid out without format codes.
+    for (uint8_t channel : {0, 1})
+    {
+        CharacterSelection on_channel({hero("Ranked", 1, 30, 100000000)}, 1, 3, -1, {0, 0}, channel);
+        drawn_texts.clear();
+        on_channel.draw(1.0f);
+        CHECK(drew_text("Rank #18"));
+    }
+    CHECK(plain_texts.count("Rank #18") == 1);
+
+    selection.send_key(KeyAction::RIGHT, true, false);
+    drawn_texts.clear();
+    selection.draw(1.0f);
+    CHECK(drew_text("Fresh"));
+    CHECK(std::none_of(drawn_texts.begin(), drawn_texts.end(),
+        [](const std::string& text) { return text.rfind("Rank", 0) == 0; }));
 }
 
 TEST_CASE("Character creation recenters its naming field and controls")

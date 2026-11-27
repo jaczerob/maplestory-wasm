@@ -64,6 +64,8 @@ namespace
             CHECK(chip.b() <= result.note.t());
         }
         CHECK(result.note.b() <= result.rank.t());
+        // The card hugs its rows instead of reaching down to Start.
+        CHECK(std::abs(result.card.b() - (result.rank.b() + 10 * u)) <= 1);
     }
 }
 
@@ -81,7 +83,8 @@ TEST_CASE("Character select spreads its slots left of the card at 640 x 360 u")
     }
     // 640 x 360 u: the card spans 575..790 and the slots 10..565.
     const auto three = layout(WIDE, 3);
-    CHECK(three.card == Rect(575, 790, 0, 380));
+    // The card hugs its rows: 156 u plus one 24 u chip row.
+    CHECK(three.card == Rect(575, 790, 0, 225));
     CHECK(three.slots == std::vector<int16_t>{103, 288, 473});
     CHECK(three.slots.back() < three.card.l());
     CHECK(three.per_page == 5);
@@ -147,6 +150,30 @@ TEST_CASE("Channel chips wrap in rows of five inside the card")
     const auto none = layout(WIDE, 3, 0, 0);
     CHECK(none.chips.empty());
     check_card(none, WIDE);
+}
+
+TEST_CASE("The info card keeps its height on taller screens and fits short ones")
+{
+    // Taller and wider screens leave the card the same height, its extra space below it.
+    const int16_t height = layout(WIDE, 3).card.height();
+    CHECK(layout(IPAD, 3).card.height() == height);
+    CHECK(layout(ULTRA, 3).card.height() == height);
+    CHECK(layout(IPAD, 3).start.t() - layout(IPAD, 3).card.b() > 100);
+
+    // A phone with safe-area insets: 0 to 20 channels stay inside the card and above Start, chips
+    // taking more columns when four rows of five would not fit.
+    const Rect usable(47, 689, 60, 379);
+    for (size_t channels : {0, 1, 5, 6, 20, 40})
+    {
+        CAPTURE(channels);
+        const auto result = layout(PHONE, 3, 0, channels, &usable);
+        REQUIRE(result.chips.size() == channels);
+        check_card(result, usable);
+        for (const Rect& chip : result.chips)
+            CHECK(chip.width() > 0);
+    }
+    const auto twenty = layout(PHONE, 3, 0, 20, &usable);
+    CHECK(twenty.chips[5].t() == twenty.chips[0].t());
 }
 
 TEST_CASE("Each town's ground sits at 70 % of the screen at every aspect ratio")

@@ -18,6 +18,8 @@ namespace jrc
         static constexpr double MARGIN = 8, CARD_WIDTH = 172, START_HEIGHT = 34, MIN_SLOT = 80;
         static constexpr double CARD_PAD = 10, GAP = 6, CHIP_GAP = 4, CHIP_HEIGHT = 20;
         static constexpr size_t CHIP_COLUMNS = 5;
+        // Card height without chip rows: padding, level, name, job, stats, label, note, rank row (gaps included).
+        static constexpr double CONTENT = 2 * CARD_PAD + (15 + 18 + 11 + 27 + 8 + 9) + 7 * GAP - CHIP_GAP + 10;
 
         double unit = 1;
         Rect back, title, pill, card, start;
@@ -50,12 +52,18 @@ namespace jrc
 
             const double right = usable.r() - MARGIN * u, left = right - CARD_WIDTH * u;
             layout.start = R(left, usable.b() - (MARGIN + START_HEIGHT) * u, CARD_WIDTH * u, START_HEIGHT * u);
-            layout.card = R(left, usable.t() + MARGIN * u, CARD_WIDTH * u,
-                usable.height() - (2 * MARGIN + START_HEIGHT + GAP) * u);
+            // The card hugs its rows from the top; chips take more columns when their rows would reach Start.
+            const double top = usable.t() + MARGIN * u, limit = layout.start.t() - GAP * u;
+            const auto chip_rows = [channels](size_t columns) { return (channels + columns - 1) / columns; };
+            const auto height = [&](size_t columns) { return (CONTENT + chip_rows(columns) * (CHIP_HEIGHT + CHIP_GAP)) * u; };
+            size_t columns = std::clamp<size_t>(channels, 1, CHIP_COLUMNS);
+            while (columns < channels && top + height(columns) > limit)
+                ++columns;
+            layout.card = R(left, top, CARD_WIDTH * u, height(columns));
 
             // Card rows from the top, CARD_PAD inside it.
             const double inner_left = left + CARD_PAD * u, inner = (CARD_WIDTH - 2 * CARD_PAD) * u;
-            double y = layout.card.t() + CARD_PAD * u;
+            double y = top + CARD_PAD * u;
             const auto row = [&](double height) {
                 const Rect rect = R(inner_left, y, inner, height * u);
                 y += (height + GAP) * u;
@@ -70,13 +78,11 @@ namespace jrc
             y += (27 + GAP) * u;
             layout.label = row(8);
 
-            const size_t columns = std::clamp<size_t>(channels, 1, CHIP_COLUMNS);
             const double chip = (inner - (columns - 1) * CHIP_GAP * u) / columns;
             for (size_t i = 0; i < channels; ++i)
                 layout.chips.push_back(R(inner_left + (i % columns) * (chip + CHIP_GAP * u),
                     y + (i / columns) * (CHIP_HEIGHT + CHIP_GAP) * u, chip, CHIP_HEIGHT * u));
-            const size_t chip_rows = (channels + columns - 1) / columns;
-            y += (chip_rows * (CHIP_HEIGHT + CHIP_GAP) - CHIP_GAP + GAP) * u;
+            y += (chip_rows(columns) * (CHIP_HEIGHT + CHIP_GAP) - CHIP_GAP + GAP) * u;
             layout.note = row(9);
             layout.rank = R(inner_left, y, inner / 2, 10 * u);
             layout.remove = R(inner_left + inner / 2, y, inner / 2, 10 * u);
