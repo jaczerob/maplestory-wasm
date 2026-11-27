@@ -290,7 +290,7 @@ TEST_CASE("Rejected actions hold nothing and mouse-first play hides inert contro
     fixture.events.clear();
     landscape(false);
     const auto& layout = fixture.layout;
-    for (const auto& area : {layout.joystick, layout.attack, layout.jump, layout.pickup, layout.talk,
+    for (const auto& area : {layout.joystick, layout.attack, layout.jump, layout.talk,
          layout.items[0], layout.page_button, layout.skills[0]})
     {
         CHECK_FALSE(fixture.touch(2, TouchPhase::Down, center(area)));
@@ -304,7 +304,7 @@ TEST_CASE("Rejected actions hold nothing and mouse-first play hides inert contro
     CHECK(test_support::sent_actions.empty());
 }
 
-TEST_CASE("Talk is drawn and pressable only near an NPC while Pick Up holds until cancelled")
+TEST_CASE("Talk is drawn and pressable only near an NPC, and no Pick Up button remains")
 {
     Touch fixture;
     const auto& layout = fixture.layout;
@@ -316,11 +316,15 @@ TEST_CASE("Talk is drawn and pressable only near an NPC while Pick Up holds unti
     CHECK_FALSE(fixture.touch(1, TouchPhase::Down, center(layout.talk), false));
     CHECK(fixture.touch(1, TouchPhase::Down, center(layout.talk), true));
     CHECK(fixture.touch(1, TouchPhase::Up, center(layout.talk), false));
-    CHECK(fixture.touch(2, TouchPhase::Down, center(layout.pickup), false));
-    CHECK(fixture.controls->holds(KeyAction::PICKUP));
-    CHECK(fixture.touch(2, TouchPhase::Cancel, {}, false));
-    CHECK((fixture.events == Events{{KeyAction::NPCCHAT, true}, {KeyAction::PICKUP, true},
-        {KeyAction::PICKUP, false}}));
+    CHECK((fixture.events == Events{{KeyAction::NPCCHAT, true}}));
+
+    // Pick Up's old place, left of the item row, is playfield: it captures nothing and sends nothing.
+    const P old_pickup(static_cast<int16_t>(layout.items[0].l() - Constants::ui_pixels(24)), center(layout.items[0]).y());
+    CHECK_FALSE(fixture.touch(2, TouchPhase::Down, old_pickup, true));
+    CHECK_FALSE(fixture.controls->captures_pointer(2));
+    CHECK_FALSE(fixture.controls->holds(KeyAction::PICKUP));
+    CHECK((fixture.events == Events{{KeyAction::NPCCHAT, true}}));
+    CHECK(test_support::sent_actions.empty());
 }
 
 TEST_CASE("Pressed buttons shrink and darken until released")
@@ -517,7 +521,8 @@ TEST_CASE("Dropping a skill on a touch quickslot binds it and drops elsewhere ar
     const Icon icon(std::make_unique<Dropped>(), {}, -1);
     CHECK(fixture.controls->send_icon(icon, center(fixture.layout.skills[1]), fixture.layout));
     CHECK_FALSE(fixture.controls->send_icon(icon, center(fixture.layout.page_button), fixture.layout));
-    CHECK_FALSE(fixture.controls->send_icon(icon, center(fixture.layout.pickup), fixture.layout));
+    CHECK_FALSE(fixture.controls->send_icon(icon, {static_cast<int16_t>(fixture.layout.items[0].l() - 4),
+        center(fixture.layout.items[0]).y()}, fixture.layout));
     CHECK_FALSE(fixture.controls->send_icon(icon, center(fixture.layout.attack), fixture.layout));
     // The item row takes items only: a skill dropped on its empty cell is refused, an item binds there.
     CHECK_FALSE(fixture.controls->send_icon(icon, center(fixture.layout.items[1]), fixture.layout));
@@ -550,13 +555,12 @@ TEST_CASE("Action buttons draw their glyphs and the swap button its dots, while 
     paged.draw(true);
     CHECK(test_support::drew_glyph(Glyph::SWORD, layout.attack));
     CHECK(test_support::drew_glyph(Glyph::JUMP, layout.jump));
-    CHECK(test_support::drew_glyph(Glyph::PICKUP, layout.pickup));
     CHECK(test_support::drew_glyph(Glyph::TALK, layout.talk));
     CHECK_FALSE(test_support::drew_glyph(Glyph::JUMP, layout.attack));
-    // The swap button: a 36 HUD_FILL circle with the swap glyph, right-aligned with Jump, inside its hit box.
+    // The swap button: a 25 HUD_FILL circle with the swap glyph, right-aligned with Jump, inside its hit box.
     const auto circle = fill_in_button(UIStyle::HUD_FILL);
-    CHECK(circle.width() == Constants::ui_pixels(36));
-    CHECK(circle.height() == Constants::ui_pixels(36));
+    CHECK(circle.width() == Constants::ui_pixels(25));
+    CHECK(circle.height() == Constants::ui_pixels(25));
     CHECK(circle.r() == layout.jump.r());
     CHECK(test_support::drew_glyph(Glyph::SWAP, circle));
     // Three dots, one orange for the current page, inside the strip above the button.
@@ -648,15 +652,18 @@ TEST_CASE("Skill arc cells draw action glyphs without key chips, and empty cells
     CHECK(drawn_inside(layout.joystick, KNOB));
     CHECK_FALSE(drawn_inside(layout.joystick, UIStyle::HUD_FILL));
 
-    // Item cells are rounded squares: the potion on HUD_FILL with its count, the rest faint with a small plus.
-    CHECK(drawn_inside(layout.items[0], UIStyle::HUD_FILL));
+    // Item cells are rounded 38 squares inside larger hit boxes: the potion on HUD_FILL with its count, the rest
+    // faint with a small plus.
+    CHECK(drawn_inside(layout.item_faces[0], UIStyle::HUD_FILL));
     CHECK_FALSE(drawn(layout.items[0], UIStyle::HUD_FILL));
     CHECK(text_drawn("25"));
     for (size_t cell = 1; cell < layout.item_count; ++cell)
     {
         CAPTURE(cell);
-        CHECK(small_plus(layout.items[cell]));
-        CHECK(drawn_inside(layout.items[cell], faint));
+        CHECK(layout.item_faces[cell].width() == Constants::ui_pixels(38));
+        CHECK(small_plus(layout.item_faces[cell]));
+        CHECK_FALSE(small_plus(layout.items[cell]));
+        CHECK(drawn_inside(layout.item_faces[cell], faint));
         CHECK_FALSE(drawn(layout.items[cell], faint));
     }
 
@@ -664,8 +671,8 @@ TEST_CASE("Skill arc cells draw action glyphs without key chips, and empty cells
     empty.draw();
     for (size_t cell = 0; cell < empty.layout.item_count; ++cell)
     {
-        CHECK(small_plus(empty.layout.items[cell]));
-        CHECK(drawn_inside(empty.layout.items[cell], faint));
+        CHECK(small_plus(empty.layout.item_faces[cell]));
+        CHECK(drawn_inside(empty.layout.item_faces[cell], faint));
     }
 }
 

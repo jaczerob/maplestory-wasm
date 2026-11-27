@@ -297,3 +297,32 @@ TEST_CASE("The EXP label sits on a black strip that fades out to the right, over
     }
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }
+
+TEST_CASE("On the live 844x390 phone the badge touches the screen top and the EXP bar the screen bottom")
+{
+    test_support::HudFixture hud;
+    // iPhone landscape: 47 CSS px side insets and a 21 px home-indicator inset, in the zoomed game view.
+    Constants::set_viewport_metrics(844, 390, 1);
+    Constants::set_usable_ui(47, 0, 797, 369, true, false);
+    REQUIRE(Constants::zoom_game_ui(true));
+    CharStats stats = make_stats("Edges");
+    stats.set_exp(ExpTable::values[10] / 2);
+    UIPlayerStatus status(stats);
+    redraw(status);
+    const auto layout = UnifiedHudLayout::current();
+    const auto screen = Constants::screen_ui();
+    CHECK(extent_of(UIStyle::BADGE) == layout.badge);
+    CHECK(layout.badge.t() == screen.t());
+    // The EXP track spans the whole screen width at its bottom, through the safe insets, 4 px tall.
+    CHECK(layout.exp == Rectangle<int16_t>(screen.l(), screen.r(),
+        static_cast<int16_t>(screen.b() - Constants::ui_pixels(4)), screen.b()));
+    const auto fill = extent_of(UIStyle::EXP);
+    CHECK(fill == Rectangle<int16_t>(screen.l(), static_cast<int16_t>(screen.l() + filled(layout.exp, 0.5f)),
+        layout.exp.t(), screen.b()));
+    // The label starts at the left safe inset, just above the bar.
+    CHECK(layout.exp_label.l() == Constants::usable_ui().l());
+    CHECK(layout.exp_label.b() == layout.exp.t());
+    CHECK(layout.exp_label.contains(drawn_at("EXP 50.00%  Ch. 1")));
+    REQUIRE(Constants::zoom_game_ui(false));
+    Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
+}

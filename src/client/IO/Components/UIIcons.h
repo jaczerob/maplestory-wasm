@@ -67,11 +67,12 @@ namespace jrc
 
         void draw(Point<int16_t> parentpos) const override;
         Rectangle<int16_t> bounds(Point<int16_t> parentpos) const override;
-        // Circle area relative to the parent; inactive when empty.
-        void place(const Rectangle<int16_t>& area);
+        // Circle area relative to the parent, inactive when empty; a glyph_size of 0 keeps the default share.
+        void place(const Rectangle<int16_t>& area, int16_t glyph_size = 0);
 
     private:
         UIIcons::Glyph glyph;
         Rectangle<int16_t> area;
+        int16_t glyph_size = 0;
     };
 }

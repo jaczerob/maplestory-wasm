@@ -130,6 +130,7 @@ TEST_CASE("The party button opens its menu, solo it draws only Create, which sen
     CHECK_FALSE(party.is_in_range(center(party.item_bounds(0))));
     redraw(party);
     CHECK(drawn_over(UIIcons::centered_square(layout.party_button, Constants::hud_pixels(40)), UIStyle::PARTY));
+    CHECK(layout.party_face == UIIcons::centered_square(layout.party_button, Constants::hud_pixels(40)));
     CHECK_FALSE(drawn("Create"));
 
     CHECK(click(party, center(layout.party_button)));
@@ -240,13 +241,14 @@ TEST_CASE("The AUTO over BATTLE lettering scales with the button and stays insid
 {
     Fixture fixture;
     float desktop_scale = 0;
+    int16_t desktop_width = 0;
     for (const bool touch : {false, true})
     {
         CAPTURE(touch);
         screen(1280, 720, touch);
         AutoBattle autobattle;
         auto button = autobattle.button();
-        const auto circle = UnifiedHudLayout::current().autobattle;
+        const auto circle = UnifiedHudLayout::current().autobattle_face;
         CHECK(circle.width() == circle.height());
         redraw(button);
         REQUIRE(test_support::drawn_text == std::vector<std::string>{"AUTO", "BATTLE"});
@@ -265,8 +267,17 @@ TEST_CASE("The AUTO over BATTLE lettering scales with the button and stays insid
         }
         CHECK(boxes[0].b() <= boxes[1].t());
         CHECK(test_support::text_scales[0] == doctest::Approx(test_support::text_scales[1]));
-        if (touch) CHECK(test_support::text_scales[1] > desktop_scale);
-        else desktop_scale = test_support::text_scales[1];
+        // The lettering follows the circle: touch's 32 px face is smaller than desktop's 44 px button at 80 %.
+        if (touch)
+        {
+            CHECK(circle.width() < desktop_width);
+            CHECK(test_support::text_scales[1] < desktop_scale);
+        }
+        else
+        {
+            desktop_scale = test_support::text_scales[1];
+            desktop_width = circle.width();
+        }
     }
 }
 
@@ -331,12 +342,17 @@ TEST_CASE("Party and auto-battle targets match their layout rects and stay clear
         const auto target = Constants::ui_pixels(44);
         if (size.touch)
         {
-            CHECK(layout.party_button.width() >= target);
-            CHECK(layout.autobattle.width() >= target);
+            // MSM-sized faces (party 25, auto-battle 32) in hit boxes grown past them.
+            CHECK(layout.party_face.width() == Constants::ui_pixels(25));
+            CHECK(layout.autobattle_face.width() == Constants::ui_pixels(32));
+            CHECK(layout.party_button.width() > layout.party_face.width());
+            CHECK(layout.autobattle.width() > layout.autobattle_face.width());
+            CHECK(party.is_in_range({layout.party_button.l(), layout.party_button.t()}));
+            CHECK(button.is_in_range({layout.autobattle.l(), layout.autobattle.t()}));
         }
 
         std::vector<Rect> others{layout.status, layout.quest, layout.map_row, layout.chat, layout.exp_label,
-            layout.joystick, layout.attack, layout.jump, layout.pickup, layout.talk, layout.page_button,
+            layout.joystick, layout.attack, layout.jump, layout.talk, layout.page_button,
             layout.page_dots, layout.action_prev, layout.action_next};
         others.insert(others.end(), layout.icon_buttons.begin(), layout.icon_buttons.end());
         others.insert(others.end(), layout.skills.begin(), layout.skills.begin() + layout.skill_count);
@@ -367,4 +383,27 @@ TEST_CASE("Party and auto-battle targets match their layout rects and stay clear
             if (i > 0) CHECK_FALSE(row.overlaps(party.item_bounds(i - 1)));
         }
     }
+}
+
+TEST_CASE("Touch draws the party and auto-battle circles at their MSM faces, not their larger targets")
+{
+    Fixture fixture;
+    screen(844, 390, true);
+    const auto layout = UnifiedHudLayout::current();
+    UIPartyButton party([]() { return false; });
+    redraw(party);
+    CHECK(drawn_over(layout.party_face, UIStyle::PARTY));
+    CHECK_FALSE(drawn_over(layout.party_button, UIStyle::PARTY));
+    CHECK(test_support::drew_glyph(UIIcons::Glyph::PARTY, layout.party_face));
+
+    AutoBattle autobattle;
+    auto button = autobattle.button();
+    redraw(button);
+    CHECK(drawn_over(layout.autobattle_face, UIStyle::HUD_FILL));
+    CHECK_FALSE(drawn_over(layout.autobattle, UIStyle::HUD_FILL));
+    // The grown corner of the target still toggles it.
+    CHECK(click(button, {static_cast<int16_t>(layout.autobattle.l() + 1), static_cast<int16_t>(layout.autobattle.t() + 1)}));
+    CHECK(autobattle.on);
+    redraw(button);
+    CHECK(drawn_over(layout.autobattle_face, UIStyle::ORANGE));
 }

@@ -1093,13 +1093,13 @@ TEST_CASE("Minimap holds the map row from its first frame and stays closed until
     // Closed: the two round buttons only, no card and no map canvas.
     CHECK(test_support::draws.empty());
     for (const auto& draw : test_support::rgba_draws) CHECK(inside(layout.map_row, draw.bounds));
-    const auto circle = UIIcons::centered_square(layout.minimap_button, Constants::hud_pixels(32));
+    const auto circle = layout.minimap_face;
+    CHECK(circle == UIIcons::centered_square(layout.minimap_button, Constants::hud_pixels(32)));
     CHECK(std::any_of(test_support::rgba_draws.begin(), test_support::rgba_draws.end(), [&](const auto& draw) {
         return draw.bounds == circle && draw.color.r() == UIStyle::HUD_BUTTON.r();
     }));
     CHECK(test_support::drew_glyph(UIIcons::Glyph::QUICK_SLOTS, circle));
-    CHECK(test_support::drew_glyph(UIIcons::Glyph::WORLD_MAP,
-        UIIcons::centered_square(layout.worldmap_button, Constants::hud_pixels(32))));
+    CHECK(test_support::drew_glyph(UIIcons::Glyph::WORLD_MAP, layout.worldmap_face));
     Constants::set_viewsize(800, 600);
 }
 
@@ -1159,8 +1159,9 @@ TEST_CASE("The toggle opens a card fitted to the map's aspect inside the layout 
             CHECK(std::abs(canvas_draw->bounds.width() - canvas.width()) <= 1);
             CHECK(std::abs(canvas_draw->bounds.height() - canvas.height()) <= 1);
             minimap.set_map_visible(true);
-            CHECK(test_support::drew_glyph(UIIcons::Glyph::CLOSE,
-                UIIcons::centered_square(layout.minimap_button, Constants::hud_pixels(32))));
+            // The toggle draws at its face: 32 px on desktop, MSM's 21 px on touch.
+            CHECK(test_support::drew_glyph(UIIcons::Glyph::CLOSE, layout.minimap_face));
+            CHECK(layout.minimap_face.width() == Constants::hud_pixels(size.first == 568 ? 21 : 32));
             if (i == 1 && size.first == 1280)
                 test_support::snapshot(test_support::artifact("minimap-henesys.ppm"), 1067, 600);
 

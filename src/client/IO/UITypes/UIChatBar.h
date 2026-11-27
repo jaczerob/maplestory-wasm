@@ -127,7 +127,7 @@ namespace jrc
         void set_chat_open(bool open);
         void place_button(uint16_t id, const Rectangle<int16_t>& area);
         void refresh_text();
-        // The visible bar: at most 36 CSS px tall, centred in the launcher's hit box.
+        // The visible bar: the layout's chat face inside the launcher's hit box.
         Rectangle<int16_t> bar() const;
         // Text area right of the bar's glyph square.
         Rectangle<int16_t> preview_area() const;
@@ -180,6 +180,7 @@ namespace jrc
         double scroll_remainder = 0;
 
         Rectangle<int16_t> launcher;
+        Rectangle<int16_t> face;
         Rectangle<int16_t> tray;
         Rectangle<int16_t> field;
         Rectangle<int16_t> history;

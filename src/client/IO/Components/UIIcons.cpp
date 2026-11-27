@@ -318,7 +318,8 @@ namespace jrc
         const auto area = bounds(parentpos);
         if (state == MOUSEOVER || state == PRESSED)
             UIStyle::draw_circle(area, state == PRESSED ? UIStyle::HUD_STRONG : UIStyle::HUD_FILL);
-        UIIcons::draw_glyph(glyph, area, Color::WHITE, true);
+        UIIcons::draw_glyph_in(glyph, glyph_size > 0 ? UIIcons::centered_square(area, glyph_size) :
+            UIIcons::glyph_bounds(area), Color::WHITE, true);
     }
 
     Rectangle<int16_t> GlyphButton::bounds(Point<int16_t> parentpos) const
@@ -326,9 +327,10 @@ namespace jrc
         return {area.getlt() + parentpos, area.getrb() + parentpos};
     }
 
-    void GlyphButton::place(const Rectangle<int16_t>& new_area)
+    void GlyphButton::place(const Rectangle<int16_t>& new_area, int16_t new_glyph_size)
     {
         area = new_area;
+        glyph_size = new_glyph_size;
         active = area.width() > 0 && area.height() > 0;
     }
 }

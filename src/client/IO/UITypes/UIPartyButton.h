@@ -43,6 +43,7 @@ namespace jrc
 
         std::function<bool()> in_party;
         Rectangle<int16_t> button;
+        Rectangle<int16_t> circle;
         Rectangle<int16_t> menu;
         std::vector<Text> labels;
         bool open = false;

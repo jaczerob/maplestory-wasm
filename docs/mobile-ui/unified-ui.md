@@ -286,13 +286,31 @@ decisions replace any conflicting text above. Metrics are CSS pixels through
 | Topic | Desktop | Touch |
 | --- | --- | --- |
 | Skills well | The 12 quickslot cells in three rows of four, in quickslot order, with key chips (two rows of six left the well mostly empty). | The HUD's battle layout in miniature: the attack button outline (not bindable) with the page's skill cells on its arc, scaled into the well from `UnifiedHudLayout::compute` on the usable rect with `touch = true`, plus page dots for the 12 cells. |
-| Joystick | — | A faint ring (white 25 %, 3 px) with a translucent knob; no solid base. |
-| Chat | Unchanged bar at the bottom left. | A wide bar at the bottom centre (between the joystick and the action cluster, up to 360 wide, 36 tall) showing the latest line; tapping opens the tray. The round chat button goes away. |
-| Action cluster | — | As MSM (CSS px): Attack and Jump circles of 68 side by side at the bottom right, 4 apart, Jump at the right edge. Four round skill cells of 48 sit about 80 from Attack's centre at 198°, 152°, 106° and 62° (counter-clockwise from the right, lowest first); Attack rises until the lowest cell ends on the action bottom. The arc pages through every quickslot four at a time. A round swap button (36 visible, 44 hit) right-aligned over Jump turns one page per tap, with the page dots above it; it is the arc's only page control. Auto-Battle sits left of the lowest cell, bottom-aligned with it. |
-| Item row | — | Up to four square item cells (44, radius 6, gap 6, `HUD_FILL`) right-aligned to the cluster's right edge, 25 above the arc. Cells show the quickslot model's item mappings first, then empty slots; no new bindings or packets. Pick Up (round, 44) sits left of the row. Talk (round, 44, drawn only near an NPC) takes no row space: it sits directly above Pick Up when that spot is clear of the icon row, map buttons and party button, else above Auto-Battle. When the right column would reach the row, its map buttons join the icon row; the row then comes down towards the arc (to no less than 8 above it) if that clears the party button, else cells drop from the left until Pick Up clears it (three cells at 568 × 320, four at 844 × 390). A surface too short for the row under the icon row keeps chat only. |
+| Joystick | — | A faint ring (white 25 %, 3 px) with a translucent knob; no solid base. Sizes and places: [Revision 3.2](#revision-32-touch-proportions). |
+| Chat | Unchanged bar at the bottom left. | A bar between the joystick and the action cluster, right of Auto-Battle, showing the latest line; tapping opens the tray. The round chat button goes away. Sizes: [Revision 3.2](#revision-32-touch-proportions). |
+| Action cluster | — | As MSM (CSS px): Attack and Jump circles side by side at the bottom right, 4 apart, Jump at the right edge. Four round skill cells of 48 sit about 80 from Attack's centre at 198°, 152°, 106° and 62° (counter-clockwise from the right, lowest first); Attack rises until the lowest cell ends on the action bottom. The arc pages through every quickslot four at a time. A round swap button right-aligned over Jump turns one page per tap, with the page dots above it; it is the arc's only page control. Sizes, Auto-Battle and Talk: [Revision 3.2](#revision-32-touch-proportions). |
+| Item row | — | Four square item cells (radius 6, `HUD_FILL`) 25 above the arc. Cells show the quickslot model's item mappings first, then empty slots; no new bindings or packets. Sizes and places: [Revision 3.2](#revision-32-touch-proportions). |
+
+### Revision 3.2 touch proportions
+
+A comparison with MSM on an iPhone (844 × 390 CSS px, 47 px side insets, a
+21 px home-indicator inset) on 2026-11-27 set the touch HUD's sizes. These CSS
+px values go through `px()` like the rest of the layout and replace any
+conflicting touch text above. The desktop HUD is unchanged.
+
+| Topic | Touch |
+| --- | --- |
+| Edges | The HUD hugs the safe area: a 2 px side edge, and the level badge on the usable top. Touch keeps the canvas top (UI y = `-VIEWYOFFSET`) as the usable top unless the browser reports a top inset. |
+| EXP | The bar (4 tall; desktop 3) spans the whole screen width at the screen's bottom, through the side and bottom insets. The "EXP 83.79%  Ch. 8" label sits on it from the left safe inset, also inside the bottom inset. Every control stays above the label. |
+| Icon row | Four glyphs (30) on a 32 pitch on a `HUD_FILL` band 38 tall that reaches the screen's top and right edges; the band starts 4 left of the first icon. No compact variant: the map row never joins the icon row. |
+| Map row | Right-aligned 4 below the band: the map name, then two 21 circles 4 apart. The party circle (25) sits 4 below them, right-aligned; its menu opens to its left. |
+| Action cluster | Attack and Jump 70, Jump 4 inside the right safe inset. Skill cells 48 on the arc; the lowest cell ends 4 above the EXP label, so Attack and Jump sit about 18 above it. The swap button is a 25 circle right-aligned with Jump, 4 above it, with its dots above. |
+| Item row | Four 38 cells, 4 apart, right-aligned with Jump; when the party button reaches the row, the row sits on its left instead. No Pick Up button: looting is automatic. |
+| Talk | 44, drawn only near an NPC, left of the arc's second cell and centred on it, clear of the item row, the bottom row and the joystick. |
+| Bottom row | The joystick zone (its ring, two thirds of it, is 140 across) centred 125 from the left safe edge and 110 above the usable bottom. Auto-Battle (32) sits immediately left of the chat bar (195 × 20 visible, 32 hit); both are bottom-aligned with the lowest cell and centred between the zone and the arc. When the row runs short (568 × 320), the chat keeps 88 and the zone moves left, then narrows. |
+| Hit boxes | Attack, Jump and the skill cells keep 44-px-plus targets; item cells hit at least 40 by taking half of their gaps. Smaller buttons draw at the sizes above (`UnifiedHudLayout`'s `*_face` rects) and grow their hit boxes into the gaps around them, a pixel short of their neighbours; the icon row hits the full pitch and band height. |
 
 ### Slices
-
 Each slice owns its files; shared files change only in small hunks listed in the
 report. Wave 2 starts from the merged result of wave 1.
 

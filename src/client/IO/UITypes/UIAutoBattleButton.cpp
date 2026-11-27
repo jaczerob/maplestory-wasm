@@ -20,16 +20,16 @@ namespace jrc
 
     void UIAutoBattleButton::draw(float) const
     {
-        if (button.empty()) return;
+        if (face.empty()) return;
         const bool on = active_state();
-        UIStyle::draw_circle(button, hovered ? UIStyle::shade(UIStyle::HUD_FILL, 0.06f) : UIStyle::HUD_FILL);
-        if (on) UIStyle::draw_ring(button, Constants::hud_pixels(2), UIStyle::ORANGE);
+        UIStyle::draw_circle(face, hovered ? UIStyle::shade(UIStyle::HUD_FILL, 0.06f) : UIStyle::HUD_FILL);
+        if (on) UIStyle::draw_ring(face, Constants::hud_pixels(2), UIStyle::ORANGE);
         // The lettering fills the middle of the circle and scales with it; rows are percent of its size,
         // and both words share one letter height.
         const auto band = [this](int from, int to) {
-            const int size = button.width(), inset = size * 14 / 100;
-            return Rectangle<int16_t>(static_cast<int16_t>(button.l() + inset), static_cast<int16_t>(button.r() - inset),
-                static_cast<int16_t>(button.t() + size * from / 100), static_cast<int16_t>(button.t() + size * to / 100));
+            const int size = face.width(), inset = size * 14 / 100;
+            return Rectangle<int16_t>(static_cast<int16_t>(face.l() + inset), static_cast<int16_t>(face.r() - inset),
+                static_cast<int16_t>(face.t() + size * from / 100), static_cast<int16_t>(face.t() + size * to / 100));
         };
         const Color tint = on ? UIStyle::ORANGE : Color(Color::WHITE);
         const auto top = band(27, 49), bottom = band(52, 74);
@@ -83,6 +83,7 @@ namespace jrc
     {
         const auto layout = UnifiedHudLayout::current();
         button = layout.autobattle;
+        face = layout.autobattle_face;
         position = {};
         dimension = {Constants::viewwidth(), Constants::viewheight()};
     }
