@@ -162,10 +162,11 @@ namespace jrc
                 button_top + button));
         }
 
-        // Rows are 7% of the body tall; on touch, rows with a + button grow toward a touch target in the space left.
-        heading = make_rect(list.l(), list.r(), list.t(), list.t() + px(HEADING));
+        // Touch leaves out the category heading (the selected button names it) so rows with a + button can grow
+        // toward a touch target in the space left; other rows are 7% of the body tall.
+        heading = touch ? Rect() : make_rect(list.l(), list.r(), list.t(), list.t() + px(HEADING));
         const auto& entries = categories()[current];
-        const int row = area.height() * ROW_PERCENT / 100, table_top = heading.b();
+        const int row = area.height() * ROW_PERCENT / 100, table_top = touch ? list.t() : heading.b();
         const auto plus_rows = static_cast<int>(std::count_if(entries.begin(), entries.end(),
             [](const Row& entry) { return entry.button >= 0; }));
         const int plain_rows = static_cast<int>(entries.size()) - plus_rows;
@@ -190,17 +191,27 @@ namespace jrc
         return row < rows.size() ? rows[row] : Rect();
     }
 
+    Rectangle<int16_t> UIStatsinfo::ap_chip() const
+    {
+        const auto strip = header_actions();
+        const int height = px(CHIP), top = strip.get_vertical().center() - height / 2;
+        return make_rect(strip.r() - chip_width(statlabels[AP], false), strip.r(), top, top + height);
+    }
+
     void UIStatsinfo::draw_content(float) const
     {
         const int gap = px(GAP), inset = 2 * px(INSET);
 
-        // The category name and the AP chip over a divider, then the striped table with values left of the + column.
-        draw_text_in(category_labels[current], heading, Text::LEFT);
+        // The AP chip in the header; the category name over a divider (not on touch), then the striped table with
+        // values left of the + column.
+        draw_chip(ap_chip(), statlabels[AP], {}, true);
+        if (!heading.empty())
+        {
+            draw_text_in(category_labels[current], heading, Text::LEFT);
+            UIStyle::draw_rounded(make_rect(heading.l(), heading.r(), heading.b() - 1, heading.b()), 0,
+                UIStyle::DIVIDER);
+        }
         const int plus_column = hasap && current == ABILITIES ? buttons.at(BT_STR)->width() : 0;
-        const int chip = px(CHIP), chip_top = heading.get_vertical().center() - chip / 2;
-        draw_chip(make_rect(heading.r() - chip_width(statlabels[AP], false), heading.r(), chip_top, chip_top + chip),
-            statlabels[AP]);
-        UIStyle::draw_rounded(make_rect(heading.l(), heading.r(), heading.b() - 1, heading.b()), 0, UIStyle::DIVIDER);
         const auto& entries = categories()[current];
         for (size_t i = 0; i < rows.size(); ++i)
         {

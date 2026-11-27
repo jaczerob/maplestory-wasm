@@ -28,8 +28,8 @@ namespace jrc
 {
     class CharLook;
 
-    // Character Stats window: Abilities, Attack, Defense and Other category buttons on the left, the selected
-    // category's striped stat table with the AP chip in the middle (+ buttons on the Abilities rows while AP is
+    // Character Stats window: an AP chip in the header, Abilities, Attack, Defense and Other category buttons on the
+    // left, the selected category's striped stat table in the middle (+ buttons on the Abilities rows while AP is
     // available), and a character card on the right. Spec: docs/mobile-ui/unified-ui.md#revision-3.
     class UIStatsinfo : public UIPanel
     {
@@ -57,6 +57,8 @@ namespace jrc
         // Screen rectangle of a row of the selected category, or empty.
         Rectangle<int16_t> row_bounds(size_t row) const;
         size_t row_count() const { return rows.size(); }
+        // The "AP N" chip at the right of the header actions strip.
+        Rectangle<int16_t> ap_chip() const;
         Rectangle<int16_t> category_column() const { return nav; }
         Rectangle<int16_t> stat_area() const { return list; }
         Rectangle<int16_t> character_card() const { return side; }

@@ -45,7 +45,9 @@ namespace
         using UIStatsinfo::BT_INT;
         using UIStatsinfo::BT_LUK;
         using UIStatsinfo::BT_STR;
+        using UIStatsinfo::ap_chip;
         using UIStatsinfo::body;
+        using UIStatsinfo::header_actions;
         using UIStatsinfo::category;
         using UIStatsinfo::category_column;
         using UIStatsinfo::character_card;
@@ -306,10 +308,11 @@ TEST_CASE("On a phone category buttons keep touch targets and the + rows grow as
     const int16_t target = Constants::ui_pixels(44);
     for (size_t category = 0; category < CATEGORIES; ++category)
         CHECK(panel.category_area(category).height() >= target);
-    // Six touch-target rows do not fit the 710x400 table, so the + rows share its height equally.
+    // Touch has no category heading: the six + rows share the whole table height equally, up to a touch target.
     const auto list = panel.stat_area();
     const int16_t height = panel.row_bounds(0).height();
-    CHECK(height < target);
+    CHECK(panel.row_bounds(0).t() == list.t());
+    CHECK(height <= target);
     CHECK(height > panel.body().height() * 7 / 100);
     CHECK(panel.row_bounds(PLUS - 1).b() <= list.b());
     CHECK(panel.row_bounds(PLUS - 1).b() + static_cast<int>(PLUS) > list.b());
@@ -380,6 +383,14 @@ TEST_CASE("Categories, the striped table and the character card fill the body wi
         CHECK(side.width() * 100 >= body.width() * 34);
         CHECK(side.width() * 100 <= body.width() * 36);
         CHECK(nav.width() * 100 >= body.width() * 15);
+
+        // The AP chip sits at the right of the header actions, before Close; the table starts under a category
+        // heading on desktop and at the top of its column on touch.
+        const auto chip = panel.ap_chip(), actions = panel.header_actions();
+        CHECK(inside(actions, chip));
+        CHECK(chip.r() == actions.r());
+        CHECK(chip.r() <= panel.close_area().l());
+        CHECK((panel.row_bounds(0).t() == list.t()) == view.touch);
 
         // Category buttons stack inside their column without overlapping.
         const int16_t target = Constants::ui_pixels(view.touch ? 44 : 34);
