@@ -36,25 +36,24 @@ namespace jrc
 
         // CSS pixel metrics; Constants::ui_pixels scales them with the UI.
         constexpr double TARGET = 44;
-        constexpr double MIN_ROW = 19;
-        constexpr double MAX_ROW = 32;
-        constexpr double BAND = 24;
+        constexpr double BUTTON = 34;
         constexpr double PAD = 8;
         constexpr double GAP = 8;
         constexpr double INSET = 4;
-        // Row labels line up with the section band's label.
         constexpr double TEXT_INSET = 10;
-        constexpr double BAR = 4;
+        constexpr double HEADING = 24;
+        constexpr double CHIP = 22;
+        constexpr double CHEVRON = 14;
         constexpr double LINE = 20;
         constexpr double TILE = 52;
-        constexpr double CHIP = 28;
         constexpr double FIGURE = 64;
-        // The character card takes this share of the body width, within limits.
-        constexpr int SIDE_PERCENT = 30;
-        constexpr double MIN_SIDE = 160;
-        constexpr double MAX_SIDE = 280;
-        // Sections alternate between two columns: Base and Defense left, Attack and Other right.
-        constexpr size_t COLUMNS = 2;
+        // Shares of the body: the table's and the character card's widths (the category buttons take the rest),
+        // a category button's height and a row's height.
+        constexpr int MIDDLE_PERCENT = 42;
+        constexpr int SIDE_PERCENT = 35;
+        constexpr int CATEGORY_PERCENT = 13;
+        constexpr int ROW_PERCENT = 7;
+        constexpr const char* CATEGORIES[] = {"Abilities", "Attack", "Defense", "Other"};
 
         int16_t px(double css) { return Constants::ui_pixels(css); }
 
@@ -63,141 +62,169 @@ namespace jrc
             if (r <= l || b <= t) return {};
             return {static_cast<int16_t>(l), static_cast<int16_t>(r), static_cast<int16_t>(t), static_cast<int16_t>(b)};
         }
+
+        // SECTION category button with a chevron; NAV with white text while selected.
+        class CategoryButton : public PanelButton
+        {
+        public:
+            explicit CategoryButton(const std::string& text)
+                : PanelButton(NAV), label(Text::A13B, Text::LEFT, Text::WHITE, text) {}
+
+            void draw(Point<int16_t> parentpos) const override
+            {
+                const auto box = bounds(parentpos);
+                if (!active || box.empty()) return;
+                const float darken = state == PRESSED ? -0.10f : state == MOUSEOVER ? -0.06f : 0.0f;
+                const Color text = is_selected() ? Color(Color::WHITE) : UIStyle::TEXT;
+                UIStyle::draw_rounded(box, UIStyle::SLOT_RADIUS,
+                    is_selected() ? UIStyle::NAV : UIStyle::shade(UIStyle::SECTION, darken));
+                const int inset = px(TEXT_INSET), chevron = px(CHEVRON), glyph = box.r() - inset - chevron;
+                const int top = box.get_vertical().center() - chevron / 2;
+                TypeRole::draw(label, make_rect(box.l() + inset, glyph - inset / 2, box.t(), box.b()), TypeRole::NAV,
+                    Text::LEFT, text);
+                UIIcons::draw_glyph_in(UIIcons::Glyph::CHEVRON_RIGHT, make_rect(glyph, glyph + chevron, top,
+                    top + chevron), text);
+            }
+
+        private:
+            Text label;
+        };
     }
 
     UIStatsinfo::UIStatsinfo(const CharStats& st, const CharLook* char_look)
-        : UIPanel("Character"), stats(st), look(char_look), level(Text::A12B, Text::LEFT, Text::ACCENT),
+        : UIPanel("Character Stats"), stats(st), look(char_look), level(Text::A12B, Text::LEFT, Text::ACCENT),
           damage(Text::A13B, Text::LEFT, Text::WHITE)
     {
         static constexpr const char* LABELS[NUMLABELS] = {
             "Name", "Job", "Fame", "AP", "Damage", "HP", "MP", "STR", "DEX", "INT", "LUK",
             "Attack", "Crit rate", "Min crit", "Max crit", "Boss dmg", "Ignore DEF", "Resist", "Stance",
             "W.DEF", "M.DEF", "Accuracy", "Avoid", "Speed", "Jump", "Honor"};
-        static constexpr const char* SECTIONS[NUM_SECTIONS] = {"Base", "Attack", "Defense", "Other"};
         for (size_t i = 0; i < NUMLABELS; ++i)
         {
             names[i] = Text(Text::A12M, Text::LEFT, Text::SLATE, LABELS[i]);
-            statlabels[i] = Text(Text::A12M, Text::LEFT, Text::SLATE);
+            statlabels[i] = Text(Text::A13B, Text::LEFT, Text::SLATE);
         }
-        statlabels[NAME] = Text(Text::A13B, Text::LEFT, Text::SLATE);
+        statlabels[JOB] = Text(Text::A12M, Text::LEFT, Text::SLATE);
         statlabels[AP] = Text(Text::A12B, Text::LEFT, Text::WHITE);
         statlabels[FAME] = Text(Text::A13B, Text::LEFT, Text::WHITE);
-        for (size_t i = 0; i < NUM_SECTIONS; ++i)
-            section_labels[i] = Text(Text::A12B, Text::LEFT, Text::WHITE, SECTIONS[i]);
-        for (uint16_t id : {BT_HP, BT_MP, BT_STR, BT_DEX, BT_INT, BT_LUK})
+        for (size_t i = 0; i < NUM_CATEGORIES; ++i)
+        {
+            category_labels[i] = Text(Text::A13B, Text::LEFT, Text::SLATE, CATEGORIES[i]);
+            buttons[static_cast<uint16_t>(BT_CATEGORY + i)] = std::make_unique<CategoryButton>(CATEGORIES[i]);
+        }
+        for (const auto& row : categories()[ABILITIES])
         {
             auto plus = std::make_unique<PanelButton>(PanelButton::ROUND);
             plus->set_glyph(UIIcons::Glyph::PLUS);
-            buttons[id] = std::move(plus);
+            buttons[static_cast<uint16_t>(row.button)] = std::move(plus);
         }
 
+        select_category(ABILITIES);
         update_all_stats();
         update_screen(Constants::viewwidth(), Constants::viewheight());
     }
 
-    const std::array<std::vector<UIStatsinfo::Row>, UIStatsinfo::NUM_SECTIONS>& UIStatsinfo::sections()
+    const std::array<std::vector<UIStatsinfo::Row>, UIStatsinfo::NUM_CATEGORIES>& UIStatsinfo::categories()
     {
-        static const std::array<std::vector<Row>, NUM_SECTIONS> SECTIONS{{
+        static const std::array<std::vector<Row>, NUM_CATEGORIES> ROWS{{
             {{HP, BT_HP}, {MP, BT_MP}, {STR, BT_STR}, {DEX, BT_DEX}, {INT, BT_INT}, {LUK, BT_LUK}},
             {{DAMAGE, -1}, {WATK, -1}, {ACCURACY, -1}, {CRIT, -1}, {MINCRIT, -1}, {MAXCRIT, -1}, {BDM, -1},
                 {IGNOREDEF, -1}},
             {{WDEF, -1}, {MDEF, -1}, {AVOID, -1}, {RESIST, -1}, {STANCE, -1}},
             {{SPEED, -1}, {JUMP, -1}, {HONOR, -1}}}};
-        return SECTIONS;
+        return ROWS;
+    }
+
+    void UIStatsinfo::select_category(Category category)
+    {
+        if (category >= NUM_CATEGORIES) return;
+        current = category;
+        for (size_t i = 0; i < NUM_CATEGORIES; ++i)
+            static_cast<PanelButton&>(*buttons.at(static_cast<uint16_t>(BT_CATEGORY + i))).set_selected(i == current);
+        layout_content();
     }
 
     void UIStatsinfo::layout_content()
     {
+        // Three columns: category buttons, the stat table, and the character card.
         const auto area = body();
-        const int pad = px(PAD), gap = px(GAP), inset = px(INSET), band = px(BAND);
-        const int side_width = std::clamp<int>(area.width() * SIDE_PERCENT / 100, px(MIN_SIDE), px(MAX_SIDE));
-        side = make_rect(area.l() + pad, area.l() + pad + side_width, area.t() + pad, area.b() - pad);
-        list = make_rect(side.r() + gap, area.r() - pad, area.t() + pad, area.b() - pad);
+        const int pad = px(PAD), gap = px(GAP), top = area.t() + pad, bottom = area.b() - pad;
+        const bool touch = Constants::touch_first();
+        side = make_rect(area.r() - pad - area.width() * SIDE_PERCENT / 100, area.r() - pad, top, bottom);
+        list = make_rect(side.l() - gap - area.width() * MIDDLE_PERCENT / 100, side.l() - gap, top, bottom);
+        nav = make_rect(area.l() + pad, list.l() - gap, top, bottom);
 
-        // Rows take the height that fills the taller column, within limits; AP rows keep touch targets.
-        const auto& all = sections();
-        step = static_cast<int16_t>(px(MAX_ROW));
-        for (size_t column = 0; column < COLUMNS; ++column)
+        const int button = std::max<int>(area.height() * CATEGORY_PERCENT / 100, px(touch ? TARGET : BUTTON));
+        for (size_t i = 0; i < NUM_CATEGORIES; ++i)
         {
-            int fixed = -gap, count = 0;
-            for (size_t s = column; s < NUM_SECTIONS; s += COLUMNS)
-            {
-                fixed += band + 2 * inset + gap;
-                count += static_cast<int>(all[s].size());
-            }
-            step = static_cast<int16_t>(std::min<int>(step, (list.height() - fixed) / count));
+            const int button_top = nav.t() + static_cast<int>(i) * (button + gap);
+            place_button(static_cast<uint16_t>(BT_CATEGORY + i), make_rect(nav.l(), nav.r(), button_top,
+                button_top + button));
         }
-        step = std::max<int16_t>(step, px(MIN_ROW));
-        const int ap_row = Constants::touch_first() ? std::max<int>(step, px(TARGET)) : step;
 
-        // Section cards stack down their column: a band, then the rows.
-        const int width = (list.width() - gap) / static_cast<int>(COLUMNS);
-        std::array<int, COLUMNS> tops{list.t(), list.t()};
+        // Touch leaves out the category heading (the selected button names it) so rows with a + button can grow
+        // toward a touch target in the space left; other rows are 7% of the body tall.
+        heading = touch ? Rect() : make_rect(list.l(), list.r(), list.t(), list.t() + px(HEADING));
+        const auto& entries = categories()[current];
+        const int row = area.height() * ROW_PERCENT / 100, table_top = touch ? list.t() : heading.b();
+        const auto plus_rows = static_cast<int>(std::count_if(entries.begin(), entries.end(),
+            [](const Row& entry) { return entry.button >= 0; }));
+        const int plain_rows = static_cast<int>(entries.size()) - plus_rows;
+        const int tall = touch && plus_rows > 0 ?
+            std::clamp<int>((list.b() - table_top - plain_rows * row) / plus_rows, row, px(TARGET)) : row;
         rows.clear();
-        for (size_t s = 0; s < NUM_SECTIONS; ++s)
+        int row_top = table_top;
+        for (const auto& entry : entries)
         {
-            const int left = list.l() + static_cast<int>(s % COLUMNS) * (width + gap), top = tops[s % COLUMNS];
-            bands[s] = make_rect(left + inset, left + width - inset, top + inset, top + inset + band);
-            int bottom = bands[s].b();
-            for (const auto& row : all[s])
-            {
-                const int height = row.button >= 0 ? ap_row : step;
-                rows.push_back(make_rect(left + inset, left + width - inset, bottom, bottom + height));
-                bottom += height;
-            }
-            cards[s] = make_rect(left, left + width, top, bottom + inset);
-            tops[s % COLUMNS] = cards[s].b() + gap;
+            const int height = entry.button >= 0 ? tall : row;
+            rows.push_back(make_rect(list.l(), list.r(), row_top, row_top + height));
+            if (entry.button >= 0)
+                place_button(static_cast<uint16_t>(entry.button), make_rect(list.r() - height, list.r(), row_top,
+                    row_top + height));
+            row_top += height;
         }
-
-        // Scrolls in steps of one row; the bar sits in the right padding.
-        const int overflow = std::max(0, *std::max_element(tops.begin(), tops.end()) - gap - list.b());
-        const int visible = list.height() / step;
-        scroll.set_extent(visible + (overflow + step - 1) / step, visible);
-        const int bar = list.r() + (pad - px(BAR)) / 2;
-        scroll.set_area(make_rect(bar, bar + px(BAR), list.t(), list.b()));
-        layout_rows();
-    }
-
-    void UIStatsinfo::layout_rows()
-    {
-        const auto& base = sections()[BASE];
-        for (size_t i = 0; i < base.size(); ++i)
-            if (const auto row = row_bounds(i); !row.empty())
-                place_button(static_cast<uint16_t>(base[i].button), make_rect(row.r() - row.height(), row.r(), row.t(),
-                    row.b()));
         update_ap();
     }
 
     Rectangle<int16_t> UIStatsinfo::row_bounds(size_t row) const
     {
-        if (row >= rows.size())
-            return {};
-        const auto& box = rows[row];
-        const int top = box.t() - offset(), bottom = box.b() - offset();
-        if (top < list.t() || bottom > list.b())
-            return {};
-        return make_rect(box.l(), box.r(), top, bottom);
+        return row < rows.size() ? rows[row] : Rect();
     }
 
-    Rectangle<int16_t> UIStatsinfo::section_bounds(size_t section) const
+    Rectangle<int16_t> UIStatsinfo::ap_chip() const
     {
-        if (section >= NUM_SECTIONS)
-            return {};
-        const auto& card = cards[section];
-        return make_rect(card.l(), card.r(), std::max<int>(card.t() - offset(), list.t()),
-            std::min<int>(card.b() - offset(), list.b()));
+        const auto strip = header_actions();
+        const int height = px(CHIP), top = strip.get_vertical().center() - height / 2;
+        return make_rect(strip.r() - chip_width(statlabels[AP], false), strip.r(), top, top + height);
     }
 
     void UIStatsinfo::draw_content(float) const
     {
         const int gap = px(GAP), inset = 2 * px(INSET);
-        const auto header = header_actions();
-        const int chip = px(CHIP), chip_top = header.get_vertical().center() - chip / 2;
-        draw_chip(make_rect(header.r() - chip_width(statlabels[AP], false), header.r(), chip_top, chip_top + chip),
-            statlabels[AP], {}, true);
 
-        // Character card: Damage and Fame tiles at the bottom, name and level with job above them, and the
-        // character on a soft backdrop filling the rest.
+        // The AP chip in the header; the category name over a divider (not on touch), then the striped table with
+        // values left of the + column.
+        draw_chip(ap_chip(), statlabels[AP], {}, true);
+        if (!heading.empty())
+        {
+            draw_text_in(category_labels[current], heading, Text::LEFT);
+            UIStyle::draw_rounded(make_rect(heading.l(), heading.r(), heading.b() - 1, heading.b()), 0,
+                UIStyle::DIVIDER);
+        }
+        const int plus_column = hasap && current == ABILITIES ? buttons.at(BT_STR)->width() : 0;
+        const auto& entries = categories()[current];
+        for (size_t i = 0; i < rows.size(); ++i)
+        {
+            const auto& row = rows[i];
+            const auto& entry = entries[i];
+            UIStyle::draw_rounded(row, 0, i % 2 ? UIStyle::WELL : UIStyle::CARD);
+            const int value_right = row.r() - plus_column - gap;
+            draw_text_in(names[entry.stat], make_rect(row.l() + px(TEXT_INSET), value_right, row.t(), row.b()),
+                Text::LEFT);
+            draw_text_in(statlabels[entry.stat], make_rect(row.l(), value_right, row.t(), row.b()), Text::RIGHT);
+        }
+
+        // Character card: the character on a soft backdrop, name, level with job, and Damage and Fame tiles.
         UIStyle::draw_rounded(side, UIStyle::CARD_RADIUS, UIStyle::CARD);
         const int line = px(LINE), center = side.get_horizontal().center();
         const auto tiles = make_rect(side.l() + inset, side.r() - inset, side.b() - inset - px(TILE), side.b() - inset);
@@ -221,56 +248,6 @@ namespace jrc
         };
         tile(names[DAMAGE], damage, tiles.l(), center);
         tile(names[FAME], statlabels[FAME], center, tiles.r());
-
-        // Sections: white cards with a band, then label and value rows (the value before any AP button).
-        for (size_t s = 0; s < NUM_SECTIONS; ++s)
-        {
-            UIStyle::draw_rounded(section_bounds(s), UIStyle::CARD_RADIUS, UIStyle::CARD);
-            const auto band = make_rect(bands[s].l(), bands[s].r(), bands[s].t() - offset(), bands[s].b() - offset());
-            if (band.t() >= list.t() && band.b() <= list.b())
-                draw_section(band, section_labels[s]);
-        }
-        size_t index = 0;
-        for (const auto& section : sections())
-            for (size_t i = 0; i < section.size(); ++i, ++index)
-            {
-                const auto row = row_bounds(index);
-                if (row.empty()) continue;
-                const auto& entry = section[i];
-                const int value_right = row.r() - (entry.button >= 0 && hasap ? row.height() : 0) - gap / 2;
-                const auto text = make_rect(row.l() + px(TEXT_INSET), value_right, row.t(), row.b());
-                draw_text_in(names[entry.stat], text, Text::LEFT);
-                draw_text_in(statlabels[entry.stat], text, Text::RIGHT);
-                if (i + 1 < section.size())
-                    UIStyle::draw_rounded(make_rect(row.l(), row.r(), row.b() - 1, row.b()), 0, UIStyle::DIVIDER);
-            }
-        scroll.draw();
-    }
-
-    UIElement::CursorResult UIStatsinfo::send_window_cursor(bool down, Point<int16_t> cursorpos)
-    {
-        if (scroll.cursor(cursorpos, down))
-        {
-            layout_rows();
-            return {down ? Cursor::CLICKING : Cursor::CANCLICK, true};
-        }
-        return UIPanel::send_window_cursor(down, cursorpos);
-    }
-
-    bool UIStatsinfo::remove_window_cursor(bool down, Point<int16_t> cursorpos)
-    {
-        if (scroll.cursor(cursorpos, down))
-        {
-            layout_rows();
-            return down;
-        }
-        return UIPanel::remove_window_cursor(down, cursorpos);
-    }
-
-    void UIStatsinfo::send_scroll(double yoffset)
-    {
-        scroll.scroll_wheel(yoffset);
-        layout_rows();
     }
 
     void UIStatsinfo::update_all_stats()
@@ -352,6 +329,7 @@ namespace jrc
             send_apup(Maplestat::LUK);
             break;
         default:
+            select_category(static_cast<Category>(id - BT_CATEGORY));
             break;
         }
         return Button::NORMAL;
@@ -370,11 +348,10 @@ namespace jrc
     {
         // Beginner AP assignment is controlled by the server: when starter AP
         // is manual, Cosmic exposes spendable AP through the normal stat pool.
-        // The buttons show on base stats in view while any AP is available.
+        // The buttons show on Abilities while any AP is available.
         hasap = stats.get_stat(Maplestat::AP) > 0;
-        const auto& base = sections()[BASE];
-        for (size_t i = 0; i < base.size(); ++i)
-            buttons.at(static_cast<uint16_t>(base[i].button))->set_active(hasap && !row_bounds(i).empty());
+        for (const auto& row : categories()[ABILITIES])
+            buttons.at(static_cast<uint16_t>(row.button))->set_active(hasap && current == ABILITIES);
     }
 
     void UIStatsinfo::update_basevstotal(StatLabel label, Maplestat::Id bstat, Equipstat::Id tstat)

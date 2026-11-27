@@ -176,8 +176,9 @@ and Gather; equipped-inventory packets reach the member
 through `get_equips()`. A click or tap on a slot opens the item popup
 (`ItemCard`, `IO/Components/ItemCard.h`) with Drop and Use, Equip, or Unequip;
 stacks drop through `UIEnterNumber`. Desktop double-click and drag still work.
-`UIStatsinfo` is the Character window (a character card beside Base, Attack,
-Defense, and Other section cards, with AP buttons on the base rows) and
+`UIStatsinfo` is the Character Stats window (an AP chip in the header; Abilities,
+Attack, Defense, and Other category buttons; the selected category's striped table,
+with `+` buttons on HP, MP, STR, DEX, INT, and LUK while AP remains; and a character card) and
 `UISkillbook` the Skills window: locked job tiers show their unlock level, and a
 well over a Skill Points box holds the quickslot cells (desktop: three rows of four
 in quickslot order with key chips; touch: the HUD's attack outline and skill arc

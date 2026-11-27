@@ -16,7 +16,6 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #pragma once
-#include "../Components/PanelScroll.h"
 #include "../Components/PanelShell.h"
 
 #include "../../Character/CharStats.h"
@@ -29,9 +28,9 @@ namespace jrc
 {
     class CharLook;
 
-    // Character window: a character card on the left (preview, name, level and job, Damage and Fame tiles) and the
-    // Base, Attack, Defense and Other stat sections in two columns of white cards on the right, with AP buttons on
-    // the base stats. Rows scroll when they do not fit. Spec: docs/mobile-ui/unified-ui.md#windows.
+    // Character Stats window: an AP chip in the header, Abilities, Attack, Defense and Other category buttons on the
+    // left, the selected category's striped stat table in the middle (+ buttons on the Abilities rows while AP is
+    // available), and a character card on the right. Spec: docs/mobile-ui/unified-ui.md#revision-3.
     class UIStatsinfo : public UIPanel
     {
     public:
@@ -42,29 +41,25 @@ namespace jrc
         // The preview is left out without a look.
         explicit UIStatsinfo(const CharStats& stats, const CharLook* look = nullptr);
 
-        void send_scroll(double yoffset) override;
-
         void update_all_stats();
         void update_stat(Maplestat::Id stat);
 
     protected:
-        enum Buttons : uint16_t { BT_HP, BT_MP, BT_STR, BT_DEX, BT_INT, BT_LUK };
-        enum Section : size_t { BASE, ATTACK, DEFENSE, OTHER, NUM_SECTIONS };
+        enum Buttons : uint16_t { BT_HP, BT_MP, BT_STR, BT_DEX, BT_INT, BT_LUK, BT_CATEGORY };
+        enum Category : size_t { ABILITIES, ATTACK, DEFENSE, OTHER, NUM_CATEGORIES };
 
         void layout_content() override;
         void draw_content(float alpha) const override;
         Button::State button_pressed(uint16_t buttonid) override;
-        CursorResult send_window_cursor(bool down, Point<int16_t> cursorpos) override;
-        bool remove_window_cursor(bool down, Point<int16_t> cursorpos) override;
 
-        // First scroll step; each step moves the rows by one row height.
-        size_t first_row() const { return scroll.first(); }
-        // Screen rectangle of a stat row (Base rows first, then Attack, Defense and Other) while fully in view,
-        // or empty.
+        Category category() const { return current; }
+        void select_category(Category category);
+        // Screen rectangle of a row of the selected category, or empty.
         Rectangle<int16_t> row_bounds(size_t row) const;
         size_t row_count() const { return rows.size(); }
-        // Section card in view, clipped to the stat area; empty when scrolled out.
-        Rectangle<int16_t> section_bounds(size_t section) const;
+        // The "AP N" chip at the right of the header actions strip.
+        Rectangle<int16_t> ap_chip() const;
+        Rectangle<int16_t> category_column() const { return nav; }
         Rectangle<int16_t> stat_area() const { return list; }
         Rectangle<int16_t> character_card() const { return side; }
 
@@ -87,32 +82,26 @@ namespace jrc
             int button;
         };
 
-        // Rows of each section; flat row indices count through them in order.
-        static const std::array<std::vector<Row>, NUM_SECTIONS>& sections();
-        // How far the rows are scrolled up, in pixels.
-        int offset() const { return static_cast<int>(scroll.first()) * step; }
+        static const std::array<std::vector<Row>, NUM_CATEGORIES>& categories();
 
-        void layout_rows();
         void update_ap();
-        void update_simple(StatLabel label, Maplestat::Id stat);
         void update_basevstotal(StatLabel label, Maplestat::Id bstat, Equipstat::Id tstat);
         void update_buffed(StatLabel label, Equipstat::Id stat);
         void send_apup(Maplestat::Id stat) const;
 
         const CharStats& stats;
         const CharLook* look;
+        Category current = ABILITIES;
 
-        // Unscrolled geometry in screen pixels, set by layout_content.
-        std::array<Text, NUM_SECTIONS> section_labels;
-        std::array<Rectangle<int16_t>, NUM_SECTIONS> cards;
-        std::array<Rectangle<int16_t>, NUM_SECTIONS> bands;
+        // Screen geometry set by layout_content.
         std::vector<Rectangle<int16_t>> rows;
+        Rectangle<int16_t> nav;
+        Rectangle<int16_t> heading;
         Rectangle<int16_t> list;
         Rectangle<int16_t> side;
-        int16_t step = 1;
-        PanelScroll scroll;
         bool hasap = false;
 
+        std::array<Text, NUM_CATEGORIES> category_labels;
         std::array<Text, NUMLABELS> names;
         std::array<Text, NUMLABELS> statlabels;
         Text level;
