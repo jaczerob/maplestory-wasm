@@ -23,7 +23,7 @@
 
 #include "../../Data/ItemData.h"
 #include "../../Gameplay/Stage.h"
-#include "../../Net/Packets/InventoryPackets.h"
+#include "../../Net/InventoryCommands.h"
 
 namespace jrc
 {
@@ -97,7 +97,7 @@ namespace jrc
 
     void UIEquipInventory::EquipIcon::drop_on_stage() const
     {
-        UnequipItemPacket(source, 0).dispatch();
+        inventory_commands::unequip(source, 0);
     }
 
     void UIEquipInventory::EquipIcon::drop_on_items(InventoryType::Id tab, Equipslot::Id eqslot, int16_t slot, bool equip) const
@@ -112,6 +112,6 @@ namespace jrc
             }
         }
         else
-            UnequipItemPacket(source, slot).dispatch();
+            inventory_commands::unequip(source, slot);
     }
 }

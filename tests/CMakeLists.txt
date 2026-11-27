@@ -261,6 +261,7 @@ if(TEST_ASSETS)
         "${CLIENT}/Gameplay/MapleMap/MapObjects.cpp" "${CLIENT}/Gameplay/MapleMap/MapChars.cpp"
         "${CLIENT}/Gameplay/MapleMap/MapReactors.cpp" "${CLIENT}/Gameplay/MapleMap/Mob.cpp" "${CLIENT}/Gameplay/Spawn.cpp"
         "${CLIENT}/Character/Player.cpp" "${CLIENT}/Character/PlayerStates.cpp" "${CLIENT}/Character/Char.cpp"
+        "${CLIENT}/Net/InventoryCommands.cpp"
         "${CLIENT}/Character/OtherChar.cpp" "${CLIENT}/Character/SkillBook.cpp"
         "${CLIENT}/Character/MonsterBook.cpp" "${CLIENT}/Character/CharEffect.cpp"
         "${CLIENT}/Character/ActiveBuffs.cpp" "${CLIENT}/Character/PassiveBuffs.cpp" "${CLIENT}/Character/Buff.cpp"
@@ -362,7 +363,7 @@ if(TEST_ASSETS)
         target_sources(${name}_test PRIVATE ${PANEL_SHELL_SOURCES})
     endforeach()
     target_sources(character_stats_test PRIVATE "${CLIENT}/IO/Components/PanelControls.cpp")
-    target_sources(item_inventory_test PRIVATE "${CLIENT}/IO/UITypes/UIItemInventory.cpp"
+    target_sources(item_inventory_test PRIVATE "${CLIENT}/IO/UITypes/UIItemInventory.cpp" "${CLIENT}/Net/InventoryCommands.cpp"
         "${CLIENT}/IO/UITypes/UIEquipInventory.cpp" "${CLIENT}/IO/Components/ItemCard.cpp"
         "${CLIENT}/IO/Components/PanelControls.cpp"
         "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp")

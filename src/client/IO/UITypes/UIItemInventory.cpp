@@ -31,6 +31,7 @@
 #include "../../Character/Look/CharLook.h"
 #include "../../Data/ItemData.h"
 #include "../../Gameplay/Stage.h"
+#include "../../Net/InventoryCommands.h"
 #include "../../Net/Packets/InventoryPackets.h"
 #include "../../Util/Misc.h"
 
@@ -85,11 +86,11 @@ namespace jrc
             const int32_t count = tab == InventoryType::EQUIP ? 1 : inventory.get_item_count(tab, slot);
             if (count <= 1)
             {
-                MoveItemPacket(tab, slot, 0, 1).dispatch();
+                inventory_commands::drop(tab, slot, 1);
                 return;
             }
             UI::get().emplace<UIEnterNumber>("How many would you like to drop?",
-                [tab, slot](int32_t quantity) { MoveItemPacket(tab, slot, 0, quantity).dispatch(); }, 1, count, 1);
+                [tab, slot](int32_t quantity) { inventory_commands::drop(tab, slot, quantity); }, 1, count, 1);
         }
 
         // Scrolls (204) and projectiles (206, 207) are applied by dragging, not used directly.
@@ -448,10 +449,10 @@ namespace jrc
         switch (buttonid)
         {
         case BT_GATHER:
-            GatherItemsPacket(current_tab()).dispatch();
+            inventory_commands::gather(current_tab());
             break;
         case BT_SORT:
-            SortItemsPacket(current_tab()).dispatch();
+            inventory_commands::sort(current_tab());
             break;
         case BT_CLOSE_ITEM:
             close_popup();
@@ -553,11 +554,11 @@ namespace jrc
             Stage::get().get_player().equip_item(slot.slot, inventory.find_equipslot(item_id));
             break;
         case Action::USE:
-            UseItemPacket(slot.slot, item_id).dispatch();
+            inventory_commands::use(slot.slot, item_id);
             break;
         case Action::UNEQUIP:
             if (int16_t freeslot = inventory.find_free_slot(InventoryType::EQUIP))
-                UnequipItemPacket(slot.slot, freeslot).dispatch();
+                inventory_commands::unequip(slot.slot, freeslot);
             break;
         case Action::NONE:
             break;
@@ -569,7 +570,7 @@ namespace jrc
         if (!inventory.get_item_id(slot.tab, slot.slot))
             return;
         if (slot.tab == InventoryType::EQUIPPED)
-            UnequipItemPacket(slot.slot, 0).dispatch();
+            inventory_commands::unequip(slot.slot, 0);
         else
             drop_item(inventory, slot.tab, slot.slot);
     }
@@ -851,7 +852,7 @@ namespace jrc
         if (tab != sourcetab || slot == source)
             return;
 
-        MoveItemPacket(tab, source, slot, 1).dispatch();
+        inventory_commands::move(tab, source, slot);
     }
 
     void UIItemInventory::ItemIcon::drop_on_bindings(Point<int16_t> cursorposition, bool remove) const

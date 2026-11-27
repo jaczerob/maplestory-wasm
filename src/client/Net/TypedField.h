@@ -2,6 +2,7 @@
 #ifdef KITTY_TYPED_GAME
 #include "DirectSession.h"
 #include "FieldTransfer.h"
+#include "../Character/Inventory/InventoryType.h"
 #include "../Gameplay/Physics/PhysicsObject.h"
 #include <deque>
 #include <tuple>
@@ -34,6 +35,11 @@ public:
     void number(int32_t value);
     void text(const std::string& reply);
     void cancel_dialogue();
+    // Inventory commands in client slots (EQUIPPED positive); profile patches carry the results.
+    void move_item(InventoryType::Id from, int16_t source, InventoryType::Id to, int16_t destination);
+    void drop_item(InventoryType::Id type, int16_t slot, int32_t quantity);
+    void use_item(int16_t slot, int32_t item_id);
+    void arrange(InventoryType::Id type, bool sort);
     // Queues a controlled mob's AI transition for the next batch.
     void report_mob(int32_t oid, const PhysicsObject& body, uint8_t pose, bool facing_right);
     bool active() const { return active_; }
@@ -51,6 +57,8 @@ private:
     bool flush_mobs();
     void damaged(const kitty_game_v1_MobDamaged& hit);
     void apply_controls(const kitty_game_v1_OwnerControls& controls);
+    void send_inventory(ClientEnvelope& cmd, kitty_game_v1_InventoryArrangement arrangement);
+    void inventory_result(uint64_t request, bool accepted);
     void reply(ClientEnvelope& cmd);
     bool flush();
     uint64_t send(ClientEnvelope& cmd);
@@ -74,6 +82,7 @@ private:
     std::unordered_map<int32_t, uint16_t> levels_;
     std::vector<kitty_game_v1_MobMovementReport> mob_reports_;
     std::unordered_set<uint64_t> mob_batches_;
+    std::unordered_map<uint64_t, kitty_game_v1_InventoryArrangement> inventory_;
 };
 }
 #endif

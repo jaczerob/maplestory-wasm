@@ -12,6 +12,7 @@
 #include "interaction.pb.h"
 #include "monster.pb.h"
 #include "combat.pb.h"
+#include "owner_inventory.pb.h"
 
 #if PB_PROTO_HEADER_VERSION != 40
 #error Regenerate this file with the current version of nanopb generator.
@@ -50,6 +51,11 @@ typedef struct _kitty_game_v1_ClientEnvelope {
         kitty_game_v1_AcceptTerms accept_terms;
         kitty_game_v1_SubmitLoginPin submit_login_pin;
         kitty_game_v1_ChangeKeyBindings change_key_bindings;
+        kitty_game_v1_MoveInventoryItem move_inventory_item;
+        kitty_game_v1_DropInventoryItem drop_inventory_item;
+        kitty_game_v1_DropMeso drop_meso;
+        kitty_game_v1_UseInventoryItem use_inventory_item;
+        kitty_game_v1_ArrangeInventory arrange_inventory;
     } body;
 } kitty_game_v1_ClientEnvelope;
 
@@ -92,6 +98,8 @@ typedef struct _kitty_game_v1_ServerEnvelope {
         kitty_game_v1_MeleeAttackRejected melee_attack_rejected;
         kitty_game_v1_AdmissionChallenge admission_challenge;
         kitty_game_v1_KeyBindingsChanged key_bindings_changed;
+        kitty_game_v1_InventoryCommandAccepted inventory_command_accepted;
+        kitty_game_v1_InventoryCommandRejected inventory_command_rejected;
     } body;
 } kitty_game_v1_ServerEnvelope;
 
@@ -136,6 +144,11 @@ extern "C" {
 #define kitty_game_v1_ClientEnvelope_accept_terms_tag 33
 #define kitty_game_v1_ClientEnvelope_submit_login_pin_tag 34
 #define kitty_game_v1_ClientEnvelope_change_key_bindings_tag 35
+#define kitty_game_v1_ClientEnvelope_move_inventory_item_tag 60
+#define kitty_game_v1_ClientEnvelope_drop_inventory_item_tag 61
+#define kitty_game_v1_ClientEnvelope_drop_meso_tag 62
+#define kitty_game_v1_ClientEnvelope_use_inventory_item_tag 63
+#define kitty_game_v1_ClientEnvelope_arrange_inventory_tag 64
 #define kitty_game_v1_ServerEnvelope_sequence_tag 1
 #define kitty_game_v1_ServerEnvelope_in_reply_to_tag 2
 #define kitty_game_v1_ServerEnvelope_field_epoch_tag 3
@@ -172,6 +185,8 @@ extern "C" {
 #define kitty_game_v1_ServerEnvelope_melee_attack_rejected_tag 39
 #define kitty_game_v1_ServerEnvelope_admission_challenge_tag 40
 #define kitty_game_v1_ServerEnvelope_key_bindings_changed_tag 41
+#define kitty_game_v1_ServerEnvelope_inventory_command_accepted_tag 70
+#define kitty_game_v1_ServerEnvelope_inventory_command_rejected_tag 71
 
 /* Struct field encoding specification for nanopb */
 #define kitty_game_v1_ClientEnvelope_FIELDLIST(X, a) \
@@ -203,7 +218,12 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,report_mob_movement_batch,body.report_m
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,begin_melee_attack,body.begin_melee_attack),  32) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,accept_terms,body.accept_terms),  33) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,submit_login_pin,body.submit_login_pin),  34) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (body,change_key_bindings,body.change_key_bindings),  35)
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,change_key_bindings,body.change_key_bindings),  35) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,move_inventory_item,body.move_inventory_item),  60) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,drop_inventory_item,body.drop_inventory_item),  61) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,drop_meso,body.drop_meso),  62) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,use_inventory_item,body.use_inventory_item),  63) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,arrange_inventory,body.arrange_inventory),  64)
 #define kitty_game_v1_ClientEnvelope_CALLBACK NULL
 #define kitty_game_v1_ClientEnvelope_DEFAULT NULL
 #define kitty_game_v1_ClientEnvelope_body_hello_MSGTYPE kitty_game_v1_Hello
@@ -232,6 +252,11 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,change_key_bindings,body.change_key_bin
 #define kitty_game_v1_ClientEnvelope_body_accept_terms_MSGTYPE kitty_game_v1_AcceptTerms
 #define kitty_game_v1_ClientEnvelope_body_submit_login_pin_MSGTYPE kitty_game_v1_SubmitLoginPin
 #define kitty_game_v1_ClientEnvelope_body_change_key_bindings_MSGTYPE kitty_game_v1_ChangeKeyBindings
+#define kitty_game_v1_ClientEnvelope_body_move_inventory_item_MSGTYPE kitty_game_v1_MoveInventoryItem
+#define kitty_game_v1_ClientEnvelope_body_drop_inventory_item_MSGTYPE kitty_game_v1_DropInventoryItem
+#define kitty_game_v1_ClientEnvelope_body_drop_meso_MSGTYPE kitty_game_v1_DropMeso
+#define kitty_game_v1_ClientEnvelope_body_use_inventory_item_MSGTYPE kitty_game_v1_UseInventoryItem
+#define kitty_game_v1_ClientEnvelope_body_arrange_inventory_MSGTYPE kitty_game_v1_ArrangeInventory
 
 #define kitty_game_v1_ServerEnvelope_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UINT64,   sequence,          1) \
@@ -269,7 +294,9 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,mob_movement_batch_result,body.mob_move
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,melee_attack_accepted,body.melee_attack_accepted),  38) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,melee_attack_rejected,body.melee_attack_rejected),  39) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,admission_challenge,body.admission_challenge),  40) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (body,key_bindings_changed,body.key_bindings_changed),  41)
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,key_bindings_changed,body.key_bindings_changed),  41) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,inventory_command_accepted,body.inventory_command_accepted),  70) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,inventory_command_rejected,body.inventory_command_rejected),  71)
 #define kitty_game_v1_ServerEnvelope_CALLBACK NULL
 #define kitty_game_v1_ServerEnvelope_DEFAULT NULL
 #define kitty_game_v1_ServerEnvelope_body_welcome_MSGTYPE kitty_game_v1_Welcome
@@ -304,6 +331,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,key_bindings_changed,body.key_bindings_
 #define kitty_game_v1_ServerEnvelope_body_melee_attack_rejected_MSGTYPE kitty_game_v1_MeleeAttackRejected
 #define kitty_game_v1_ServerEnvelope_body_admission_challenge_MSGTYPE kitty_game_v1_AdmissionChallenge
 #define kitty_game_v1_ServerEnvelope_body_key_bindings_changed_MSGTYPE kitty_game_v1_KeyBindingsChanged
+#define kitty_game_v1_ServerEnvelope_body_inventory_command_accepted_MSGTYPE kitty_game_v1_InventoryCommandAccepted
+#define kitty_game_v1_ServerEnvelope_body_inventory_command_rejected_MSGTYPE kitty_game_v1_InventoryCommandRejected
 
 extern const pb_msgdesc_t kitty_game_v1_ClientEnvelope_msg;
 extern const pb_msgdesc_t kitty_game_v1_ServerEnvelope_msg;

@@ -34,6 +34,24 @@
 
 namespace jrc
 {
+    void inventory_changed()
+    {
+        ++CashShop::get().revision;
+        Stage::get().get_player().recalc_stats(true);
+        UI::get().enable();
+
+        // Gathering quests track inventory counts; keep their displays fresh.
+        if (auto questlog = UI::get().get_element<UIQuestLog>())
+        {
+            questlog->refresh();
+        }
+        if (auto tracker = UI::get().get_element<UIQuestTracker>())
+        {
+            tracker->refresh();
+        }
+    }
+
+
     void GatherResultHandler::handle(InPacket&) const
     {
         if (auto iteminventory = UI::get().get_element<UIItemInventory>())
@@ -197,18 +215,6 @@ namespace jrc
             }
         }
 
-        ++CashShop::get().revision;
-        Stage::get().get_player().recalc_stats(true);
-        UI::get().enable();
-
-        // Gathering quests track inventory counts; keep their displays fresh.
-        if (auto questlog = UI::get().get_element<UIQuestLog>())
-        {
-            questlog->refresh();
-        }
-        if (auto tracker = UI::get().get_element<UIQuestTracker>())
-        {
-            tracker->refresh();
-        }
+        inventory_changed();
     }
 }

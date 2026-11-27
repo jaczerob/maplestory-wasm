@@ -6,10 +6,10 @@
 #error Regenerate this file with the current version of nanopb generator.
 #endif
 
-PB_BIND(kitty_game_v1_ClientEnvelope, kitty_game_v1_ClientEnvelope, AUTO)
+PB_BIND(kitty_game_v1_ClientEnvelope, kitty_game_v1_ClientEnvelope, 2)
 
 
-PB_BIND(kitty_game_v1_ServerEnvelope, kitty_game_v1_ServerEnvelope, AUTO)
+PB_BIND(kitty_game_v1_ServerEnvelope, kitty_game_v1_ServerEnvelope, 2)
 
 
 

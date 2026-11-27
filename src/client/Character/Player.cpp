@@ -26,7 +26,7 @@
 #include "../IO/UITypes/UIStatsInfo.h"
 #include "../IO/UITypes/UINotice.h"
 #include "../Net/Packets/GameplayPackets.h"
-#include "../Net/Packets/InventoryPackets.h"
+#include "../Net/InventoryCommands.h"
 #include "../Net/Packets/PlayerPackets.h"
 #ifdef KITTY_TYPED_GAME
 #include "../Net/TypedField.h"
@@ -196,7 +196,7 @@ namespace jrc
         }
 
         // Use the live inventory and stats for every input path, including swaps.
-        EquipItemPacket(slot, destination, inventory.is_cash(InventoryType::EQUIP, slot)).dispatch();
+        inventory_commands::equip(slot, destination, inventory.is_cash(InventoryType::EQUIP, slot));
     }
 
     void Player::use_item(int32_t itemid)
@@ -207,7 +207,7 @@ namespace jrc
             switch (type)
             {
             case InventoryType::USE:
-                UseItemPacket(slot, itemid).dispatch();
+                inventory_commands::use(slot, itemid);
                 break;
             default:
                 return;

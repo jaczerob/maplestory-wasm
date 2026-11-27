@@ -20,6 +20,9 @@
 
 namespace jrc
 {
+    // Refreshes player stats, the Cash Shop revision, UI input and quest views after slots change.
+    void inventory_changed();
+
     // Handler for a packet which signifies that inventory items were gathered.
     class GatherResultHandler : public PacketHandler
     {

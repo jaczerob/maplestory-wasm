@@ -7,6 +7,10 @@
 #include "../Gameplay/Stage.h"
 #include "../Graphics/GraphicsGL.h"
 #include "../IO/UI.h"
+#include "../IO/UITypes/UIItemInventory.h"
+#include "../IO/UITypes/UIShop.h"
+#include "../IO/UITypes/UIStorage.h"
+#include "Handlers/InventoryHandlers.h"
 #include "../IO/UITypes/UINpcTalk.h"
 #include "../IO/Window.h"
 #include "../Timer.h"
@@ -80,10 +84,39 @@ InventoryType::Id inventory_type(kitty_game_v1_InventoryKind kind)
     }
 }
 
+kitty_game_v1_InventoryKind inventory_kind(InventoryType::Id type)
+{
+    switch (type) {
+    case InventoryType::EQUIPPED: return kitty_game_v1_InventoryKind_INVENTORY_KIND_EQUIPPED;
+    case InventoryType::EQUIP: return kitty_game_v1_InventoryKind_INVENTORY_KIND_EQUIPMENT;
+    case InventoryType::USE: return kitty_game_v1_InventoryKind_INVENTORY_KIND_CONSUMABLE;
+    case InventoryType::SETUP: return kitty_game_v1_InventoryKind_INVENTORY_KIND_SETUP;
+    case InventoryType::ETC: return kitty_game_v1_InventoryKind_INVENTORY_KIND_ETC;
+    case InventoryType::CASH: return kitty_game_v1_InventoryKind_INVENTORY_KIND_CASH;
+    default: return kitty_game_v1_InventoryKind_INVENTORY_KIND_UNSPECIFIED;
+    }
+}
+
 // Equipped slots are negative on the wire and positive in the client inventory.
 int16_t inventory_slot(const kitty_game_v1_InventoryEntry& entry)
 {
     return static_cast<int16_t>(entry.inventory_kind == kitty_game_v1_InventoryKind_INVENTORY_KIND_EQUIPPED ? -entry.slot : entry.slot);
+}
+
+kitty_game_v1_InventorySlot wire_slot(InventoryType::Id type, int16_t slot)
+{
+    return {inventory_kind(type), type == InventoryType::EQUIPPED ? -slot : slot};
+}
+
+// Marks the views the v83 ModifyInventory handler refreshes for one changed slot.
+void slot_changed(InventoryType::Id type, int16_t slot)
+{
+    if (auto shop = UI::get().get_element<UIShop>()) shop->modify(type);
+    if (auto storage = UI::get().get_element<UIStorage>()) storage->modify(type);
+    auto items = UI::get().get_element<UIItemInventory>();
+    if (!items) return;
+    if (type == InventoryType::EQUIPPED) items->get_equips().modify(slot, Inventory::ADD, 0);
+    else items->modify(type, slot, Inventory::ADD, 0);
 }
 
 void add_item(Inventory& inventory, const kitty_game_v1_InventoryEntry& entry)
@@ -191,6 +224,7 @@ bool TypedField::receive(Received event, DirectSession& session, uint8_t channel
         controlled_.clear();
         mob_reports_.clear();
         mob_batches_.clear();
+        inventory_.clear();
         buffered_.clear();
         reports_.clear();
         samples_.clear();
@@ -358,6 +392,10 @@ bool TypedField::apply(const ServerEnvelope& event)
                                            Stage::get().get_player().get_stats().get_stat(Maplestat::LEVEL));
         return true;
     }
+    case kitty_game_v1_ServerEnvelope_inventory_command_accepted_tag:
+    case kitty_game_v1_ServerEnvelope_inventory_command_rejected_tag:
+        inventory_result(event.in_reply_to, event.which_body == kitty_game_v1_ServerEnvelope_inventory_command_accepted_tag);
+        return true;
     case kitty_game_v1_ServerEnvelope_key_bindings_changed_tag:
         apply_controls(event.body.key_bindings_changed.controls);
         return true;
@@ -389,6 +427,7 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_error_tag:
         std::printf("Typed field error %d: %s\n", static_cast<int>(event.body.error.code), event.body.error.safe_message ? event.body.error.safe_message : "");
         if (event.in_reply_to && event.in_reply_to == melee_) melee_ = 0;
+        inventory_.erase(event.in_reply_to);
         // A refused movement report leaves the server cursor behind ours.
         return reports_.count(event.in_reply_to) == 0;
     default:
@@ -492,7 +531,12 @@ bool TypedField::delta(const kitty_game_v1_FieldDelta& d)
         stats.set_stat(Maplestat::AP, core.remaining_ap); stats.set_stat(Maplestat::SP, core.remaining_sp);
         stats.set_stat(Maplestat::FAME, core.fame);
         stats.set_exp(core.experience);
-        stage.get_player().get_inventory().set_meso(core.meso);
+        auto& inventory = stage.get_player().get_inventory();
+        inventory.set_meso(core.meso);
+        const InventoryType::Id kinds[] = {InventoryType::EQUIP, InventoryType::USE, InventoryType::SETUP,
+                                           InventoryType::ETC, InventoryType::CASH};
+        for (pb_size_t i = 0; i < core.inventory_capacities_count && i < 5; ++i)
+            inventory.set_slotmax(kinds[i], static_cast<uint8_t>(core.inventory_capacities[i]));
         stage.get_player().recalc_stats(false);
         return true;
     }
@@ -512,23 +556,26 @@ bool TypedField::delta(const kitty_game_v1_FieldDelta& d)
         auto& player = stage.get_player();
         for (pb_size_t i = 0; i < patch.inventory_changes_count; ++i) {
             const auto& change = patch.inventory_changes[i];
-            if (change.which_change == kitty_game_v1_InventoryChange_upsert_tag) {
-                const auto& entry = change.change.upsert;
-                player.get_inventory().modify(inventory_type(entry.inventory_kind), inventory_slot(entry), Inventory::REMOVE, 0, Inventory::MOVE_NONE);
-                add_item(player.get_inventory(), entry);
+            const bool upsert = change.which_change == kitty_game_v1_InventoryChange_upsert_tag;
+            kitty_game_v1_InventoryEntry entry{};
+            if (upsert) {
+                entry = change.change.upsert;
             } else {
-                const auto& slot = change.change.removed;
-                kitty_game_v1_InventoryEntry entry{};
-                entry.inventory_kind = slot.inventory_kind;
-                entry.slot = slot.slot;
-                player.get_inventory().modify(inventory_type(slot.inventory_kind), inventory_slot(entry), Inventory::REMOVE, 0, Inventory::MOVE_NONE);
+                entry.inventory_kind = change.change.removed.inventory_kind;
+                entry.slot = change.change.removed.slot;
             }
+            const auto type = inventory_type(entry.inventory_kind);
+            const auto slot = inventory_slot(entry);
+            player.get_inventory().modify(type, slot, Inventory::REMOVE, 0, Inventory::MOVE_NONE);
+            if (upsert) add_item(player.get_inventory(), entry);
+            slot_changed(type, slot);
         }
         for (pb_size_t i = 0; i < patch.quest_changes_count; ++i)
             if (patch.quest_changes[i].which_change == kitty_game_v1_QuestChange_upsert_tag)
                 add_quest(player.get_quests(), patch.quest_changes[i].change.upsert);
         player.refresh_equips();
-        player.recalc_stats(true);
+        if (patch.inventory_changes_count) inventory_changed();
+        else player.recalc_stats(true);
         return true;
     }
     case kitty_game_v1_FieldDelta_melee_attack_started_tag: {
@@ -789,6 +836,73 @@ void TypedField::cancel_dialogue()
     cmd.which_body = kitty_game_v1_ClientEnvelope_cancel_dialogue_tag;
     cmd.body.cancel_dialogue = {dialogue_, step_};
     reply(cmd);
+}
+
+void TypedField::send_inventory(ClientEnvelope& cmd, kitty_game_v1_InventoryArrangement arrangement)
+{
+    if (!active_) return;
+    if (const auto sequence = send(cmd)) inventory_[sequence] = arrangement;
+}
+
+// Mirrors the v83 refusal (EnableActions) and finished arrangement results.
+void TypedField::inventory_result(uint64_t request, bool accepted)
+{
+    const auto it = inventory_.find(request);
+    if (it == inventory_.end()) return;
+    const auto arrangement = it->second;
+    inventory_.erase(it);
+    if (!accepted) {
+        UI::get().enable();
+        return;
+    }
+    auto items = UI::get().get_element<UIItemInventory>();
+    if (!items) return;
+    if (arrangement == kitty_game_v1_InventoryArrangement_INVENTORY_ARRANGEMENT_GATHER) items->enable_sort();
+    else if (arrangement == kitty_game_v1_InventoryArrangement_INVENTORY_ARRANGEMENT_SORT) items->enable_gather();
+}
+
+void TypedField::move_item(InventoryType::Id from, int16_t source, InventoryType::Id to, int16_t destination)
+{
+    const auto item_id = Stage::get().get_player().get_inventory().get_item_id(from, source);
+    if (!item_id || source <= 0 || destination <= 0 || (from == to && source == destination)) return;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_move_inventory_item_tag;
+    auto& move = cmd.body.move_inventory_item;
+    move.has_source = move.has_destination = true;
+    move.source = wire_slot(from, source);
+    move.destination = wire_slot(to, destination);
+    move.item_id = item_id;
+    send_inventory(cmd, kitty_game_v1_InventoryArrangement_INVENTORY_ARRANGEMENT_UNSPECIFIED);
+}
+
+void TypedField::drop_item(InventoryType::Id type, int16_t slot, int32_t quantity)
+{
+    const auto item_id = Stage::get().get_player().get_inventory().get_item_id(type, slot);
+    if (!item_id || slot <= 0 || quantity <= 0 || type == InventoryType::EQUIPPED) return;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_drop_inventory_item_tag;
+    cmd.body.drop_inventory_item = {true, wire_slot(type, slot), item_id, quantity};
+    send_inventory(cmd, kitty_game_v1_InventoryArrangement_INVENTORY_ARRANGEMENT_UNSPECIFIED);
+}
+
+void TypedField::use_item(int16_t slot, int32_t item_id)
+{
+    if (slot <= 0 || item_id <= 0) return;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_use_inventory_item_tag;
+    cmd.body.use_inventory_item = {slot, item_id};
+    send_inventory(cmd, kitty_game_v1_InventoryArrangement_INVENTORY_ARRANGEMENT_UNSPECIFIED);
+}
+
+void TypedField::arrange(InventoryType::Id type, bool sort)
+{
+    if (type == InventoryType::EQUIPPED || inventory_kind(type) == kitty_game_v1_InventoryKind_INVENTORY_KIND_UNSPECIFIED) return;
+    const auto arrangement = sort ? kitty_game_v1_InventoryArrangement_INVENTORY_ARRANGEMENT_SORT
+                                  : kitty_game_v1_InventoryArrangement_INVENTORY_ARRANGEMENT_GATHER;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_arrange_inventory_tag;
+    cmd.body.arrange_inventory = {inventory_kind(type), arrangement};
+    send_inventory(cmd, arrangement);
 }
 
 bool TypedField::flush()
