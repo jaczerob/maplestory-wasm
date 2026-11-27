@@ -197,7 +197,7 @@ namespace jrc
 
     std::pair<int, Rect> UITouchControls::quickslot_at(Point<int16_t> pos, const UnifiedHudLayout& layout) const
     {
-        if (layout.page_dots.contains(pos)) return {PAGE, layout.page_dots};
+        if (layout.page_button.contains(pos)) return {PAGE, layout.page_button};
         for (size_t cell = 0; cell < layout.item_count; ++cell)
             if (layout.items[cell].contains(pos)) return {cell < items.size() ? items[cell] : NO_SLOT, layout.items[cell]};
         for (size_t cell = 0; cell < layout.skill_count; ++cell)
@@ -212,7 +212,7 @@ namespace jrc
         for (const auto type : {KeyType::ITEM, KeyType::NONE})
             for (size_t slot = 0; slot < quickslots.size() && items.size() < layout.item_count; ++slot)
                 if (quickslots.mapping(slot).type == type) items.push_back(static_cast<int>(slot));
-        pages.refresh(quickslots, layout.skill_count, items);
+        pages.refresh(quickslots, layout.skill_count);
     }
 
     bool UITouchControls::send_icon(const Icon& icon, Point<int16_t> pos, const UnifiedHudLayout& layout) const
@@ -289,12 +289,20 @@ namespace jrc
             draw_quickslot(layout.skills[cell], pages.slot_at(cell), true);
         for (size_t cell = 0; cell < layout.item_count; ++cell)
             draw_quickslot(layout.items[cell], cell < items.size() ? items[cell] : NO_SLOT, false);
-        // The arc's page dots sit just under the item row, centred on it.
-        if (pages.paged() && present(layout.page_dots))
+        // The page button is a small circle with the swap glyph under the dots' strip, which it spans; the dots sit
+        // centred on the strip, kept on screen.
+        if (pages.paged() && present(layout.page_button))
         {
-            const auto top = static_cast<int16_t>(layout.page_dots.t() + Constants::ui_pixels(2));
-            const auto right = layout.item_count > 0 ? layout.items[layout.item_count - 1].r() : layout.page_dots.r();
-            pages.draw_dots({layout.page_dots.l(), right, top, top}, Constants::ui_pixels(6));
+            const auto& strip = layout.page_dots;
+            const auto circle_t = static_cast<int16_t>(layout.page_button.get_vertical().center() - strip.width() / 2);
+            const Rect circle(strip.l(), strip.r(), circle_t, static_cast<int16_t>(circle_t + strip.width()));
+            const auto bounds = draw_button(circle, pressed(layout.page_button), UIStyle::HUD_FILL);
+            UIIcons::draw_glyph(UIIcons::Glyph::SWAP, bounds, Color::WHITE, true);
+            const auto dot = Constants::ui_pixels(6);
+            const auto top = static_cast<int16_t>(strip.get_vertical().center() - dot / 2);
+            const auto left = static_cast<int16_t>(std::min<int>(strip.l(),
+                strip.r() - static_cast<int>(2 * pages.page_count() - 1) * dot));
+            pages.draw_dots({left, strip.r(), top, top}, dot);
         }
     }
 

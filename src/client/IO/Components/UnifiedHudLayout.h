@@ -23,6 +23,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <utility>
 
 namespace jrc
 {
@@ -32,7 +33,7 @@ namespace jrc
     {
         using Rect = Rectangle<int16_t>;
         enum IconButton : size_t { MENU, INVENTORY, QUESTS, CASHSHOP, ICON_BUTTONS };
-        static constexpr size_t SKILL_CELLS = 6;
+        static constexpr size_t SKILL_CELLS = 4;
         static constexpr size_t ITEM_CELLS = 4;
         static constexpr size_t ACTION_CELLS = 12;
         // Rows the party menu column holds (Party, Invite, Leave).
@@ -51,8 +52,10 @@ namespace jrc
         Rect autobattle;
         Rect chat, chat_tray, exp, exp_label, notifications, panel;
 
-        // Touch controls. The item row sits above the arc's lowest cell; page_dots under it turns the arc's pages.
-        Rect joystick, attack, jump, pickup, talk, page_dots;
+        // Touch controls: Attack and Jump at the bottom right, the skill arc around Attack, page_button over Jump
+        // (page_dots, above it, spans its visible circle), and the item row above the arc with Pick Up and Talk on
+        // its left. Talk's rect is reserved whether or not an NPC is near.
+        Rect joystick, attack, jump, pickup, talk, page_button, page_dots;
         std::array<Rect, SKILL_CELLS> skills{};
         size_t skill_count = 0;
         std::array<Rect, ITEM_CELLS> items{};
@@ -104,7 +107,7 @@ namespace jrc
         const int button = hit(32), party_size = hit(40);
 
         // Right column: the icon row, then the map row ending at the right edge, then the party button.
-        // Compact (short touch surfaces, where that column would cost skill cells): the map buttons
+        // Compact (short touch surfaces, where that column would reach the item row): the map buttons
         // join the icon row on its left and the party button sits under them.
         struct Column { int row_right, row_top, party_top, bottom; };
         const auto column = [&](bool compact) {
@@ -135,94 +138,85 @@ namespace jrc
         int action_left = right;
         int left_limit = action_bottom;
         int cluster_top = action_bottom;
+        const int quest_right = left + std::min(px(260), width / 2);
         if (touch)
         {
-            const int attack = px(72), jump = px(56), joystick = 3 * target;
-            if (action_bottom - top < joystick + gap + target) return chat_only();
+            // MSM's cluster: Attack and Jump side by side at the bottom right and four skill cells on an arc around
+            // Attack, at these angles (degrees counter-clockwise from the right, lowest first).
+            constexpr std::array<double, SKILL_CELLS> ANGLES{198, 152, 106, 62};
+            const int circle = px(68), cell = px(48), item_gap = px(6), joystick = 3 * target;
+            const auto turn = [](double degrees) { return degrees * QUARTER_TURN / 90; };
+            // About 80 from Attack's centre; more only when rounding would make neighbouring hit boxes touch.
+            double spread = 1;
+            for (size_t k = 0; k + 1 < SKILL_CELLS; ++k)
+                spread = std::min(spread, std::max(std::abs(std::cos(turn(ANGLES[k])) - std::cos(turn(ANGLES[k + 1]))),
+                    std::abs(std::sin(turn(ANGLES[k])) - std::sin(turn(ANGLES[k + 1])))));
+            const double radius = std::max<double>(px(80), (cell + 2) / spread);
+            // Cell centres from Attack's centre (y down); Attack rises until the lowest cell ends on action_bottom.
+            std::array<std::pair<int, int>, SKILL_CELLS> offsets{};
+            int sink = circle - circle / 2;
+            for (size_t k = 0; k < SKILL_CELLS; ++k)
+            {
+                offsets[k] = {static_cast<int>(std::lround(radius * std::cos(turn(ANGLES[k])))),
+                    -static_cast<int>(std::lround(radius * std::sin(turn(ANGLES[k]))))};
+                sink = std::max(sink, offsets[k].second + cell - cell / 2);
+            }
+            const int cy = action_bottom - sink, circle_t = cy - circle / 2;
+            layout.jump = rect(right - circle, circle_t, right, circle_t + circle);
+            layout.attack = rect(layout.jump.l() - small_gap - circle, circle_t, layout.jump.l() - small_gap,
+                circle_t + circle);
+            const int cx = layout.attack.l() + circle / 2;
+            int arc_top = cy;
+            for (size_t k = 0; k < SKILL_CELLS; ++k)
+            {
+                const int x = cx + offsets[k].first - cell / 2, y = cy + offsets[k].second - cell / 2;
+                layout.skills[k] = rect(x, y, x + cell, y + cell);
+                arc_top = std::min(arc_top, y);
+            }
+            layout.skill_count = SKILL_CELLS;
+
+            // The page button's 36 circle is right-aligned over Jump; its hit box reaches the usable edge, clear of
+            // the arc. The dots strip above spans the circle.
+            const int swap = px(36), swap_b = layout.jump.t() - small_gap;
+            layout.page_button = rect(usable.r() - target, swap_b - target, usable.r(), swap_b);
+            layout.page_dots = rect(right - swap, layout.page_button.t() - px(12), right, layout.page_button.t());
+
+            // The item row needs room under the icon row.
+            const int row_b = arc_top - px(25), row_t = row_b - target;
+            if (row_t < top + target + gap) return chat_only();
+
+            // Bottom row: Auto-Battle left of the lowest cell, then chat centred between it and the joystick.
             layout.joystick = rect(left, action_bottom - joystick, left + joystick, action_bottom);
-            const int attack_l = right - attack, attack_t = action_bottom - attack;
-            layout.attack = rect(attack_l, attack_t, right, action_bottom);
-            layout.jump = rect(attack_l - gap - jump, action_bottom - jump, attack_l - gap, action_bottom);
-            layout.pickup = rect(right - target, attack_t - gap - target, right, attack_t - gap);
-            layout.talk = rect(attack_l - gap - target, attack_t - gap - target, attack_l - gap, attack_t - gap);
-            const int inner_top = layout.talk.t();
-
-            // Skill cells sit on a quarter arc outside the inner controls, lowest first.
-            const double cx = right - attack / 2.0, cy = action_bottom - attack / 2.0;
-            const double inner = std::sqrt(2.0) * (attack / 2.0 + 2 * gap + 1.5 * target);
-            const auto step = [](size_t n) { return QUARTER_TURN / (std::max<size_t>(n, 4) - 1); };
-            const auto radius = [&](size_t n) {
-                double spread = 1;
-                for (size_t k = 0; k + 1 < std::max<size_t>(n, 4); ++k)
-                    spread = std::min(spread, std::max(std::cos(k * step(n)) - std::cos((k + 1) * step(n)),
-                        std::sin((k + 1) * step(n)) - std::sin(k * step(n))));
-                return std::ceil(std::max(inner, (target + gap) / spread));
-            };
-            const auto cell = [&](size_t n, size_t k) {
-                const int x = static_cast<int>(std::lround(cx - radius(n) * std::cos(k * step(n)))) - target / 2;
-                const int y = static_cast<int>(std::lround(cy - radius(n) * std::sin(k * step(n)))) - target / 2;
-                return rect(x, y, x + target, y + target);
-            };
-            // Left edge of the arc's lowest cell.
-            const auto arc_left = [&](size_t n) { return static_cast<int>(cx - radius(n)) - target / 2; };
-            // The most cells whose arc clears the column and leaves the auto-battle button and the chat bar
-            // beside the joystick.
-            const auto fitting = [&](const Column& at) {
-                const auto clear = [&](size_t n) {
-                    if (cell(n, n - 1).t() < at.bottom + gap) return false;
-                    for (size_t k = 0; k < n; ++k)
-                        if (cell(n, k).overlaps(party_rect(at))) return false;
-                    return arc_left(n) - auto_size - chat_min - 3 * gap >= layout.joystick.r();
-                };
-                size_t n = SKILL_CELLS;
-                while (n > 0 && !clear(n)) --n;
-                return n;
-            };
-            const size_t stacked = fitting(column(false)), squeezed = fitting(column(true));
-            compact = squeezed > stacked;
-            const size_t count = compact ? squeezed : stacked;
-            layout.skill_count = count;
-            for (size_t k = 0; k < count; ++k)
-                layout.skills[k] = cell(count, k);
-
-            // Bottom row: the auto-battle button beside the arc's lowest cell, then chat centred between it and
-            // the joystick.
-            place_autobattle(arc_left(count) - gap, action_bottom);
+            place_autobattle(layout.skills[0].l() - gap, layout.skills[0].b());
             const int chat_l = layout.joystick.r() + gap, chat_r = layout.autobattle.l() - gap;
             if (chat_r - chat_l < chat_min) return chat_only();
             const int chat_w = std::min(chat_r - chat_l, chat_width), chat_x = (chat_l + chat_r - chat_w) / 2;
             layout.chat = rect(chat_x, action_bottom - chat_height, chat_x + chat_w, action_bottom);
 
-            // Item row: up to four cells over the page dots' target, which sits on the bottom row; each reaches
-            // as far right as the controls beside it allow.
-            const int dots_b = layout.autobattle.t() - small_gap, dots_t = dots_b - target;
-            const int row_b = dots_t - small_gap, row_t = row_b - target;
-            const auto right_of = [&](int t, int b) {
-                int edge = right;
-                const auto limit = [&](const Rect& control) {
-                    if (control.t() < b && control.b() > t) edge = std::min<int>(edge, control.l() - gap);
-                };
-                std::for_each(layout.skills.begin(), layout.skills.begin() + count, limit);
-                for (const auto& control : {layout.talk, layout.pickup, layout.jump, layout.attack}) limit(control);
-                return edge;
-            };
-            const int row_l = layout.joystick.r() + gap, row_r = right_of(row_t, row_b);
-            layout.item_count = static_cast<size_t>(std::clamp((row_r - row_l + small_gap) / (target + small_gap), 0,
-                static_cast<int>(ITEM_CELLS)));
-            for (size_t i = 0; i < layout.item_count; ++i)
+            // Item row: right-aligned above the arc with Pick Up, then Talk, on its left. When the right column
+            // would reach the row, it joins the icon row, and cells drop from the left until the row clears its
+            // party button.
+            compact = column(false).bottom + gap > row_t;
+            const Rect party = party_rect(column(compact));
+            const auto pickup_right = [&](size_t n) { return right - static_cast<int>(n) * (target + item_gap); };
+            size_t count = ITEM_CELLS;
+            const bool beside_party = party.b() + gap > row_t;
+            while (count > 0 && beside_party && pickup_right(count) - 2 * target - item_gap < party.r() + gap) --count;
+            layout.item_count = count;
+            for (size_t i = 0; i < count; ++i)
             {
-                const int x = row_r - static_cast<int>(layout.item_count - i) * (target + small_gap) + small_gap;
+                const int x = pickup_right(count - i) + item_gap;
                 layout.items[i] = rect(x, row_t, x + target, row_b);
             }
-            const int dots_r = std::min(row_r, right_of(dots_t, dots_b));
-            const int dots_l = layout.item_count > 0 ? layout.items[0].l() : dots_r - target;
-            if (dots_l >= row_l && dots_r - dots_l >= target) layout.page_dots = rect(dots_l, dots_t, dots_r, dots_b);
+            layout.pickup = rect(pickup_right(count) - target, row_t, pickup_right(count), row_b);
+            layout.talk = rect(layout.pickup.l() - item_gap - target, row_t, layout.pickup.l() - item_gap, row_b);
 
-            action_top = std::min<int>(inner_top, layout.autobattle.t());
-            // The quest column ends above the item row and the joystick, which may give up its top down to a full
-            // knob travel (a third of its width) on each side of the base.
-            left_limit = std::min<int>(row_t, layout.joystick.b() - 2 * (layout.joystick.width() / 3));
-            cluster_top = count > 0 ? std::min<int>(action_top, layout.skills[count - 1].t()) : action_top;
+            action_top = std::min<int>(layout.attack.t(), layout.autobattle.t());
+            cluster_top = row_t;
+            // The quest column ends above the joystick, which may give up its top down to a full knob travel (a third
+            // of its width) on each side of the base, and above the item row when the two meet.
+            left_limit = layout.joystick.b() - 2 * (layout.joystick.width() / 3);
+            if (layout.talk.l() < quest_right + gap) left_limit = std::min(left_limit, row_t);
         }
         else
         {
@@ -300,7 +294,6 @@ namespace jrc
 
         const int quest_top = layout.buffs.b() + small_gap;
         const int quest_height = px(120);
-        const int quest_right = left + std::min(px(260), width / 2);
         layout.quest_collapsed = quest_top + quest_height + gap > left_limit;
         if (!layout.quest_collapsed)
             layout.quest = rect(left, quest_top, quest_right, quest_top + quest_height);

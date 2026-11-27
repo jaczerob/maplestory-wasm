@@ -28,8 +28,8 @@ namespace
 
     void landscape(bool touch = true)
     {
-        Constants::set_viewport_metrics(568, 320, 1);
-        Constants::set_usable_ui(12, 0, 556, 320, touch, false);
+        Constants::set_viewport_metrics(844, 390, 1);
+        Constants::set_usable_ui(12, 0, 832, 390, touch, false);
     }
 
     P center(const Rectangle<int16_t>& rect)
@@ -74,9 +74,9 @@ namespace
         return std::find(text.begin(), text.end(), value) != text.end();
     }
 
-    // Touch controls on the 568 x 320 landscape layout. With quickslots, keys 2..count+1 bind
-    // a skill on quickslot 0, an HP potion on 1, and the Jump action on 2. The item row then holds
-    // the potion followed by empty slots 3, 4, ...
+    // Touch controls on the 844 x 390 landscape layout. With quickslots, keys 2..count+1 bind
+    // a skill on quickslot 0, an HP potion on 1, and the Jump action on 2. The arc's first page shows
+    // slots 0..3; the item row holds the potion followed by empty slots 3, 4, ...
     struct Touch
     {
         test_support::HudFixture hud;
@@ -104,8 +104,8 @@ namespace
             }
             landscape();
             layout = UnifiedHudLayout::current();
-            REQUIRE(layout.skill_count >= 4);
-            REQUIRE(layout.item_count >= 2);
+            REQUIRE(layout.skill_count == 4);
+            REQUIRE(layout.item_count == UnifiedHudLayout::ITEM_CELLS);
             controls = std::make_unique<UITouchControls>(keyboard, &inventory,
                 [this](int32_t skill) { return skill == SKILL ? cooldown : 0; });
             controls->update(layout);
@@ -291,7 +291,7 @@ TEST_CASE("Rejected actions hold nothing and mouse-first play hides inert contro
     landscape(false);
     const auto& layout = fixture.layout;
     for (const auto& area : {layout.joystick, layout.attack, layout.jump, layout.pickup, layout.talk,
-         layout.items[0], layout.page_dots, layout.skills[0]})
+         layout.items[0], layout.page_button, layout.skills[0]})
     {
         CHECK_FALSE(fixture.touch(2, TouchPhase::Down, center(area)));
         CHECK_FALSE(fixture.touch(2, TouchPhase::Up, center(area)));
@@ -361,7 +361,7 @@ TEST_CASE("Quickslot taps fire once on release while action bindings hold like b
 
     // The Jump binding presses on down and releases on up without a quickslot send.
     test_support::sent_actions.clear();
-    const auto jump = center(fixture.layout.skills[1]);
+    const auto jump = center(fixture.layout.skills[2]);
     CHECK(fixture.touch(2, TouchPhase::Down, jump));
     CHECK(fixture.controls->holds(KeyAction::JUMP));
     CHECK(fixture.touch(2, TouchPhase::Up, jump));
@@ -379,7 +379,7 @@ TEST_CASE("Stale, cancelled, unusable, and empty quickslot taps fire nothing")
     const auto skill = center(fixture.layout.skills[0]);
 
     CHECK(fixture.touch(1, TouchPhase::Down, skill));
-    Constants::set_usable_ui(12, 0, 556, 320, true, false);
+    Constants::set_usable_ui(12, 0, 832, 390, true, false);
     CHECK(fixture.touch(1, TouchPhase::Up, skill));
 
     CHECK(fixture.touch(2, TouchPhase::Down, skill));
@@ -401,7 +401,7 @@ TEST_CASE("Stale, cancelled, unusable, and empty quickslot taps fire nothing")
     CHECK(fixture.tap(5, fixture.layout.skills[0]));
     fixture.cooldown = 0;
 
-    CHECK(fixture.tap(6, fixture.layout.skills[2]));
+    CHECK(fixture.tap(6, fixture.layout.skills[3]));
 
     test_support::held_items.clear();
     CHECK(fixture.tap(7, fixture.layout.items[0]));
@@ -414,30 +414,51 @@ TEST_CASE("Stale, cancelled, unusable, and empty quickslot taps fire nothing")
     CHECK((test_support::sent_actions == Sent{{KeyType::SKILL, SKILL, true}}));
 }
 
-TEST_CASE("The page dots cycle skill pages around the item row, wrap, and void pending taps")
+TEST_CASE("The swap button pages all 12 quickslots four at a time, wraps, and voids pending taps")
 {
-    Touch paged(24);
+    Touch paged(12);
     const auto& first = paged.layout.skills[0];
-    const auto& dots = paged.layout.page_dots;
-    // Arc pages hold every quickslot outside the item row.
-    const size_t arc_slots = 24 - paged.layout.item_count;
-    CHECK(paged.tap(1, dots));
-    CHECK(paged.tap(2, first));
-    CHECK(test_support::sent_actions.empty());
+    const auto& swap = paged.layout.page_button;
+    // The first cell fires the skill only on the first of three pages.
+    const auto fires = [&](int id) {
+        test_support::sent_actions.clear();
+        CHECK(paged.tap(id, first));
+        return test_support::sent_actions == Sent{{KeyType::SKILL, SKILL, true}};
+    };
+    CHECK(fires(1));
+    CHECK(paged.tap(2, swap));
+    CHECK_FALSE(fires(3));
+    CHECK(paged.tap(4, swap));
+    CHECK_FALSE(fires(5));
+    CHECK(paged.tap(6, swap));
+    CHECK(fires(7));
 
-    for (size_t page = 1; page * paged.layout.skill_count < arc_slots; ++page)
-        CHECK(paged.tap(3, dots));
+    // A held press turns one page on release; a cancelled one or a slide off the button turns none.
+    CHECK(paged.touch(8, TouchPhase::Down, center(swap)));
+    for (int step = 0; step < 5; ++step) CHECK(paged.touch(8, TouchPhase::Move, center(swap)));
+    CHECK(fires(9));
+    CHECK(paged.touch(8, TouchPhase::Up, center(swap)));
+    CHECK_FALSE(fires(10));
+    CHECK(paged.tap(11, swap));
+    CHECK(paged.tap(12, swap));
+    CHECK(fires(13));
+    CHECK(paged.touch(14, TouchPhase::Down, center(swap)));
+    CHECK(paged.touch(14, TouchPhase::Cancel, {}));
+    CHECK(paged.touch(15, TouchPhase::Down, center(swap)));
+    CHECK(paged.touch(15, TouchPhase::Move, center(paged.layout.jump)));
+    CHECK(paged.touch(15, TouchPhase::Up, center(swap)));
+    CHECK(fires(16));
 
     // A page turn by another finger while the skill is pressed shows a new binding: no fire.
-    CHECK(paged.touch(4, TouchPhase::Down, center(first)));
-    CHECK(paged.tap(5, dots));
-    CHECK(paged.touch(4, TouchPhase::Up, center(first)));
+    test_support::sent_actions.clear();
+    CHECK(paged.touch(17, TouchPhase::Down, center(first)));
+    CHECK(paged.tap(18, swap));
+    CHECK(paged.touch(17, TouchPhase::Up, center(first)));
     CHECK(test_support::sent_actions.empty());
 
-    for (size_t page = 1; page * paged.layout.skill_count < arc_slots; ++page)
-        CHECK(paged.tap(6, dots));
-    CHECK(paged.tap(7, first));
-    CHECK((test_support::sent_actions == Sent{{KeyType::SKILL, SKILL, true}}));
+    // The dots above the button are not a target, and nothing turns from them.
+    CHECK_FALSE(paged.touch(19, TouchPhase::Down, center(paged.layout.page_dots)));
+    CHECK(paged.events.empty());
 }
 
 TEST_CASE("Quickslots draw cooldown sweeps with seconds and potion counts with a disabled look at zero")
@@ -495,7 +516,8 @@ TEST_CASE("Dropping a skill on a touch quickslot binds it and drops elsewhere ar
     };
     const Icon icon(std::make_unique<Dropped>(), {}, -1);
     CHECK(fixture.controls->send_icon(icon, center(fixture.layout.skills[1]), fixture.layout));
-    CHECK_FALSE(fixture.controls->send_icon(icon, center(fixture.layout.page_dots), fixture.layout));
+    CHECK_FALSE(fixture.controls->send_icon(icon, center(fixture.layout.page_button), fixture.layout));
+    CHECK_FALSE(fixture.controls->send_icon(icon, center(fixture.layout.pickup), fixture.layout));
     CHECK_FALSE(fixture.controls->send_icon(icon, center(fixture.layout.attack), fixture.layout));
     // The item row takes items only: a skill dropped on its empty cell is refused, an item binds there.
     CHECK_FALSE(fixture.controls->send_icon(icon, center(fixture.layout.items[1]), fixture.layout));
@@ -506,48 +528,90 @@ TEST_CASE("Dropping a skill on a touch quickslot binds it and drops elsewhere ar
     };
     const Icon item(std::make_unique<DroppedItem>(), {}, -1);
     CHECK(fixture.controls->send_icon(item, center(fixture.layout.items[1]), fixture.layout));
-    // skills[1] shows slot 2 (key 4); the item row's second cell is the empty slot 3 (key 5).
+    // skills[1] shows slot 1 (key 3); the item row's second cell is the empty slot 3 (key 5).
     CHECK((test_support::bound_quickslots == std::vector<std::pair<uint8_t, Keyboard::Mapping>>{
-        {4, {KeyType::SKILL, SKILL + 2}}, {5, {KeyType::ITEM, RED_POTION + 1}}}));
+        {3, {KeyType::SKILL, SKILL + 2}}, {5, {KeyType::ITEM, RED_POTION + 1}}}));
 }
 
-TEST_CASE("Action buttons draw their glyphs and page dots show under the item row; hidden Talk and single pages draw none")
+TEST_CASE("Action buttons draw their glyphs and the swap button its dots; hidden Talk and single pages draw none")
 {
     using UIIcons::Glyph;
-    Touch paged(24);
+    Touch paged(12);
     const auto& layout = paged.layout;
+    // The fill drawn inside the page button's hit box, or an empty rect.
+    const auto fill_in_button = [&](const Color& color) {
+        const auto& draws = test_support::rgba_draws;
+        const auto found = std::find_if(draws.begin(), draws.end(), [&](const auto& draw) {
+            return same(draw.color, color) && layout.page_button.contains(draw.bounds.getlt()) &&
+                layout.page_button.contains(draw.bounds.getrb());
+        });
+        return found == draws.end() ? Rectangle<int16_t>{} : found->bounds;
+    };
     paged.draw(true);
     CHECK(test_support::drew_glyph(Glyph::SWORD, layout.attack));
     CHECK(test_support::drew_glyph(Glyph::JUMP, layout.jump));
     CHECK(test_support::drew_glyph(Glyph::PICKUP, layout.pickup));
     CHECK(test_support::drew_glyph(Glyph::TALK, layout.talk));
     CHECK_FALSE(test_support::drew_glyph(Glyph::JUMP, layout.attack));
-    CHECK_FALSE(test_support::drew_glyph(Glyph::CHEVRON_RIGHT, layout.page_dots));
-    // One orange dot for the current page, inside the dots' target and right under the row.
-    const auto orange = std::count_if(test_support::rgba_draws.begin(), test_support::rgba_draws.end(),
-        [&](const auto& draw) {
-            return same(draw.color, UIStyle::ORANGE) && layout.page_dots.contains(draw.bounds.getlt()) &&
+    // The swap button: a 36 HUD_FILL circle with the swap glyph, right-aligned with Jump, inside its hit box.
+    const auto circle = fill_in_button(UIStyle::HUD_FILL);
+    CHECK(circle.width() == Constants::ui_pixels(36));
+    CHECK(circle.height() == Constants::ui_pixels(36));
+    CHECK(circle.r() == layout.jump.r());
+    CHECK(test_support::drew_glyph(Glyph::SWAP, circle));
+    // Three dots, one orange for the current page, inside the strip above the button.
+    const auto in_strip = [&](const Color& color) {
+        return std::count_if(test_support::rgba_draws.begin(), test_support::rgba_draws.end(), [&](const auto& draw) {
+            return same(draw.color, color) && layout.page_dots.contains(draw.bounds.getlt()) &&
                 layout.page_dots.contains(draw.bounds.getrb());
         });
-    CHECK(orange == 1);
-    CHECK(drawn_inside({layout.page_dots.l(), layout.page_dots.r(), layout.page_dots.t(),
-        static_cast<int16_t>(layout.page_dots.t() + Constants::ui_pixels(12))}, UIStyle::ORANGE));
+    };
+    CHECK(in_strip(UIStyle::ORANGE) == 1);
+    CHECK(in_strip(Color(0xFFFFFFB3u)) == 2);
+
+    // Pressing it shrinks and darkens the circle.
+    CHECK(paged.touch(1, TouchPhase::Down, center(layout.page_button)));
+    paged.draw(true);
+    CHECK(fill_in_button(UIStyle::HUD_FILL).empty());
+    CHECK(drawn_inside(circle, PRESSED));
+    CHECK(paged.touch(1, TouchPhase::Cancel, {}));
 
     paged.draw(false);
     CHECK_FALSE(test_support::drew_glyph(Glyph::TALK, layout.talk));
 
-    // One page: no dots, and taps on their target do nothing.
+    // One page: no button or dots, and taps on the button do nothing.
     Touch single(4);
     single.draw(true);
     CHECK_FALSE(drawn_inside(single.layout.page_dots, UIStyle::ORANGE));
+    CHECK_FALSE(drawn_inside(single.layout.page_button, UIStyle::HUD_FILL));
     CHECK(test_support::drew_glyph(Glyph::SWORD, single.layout.attack));
-    CHECK_FALSE(single.touch(1, TouchPhase::Down, center(single.layout.page_dots)));
+    CHECK_FALSE(single.touch(1, TouchPhase::Down, center(single.layout.page_button)));
+}
+
+TEST_CASE("Page dots stay on screen when 24 quickslots make six pages")
+{
+    Touch many(24);
+    many.draw(true);
+    const auto& usable = Constants::usable_ui();
+    const auto& strip = many.layout.page_dots;
+    size_t dots = 0;
+    for (const auto& draw : test_support::rgba_draws)
+        if ((same(draw.color, UIStyle::ORANGE) || same(draw.color, Color(0xFFFFFFB3u))) &&
+            draw.bounds.t() >= strip.t() && draw.bounds.b() <= strip.b())
+        {
+            ++dots;
+            CHECK(draw.bounds.r() <= many.layout.page_dots.r());
+            CHECK(usable.contains(draw.bounds.getlt()));
+            CHECK(usable.contains(draw.bounds.getrb()));
+        }
+    CHECK(dots == 6);
 }
 
 TEST_CASE("Skill arc cells draw action glyphs without key chips; empty cells are a faint fill with a small plus")
 {
     using UIIcons::Glyph;
-    const Color faint{0x1B202A5Cu};
+    // EMPTY_CELL: HUD_FILL at 60 % alpha.
+    const Color faint{0x1B202A99u};
     // True when the 40 % plus glyph was drawn in cell.
     const auto small_plus = [](const Rectangle<int16_t>& cell) {
         const auto before = test_support::rgba_draws;
@@ -561,19 +625,19 @@ TEST_CASE("Skill arc cells draw action glyphs without key chips; empty cells are
     Touch fixture(12);
     const auto& layout = fixture.layout;
     fixture.draw();
-    // Pages skip the potion slot: cell 0 is the skill, cell 1 the Jump action, the rest are empty.
-    CHECK(drawn(layout.skills[0], UIStyle::HUD_FILL));
-    CHECK_FALSE(small_plus(layout.skills[0]));
-    CHECK(test_support::drew_glyph(Glyph::JUMP, layout.skills[1]));
-    CHECK(drawn(layout.skills[1], UIStyle::HUD_FILL));
-    for (size_t cell = 2; cell < layout.skill_count; ++cell)
+    // The first page shows quickslots 0..3: the skill, the potion, the Jump action, then an empty slot.
+    for (size_t cell = 0; cell < 3; ++cell)
     {
         CAPTURE(cell);
-        CHECK(small_plus(layout.skills[cell]));
-        CHECK_FALSE(test_support::drew_glyph(Glyph::PLUS, layout.skills[cell]));
-        CHECK(drawn(layout.skills[cell], faint));
-        CHECK_FALSE(drawn(layout.skills[cell], UIStyle::HUD_FILL));
+        CHECK(drawn(layout.skills[cell], UIStyle::HUD_FILL));
+        CHECK_FALSE(small_plus(layout.skills[cell]));
     }
+    CHECK(test_support::drew_glyph(Glyph::JUMP, layout.skills[2]));
+    const auto& empty_cell = layout.skills[3];
+    CHECK(small_plus(empty_cell));
+    CHECK_FALSE(test_support::drew_glyph(Glyph::PLUS, empty_cell));
+    CHECK(drawn(empty_cell, faint));
+    CHECK_FALSE(drawn(empty_cell, UIStyle::HUD_FILL));
     // Key names mean nothing on a phone: no key chips on any cell.
     for (uint8_t key = 2; key < 14; ++key) CHECK_FALSE(text_drawn(Keyboard::display_name(key)));
     CHECK(std::none_of(test_support::rgba_draws.begin(), test_support::rgba_draws.end(),
@@ -604,7 +668,7 @@ TEST_CASE("Skill arc cells draw action glyphs without key chips; empty cells are
     }
 }
 
-TEST_CASE("The item row shows item bindings first, then empty slots, and the arc pages skip them")
+TEST_CASE("The item row shows item bindings first, then empty slots, while the arc pages every quickslot")
 {
     Touch fixture(12);
     const auto& layout = fixture.layout;
@@ -616,12 +680,14 @@ TEST_CASE("The item row shows item bindings first, then empty slots, and the arc
     CHECK(fixture.tap(2, layout.items[0]));
     CHECK((test_support::sent_actions == Sent{{KeyType::ITEM, RED_POTION + 1, true}, {KeyType::ITEM, RED_POTION, true}}));
 
-    // Neither item appears on the arc: its cells are the skill, Jump, then empty slots.
+    // The arc shows the items in their own places too: the potion on page 1, slot 7 last on page 2.
     test_support::sent_actions.clear();
-    for (size_t cell = 2; cell < layout.skill_count; ++cell) CHECK(fixture.tap(static_cast<int>(10 + cell), layout.skills[cell]));
-    CHECK(test_support::sent_actions.empty());
-    CHECK(fixture.tap(3, layout.skills[0]));
-    CHECK((test_support::sent_actions == Sent{{KeyType::SKILL, SKILL, true}}));
+    CHECK(fixture.tap(3, layout.skills[1]));
+    CHECK(fixture.tap(4, layout.page_button));
+    CHECK(fixture.tap(5, layout.skills[3]));
+    CHECK(fixture.tap(6, layout.skills[0]));
+    CHECK((test_support::sent_actions ==
+        Sent{{KeyType::ITEM, RED_POTION, true}, {KeyType::ITEM, RED_POTION + 1, true}}));
 
     // Mouse-first play leaves the row inert.
     landscape(false);
