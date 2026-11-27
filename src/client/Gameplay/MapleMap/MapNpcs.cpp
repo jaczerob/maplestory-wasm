@@ -176,16 +176,4 @@ namespace jrc
         return npc && interact_with_npc(*npc);
     }
 
-#ifdef JOURNEY_HEADLESS_BOT
-    bool MapNpcs::interact_by_id(int32_t npc_id)
-    {
-        for (auto& entry : npcs)
-        {
-            auto& npc = static_cast<Npc&>(*entry.second);
-            if (npc.is_active() && npc.get_id() == npc_id)
-                return interact_with_npc(npc);
-        }
-        return false;
-    }
-#endif
 }

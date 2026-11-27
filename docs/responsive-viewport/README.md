@@ -1,4 +1,4 @@
-# Responsive viewport implementation analysis
+# Historical responsive viewport implementation analysis
 
 Build a browser viewport that fills the available space, keeps text and the HUD readable, and preserves visible characters and monsters using the existing art. The change is frontend rendering and layout work. Original asset media, gameplay coordinates, physics, packet formats, and backend behavior stay in their existing units.
 
@@ -73,7 +73,7 @@ Verify 1366×768, 1920×1080, 2560×1440, and 3440×1440 viewports; DPR 1, 1.25,
 
 Check small maps, map edges, dense combat, attachments/animations, NPC body and quest-marker clicks, nameplates, damage values, and screen-centered effects. Check open, inactive, saved, dragged, expanded, and oversized windows; tooltip edges; long chat/quest strings; minimap mode changes; blank/disabled slots; and modal input capture. Test behavior, including positive and negative cases. Diagnostic images support manual inspection; they are not pixel baselines.
 
-Run focused existing regressions and the new behavior tests for each slice, then a WASM build and live browser checks for the integrated change. Use the local toolchain first. `frontend/.agent/rules/build-flow.md` prohibits Docker builds unless explicitly requested; do not start Docker or services as part of a slice. Asset paths are read-only. `frontend/.agent/rules/project-structure.md` contains historical patch-workflow guidance; current Git tracks these source files. The original analysis changed only documentation and generated artifacts. Implementation and verification are now recorded in `progress.md`; the source-tracking workflow remains unchanged.
+Run focused existing regressions and the new behavior tests for each slice, then a WASM build and live browser checks for the integrated change. Use the local toolchain first. `frontend/.agent/rules/build-flow.md` prohibits Docker builds unless explicitly requested; do not start Docker or services as part of a slice. Asset paths are read-only. Current Git tracks the client source directly. The original analysis changed only documentation and generated artifacts. Implementation and verification are now recorded in `progress.md`; the source-tracking workflow remains unchanged.
 
 ## Limits and deferred work
 

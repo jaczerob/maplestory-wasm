@@ -33,4 +33,4 @@ the original authored art and the wide 800 × 600 composition. [Shared requireme
   item selection, modal capture, cancellation, and exit.
 - In the live client, open the available panels, advance a page once by touch,
   resize and rotate with a selection, then exit. Verify the authored desktop
-  composition and existing mouse interactions in Chrome.
+  composition and existing mouse interactions with ChromeDriver.

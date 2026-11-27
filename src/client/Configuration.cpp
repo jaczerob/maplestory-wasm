@@ -53,16 +53,12 @@ namespace jrc
         settings.emplace<MiniMapType>();
         settings.emplace<MiniMapDefaultHelpers>();
 
-#ifndef JOURNEY_HEADLESS_BOT
         load();
-#endif
     }
 
     Configuration::~Configuration()
     {
-#ifndef JOURNEY_HEADLESS_BOT
         save();
-#endif
     }
 
     bool GameSettings::ready = false;

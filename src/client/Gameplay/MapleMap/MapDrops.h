@@ -51,9 +51,6 @@ namespace jrc
         // Find a drop which can be picked up at the specified position.
         using Loot = std::pair<int32_t, Point<int16_t>>;
         Loot find_loot_at(Point<int16_t> playerpos);
-#ifdef JOURNEY_HEADLESS_BOT
-        const MapObjects& visible_drops() const { return drops; }
-#endif
 
     private:
         void try_pickup(int32_t oid, const Drop& drop, Point<int16_t> playerpos,

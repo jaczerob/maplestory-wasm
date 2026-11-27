@@ -31,4 +31,4 @@ notices usable in a compact landscape viewport. [Shared requirements](../README.
   suite. Verify compact and wide bounds, hit regions, keyboard-driven relayout,
   and the active field. Check a tap at a channel boundary and release outside.
 - Verify credentials, rejected-login retry, Save ID, world and channel changes,
-  and arrival at character selection in live Chrome and on touch devices.
+  and arrival at character selection in a ChromeDriver session and on touch devices.

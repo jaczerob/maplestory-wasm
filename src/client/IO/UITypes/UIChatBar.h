@@ -94,10 +94,6 @@ namespace jrc
         int32_t get_pending_party_invite_id() const;
         const std::string& get_pending_party_inviter() const;
         const std::vector<PartyMember>& get_party_members() const;
-#ifdef JOURNEY_HEADLESS_BOT
-        void bot_party_chat(const std::string& message) { send_party_message(message); }
-        int32_t bot_chat_lines() const { return static_cast<int32_t>(lines.size()) - 1; }
-#endif
 
     protected:
         Button::State button_pressed(uint16_t buttonid) override;

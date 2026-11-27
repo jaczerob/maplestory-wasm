@@ -49,9 +49,6 @@ namespace jrc
         bool interact_nearest(Point<int16_t> position);
         bool has_nearby_npc(Point<int16_t> position) const;
         bool interact_nearby(Point<int16_t> position);
-#ifdef JOURNEY_HEADLESS_BOT
-        bool interact_by_id(int32_t npc_id);
-#endif
 
         MapObjects* get_npcs()
         {

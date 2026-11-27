@@ -36,7 +36,7 @@ request rotation on touch-first devices in portrait. [Shared requirements](../RE
   short landscape, safe insets, keyboard-only viewport changes, zero or invalid
   measurements, deferred resize, and density limits. Feed the same displayed
   point through the fixture before and after resize and verify its routing.
-- In Chrome, resize below the previous floor and verify that canvas overflow
+- In a ChromeDriver session, resize below the previous floor and verify that canvas overflow
   disappears and mouse input follows the rendered controls. On a real phone,
   rotate twice while connected and verify the same screen and selections. In
   landscape, opening the system keyboard must leave the rotate notice hidden.

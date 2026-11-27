@@ -30,6 +30,22 @@ Some Apple Clang/OS combinations can stall inside ASan initialization before
 test discovery. Use the Docker sanitizer command below, or select an installed
 LLVM compiler with `CC`/`CXX` for a fresh sanitizer build directory.
 
+## Browser validation with ChromeDriver
+
+Use a compatible Chrome and ChromeDriver with Selenium. Launch a new session for the task with an isolated profile. ChromeDriver starts Chrome itself. Point the session at the deployed page, exercise the actual flow and inspect the rendered state. Always quit the driver. The agent locates a compatible driver or uses Selenium Manager to resolve it. With Python Selenium 4 installed, run the following against the local game deployment. An explicitly provisioned driver can also be passed via `Service(executable_path=...)`.
+
+```python
+from selenium import webdriver
+
+options = webdriver.ChromeOptions()
+options.add_argument("--headless=new")
+with webdriver.Chrome(options=options) as driver:
+    driver.get("http://localhost:8000/web/")
+    assert driver.find_element("id", "canvas").tag_name == "canvas"
+```
+
+This smoke check establishes that the page contains the game canvas. For UI changes, exercise the affected screen and verify focus, pointer input, viewport changes and relevant rejection paths. For touch and software-keyboard changes, distinguish desktop emulation from checks on a physical device.
+
 ## Browser graphics checks
 
 With the existing local web server running, prepare the asset-free GPU checks:
@@ -38,8 +54,7 @@ With the existing local web server running, prepare the asset-free GPU checks:
 node scripts/prepare_graphics_webgl_test.mjs
 ```
 
-Open [the shader checks](http://localhost:8000/build/tests/graphics-webgl/graphics_webgl_test.html)
-in Chrome. The page compiles the current production shaders in WebGL 1 and 2,
+Navigate the ChromeDriver session to [the shader checks](http://localhost:8000/build/tests/graphics-webgl/graphics_webgl_test.html). The page compiles the current production shaders in WebGL 1 and 2,
 then checks integer and fractional scaling, DPR, flips, cropped atlas regions,
 transparent edges, blending, solid fills, and the existing font path. Both
 contexts must pass, followed by `PASS: all production shader checks`. These checks do not
@@ -91,12 +106,12 @@ build directories, never under `assets/`.
 
 ## Docker fallback
 
-When the native toolchain or optional asset dependencies are unavailable:
+In the full Kitty workspace, use the following Bash commands when the native toolchain or optional asset dependencies are unavailable. Set `TEST_ASSET_DIR` to the absolute asset root for asset tests.
 
 ```bash
-../docker/frontend/scripts/docker_run_tests.sh
-../docker/frontend/scripts/docker_run_tests.sh --assets
-../docker/frontend/scripts/docker_run_tests.sh --sanitize
+../docker/frontend/scripts/docker_run_tests.sh --jobs 4
+../docker/frontend/scripts/docker_run_tests.sh --assets --jobs 4
+../docker/frontend/scripts/docker_run_tests.sh --sanitize --jobs 4
 ```
 
 The fallback accepts the same arguments and `TEST_ASSET_DIR`. Its image includes

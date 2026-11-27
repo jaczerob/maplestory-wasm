@@ -244,45 +244,6 @@ namespace jrc
         refresh_actions();
     }
 
-#ifdef JOURNEY_HEADLESS_BOT
-    std::vector<int32_t> UIShop::bot_stock() const
-    {
-        std::vector<int32_t> stock;
-        for (const auto& offer : offers)
-            stock.push_back(offer.id);
-        return stock;
-    }
-
-    bool UIShop::bot_buy(int32_t id)
-    {
-        for (size_t index = 0; index < offers.size(); ++index)
-        {
-            if (offers[index].id != id)
-                continue;
-            merchant.select(static_cast<int>(index));
-            buy();
-            return true;
-        }
-        return false;
-    }
-
-    bool UIShop::bot_sell(int32_t id)
-    {
-        const auto type = InventoryType::by_item_id(id);
-        if (type == InventoryType::NONE || !inventory.find_item(type, id))
-            return false;
-        change_tab(type);
-        for (size_t index = 0; index < items.size(); ++index)
-        {
-            if (items[index].id != id)
-                continue;
-            owned.select(static_cast<int>(index));
-            sell();
-            return true;
-        }
-        return false;
-    }
-#endif
 
     void UIShop::reset(int32_t)
     {

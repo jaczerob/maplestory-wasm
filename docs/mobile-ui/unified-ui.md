@@ -1,4 +1,4 @@
-# Unified game UI
+# Unified game UI redesign
 
 One in-game UI for every screen size and input, styled after MapleStory M
 (MSM). It replaces the Classic, Modern, compact-mouse, and touch HUDs and
@@ -219,11 +219,11 @@ layout and drawing change.
 
 | Round | Scope | Owner |
 | --- | --- | --- |
-| R1 Foundation | Tokens, text colours, `draw_text_in`, shadowed draws, window frame and all components, layout rects for the new HUD pieces, portrait removal. Unit tests for centring maths and window and HUD rects at 568 × 320, 1280 × 720, and 1920 × 1080. | One agent (Opus), coordinator review in Chrome before R2 |
+| R1 Foundation | Tokens, text colours, `draw_text_in`, shadowed draws, window frame and all components, layout rects for the new HUD pieces, portrait removal. Unit tests for centring maths and window and HUD rects at 568 × 320, 1280 × 720, and 1920 × 1080. | One agent (Opus), coordinator review with ChromeDriver before R2 |
 | R2a HUD | Badge and bars, quest tracker, icon row, map row and minimap card, party button and menu, auto-battle button, chat, action bar, touch restyle, EXP. | Agent |
 | R2b Character windows | Bag with item popup and quantity dialog, Character, Skills. | Agent |
 | R2c Other windows | Menu drawer, Options and keys, Quests, World map, Party and invite dialog, Shop, Storage, NPC dialogue, notices. | Agent |
-| R3 Review | Coordinator checks every window and HUD state in Chrome at 1280 × 800, 1920 × 1080, and 568 × 320 touch beside the references, then fixes. Real-phone check before sign-off. | Coordinator |
+| R3 Review | Coordinator checks every window and HUD state with ChromeDriver at 1280 × 800, 1920 × 1080, and 568 × 320 touch beside the references, then fixes. Real-phone check before sign-off. | Coordinator |
 
 R2 agents run in Claude Code worktrees (at most three), merge through the
 coordinator, and each gets the token table, its component specs, and its
@@ -236,7 +236,7 @@ three sizes.
   window frame rects at the three sizes, HUD rects without overlap, quantity
   stepper bounds, auto-battle button state when toggling succeeds, fails, and
   is stopped by manual input, and party menu items for solo and party states.
-- WASM build, local deploy on :18001, Chrome inspection at the three sizes
+- WASM build, local deploy on :18001, ChromeDriver inspection at the three sizes
   including hover, pressed, disabled, open and collapsed states.
 - Update [docs/frontend.md](../../../docs/frontend.md) and
   [ui-windows.md](../ui-windows.md) when R2 lands.

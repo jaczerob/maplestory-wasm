@@ -1,5 +1,7 @@
 # Slice 07 Character and inventory windows
 
+Historical rollout slice. For current panel behavior and the subsequent design, see the [responsive UI guide](../README.md).
+
 Adapt the existing inventory, equipment, stats, and skill panels for compact
 landscape and touch. [Shared requirements](../README.md)
 

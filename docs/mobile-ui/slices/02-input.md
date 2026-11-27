@@ -40,5 +40,5 @@ editors. [Shared requirements](../README.md)
   scrolling without activation, paste and deletion, limit handling, and late
   edits to a replaced field.
 - Verify tap-to-keyboard, paste, selection replacement, and Enter on iPhone
-  Safari and Android Chrome. In desktop Chrome, verify pointer capture, wheel
+  Safari and ChromeDriver-managed Android Chrome. In a desktop ChromeDriver session, verify pointer capture, wheel
   scrolling, keyboard navigation, and shortcuts.

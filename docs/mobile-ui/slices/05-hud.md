@@ -1,5 +1,7 @@
 # Slice 05 HUD and chat
 
+Historical rollout slice. For current panel behavior and the subsequent design, see the [responsive UI guide](../README.md).
+
 Keep player status, quickslots, menus, minimap, quest tracker, buffs, and chat
 usable on compact landscape. Use the original MapleStory HUD artwork and retain
 the desktop HUD choices. [Shared requirements](../README.md)
@@ -34,5 +36,5 @@ the desktop HUD choices. [Shared requirements](../README.md)
 - Run asset CTest `edge_hud`, `hud_menu`, `quickslot_hud`, and `quickslot_ui` as
   applicable. Verify both HUD styles, long text, populated and empty quickslots,
   menu activation, and chat draft retention through resize and keyboard changes.
-- Check compact and wide layouts in live Chrome and on a touch device. Verify
+- Check compact and wide layouts in a ChromeDriver session and on a touch device. Verify
   chat send, quickslot activation, and access to expanded map and menu controls.

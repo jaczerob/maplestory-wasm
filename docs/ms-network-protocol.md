@@ -2,7 +2,7 @@
 
 **Version:** GMS v83 (OdinMS-derived, Cosmic fork)
 **Audience:** Development team implementing a compatible client or server component
-**Scope:** Complete wire-level specification for all client↔server communication
+**Scope:** Cosmic v83 wire reference with documented Kitty extensions. Check the current Kitty handlers and packet fixtures for the behavior of a particular message.
 
 **Kitty extension:** ETC stack quantities are signed 32-bit integers in item records,
 inventory quantity updates, item move/drop requests, shop sales, and storage deposits.

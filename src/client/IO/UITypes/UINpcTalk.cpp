@@ -1042,25 +1042,6 @@ namespace jrc
         close_server_dialogue();
     }
 
-#ifdef JOURNEY_HEADLESS_BOT
-    bool UINpcTalk::bot_choose(int32_t index)
-    {
-        if (!active || dialogue_mode != DialogueMode::SELECTION ||
-            index < 0 || static_cast<size_t>(index) >= selection_texts.size())
-            return false;
-        selected = index;
-        button_pressed(OK);
-        return true;
-    }
-
-    bool UINpcTalk::bot_decline()
-    {
-        if (!active || !buttons[NO]->is_active())
-            return false;
-        button_pressed(NO);
-        return true;
-    }
-#endif
 
     void UINpcTalk::send_scroll(double yoffset)
     {

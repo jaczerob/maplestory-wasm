@@ -1,5 +1,7 @@
 # Slice 08 Quest and utility windows
 
+Historical rollout slice. For current panel behavior and the subsequent design, see the [responsive UI guide](../README.md).
+
 Make the existing quest log, world map, party, key configuration, and game
 options panels usable in compact landscape. [Shared requirements](../README.md)
 

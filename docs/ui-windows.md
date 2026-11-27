@@ -30,8 +30,7 @@ coordinate indicates that the window should use its initial layout anchor.
 In-game panels use `UIPanel` (`IO/Components/PanelShell.h`), a `UIWindow` with
 the unified style: a rounded navy body, title, optional tab strip, round close
 button, and a content rectangle. Menu, Game Options, the Quick Slot editor,
-Character, Inventory, Skills, Key Config, NPC Shop, and Storage use it; other
-windows adopt it in later slices.
+Character, Inventory, Skills, Key Config, NPC Shop, and Storage use it. Quests, World Map and Party also use the shell.
 
 - **Sizing:** full height of `UnifiedHudLayout::panel`, at most 640 CSS px wide,
   centered. Metrics are CSS pixels converted with `Constants::ui_pixels`, so the

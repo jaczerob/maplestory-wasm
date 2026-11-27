@@ -86,12 +86,6 @@ namespace jrc
         // Continue the local conversation only after a quest record update
         // confirms that the server accepted the requested action.
         void quest_action_result(int16_t qid, bool started);
-#ifdef JOURNEY_HEADLESS_BOT
-        const std::string& bot_prompt() const { return prompttext; }
-        const std::vector<std::string>& bot_options() const { return selection_texts; }
-        bool bot_choose(int32_t index);
-        bool bot_decline();
-#endif
 
     protected:
         Button::State button_pressed(uint16_t buttonid) override;

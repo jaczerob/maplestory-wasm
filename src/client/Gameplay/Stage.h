@@ -96,7 +96,6 @@ namespace jrc
         Player& get_player();
         // Returns the id of the current map.
         int32_t get_mapid() const;
-        bool is_map_ready() const;
         // Return a reference to the attack and buff component.
         Combat& get_combat();
 

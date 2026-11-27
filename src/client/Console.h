@@ -57,11 +57,7 @@ namespace jrc
         {
             if (!printed.count(str))
             {
-#ifdef JOURNEY_HEADLESS_BOT
-                std::cerr << str << std::endl;
-#else
                 std::cout << str << std::endl;
-#endif
                 printed.insert(str);
             }
         }

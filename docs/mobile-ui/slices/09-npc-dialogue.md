@@ -1,5 +1,7 @@
 # Slice 09 NPC dialogue
 
+Historical rollout slice. For current panel behavior and the subsequent design, see the [responsive UI guide](../README.md).
+
 Keep existing NPC conversations usable by touch on a short landscape surface.
 [Shared requirements](../README.md)
 

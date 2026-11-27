@@ -50,11 +50,6 @@ namespace jrc
             int32_t time, int16_t chargeprice, int16_t buyable);
 
         void modify(InventoryType::Id type);
-#ifdef JOURNEY_HEADLESS_BOT
-        std::vector<int32_t> bot_stock() const;
-        bool bot_buy(int32_t id);
-        bool bot_sell(int32_t id);
-#endif
 
     protected:
         enum Buttons : uint16_t { BUY, SELL, RECHARGE, TAB0 };

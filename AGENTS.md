@@ -1,29 +1,6 @@
-# Game frontend guidance
+# Game frontend instructions
 
-In the Kitty workspace, explicitly read `../AGENTS.md` before work; a session
-started at this Git root may not load the parent automatically. Read applicable
-deeper instructions too. In a standalone checkout without the workspace file,
-follow this guidance and use explicitly configured assets/services.
-
-## Local essentials
-
-- Complete the requested scope and preserve unrelated tracked/untracked work,
-  validation, accessibility, security, error handling, and upstream licenses.
-  Keep secrets/account data out of logs, captures, and reports. Do not commit,
-  push, or deploy unless requested.
-- Keep scratch material in one identifiable task directory; track disposable
-  tool outputs and spawned processes and clean them up, including failed attempts.
-  Preserve user files, required outputs, and minimal unresolved-failure evidence;
-  report retained exceptions. No broad cleanup, shared-cache pruning, or stopping
-  unrelated/active user processes. Browser/game caches are not disposable scratch;
-  clearing them, resetting databases, or deleting volumes needs explicit authorization.
-- Keep aggregate retained agent-managed disposable caches within 1 GB
-  (1,000,000,000 bytes) across the workspace, not per repo/tool. Measure the
-  preexisting baseline and before/after expensive work; ask before exceeding the
-  budget with estimated peak/retention and cleanup plan. Toolchains, dependencies,
-  required build outputs, and temporary peaks have separate costs; moving caches
-  does not avoid the budget. Run expensive builds sequentially; inspect memory
-  and reduce jobs under pressure. This is not a 1 GB RAM cap or a hard quota.
+In the Kitty workspace, read `../AGENTS.md` and applicable deeper instructions. The workspace agreement covers local deployment, data safety, cleanup and resource limits. In a standalone checkout, use the commands below with explicitly configured services and assets. Preserve unrelated work. Commit or push only on request.
 
 ## Find and reuse the game's UI
 
@@ -32,22 +9,11 @@ follow this guidance and use explicitly configured assets/services.
   `nl::nx` asset references. Inspect a comparable screen in the running client.
   Reuse/extend suitable implementations even when the user never mentioned them.
   Before adding another one, name the closest matches and explain the missing fit.
-- Use game assets and established rendering/layout paths. `MapleButton` already
-  maps normal, hover, pressed, and disabled artwork; `MapleFrame`, `Textfield`,
-  `Slider`, `Icon`, and the shared tooltips cover common controls. `UINotice.cpp`
-  uses `Basic.img` notice/button assets; `UIShop.cpp` uses `UIWindow2.img` shop art.
-  Inspect metadata nodes, texture origins, hitboxes, fonts, spacing, and states
-  before drawing anything new. Do not redraw available artwork or substitute
-  generic HTML/CSS controls for in-game UI. If a required asset is genuinely
-  missing, explain the search and ask before shipping a new style or placeholder.
-- Floating panels/dialogs use `UIWindow`; docked HUD/full-screen scenes use
-  `UIElement`. Preserve input routing, pointer capture, clamping, and user-moved
-  positions. Follow `docs/ui-windows.md` and `docs/ui-layout-diagnostics.md`;
-  update dimensions/hitboxes with artwork and inspect console layout warnings.
+- For the unified HUD and game panels, reuse `UnifiedHudLayout`, `UIPanel` and the controls described in [Floating windows](docs/ui-windows.md). For the original entry screens and Cash Shop, inspect their NX artwork and existing controls. Preserve origins, hitboxes, pointer capture, clamping and focus. Check [layout diagnostics](docs/ui-layout-diagnostics.md) for geometry warnings.
 - The split asset set distinguishes `shared/UI.meta` from `shared/UI_83.meta`
   (classic Cash Shop artwork). Read `docs/testing.md` and `docs/cash-shop.md` and
   inspect current loaders rather than guess paths or regenerate assets.
-- Inspect changed UI in the actual browser client: layout, text, clipping,
+- Launch a fresh ChromeDriver session for the running client and quit it after checking layout, text, clipping,
   hover/pressed/disabled/focus states as applicable, input, and relevant viewport
   sizes. Native tests, diagnostic images, and a WASM build supplement runtime
   checks; they do not prove visual correctness. Report runtime blockers honestly.
@@ -59,12 +25,8 @@ follow this guidance and use explicitly configured assets/services.
   `web/ws_proxy.py` bridges WebSocket to game TCP, and `web/assets_server.py`
   streams assets. Preserve v83 framing/connection behavior and cross-origin
   isolation headers. Python services do not own game logic.
-- `src/` is tracked source in this fork. `.agent/rules/project-structure.md`
-  describes an obsolete external patch workflow; do not untrack or remove source
-  to follow it. Preserve license headers and vendored code notices.
-- `.agent/rules/build-flow.md` requires explicit authorization for Docker builds.
-  Use native checks first; Docker commands below are opt-in fallbacks, not
-  permission to rebuild images or restart/reconfigure the running stack.
+- Edit the tracked `src/` tree directly and preserve its upstream license notices.
+- Use native checks first. Docker builds require explicit authorization under `.agent/rules/build-flow.md`.
 - Workspace integration lives in `../docker/frontend/` and `../docs/frontend.md`;
   it is optional for a standalone checkout. Keep asset roots, WZ sources, and
   preservation snapshots read-only; generate separate candidates and validate

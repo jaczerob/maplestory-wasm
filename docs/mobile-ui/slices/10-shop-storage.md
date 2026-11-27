@@ -1,5 +1,7 @@
 # Slice 10 NPC shops and storage
 
+Historical rollout slice. For current panel behavior and the subsequent design, see the [responsive UI guide](../README.md).
+
 Make existing NPC shops and storage usable by touch on a compact landscape
 surface. [Shared requirements](../README.md)
 

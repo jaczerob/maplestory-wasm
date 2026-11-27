@@ -551,11 +551,6 @@ namespace jrc
         return mapid;
     }
 
-    bool Stage::is_map_ready() const
-    {
-        return state == ACTIVE && playable;
-    }
-
     Combat& Stage::get_combat()
     {
         return combat;

@@ -28,11 +28,7 @@
 
 #include "nlnx/bitmap.hpp"
 
-#ifdef JOURNEY_HEADLESS_BOT
-#include <GL/gl.h>
-#else
 #include "GL/glew.h"
-#endif
 
 #include "ft2build.h"
 #include FT_FREETYPE_H

@@ -1,5 +1,7 @@
 # Slice 06 Touch gameplay controls
 
+Historical rollout slice. For current panel behavior and the subsequent design, see the [responsive UI guide](../README.md).
+
 Make core gameplay actions reachable by touch in landscape. The overlay is
 visible during touch-first gameplay and uses existing MapleStory artwork.
 [Shared requirements](../README.md)

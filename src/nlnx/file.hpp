@@ -20,9 +20,6 @@
 #include "nxfwd.hpp"
 #include <cstdint>
 #include <string>
-#ifdef JOURNEY_HEADLESS_BOT
-#include <filesystem>
-#endif
 
 namespace nl {
     struct _file_data;
@@ -47,9 +44,6 @@ namespace nl {
         file(file &&);
         //Transfers ownership of the file handle to another file
         file & operator=(file &&);
-#ifdef JOURNEY_HEADLESS_BOT
-        static void set_asset_root(const std::filesystem::path& root);
-#endif
         static bool exists(std::string const & name);
         //Opens the file with the given name
         void open(std::string name);

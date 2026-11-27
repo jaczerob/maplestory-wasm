@@ -37,19 +37,16 @@ namespace jrc
 
     Error GraphicsGL::init()
     {
-#ifndef JOURNEY_HEADLESS_BOT
         if (glewInit())
         {
             return Error::GLEW;
         }
-#endif
 
         if (FT_Init_FreeType(&ftlibrary))
         {
             return Error::FREETYPE;
         }
 
-#ifndef JOURNEY_HEADLESS_BOT
         GLint result = GL_FALSE;
 
         GLuint vs = glCreateShader(GL_VERTEX_SHADER);
@@ -190,16 +187,9 @@ namespace jrc
             GL_TEXTURE_2D, 0, GL_RGBA, ATLASW, ATLASH, 0,
             GL_RGBA, GL_UNSIGNED_BYTE, nullptr
         );
-#endif
 
         fontborder.set_y(1);
 
-#ifdef JOURNEY_HEADLESS_BOT
-        constexpr const char* FALLBACK_FONT_NORMAL = JOURNEY_FONT_DIRECTORY "/Arial.ttf";
-        constexpr const char* FALLBACK_FONT_BOLD = JOURNEY_FONT_DIRECTORY "/Arial-Bold.ttf";
-        std::string font_normal = FALLBACK_FONT_NORMAL;
-        std::string font_bold = FALLBACK_FONT_BOLD;
-#else
         constexpr const char* FALLBACK_FONT_NORMAL = "/fonts/Arial/Arial.ttf";
         constexpr const char* FALLBACK_FONT_BOLD = "/fonts/Arial/Arial-Bold.ttf";
         std::string font_normal = Setting<FontPathNormal>().get().load();
@@ -219,7 +209,6 @@ namespace jrc
         {
             font_bold = FALLBACK_FONT_BOLD;
         }
-#endif
 
         auto load_font = [&](const std::string& configured_path,
                              const char* fallback_path,
@@ -256,13 +245,6 @@ namespace jrc
         load_font(font_bold,   FALLBACK_FONT_BOLD,   Text::A13B, 0, 13);
         load_font(font_normal, FALLBACK_FONT_NORMAL, Text::A18M, 0, 18);
 
-#ifdef JOURNEY_HEADLESS_BOT
-        FT_Done_FreeType(ftlibrary);
-        ftlibrary = nullptr;
-        for (const Font& font : fonts)
-            if (font.height == 0)
-                return Error::FREETYPE;
-#else
         fontymax += fontborder.y();
 
         leftovers = QuadTree<size_t, Leftover>([](const Leftover& first, const Leftover& second) {
@@ -285,7 +267,6 @@ namespace jrc
                 return QuadTree<size_t, Leftover>::LEFT;
             }
         });
-#endif
 
         return Error::NONE;
     }
@@ -337,7 +318,6 @@ namespace jrc
         for (size_t i = 0; i < raster.glyphs.size(); ++i)
         {
             const FontGlyph::Glyph& glyph = raster.glyphs[i];
-#ifndef JOURNEY_HEADLESS_BOT
 #ifdef MS_PLATFORM_WASM
             std::vector<uint8_t> rgba_buffer(glyph.coverage.size() * 4);
             for (size_t p = 0; p < glyph.coverage.size(); ++p)
@@ -348,7 +328,6 @@ namespace jrc
 #else
             glTexSubImage2D(GL_TEXTURE_2D, 0, ox, oy, glyph.padded_width, glyph.padded_height,
                 GL_RED, GL_UNSIGNED_BYTE, glyph.coverage.data());
-#endif
 #endif
 
             Offset offset = Offset(ox + 1, oy + 1, glyph.width, glyph.height);
@@ -363,7 +342,6 @@ namespace jrc
         return true;
     }
 
-#ifndef JOURNEY_HEADLESS_BOT
     void GraphicsGL::reinit()
     {
         glUseProgram(program);
@@ -654,7 +632,6 @@ namespace jrc
         quads.emplace_back(rect.l(), rect.r(), rect.t(), rect.b(), offset->second, color, 0.0f);
     }
 
-#endif
     Text::Layout GraphicsGL::createlayout(const std::string& text, Text::Font id,
         Text::Alignment alignment, int16_t maxwidth, bool formatted) {
 
@@ -864,7 +841,6 @@ namespace jrc
     }
 
 
-#ifndef JOURNEY_HEADLESS_BOT
     void GraphicsGL::drawtext(const DrawArgument& args, const std::string& text,
         const Text::Layout& layout, Text::Font id, Text::Color colorid, Text::Background background,
         const Range<int16_t>* vertical) {
@@ -1104,7 +1080,6 @@ namespace jrc
             ui_projection = false;
         }
     }
-#endif
 
     void draw_rgba(size_t id, int16_t width, int16_t height, const uint8_t* pixels,
         const Rectangle<int16_t>& rect, const Color& color)
