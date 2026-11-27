@@ -40,6 +40,8 @@ namespace
     public:
         using UIStatsinfo::BT_CATEGORY;
         using UIStatsinfo::BT_DEX;
+        using UIStatsinfo::BT_HP;
+        using UIStatsinfo::BT_MP;
         using UIStatsinfo::BT_INT;
         using UIStatsinfo::BT_LUK;
         using UIStatsinfo::BT_STR;
@@ -90,14 +92,15 @@ namespace
     };
 
     constexpr size_t CATEGORIES = 4, ABILITIES = 0, ATTACK = 1;
-    // Rows of each category: Abilities HP, MP, STR, DEX, INT, LUK; the + buttons are on rows 2 to 5.
+    // Rows of each category; every Abilities row (HP, MP, STR, DEX, INT, LUK) has a + button.
     const std::vector<std::vector<std::string>> ROW_LABELS{
         {"HP", "MP", "STR", "DEX", "INT", "LUK"},
         {"Damage", "Attack", "Accuracy", "Crit rate", "Min crit", "Max crit", "Boss dmg", "Ignore DEF"},
         {"W.DEF", "M.DEF", "Avoid", "Resist", "Stance"},
         {"Speed", "Jump", "Honor"}};
-    constexpr size_t FIRST_PLUS_ROW = 2;
-    const uint16_t PLUS_IDS[] = {Panel::BT_STR, Panel::BT_DEX, Panel::BT_INT, Panel::BT_LUK};
+    const uint16_t PLUS_IDS[] = {Panel::BT_HP, Panel::BT_MP, Panel::BT_STR, Panel::BT_DEX, Panel::BT_INT,
+        Panel::BT_LUK};
+    constexpr size_t PLUS = 6;
 
     void viewport(double width, double height, bool touch = false)
     {
@@ -222,7 +225,7 @@ TEST_CASE("Each category button shows only its rows beside the AP chip and the c
     viewport(800, 600);
 }
 
-TEST_CASE("+ buttons show on STR, DEX, INT and LUK only while AP is available and each press spends once")
+TEST_CASE("+ buttons show on every Abilities row only while AP is available and each press spends once")
 {
     NxFile ui("UI.nx", nl::nx::ui);
     reset_doubles();
@@ -242,13 +245,14 @@ TEST_CASE("+ buttons show on STR, DEX, INT and LUK only while AP is available an
     panel.update_all_stats();
     panel.render();
     CHECK(drawn("AP 6"));
-    const uint32_t masks[] = {0x40, 0x80, 0x100, 0x200};
-    for (size_t i = 0; i < 4; ++i)
+    // HP and MP raise their maximum.
+    const uint32_t masks[] = {0x800, 0x2000, 0x40, 0x80, 0x100, 0x200};
+    for (size_t i = 0; i < PLUS; ++i)
     {
         CAPTURE(i);
         REQUIRE(panel.button(PLUS_IDS[i]).is_active());
         // Each button is a square at the right end of its row.
-        const auto row = panel.row_bounds(FIRST_PLUS_ROW + i), box = panel.area(PLUS_IDS[i]);
+        const auto row = panel.row_bounds(i), box = panel.area(PLUS_IDS[i]);
         CHECK(box.r() == row.r());
         CHECK(box.t() == row.t());
         CHECK(box.b() == row.b());
@@ -264,19 +268,19 @@ TEST_CASE("+ buttons show on STR, DEX, INT and LUK only while AP is available an
         CHECK(opcode(packets[i]) == 0x57);
         CHECK(spent_mask(packets[i]) == masks[i]);
     }
-    CHECK(disables == 4);
-
-    // HP and MP have no + button: every button sits below the MP row.
-    for (uint16_t id : PLUS_IDS)
-        CHECK(panel.area(id).t() >= panel.row_bounds(FIRST_PLUS_ROW - 1).b());
+    CHECK(disables == 6);
 
     // Other categories hide the buttons; their old places send nothing.
     packets.clear();
-    const auto str_area = panel.area(Panel::BT_STR);
-    CHECK(panel.pick(ATTACK));
+    std::vector<Rectangle<int16_t>> places;
     for (uint16_t id : PLUS_IDS)
-        CHECK_FALSE(panel.button(id).is_active());
-    panel.tap(str_area);
+        places.push_back(panel.area(id));
+    CHECK(panel.pick(ATTACK));
+    for (size_t i = 0; i < PLUS; ++i)
+    {
+        CHECK_FALSE(panel.button(PLUS_IDS[i]).is_active());
+        panel.tap(places[i]);
+    }
     CHECK(packets.empty());
     CHECK(panel.pick(ABILITIES));
     for (uint16_t id : PLUS_IDS)
@@ -286,12 +290,13 @@ TEST_CASE("+ buttons show on STR, DEX, INT and LUK only while AP is available an
     panel.update_all_stats();
     for (uint16_t id : PLUS_IDS)
         CHECK_FALSE(panel.button(id).is_active());
-    panel.tap_button(Panel::BT_STR);
+    for (uint16_t id : PLUS_IDS)
+        panel.tap_button(id);
     CHECK(packets.empty());
     viewport(800, 600);
 }
 
-TEST_CASE("On a phone the category and + buttons keep touch targets and spend the right stat")
+TEST_CASE("On a phone category buttons keep touch targets and the + rows grow as far as the table allows")
 {
     NxFile ui("UI.nx", nl::nx::ui);
     reset_doubles();
@@ -301,18 +306,27 @@ TEST_CASE("On a phone the category and + buttons keep touch targets and spend th
     const int16_t target = Constants::ui_pixels(44);
     for (size_t category = 0; category < CATEGORIES; ++category)
         CHECK(panel.category_area(category).height() >= target);
-    for (size_t i = 0; i < 4; ++i)
+    // Six touch-target rows do not fit the 710x400 table, so the + rows share its height equally.
+    const auto list = panel.stat_area();
+    const int16_t height = panel.row_bounds(0).height();
+    CHECK(height < target);
+    CHECK(height > panel.body().height() * 7 / 100);
+    CHECK(panel.row_bounds(PLUS - 1).b() <= list.b());
+    CHECK(panel.row_bounds(PLUS - 1).b() + static_cast<int>(PLUS) > list.b());
+    for (size_t i = 0; i < PLUS; ++i)
     {
         CAPTURE(i);
         const auto box = panel.area(PLUS_IDS[i]);
         REQUIRE(panel.button(PLUS_IDS[i]).is_active());
-        CHECK(box.height() >= target);
-        CHECK(box.width() >= target);
-        CHECK(inside(panel.row_bounds(FIRST_PLUS_ROW + i), box));
+        CHECK(box.height() == height);
+        CHECK(box.width() == height);
+        CHECK(inside(panel.row_bounds(i), box));
     }
+    CHECK(panel.tap_button(Panel::BT_MP));
     CHECK(panel.tap_button(Panel::BT_LUK));
-    REQUIRE(packets.size() == 1);
-    CHECK(spent_mask(packets[0]) == 0x200);
+    REQUIRE(packets.size() == 2);
+    CHECK(spent_mask(packets[0]) == 0x2000);
+    CHECK(spent_mask(packets[1]) == 0x200);
     viewport(800, 600);
 }
 
@@ -379,8 +393,8 @@ TEST_CASE("Categories, the striped table and the character card fill the body wi
         }
 
         // Every category's rows run down the table's width, 7% of the body tall, without gaps or overlaps;
-        // on touch the + rows are touch targets.
-        const int row = body.height() * 7 / 100;
+        // on touch the + rows grow toward a touch target within the table.
+        const int row = body.height() * 7 / 100, target_row = Constants::ui_pixels(44);
         for (size_t category = CATEGORIES; category-- > 0;)
         {
             CAPTURE(category);
@@ -392,13 +406,20 @@ TEST_CASE("Categories, the striped table and the character card fill the body wi
             {
                 CAPTURE(i);
                 const auto box = panel.row_bounds(i);
-                const bool plus = category == ABILITIES && i >= FIRST_PLUS_ROW;
+                const bool plus = category == ABILITIES;
                 CHECK(inside(list, box));
                 CHECK(box.l() == list.l());
                 CHECK(box.r() == list.r());
-                CHECK(box.height() == (plus && view.touch ? Constants::ui_pixels(44) : row));
+                if (plus && view.touch)
+                {
+                    CHECK(box.height() == panel.row_bounds(0).height());
+                    CHECK(box.height() >= row);
+                    CHECK(box.height() <= target_row);
+                }
+                else
+                    CHECK(box.height() == row);
                 if (i > 0) CHECK(panel.row_bounds(i - 1).b() == box.t());
-                if (plus) CHECK(inside(box, panel.area(PLUS_IDS[i - FIRST_PLUS_ROW])));
+                if (plus) CHECK(inside(box, panel.area(PLUS_IDS[i])));
             }
         }
         snapshot(artifact("stats-" + std::to_string(Constants::viewwidth()) + "x" +

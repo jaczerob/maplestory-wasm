@@ -112,11 +112,11 @@ namespace jrc
             category_labels[i] = Text(Text::A13B, Text::LEFT, Text::SLATE, CATEGORIES[i]);
             buttons[static_cast<uint16_t>(BT_CATEGORY + i)] = std::make_unique<CategoryButton>(CATEGORIES[i]);
         }
-        for (uint16_t id : {BT_STR, BT_DEX, BT_INT, BT_LUK})
+        for (const auto& row : categories()[ABILITIES])
         {
             auto plus = std::make_unique<PanelButton>(PanelButton::ROUND);
             plus->set_glyph(UIIcons::Glyph::PLUS);
-            buttons[id] = std::move(plus);
+            buttons[static_cast<uint16_t>(row.button)] = std::move(plus);
         }
 
         select_category(ABILITIES);
@@ -127,7 +127,7 @@ namespace jrc
     const std::array<std::vector<UIStatsinfo::Row>, UIStatsinfo::NUM_CATEGORIES>& UIStatsinfo::categories()
     {
         static const std::array<std::vector<Row>, NUM_CATEGORIES> ROWS{{
-            {{HP, -1}, {MP, -1}, {STR, BT_STR}, {DEX, BT_DEX}, {INT, BT_INT}, {LUK, BT_LUK}},
+            {{HP, BT_HP}, {MP, BT_MP}, {STR, BT_STR}, {DEX, BT_DEX}, {INT, BT_INT}, {LUK, BT_LUK}},
             {{DAMAGE, -1}, {WATK, -1}, {ACCURACY, -1}, {CRIT, -1}, {MINCRIT, -1}, {MAXCRIT, -1}, {BDM, -1},
                 {IGNOREDEF, -1}},
             {{WDEF, -1}, {MDEF, -1}, {AVOID, -1}, {RESIST, -1}, {STANCE, -1}},
@@ -299,6 +299,12 @@ namespace jrc
     {
         switch (id)
         {
+        case BT_HP:
+            send_apup(Maplestat::MAXHP);
+            break;
+        case BT_MP:
+            send_apup(Maplestat::MAXMP);
+            break;
         case BT_STR:
             send_apup(Maplestat::STR);
             break;
@@ -333,8 +339,8 @@ namespace jrc
         // is manual, Cosmic exposes spendable AP through the normal stat pool.
         // The buttons show on Abilities while any AP is available.
         hasap = stats.get_stat(Maplestat::AP) > 0;
-        for (uint16_t id : {BT_STR, BT_DEX, BT_INT, BT_LUK})
-            buttons.at(id)->set_active(hasap && current == ABILITIES);
+        for (const auto& row : categories()[ABILITIES])
+            buttons.at(static_cast<uint16_t>(row.button))->set_active(hasap && current == ABILITIES);
     }
 
     void UIStatsinfo::update_basevstotal(StatLabel label, Maplestat::Id bstat, Equipstat::Id tstat)

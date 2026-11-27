@@ -29,7 +29,7 @@ namespace jrc
     class CharLook;
 
     // Character Stats window: Abilities, Attack, Defense and Other category buttons on the left, the selected
-    // category's striped stat table with the AP chip in the middle (+ buttons on STR, DEX, INT and LUK while AP is
+    // category's striped stat table with the AP chip in the middle (+ buttons on the Abilities rows while AP is
     // available), and a character card on the right. Spec: docs/mobile-ui/unified-ui.md#revision-3.
     class UIStatsinfo : public UIPanel
     {
@@ -45,7 +45,7 @@ namespace jrc
         void update_stat(Maplestat::Id stat);
 
     protected:
-        enum Buttons : uint16_t { BT_STR, BT_DEX, BT_INT, BT_LUK, BT_CATEGORY };
+        enum Buttons : uint16_t { BT_HP, BT_MP, BT_STR, BT_DEX, BT_INT, BT_LUK, BT_CATEGORY };
         enum Category : size_t { ABILITIES, ATTACK, DEFENSE, OTHER, NUM_CATEGORIES };
 
         void layout_content() override;
