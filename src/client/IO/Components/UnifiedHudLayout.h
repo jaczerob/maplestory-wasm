@@ -53,8 +53,8 @@ namespace jrc
         Rect chat, chat_tray, exp, exp_label, notifications, panel;
 
         // Touch controls: Attack and Jump at the bottom right, the skill arc around Attack, page_button over Jump
-        // (page_dots, above it, spans its visible circle), and the item row above the arc with Pick Up and Talk on
-        // its left. Talk's rect is reserved whether or not an NPC is near.
+        // (page_dots, above it, spans its visible circle), and the item row above the arc with Pick Up on its left.
+        // Talk sits above Pick Up when clear, else above Auto-Battle; its rect exists whether or not an NPC is near.
         Rect joystick, attack, jump, pickup, talk, page_button, page_dots;
         std::array<Rect, SKILL_CELLS> skills{};
         size_t skill_count = 0;
@@ -182,7 +182,7 @@ namespace jrc
             layout.page_dots = rect(right - swap, layout.page_button.t() - px(12), right, layout.page_button.t());
 
             // The item row needs room under the icon row.
-            const int row_b = arc_top - px(25), row_t = row_b - target;
+            int row_b = arc_top - px(25), row_t = row_b - target;
             if (row_t < top + target + gap) return chat_only();
 
             // Bottom row: Auto-Battle left of the lowest cell, then chat centred between it and the joystick.
@@ -193,15 +193,20 @@ namespace jrc
             const int chat_w = std::min(chat_r - chat_l, chat_width), chat_x = (chat_l + chat_r - chat_w) / 2;
             layout.chat = rect(chat_x, action_bottom - chat_height, chat_x + chat_w, action_bottom);
 
-            // Item row: right-aligned above the arc with Pick Up, then Talk, on its left. When the right column
-            // would reach the row, it joins the icon row, and cells drop from the left until the row clears its
-            // party button.
+            // Item row: right-aligned above the arc with Pick Up on its left. When the right column would reach the
+            // row, it joins the icon row; the row then comes down towards the arc (no closer than 8) if that clears
+            // the party button, else cells drop from the left until Pick Up clears it.
             compact = column(false).bottom + gap > row_t;
-            const Rect party = party_rect(column(compact));
+            const Column at = column(compact);
+            const Rect party = party_rect(at);
+            if (const int drop = party.b() + small_gap - row_t; drop > 0 && drop <= px(25) - px(8))
+            {
+                row_t += drop;
+                row_b += drop;
+            }
             const auto pickup_right = [&](size_t n) { return right - static_cast<int>(n) * (target + item_gap); };
             size_t count = ITEM_CELLS;
-            const bool beside_party = party.b() + gap > row_t;
-            while (count > 0 && beside_party && pickup_right(count) - 2 * target - item_gap < party.r() + gap) --count;
+            while (count > 0 && party.b() >= row_t && pickup_right(count) - target <= party.r()) --count;
             layout.item_count = count;
             for (size_t i = 0; i < count; ++i)
             {
@@ -209,14 +214,25 @@ namespace jrc
                 layout.items[i] = rect(x, row_t, x + target, row_b);
             }
             layout.pickup = rect(pickup_right(count) - target, row_t, pickup_right(count), row_b);
-            layout.talk = rect(layout.pickup.l() - item_gap - target, row_t, layout.pickup.l() - item_gap, row_b);
 
-            action_top = std::min<int>(layout.attack.t(), layout.autobattle.t());
-            cluster_top = row_t;
+            // Talk, drawn only near an NPC, sits directly above Pick Up when that is clear of the top-right controls
+            // (the icon row, the map buttons with the longest map name, the party button), else above Auto-Battle.
+            const Rect above = rect(layout.pickup.l(), row_t - item_gap - target, layout.pickup.r(), row_t - item_gap);
+            const Rect top_right[] = {rect(icons_left, top, right, top + target), party,
+                rect(at.row_right - 2 * button - 2 * small_gap - px(200), at.row_top, at.row_right, at.row_top + button)};
+            const bool clear = above.t() >= top && std::none_of(std::begin(top_right), std::end(top_right),
+                [&](const Rect& control) { return control.overlaps(above); });
+            const auto& autobattle = layout.autobattle;
+            layout.talk = clear ? above :
+                rect(autobattle.l(), autobattle.t() - gap - target, autobattle.r(), autobattle.t() - gap);
+
+            action_top = std::min<int>(layout.attack.t(), autobattle.t());
+            cluster_top = std::min<int>(row_t, layout.talk.t());
             // The quest column ends above the joystick, which may give up its top down to a full knob travel (a third
-            // of its width) on each side of the base, and above the item row when the two meet.
+            // of its width) on each side of the base, and above the item row and Talk where they meet it.
             left_limit = layout.joystick.b() - 2 * (layout.joystick.width() / 3);
-            if (layout.talk.l() < quest_right + gap) left_limit = std::min(left_limit, row_t);
+            for (const Rect& control : {layout.pickup, layout.talk})
+                if (control.l() < quest_right + gap) left_limit = std::min<int>(left_limit, control.t());
         }
         else
         {

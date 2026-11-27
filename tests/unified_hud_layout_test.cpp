@@ -155,16 +155,15 @@ namespace
             CHECK_FALSE(layout.page_dots.overlaps(layout.skills[k]));
         }
 
-        // Item row: up to four 44 squares, 6 apart, right-aligned to the cluster's edge and 25 above the arc, with
-        // Pick Up and then Talk on its left, clear of the right column.
+        // Item row: up to four 44 squares, 6 apart, right-aligned to the cluster's edge and 25 above the arc (down
+        // to 8 when that clears the party button beside it), with Pick Up on its left, clear of the right column.
         const auto& pickup = layout.pickup;
         CHECK(layout.item_count <= UnifiedHudLayout::ITEM_CELLS);
-        CHECK(pickup.b() + px(25) == arc_top);
-        CHECK(layout.talk.t() == pickup.t());
-        CHECK(layout.talk.width() == px(44));
+        CHECK(arc_top - pickup.b() <= px(25));
+        CHECK(arc_top - pickup.b() >= px(8));
+        if (pickup.t() > layout.party_button.b() + px(25)) CHECK(arc_top - pickup.b() == px(25));
         CHECK(pickup.width() == px(44));
-        CHECK(pickup.l() - layout.talk.r() == px(6));
-        std::vector<Rect> row{layout.talk, pickup};
+        std::vector<Rect> row{pickup};
         for (size_t i = 0; i < layout.item_count; ++i)
         {
             CAPTURE(i);
@@ -181,9 +180,16 @@ namespace
             CHECK_FALSE(rect.overlaps(layout.map_row));
             CHECK_FALSE(rect.overlaps(layout.quest));
             for (const auto& icon : layout.icon_buttons) CHECK_FALSE(rect.overlaps(icon));
-            // A gap from the party button: beside it or below it.
-            CHECK((rect.l() >= layout.party_button.r() + px(8) || rect.t() >= layout.party_button.b() + px(8)));
+            CHECK_FALSE(rect.overlaps(layout.party_button));
         }
+
+        // Talk: a 44 button directly above Pick Up, or else above Auto-Battle; check_fits keeps it clear of the rest.
+        const auto& talk = layout.talk;
+        CHECK(talk.width() == px(44));
+        CHECK(talk.height() == px(44));
+        const bool over_pickup = talk.l() == pickup.l() && pickup.t() - talk.b() == px(6);
+        const bool over_autobattle = talk.l() == layout.autobattle.l() && layout.autobattle.t() - talk.b() == px(8);
+        CHECK((over_pickup || over_autobattle));
 
         // Bottom row: Auto-Battle left of the lowest cell and bottom-aligned, then the 44 chat bar centred between
         // the joystick and it.
@@ -274,44 +280,72 @@ TEST_CASE("Touch layout fits a 568x320 landscape phone with asymmetric safe inse
     check_fits(layout);
     check_touch_targets(layout);
     check_pieces(layout);
-    // The right column would reach the item row: the map buttons share the icon row, and item cells drop from the
-    // left until the row clears the party button under them.
+    // The right column would reach the item row: the map buttons share the icon row, and the party button under
+    // them sits beside the row, which keeps three cells with Pick Up just right of it. Talk moves above Auto-Battle.
     CHECK(layout.skill_count == 4);
     CHECK(layout.map_row.t() == layout.icon_buttons[0].t());
     CHECK(layout.action_cells[0].width() == 0);
-    CHECK(layout.item_count >= 1);
-    CHECK(layout.item_count < UnifiedHudLayout::ITEM_CELLS);
-    CHECK(layout.talk.t() < layout.party_button.b() + Constants::ui_pixels(8));
+    CHECK(layout.pickup.t() <= layout.party_button.b());
+    CHECK(layout.pickup.l() > layout.party_button.r());
+    CHECK(layout.item_count == 3);
+    CHECK(layout.talk.l() == layout.autobattle.l());
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }
 
-TEST_CASE("Zoomed phone and tablet touch views hold the MSM cluster; only the 568x320 phone drops item cells")
+TEST_CASE("Zoomed phone and tablet touch views hold the MSM cluster, and only the 568x320 phone drops an item cell")
 {
     for (const auto size : {std::pair{568.0, 320.0}, std::pair{844.0, 390.0}, std::pair{932.0, 430.0},
              std::pair{1280.0, 720.0}})
     {
         CAPTURE(size.first);
-        Constants::set_viewport_metrics(size.first, size.second, 1);
+        // As the browser sets them: CSS viewport and framebuffer at DPR 1, then the whole viewport as usable.
+        Constants::set_viewport_metrics(size.first, size.second, 1, size.first, size.second);
         Constants::set_usable_ui(0, 0, size.first, size.second, true, false);
         REQUIRE(Constants::zoom_game_ui(true));
+        // The UI's y origin sits VIEWYOFFSET below the canvas top, so the usable rect ends that far above the view.
+        CHECK(Constants::usable_ui().b() == Constants::viewheight() - Constants::VIEWYOFFSET);
         const auto layout = UnifiedHudLayout::current();
         check_fits(layout);
         check_touch_targets(layout);
         check_pieces(layout);
         CHECK(layout.skill_count == 4);
         // The short phone's party button sits beside the item row; taller views keep all four cells.
-        if (size.first == 568.0)
-        {
-            CHECK(layout.item_count >= 1);
-            CHECK(layout.item_count < UnifiedHudLayout::ITEM_CELLS);
-        }
-        else
-            CHECK(layout.item_count == UnifiedHudLayout::ITEM_CELLS);
+        CHECK(layout.item_count == (size.first == 568.0 ? 3 : UnifiedHudLayout::ITEM_CELLS));
         CHECK(layout.chat.width() >= Constants::ui_pixels(120));
         // No round chat button remains at the left edge.
         CHECK(layout.chat.l() > layout.joystick.r());
         REQUIRE(Constants::zoom_game_ui(false));
     }
+    Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
+}
+
+TEST_CASE("Talk sits directly above Pick Up when that is clear, else above Auto-Battle, and never takes row space")
+{
+    const auto px = [](double css) { return Constants::ui_pixels(css); };
+    // A tall surface: the right column ends well above the row, so Talk goes over Pick Up.
+    const auto tall = surface(1280, 720, true);
+    check_fits(tall);
+    CHECK(tall.item_count == UnifiedHudLayout::ITEM_CELLS);
+    CHECK(tall.talk.l() == tall.pickup.l());
+    CHECK(tall.talk.r() == tall.pickup.r());
+    CHECK(tall.pickup.t() - tall.talk.b() == px(6));
+
+    // The live 844x390 phone: the party button sits over Pick Up, so Talk goes above Auto-Battle; all four cells stay.
+    Constants::set_viewport_metrics(844, 390, 1, 844, 390);
+    Constants::set_usable_ui(0, 0, 844, 390, true, false);
+    REQUIRE(Constants::zoom_game_ui(true));
+    const auto phone = UnifiedHudLayout::current();
+    check_fits(phone);
+    CHECK(phone.item_count == UnifiedHudLayout::ITEM_CELLS);
+    const Rect over_pickup(phone.pickup.l(), phone.pickup.r(), static_cast<int16_t>(phone.pickup.t() - px(50)),
+        static_cast<int16_t>(phone.pickup.t() - px(6)));
+    CHECK(over_pickup.overlaps(phone.party_button));
+    CHECK(phone.talk.l() == phone.autobattle.l());
+    CHECK(phone.talk.r() == phone.autobattle.r());
+    CHECK(phone.autobattle.t() - phone.talk.b() == px(8));
+    // Pick Up stays the row's left end: Talk is never in the row.
+    CHECK((phone.talk.b() < phone.pickup.t() || phone.talk.t() > phone.pickup.b()));
+    REQUIRE(Constants::zoom_game_ui(false));
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }
 
@@ -330,7 +364,7 @@ TEST_CASE("Touch controls stay whole down to the shortest surface that fits the 
             check_fits(layout);
             check_touch_targets(layout);
             check_pieces(layout);
-            CHECK(layout.talk.t() >= layout.icon_buttons[0].b() + Constants::ui_pixels(8));
+            CHECK(layout.pickup.t() >= layout.icon_buttons[0].b() + Constants::ui_pixels(8));
         }
         else
         {
