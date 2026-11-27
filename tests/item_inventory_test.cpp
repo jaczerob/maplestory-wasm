@@ -91,6 +91,7 @@ namespace
         using UIItemInventory::compare_card;
         using UIItemInventory::comparing;
         using UIItemInventory::current_tab;
+        using UIItemInventory::figure_area;
         using UIItemInventory::first_row;
         using UIItemInventory::footer_area;
         using UIItemInventory::item_card;
@@ -103,6 +104,7 @@ namespace
         using UIItemInventory::show_tab;
         using UIItemInventory::slot_at;
         using UIItemInventory::slot_bounds;
+        using UIItemInventory::tab_glyph;
         using UIItemInventory::tab_index;
         using UIItemInventory::visible_rows;
 
@@ -178,6 +180,7 @@ namespace
         {
             draws.clear();
             rendered_text.clear();
+            texture_draws.clear();
             draw_checked(1.0f);
         }
 
@@ -250,9 +253,32 @@ namespace
     {
         return std::to_string(Constants::viewwidth()) + "x" + std::to_string(Constants::viewheight());
     }
+
+    bool same_color(const Color& a, const Color& b)
+    {
+        return a.r() == b.r() && a.g() == b.g() && a.b() == b.b() && a.a() == b.a();
+    }
+
+    // True when the last render drew glyph filling square, tinted color.
+    bool drew_glyph(UIIcons::Glyph glyph, const Rectangle<int16_t>& square, const Color& color)
+    {
+        const auto before = texture_draws;
+        const auto shapes_before = shapes;
+        UIIcons::draw_glyph_in(glyph, square, color);
+        if (texture_draws.size() == before.size()) return false;
+        const size_t id = texture_draws.back().id;
+        texture_draws = before;
+        shapes = shapes_before;
+        return std::any_of(before.begin(), before.end(), [&](const TextureDraw& draw) {
+            return draw.id == id && draw.bounds == square && same_color(draw.color, color);
+        });
+    }
+
+    // Empty equipped slots: TEXT_MUTED at 35 %.
+    constexpr Color FAINT = UIStyle::TEXT_MUTED * Color(1.0f, 1.0f, 1.0f, 0.35f);
 }
 
-TEST_CASE("Bag shows its title, mesos, tabs with item counts, and each tab lists its own items")
+TEST_CASE("Bag shows its title, mesos, tab item counts, and each tab lists its own items")
 {
     Assets assets;
     reset_doubles();
@@ -262,8 +288,11 @@ TEST_CASE("Bag shows its title, mesos, tabs with item counts, and each tab lists
     Panel panel(inventory);
 
     panel.render();
-    for (const char* label : {"Bag", "Equip", "Use", "Setup", "Etc", "Cash", "Mesos 1,234,567", "2 / 24", "3", "0"})
+    for (const char* label : {"Bag", "Mesos 1,234,567", "2 / 24", "2", "3", "1", "0"})
         CHECK_MESSAGE(drawn(label), label);
+    // Tabs are glyphs, not words.
+    for (const char* label : {"Equip", "Use", "Setup", "Etc"})
+        CHECK_FALSE_MESSAGE(drawn(label), label);
     CHECK(panel.tab_index() == EQUIP_TAB);
     CHECK(panel.current_tab() == InventoryType::EQUIP);
     // Equipment is inspected by slot, everything else by item.
@@ -316,10 +345,20 @@ TEST_CASE("Bag shows the character's level and name above the preview when it ha
     panel.render();
     CHECK(drawn("berry"));
     CHECK(drawn("Lv. 34"));
+    // The character's backdrop starts below the two text lines and keeps the column's width and foot.
+    const auto preview = panel.get_equips().slots().get_preview();
+    const auto figure = panel.figure_area();
+    CHECK(figure.t() >= preview.t() + 2 * Constants::ui_pixels(18));
+    CHECK(figure.b() == preview.b());
+    CHECK(figure.l() == preview.l());
+    CHECK(figure.r() == preview.r());
+    CHECK(figure.height() * 2 >= preview.height());
 
+    // Without stats there is no text and the backdrop fills the column.
     Panel anonymous(inventory);
     anonymous.render();
     CHECK_FALSE(drawn("berry"));
+    CHECK(anonymous.figure_area() == anonymous.get_equips().slots().get_preview());
     viewport(800, 600);
 }
 
@@ -994,7 +1033,8 @@ TEST_CASE("Popup cards and buttons fit the window and keep touch targets on a ph
         Panel panel(inventory);
         panel.click(panel.center(1));
         REQUIRE(panel.comparing());
-        const auto bounds = Constants::usable_ui();
+        // The popup stays on the window's body.
+        const auto bounds = panel.body();
         const auto card = panel.item_card().bounds();
         CHECK(inside(bounds, card));
         CHECK(inside(bounds, panel.compare_card().bounds()));
@@ -1121,7 +1161,7 @@ TEST_CASE("Equipment layout places 18 unique slots in two columns on each side o
             std::set<int> equip, left_columns, right_columns;
             for (const auto& slot : slots)
             {
-                CAPTURE(slot.label);
+                CAPTURE(slot.equip_slot);
                 CHECK(equip.insert(slot.equip_slot).second);
                 CHECK(slot.inventory_slot == slot.equip_slot + (cash ? 100 : 0));
                 CHECK(slot.bounds.width() == CELL);
@@ -1316,11 +1356,14 @@ TEST_CASE("The switch, equipped slots and character column fill the left pane wi
         const auto preview = panel.get_equips().slots().get_preview();
         REQUIRE(slots.size() == 18);
         REQUIRE_FALSE(preview.empty());
+        // Worn slots are the size of the bag grid's cells.
         const int cell = slots.front().bounds.width();
+        CHECK(cell == panel.slot_bounds(1).width());
+        CHECK(cell == panel.slot_bounds(1).height());
         int top = preview.t(), bottom = preview.b(), l = preview.l(), r = preview.r();
         for (const auto& slot : slots)
         {
-            CAPTURE(slot.label);
+            CAPTURE(slot.equip_slot);
             CHECK(slot.bounds.width() == cell);
             CHECK(slot.bounds.height() == cell);
             CHECK(cell >= 36);
@@ -1346,6 +1389,135 @@ TEST_CASE("The switch, equipped slots and character column fill the left pane wi
         CHECK(cash.r() == r);
         snapshot(artifact("bag-equips-" + view_name() + ".ppm"), Constants::viewwidth(), Constants::viewheight());
     }
+    viewport(800, 600);
+}
+
+TEST_CASE("Each equipment slot shows its item type's glyph and only the four rings share one")
+{
+    using UIIcons::Glyph;
+    const EquipInventoryLayout layout({0, 400, 0, 240}, CELL, GAP, false);
+    std::map<Glyph, int> uses;
+    std::map<Equipslot::Id, Glyph> by_slot;
+    for (const auto& slot : layout.get_slots())
+    {
+        CAPTURE(slot.equip_slot);
+        CHECK((slot.glyph < Glyph::COUNT));
+        ++uses[slot.glyph];
+        by_slot[slot.equip_slot] = slot.glyph;
+    }
+    CHECK(uses.size() == 15);
+    CHECK(uses[Glyph::RING] == 4);
+    for (const auto& [glyph, count] : uses)
+        if (glyph != Glyph::RING) CHECK(count == 1);
+    CHECK((by_slot[Equipslot::WEAPON] == Glyph::SWORD));
+    CHECK((by_slot[Equipslot::CAP] == Glyph::CAP));
+    CHECK((by_slot[Equipslot::RING4] == Glyph::RING));
+    // The cash layer shows the same types.
+    const EquipInventoryLayout cash({0, 400, 0, 240}, CELL, GAP, true);
+    for (size_t i = 0; i < cash.get_slots().size(); ++i)
+        CHECK((cash.get_slots()[i].glyph == layout.get_slots()[i].glyph));
+}
+
+TEST_CASE("Empty equipped slots draw a faint glyph of their item type, never a text label, at every view")
+{
+    Assets assets;
+    reset_doubles();
+    Inventory inventory;
+    stock(inventory);
+    dress(inventory);
+    for (const auto& view : VIEWS)
+    {
+        viewport(view.width, view.height, view.touch);
+        CAPTURE(view_name());
+        Panel panel(inventory);
+        panel.render();
+        for (const auto& slot : panel.get_equips().slots().get_slots())
+        {
+            CAPTURE(slot.equip_slot);
+            const auto square = UIIcons::glyph_bounds(slot.bounds);
+            REQUIRE(square.width() > 0);
+            CHECK(inside(slot.bounds, square));
+            // The worn top shows its item instead.
+            CHECK(drew_glyph(slot.glyph, square, FAINT) == (slot.equip_slot != Equipslot::TOP));
+        }
+        for (const char* label : {"Cap", "Face", "Eye", "Ear", "Top", "Pants", "Shoes", "Glove", "Cape", "Weap", "Shld",
+                 "Ring", "Pend", "Medal", "Belt"})
+            CHECK_FALSE_MESSAGE(drawn(label), label);
+    }
+
+    // On the cash layer the worn cash cap hides the cap glyph and the top's slot is empty.
+    viewport(1280, 720);
+    Panel panel(inventory);
+    REQUIRE(panel.tap(panel.layer_bounds(1)));
+    panel.update();
+    panel.render();
+    const auto glyph_of = [&](Equipslot::Id id) {
+        for (const auto& slot : panel.get_equips().slots().get_slots())
+            if (slot.equip_slot == id) return UIIcons::glyph_bounds(slot.bounds);
+        return Rectangle<int16_t>();
+    };
+    CHECK_FALSE(drew_glyph(UIIcons::Glyph::CAP, glyph_of(Equipslot::CAP), FAINT));
+    CHECK(drew_glyph(UIIcons::Glyph::EQUIPMENT, glyph_of(Equipslot::TOP), FAINT));
+    viewport(800, 600);
+}
+
+TEST_CASE("Inventory tabs are glyphs with their count inside the tab, and a press on one opens its tab, at every view")
+{
+    using UIIcons::Glyph;
+    constexpr Glyph GLYPHS[] = {Glyph::SWORD, Glyph::POTION, Glyph::SIT, Glyph::BOX, Glyph::SKILLS};
+    Assets assets;
+    reset_doubles();
+    Inventory inventory;
+    stock(inventory);
+    for (const auto& view : VIEWS)
+    {
+        viewport(view.width, view.height, view.touch);
+        CAPTURE(view_name());
+        Panel panel(inventory);
+        panel.update();
+        panel.render();
+        for (const char* count : {"2", "3", "1", "0"})
+            CHECK_MESSAGE(drawn(count), count);
+        for (size_t tab = 0; tab < 5; ++tab)
+        {
+            CAPTURE(tab);
+            const auto glyph = panel.tab_glyph(tab), area = panel.tab_area(tab);
+            REQUIRE_FALSE(glyph.empty());
+            CHECK(glyph.width() == glyph.height());
+            CHECK(glyph.height() >= Constants::ui_pixels(16));
+            CHECK(inside(area, glyph));
+            // The glyph sits left of centre to leave the caption room on its right.
+            CHECK(glyph.get_horizontal().center() <= area.get_horizontal().center());
+            CHECK(drew_glyph(GLYPHS[tab], glyph, tab == EQUIP_TAB ? UIStyle::ORANGE : UIStyle::TEXT_MUTED));
+        }
+        CHECK(panel.tab_glyph(5).empty());
+
+        // A press on a glyph, or on the tab's edge, opens that tab, which then draws in ORANGE.
+        for (size_t tab : {ETC_TAB, USE_TAB})
+        {
+            CHECK(panel.tap(panel.tab_glyph(tab)));
+            CHECK(panel.tab_index() == tab);
+            panel.render();
+            CHECK(drew_glyph(GLYPHS[tab], panel.tab_glyph(tab), UIStyle::ORANGE));
+            CHECK(drew_glyph(GLYPHS[EQUIP_TAB], panel.tab_glyph(EQUIP_TAB), UIStyle::TEXT_MUTED));
+        }
+        const auto edge = panel.tab_area(CASH_TAB);
+        CHECK(panel.tap(Point<int16_t>(static_cast<int16_t>(edge.r() - 2), static_cast<int16_t>(edge.t() + 2))));
+        CHECK(panel.tab_index() == CASH_TAB);
+    }
+
+    // Desktop hover darkens a glyph; under the popup the tabs are hidden.
+    viewport(640, 360);
+    Panel panel(inventory);
+    panel.update();
+    panel.hover(Panel::middle(panel.tab_glyph(USE_TAB)));
+    panel.render();
+    CHECK(drew_glyph(Glyph::POTION, panel.tab_glyph(USE_TAB), UIStyle::TEXT));
+    panel.click(panel.center(1));
+    REQUIRE(panel.popup_open());
+    panel.render();
+    for (size_t tab = 0; tab < 5; ++tab)
+        CHECK_FALSE(drew_glyph(GLYPHS[tab], panel.tab_glyph(tab), tab == EQUIP_TAB ? UIStyle::ORANGE : UIStyle::TEXT_MUTED));
     viewport(800, 600);
 }
 

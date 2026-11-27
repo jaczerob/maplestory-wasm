@@ -6,22 +6,24 @@ namespace jrc
 {
     namespace
     {
+        using UIIcons::Glyph;
+
         struct Entry
         {
             Equipslot::Id id;
-            const char* label;
+            Glyph glyph;
         };
 
         constexpr size_t PER_SIDE = 9;
         static_assert(EquipInventoryLayout::COLUMNS * EquipInventoryLayout::ROWS >= PER_SIDE);
         constexpr Entry LEFT[PER_SIDE] = {
-            {Equipslot::CAP, "Cap"}, {Equipslot::FACEACC, "Face"}, {Equipslot::EYEACC, "Eye"},
-            {Equipslot::EARRINGS, "Ear"}, {Equipslot::TOP, "Top"}, {Equipslot::PANTS, "Pants"},
-            {Equipslot::SHOES, "Shoes"}, {Equipslot::GLOVES, "Glove"}, {Equipslot::CAPE, "Cape"}};
+            {Equipslot::CAP, Glyph::CAP}, {Equipslot::FACEACC, Glyph::FACE}, {Equipslot::EYEACC, Glyph::GLASSES},
+            {Equipslot::EARRINGS, Glyph::EARRING}, {Equipslot::TOP, Glyph::EQUIPMENT}, {Equipslot::PANTS, Glyph::PANTS},
+            {Equipslot::SHOES, Glyph::SHOES}, {Equipslot::GLOVES, Glyph::GLOVE}, {Equipslot::CAPE, Glyph::CAPE}};
         constexpr Entry RIGHT[PER_SIDE] = {
-            {Equipslot::WEAPON, "Weap"}, {Equipslot::SHIELD, "Shld"}, {Equipslot::RING, "Ring"},
-            {Equipslot::RING2, "Ring"}, {Equipslot::RING3, "Ring"}, {Equipslot::RING4, "Ring"},
-            {Equipslot::PENDANT, "Pend"}, {Equipslot::MEDAL, "Medal"}, {Equipslot::BELT, "Belt"}};
+            {Equipslot::WEAPON, Glyph::SWORD}, {Equipslot::SHIELD, Glyph::SHIELD}, {Equipslot::RING, Glyph::RING},
+            {Equipslot::RING2, Glyph::RING}, {Equipslot::RING3, Glyph::RING}, {Equipslot::RING4, Glyph::RING},
+            {Equipslot::PENDANT, Glyph::PENDANT}, {Equipslot::MEDAL, Glyph::MEDAL}, {Equipslot::BELT, Glyph::BELT}};
     }
 
     Point<int16_t> EquipInventoryLayout::Slot::icon_position() const
@@ -46,7 +48,7 @@ namespace jrc
                 const int column = i / ROWS;
                 const int x = side ? area.r() - cell - column * pitch : area.l() + column * pitch;
                 const int y = top + (i % ROWS) * row_pitch;
-                slots.push_back({entries[i].id, static_cast<int16_t>(entries[i].id + offset), entries[i].label,
+                slots.push_back({entries[i].id, static_cast<int16_t>(entries[i].id + offset), entries[i].glyph,
                     {static_cast<int16_t>(x), static_cast<int16_t>(x + cell), static_cast<int16_t>(y),
                         static_cast<int16_t>(y + cell)}});
             }

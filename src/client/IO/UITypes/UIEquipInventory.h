@@ -28,7 +28,8 @@
 
 namespace jrc
 {
-    // Equipped slots of the Bag (UIItemInventory): two columns on each side of the character preview.
+    // Equipped slots of the Bag (UIItemInventory): two columns on each side of the character preview. An empty
+    // slot shows a faint outline of its item type.
     // Owned by the Bag; inventory packets reach it through UIItemInventory::get_equips.
     class UIEquipInventory
     {
@@ -78,7 +79,6 @@ namespace jrc
         Rectangle<int16_t> area;
         int16_t cell = 0;
         int16_t gap = 0;
-        std::vector<Text> labels;
         EnumMap<Equipslot::Id, Worn> worn;
         Text no_count;
         bool cash = false;

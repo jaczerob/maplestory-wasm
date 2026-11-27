@@ -27,6 +27,7 @@
 #include "../../Character/Inventory/Inventory.h"
 #include "../../Graphics/Text.h"
 
+#include <array>
 #include <map>
 
 namespace jrc
@@ -35,8 +36,9 @@ namespace jrc
     class CharStats;
 
     // The Bag: an Equipment | Cash switch over the equipped slots around the character column on the left, the
-    // inventory tabs over a five-column slot grid and a footer on the right. Selecting a slot opens the item
-    // popup. I, E, and the HUD Bag button open it. Spec: docs/mobile-ui/unified-ui.md#revision-2.
+    // inventory tab glyphs over a five-column slot grid and a footer on the right; worn and bag slots share one
+    // size. Selecting a slot opens the item popup. I, E, and the HUD Bag button open it.
+    // Spec: docs/mobile-ui/unified-ui.md#revision-3.
     class UIItemInventory : public UIPanel
     {
     public:
@@ -99,6 +101,10 @@ namespace jrc
         Rectangle<int16_t> left_pane() const { return left; }
         Rectangle<int16_t> right_pane() const { return right; }
         Rectangle<int16_t> footer_area() const { return footer; }
+        // Screen square of a tab's glyph, centred with its count caption in the tab; empty out of range.
+        Rectangle<int16_t> tab_glyph(size_t index) const;
+        // The character's backdrop: the preview column below the level and name.
+        Rectangle<int16_t> figure_area() const;
         // Equipment (0) or Cash (1) segment of the switch.
         Rectangle<int16_t> layer_bounds(size_t index) const { return layer.segment_bounds(index); }
         // The open popup's slot; NONE while closed.
@@ -169,6 +175,8 @@ namespace jrc
         Text used;
         Text name;
         Text level;
+        // Occupied-slot count per tab.
+        std::array<Text, TAB_COUNT> counts;
         PanelScroll scroll;
         std::map<int16_t, GridItem> items;
 

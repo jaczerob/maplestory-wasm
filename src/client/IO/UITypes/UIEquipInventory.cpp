@@ -19,7 +19,6 @@
 
 #include "../UI.h"
 #include "../Components/PanelControls.h"
-#include "../Components/TextFit.h"
 #include "../Components/UIStyle.h"
 
 #include "../../Data/ItemData.h"
@@ -28,6 +27,12 @@
 
 namespace jrc
 {
+    namespace
+    {
+        // TEXT_MUTED at 35 %.
+        constexpr Color EMPTY_GLYPH = UIStyle::TEXT_MUTED * Color(1.0f, 1.0f, 1.0f, 0.35f);
+    }
+
     UIEquipInventory::UIEquipInventory(const Inventory& invent) : inventory(invent) {}
 
     void UIEquipInventory::layout(const Rectangle<int16_t>& bounds, int16_t cell_size, int16_t spacing)
@@ -36,9 +41,6 @@ namespace jrc
         cell = cell_size;
         gap = spacing;
         grid = EquipInventoryLayout(area, cell, gap, cash);
-        labels.clear();
-        for (const auto& slot : grid.get_slots())
-            labels.emplace_back(Text::A12M, Text::LEFT, Text::WHITE, slot.label);
     }
 
     void UIEquipInventory::update()
@@ -59,15 +61,13 @@ namespace jrc
 
     void UIEquipInventory::draw(int16_t selected, int16_t hovered) const
     {
-        const auto& slots = grid.get_slots();
-        for (size_t i = 0; i < slots.size(); ++i)
+        for (const auto& slot : grid.get_slots())
         {
-            const auto& slot = slots[i];
             const auto& item = worn[slot.equip_slot];
             const bool marked = item.icon && slot.inventory_slot == selected;
             draw_slot(slot.bounds, item.texture, no_count, marked);
             if (!item.icon)
-                draw_text_in(labels[i], slot.bounds, Text::CENTER, UIStyle::TEXT_MUTED);
+                UIIcons::draw_glyph(slot.glyph, slot.bounds, EMPTY_GLYPH);
             else if (!marked && slot.inventory_slot == hovered)
                 draw_hover(slot.bounds);
         }

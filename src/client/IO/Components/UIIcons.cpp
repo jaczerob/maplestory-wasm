@@ -205,6 +205,49 @@ namespace jrc
                 return capsule(p, {0.16, 0.28}, {0.54, 0.28}, 0.055) || capsule(p, {0.16, 0.5}, {0.44, 0.5}, 0.055) ||
                     capsule(p, {0.16, 0.72}, {0.34, 0.72}, 0.055) || capsule(p, {0.72, 0.16}, {0.72, 0.66}, 0.055) ||
                     polygon(p, {{0.56, 0.62}, {0.88, 0.62}, {0.72, 0.86}});
+            case Glyph::CAP:
+                return (p.y <= 0.60 && ellipse(p, {0.5, 0.60}, 0.32, 0.40)) || box(p, 0.12, 0.60, 0.88, 0.72, 0.05);
+            case Glyph::GLASSES:
+                return ring(p, {0.29, 0.54}, 0.17, 0.065) || ring(p, {0.71, 0.54}, 0.17, 0.065) ||
+                    capsule(p, {0.44, 0.48}, {0.56, 0.48}, 0.035);
+            case Glyph::EARRING:
+                return ring(p, {0.5, 0.24}, 0.12, 0.05) || capsule(p, {0.5, 0.36}, {0.5, 0.50}, 0.035) ||
+                    disc(p, {0.5, 0.70}, 0.15) || polygon(p, {{0.5, 0.46}, {0.37, 0.64}, {0.63, 0.64}});
+            case Glyph::PANTS:
+                return polygon(p, {{0.24, 0.14}, {0.76, 0.14}, {0.84, 0.88}, {0.58, 0.88}, {0.5, 0.42}, {0.42, 0.88},
+                    {0.16, 0.88}});
+            case Glyph::SHOES:
+                return box(p, 0.28, 0.16, 0.56, 0.70, 0.04) || box(p, 0.28, 0.54, 0.86, 0.82, 0.12);
+            case Glyph::GLOVE:
+                // A mitten with its thumb out and a cuff.
+                return box(p, 0.30, 0.14, 0.72, 0.72, 0.18) || capsule(p, {0.34, 0.56}, {0.17, 0.40}, 0.07) ||
+                    box(p, 0.28, 0.76, 0.74, 0.88, 0.03);
+            case Glyph::CAPE:
+                return polygon(p, {{0.36, 0.16}, {0.64, 0.16}, {0.84, 0.86}, {0.5, 0.78}, {0.16, 0.86}}) ||
+                    capsule(p, {0.30, 0.16}, {0.70, 0.16}, 0.045);
+            case Glyph::SHIELD:
+                return polygon(p, {{0.5, 0.12}, {0.82, 0.24}, {0.78, 0.56}, {0.5, 0.88}, {0.22, 0.56}, {0.18, 0.24}});
+            case Glyph::RING:
+                return ring(p, {0.5, 0.60}, 0.27, 0.08) || polygon(p, {{0.5, 0.12}, {0.63, 0.24}, {0.5, 0.36}, {0.37, 0.24}});
+            case Glyph::PENDANT:
+                return capsule(p, {0.22, 0.14}, {0.5, 0.48}, 0.03) || capsule(p, {0.78, 0.14}, {0.5, 0.48}, 0.03) ||
+                    disc(p, {0.5, 0.68}, 0.15) || polygon(p, {{0.5, 0.44}, {0.37, 0.62}, {0.63, 0.62}});
+            case Glyph::MEDAL:
+                return polygon(p, {{0.26, 0.10}, {0.44, 0.10}, {0.56, 0.44}, {0.42, 0.48}}) ||
+                    polygon(p, {{0.74, 0.10}, {0.56, 0.10}, {0.44, 0.44}, {0.58, 0.48}}) ||
+                    ring(p, {0.5, 0.66}, 0.22, 0.06) || disc(p, {0.5, 0.66}, 0.10);
+            case Glyph::BELT:
+            {
+                // A strap through a square buckle.
+                const bool buckle = box(p, 0.36, 0.28, 0.64, 0.72, 0.04);
+                return (buckle && !box(p, 0.44, 0.38, 0.56, 0.62)) || (!buckle && box(p, 0.08, 0.40, 0.92, 0.60, 0.04));
+            }
+            case Glyph::POTION:
+                return box(p, 0.36, 0.10, 0.64, 0.19, 0.03) || box(p, 0.41, 0.17, 0.59, 0.40) || disc(p, {0.5, 0.62}, 0.27);
+            case Glyph::BOX:
+                // A crate under a wider lid, with a hand slot.
+                return box(p, 0.12, 0.20, 0.88, 0.36, 0.04) ||
+                    (box(p, 0.17, 0.40, 0.83, 0.86, 0.04) && !box(p, 0.40, 0.50, 0.60, 0.58, 0.04));
             case Glyph::COUNT:
                 break;
             }
