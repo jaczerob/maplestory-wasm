@@ -79,7 +79,6 @@ namespace jrc
                 { KeyConfig::L, { KeyType::MENU, KeyAction::HELPER } },
                 { KeyConfig::SEMICOLON, { KeyType::MENU, KeyAction::GMSMEDALS } },
                 { KeyConfig::APOSTROPHE, { KeyType::MENU, KeyAction::CHATWINDOW } },
-                { KeyConfig::Z, { KeyType::ACTION, KeyAction::PICKUP } },
                 { KeyConfig::X, { KeyType::ACTION, KeyAction::SIT } },
                 { KeyConfig::C, { KeyType::MENU, KeyAction::CHARSTATS } },
                 { KeyConfig::V, { KeyType::MENU, KeyAction::EVENT } },
@@ -131,9 +130,8 @@ namespace jrc
         static const std::vector<Control> basic{{"Move Up", {}, "", Glyph::CHEVRON_UP},
             {"Move Down", {}, "", Glyph::CHEVRON_DOWN}, {"Move Left", {}, "", Glyph::CHEVRON_LEFT},
             {"Move Right", {}, "", Glyph::CHEVRON_RIGHT}, {"Attack", {KeyType::ACTION, KeyAction::ATTACK}},
-            {"Jump", {KeyType::ACTION, KeyAction::JUMP}}, {"Pick Up", {KeyType::ACTION, KeyAction::PICKUP}},
-            {"Sit", {KeyType::ACTION, KeyAction::SIT}}, {"NPC Chat", {KeyType::ACTION, KeyAction::NPCCHAT}},
-            {"Back", {}, "Esc"}};
+            {"Jump", {KeyType::ACTION, KeyAction::JUMP}}, {"Sit", {KeyType::ACTION, KeyAction::SIT}},
+            {"NPC Chat", {KeyType::ACTION, KeyAction::NPCCHAT}}, {"Back", {}, "Esc"}};
         static const std::vector<Control> hotkeys{{"Menu", {KeyType::MENU, KeyAction::MAINMENU}},
             {"Character", {KeyType::MENU, KeyAction::CHARSTATS}}, {"Bag", {KeyType::MENU, KeyAction::INVENTORY}},
             {"Equipment", {KeyType::MENU, KeyAction::EQUIPS}}, {"Skills", {KeyType::MENU, KeyAction::SKILLBOOK}},

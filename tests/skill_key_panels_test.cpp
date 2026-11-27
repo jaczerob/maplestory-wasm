@@ -237,7 +237,7 @@ namespace
             keyboard.remove(key);
     }
 
-    // Part of the server's default keymap, as the client receives it at login.
+    // Part of the server's default keymap, as the client receives it at login; Z still holds the retired Pick Up.
     void default_keys(Keyboard& keyboard)
     {
         using Binding = std::tuple<uint8_t, KeyType::Id, int32_t>;
@@ -1275,8 +1275,12 @@ TEST_CASE("key config groups list their actions and keys, with fixed keys marked
     CHECK(panel.fixed(panel.row_of("Back")));
     rendered_text.clear();
     panel.draw(0.0f);
-    for (const auto& label : {"Jump", "Alt", "Attack", "Ctrl", "Pick Up", "Z", "Back", "Esc"})
+    for (const auto& label : {"Jump", "Alt", "Attack", "Ctrl", "Sit", "X", "Back", "Esc"})
         CHECK_MESSAGE(drawn(label), label);
+    // Looting is automatic: no Pick Up row, even though the saved keymap still binds Z to it.
+    CHECK(panel.row_of("Pick Up") < 0);
+    CHECK_FALSE(drawn("Pick Up"));
+    CHECK_FALSE(drawn("Z"));
 
     // Quick Slots: one row per quickslot with its key.
     panel.show_section(OptionsSection::QUICK_SLOTS);
@@ -1311,7 +1315,7 @@ TEST_CASE("selecting a key button and pressing a key rebinds the action, and the
     Keyboard& keyboard = UI::get().get_keyboard();
     KeyConfigProbe panel(inventory, book);
     panel.update();
-    const auto jump = panel.row_of("Jump"), pickup = panel.row_of("Pick Up");
+    const auto jump = panel.row_of("Jump"), sit = panel.row_of("Sit");
     const Keyboard::Mapping jump_action{ KeyType::ACTION, KeyAction::JUMP };
 
     // Selecting highlights the button and asks for a key.
@@ -1323,25 +1327,25 @@ TEST_CASE("selecting a key button and pressing a key rebinds the action, and the
     panel.draw(0.0f);
     CHECK(drawn_prefix("Press a key for Jump"));
 
-    // Z held Pick Up: Jump moves to Z (from both Alt keys) and Pick Up is left without a key.
-    CHECK(panel.assign_key(GLFW_KEY_Z));
+    // X held Sit: Jump moves to X (from both Alt keys) and Sit is left without a key.
+    CHECK(panel.assign_key(GLFW_KEY_X));
     CHECK_FALSE(panel.is_capturing());
-    CHECK(panel.staged_mapping(KeyConfig::Z) == jump_action);
+    CHECK(panel.staged_mapping(KeyConfig::X) == jump_action);
     CHECK(panel.staged_mapping(KeyConfig::LEFT_ALT) == Keyboard::Mapping{});
     CHECK(panel.staged_mapping(KeyConfig::RIGHT_ALT) == Keyboard::Mapping{});
     panel.update();
-    CHECK(panel.key_label(jump) == "Z");
-    CHECK(panel.key_label(pickup).empty());
+    CHECK(panel.key_label(jump) == "X");
+    CHECK(panel.key_label(sit).empty());
     CHECK(panel.has_unsaved_changes());
     // Nothing is sent or applied until Save.
     CHECK(packets.empty());
-    CHECK(keyboard.get_maple_mapping(KeyConfig::Z) == Keyboard::Mapping{ KeyType::ACTION, KeyAction::PICKUP });
+    CHECK(keyboard.get_maple_mapping(KeyConfig::X) == Keyboard::Mapping{ KeyType::ACTION, KeyAction::SIT });
 
     // A Ctrl key binds both Ctrl keys.
-    click(panel, center(panel.row_bounds(pickup)));
+    click(panel, center(panel.row_bounds(sit)));
     CHECK(panel.assign_key(GLFW_KEY_RIGHT_CONTROL));
-    CHECK(panel.staged_mapping(KeyConfig::LEFT_CONTROL) == Keyboard::Mapping{ KeyType::ACTION, KeyAction::PICKUP });
-    CHECK(panel.staged_mapping(KeyConfig::RIGHT_CONTROL) == Keyboard::Mapping{ KeyType::ACTION, KeyAction::PICKUP });
+    CHECK(panel.staged_mapping(KeyConfig::LEFT_CONTROL) == Keyboard::Mapping{ KeyType::ACTION, KeyAction::SIT });
+    CHECK(panel.staged_mapping(KeyConfig::RIGHT_CONTROL) == Keyboard::Mapping{ KeyType::ACTION, KeyAction::SIT });
     panel.update();
     CHECK(panel.key_label(panel.row_of("Attack")).empty());
 
@@ -1354,9 +1358,11 @@ TEST_CASE("selecting a key button and pressing a key rebinds the action, and the
     panel.press(KeyConfigProbe::SAVE);
     CHECK_FALSE(panel.is_active());
     REQUIRE(packets.size() == 1);
-    CHECK(keyboard.get_maple_mapping(KeyConfig::Z) == jump_action);
+    CHECK(keyboard.get_maple_mapping(KeyConfig::X) == jump_action);
     CHECK(keyboard.get_maple_mapping(KeyConfig::LEFT_ALT).type == KeyType::NONE);
-    CHECK(keyboard.get_maple_mapping(KeyConfig::RIGHT_CONTROL) == Keyboard::Mapping{ KeyType::ACTION, KeyAction::PICKUP });
+    CHECK(keyboard.get_maple_mapping(KeyConfig::RIGHT_CONTROL) == Keyboard::Mapping{ KeyType::ACTION, KeyAction::SIT });
+    // The saved keymap keeps the retired Pick Up binding as the server sent it.
+    CHECK(keyboard.get_maple_mapping(KeyConfig::Z) == Keyboard::Mapping{ KeyType::ACTION, KeyAction::PICKUP });
 }
 
 TEST_CASE("Escape cancels a key selection, and fixed rows and keys refuse to bind")
@@ -1493,6 +1499,8 @@ TEST_CASE("key config Reset and Delete All ask first and stage changes until sav
     CHECK(panel.has_unsaved_changes());
     CHECK(panel.staged_mapping(KeyConfig::ESCAPE) == Keyboard::Mapping{ KeyType::MENU, KeyAction::MAINMENU });
     CHECK(panel.staged_mapping(KeyConfig::Q) == Keyboard::Mapping{ KeyType::MENU, KeyAction::QUESTLOG });
+    CHECK(panel.staged_mapping(KeyConfig::X) == Keyboard::Mapping{ KeyType::ACTION, KeyAction::SIT });
+    CHECK(panel.staged_mapping(KeyConfig::Z) == Keyboard::Mapping{});
     CHECK(panel.staged_quickslots() == Keyboard::DEFAULT_QUICKSLOTS);
     CHECK(keyboard.get_maple_mapping(KeyConfig::Q).type == KeyType::SKILL);
     panel.update();

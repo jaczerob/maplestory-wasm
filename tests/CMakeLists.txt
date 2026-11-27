@@ -228,6 +228,11 @@ if(TEST_ASSETS)
     client_test(reactor_assets_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(reactor_assets_test PRIVATE "${CLIENT}/Gameplay/Spawn.cpp"
         "${CLIENT}/Gameplay/Physics/Physics.cpp" "${CLIENT}/Gameplay/Physics/FootholdTree.cpp")
+    client_test(map_drops_test assets test_texture_capture test_asset_client test_asset_support)
+    target_sources(map_drops_test PRIVATE "${CLIENT}/Gameplay/Spawn.cpp" "${CLIENT}/Gameplay/MapleMap/MapDrops.cpp"
+        "${CLIENT}/Gameplay/MapleMap/MapObjects.cpp" "${CLIENT}/Gameplay/MapleMap/Drop.cpp"
+        "${CLIENT}/Gameplay/MapleMap/ItemDrop.cpp" "${CLIENT}/Gameplay/MapleMap/MesoDrop.cpp"
+        "${CLIENT}/Gameplay/Physics/Physics.cpp" "${CLIENT}/Gameplay/Physics/FootholdTree.cpp")
     client_test(mob_animation_assets_test assets test_texture_capture test_asset_client test_asset_support)
     client_test(mob_lifecycle_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(mob_lifecycle_test PRIVATE "${CLIENT}/Gameplay/MapleMap/Mob.cpp"

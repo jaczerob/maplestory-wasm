@@ -131,4 +131,9 @@ namespace jrc
         auto rb = lt + Point<int16_t>(32, 32);
         return Rectangle<int16_t>(lt, rb);
     }
+
+    bool Drop::lootable() const
+    {
+        return active && state == FLOATING;
+    }
 }

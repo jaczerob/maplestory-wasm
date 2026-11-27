@@ -30,18 +30,10 @@
 
 #include "nlnx/nx.hpp"
 
-#include <chrono>
-
 namespace jrc
 {
-    namespace
-    {
-        constexpr uint32_t PICKUP_INTERVAL_MS = 100;
-    }
-
     Stage::Stage()
         : combat(player, chars, mobs, reactors, physics)
-        , last_pickup_time(0)
         , pending_intro_warp_mapid(-1)
         , pending_intro_warp_delay_ms(0)
     {
@@ -197,6 +189,7 @@ namespace jrc
         update_intro_warp();
         handle_held_actions();
         update_directional_context();
+        check_drops();
 
         portals.update(player.get_position());
         camera.update(player.get_position());
@@ -233,20 +226,6 @@ namespace jrc
         if (player.is_key_down(KeyAction::ATTACK))
         {
             combat.use_move(0);
-        }
-
-        // Time-based pickup retry system
-        if (player.is_key_down(KeyAction::PICKUP))
-        {
-            uint64_t current_time =
-                std::chrono::duration_cast<std::chrono::milliseconds>(
-                    std::chrono::steady_clock::now().time_since_epoch()).count();
-
-            if (current_time - last_pickup_time >= PICKUP_INTERVAL_MS)
-            {
-                last_pickup_time = current_time;
-                check_drops();
-            }
         }
     }
 
@@ -356,8 +335,12 @@ namespace jrc
 
     void Stage::check_drops()
     {
-        Point<int16_t> playerpos = player.get_position();
-        MapDrops::Loot loot      = drops.find_loot_at(playerpos);
+        if (!accepts_touch_actions())
+        {
+            return;
+        }
+
+        MapDrops::Loot loot = drops.find_loot_at(player.get_position());
         if (loot.first)
         {
             PickupItemPacket(loot.first, loot.second).dispatch();
@@ -376,7 +359,7 @@ namespace jrc
             return;
         }
 
-        static constexpr std::array<KeyAction::Id, 8> INTRO_LOCKED_ACTIONS =
+        static constexpr std::array<KeyAction::Id, 7> INTRO_LOCKED_ACTIONS =
         {
             KeyAction::LEFT,
             KeyAction::RIGHT,
@@ -384,7 +367,6 @@ namespace jrc
             KeyAction::DOWN,
             KeyAction::JUMP,
             KeyAction::ATTACK,
-            KeyAction::PICKUP,
             KeyAction::SIT
         };
 
@@ -462,10 +444,6 @@ namespace jrc
                     break;
                 case KeyAction::ATTACK:
                     combat.use_move(0);
-                    break;
-                case KeyAction::PICKUP:
-                    // Immediate pickup on key press
-                    check_drops();
                     break;
                 default:
                     break;

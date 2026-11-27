@@ -32,6 +32,8 @@ namespace jrc
         void expire(int8_t, const PhysicsObject*);
 
         Rectangle<int16_t> bounds() const;
+        // Visible and resting on the ground, neither falling nor already picked up.
+        bool lootable() const;
 
     protected:
         Drop(int32_t oid, int32_t owner, Point<int16_t> start,
