@@ -23,6 +23,7 @@
 #include "../Components/PanelControls.h"
 #include "../Components/TextFit.h"
 #include "../Components/UIStyle.h"
+#include "../Components/UnifiedHudLayout.h"
 
 #include "../../Character/SkillId.h"
 #include "../../Constants.h"
@@ -44,6 +45,8 @@ namespace jrc
         // buttons under a 45 px tab strip. Touch targets stay 44 CSS px.
         constexpr double PAD = 8;
         constexpr double GAP = 6;
+        // Between the grid's cells, as on the action bar.
+        constexpr double CELL_GAP = 4;
         constexpr double TARGET = 44;
         constexpr double STRIP = 36;
         constexpr double CARD = 61;
@@ -58,6 +61,9 @@ namespace jrc
         constexpr double BAR = 6;
         constexpr double ARROW = 8;
         constexpr double PILL_PADDING = 8;
+        constexpr double DOT = 6;
+        // Level each job tier opens at (Beginner, 1st to 4th).
+        constexpr std::array<int, 5> TIER_LEVELS{1, 10, 30, 70, 120};
         // Share of a tile or cell its skill icon fills.
         constexpr int TILE_ICON_PERCENT = 80;
         constexpr float CELL_ICON_SHARE = 0.6f;
@@ -79,10 +85,11 @@ namespace jrc
             return make_rect(box.l() + by, box.r() - by, box.t() + by, box.b() - by);
         }
 
-        // Unbind badge on a cell's top-right corner.
+        // Unbind badge on a cell's top-right corner, at most two fifths of the cell.
         Rect badge(const Rect& cell)
         {
-            const int size = px(BADGE), x = cell.r() - cell.width() / 7, y = cell.t() + cell.height() / 7;
+            const int size = std::min<int>(px(BADGE), cell.width() * 2 / 5);
+            const int x = cell.r() - cell.width() / 7, y = cell.t() + cell.height() / 7;
             return make_rect(x - size / 2, x - size / 2 + size, y - size / 2, y - size / 2 + size);
         }
 
@@ -197,8 +204,6 @@ namespace jrc
         buttons[TAB_ACTIVE] = std::make_unique<PanelButton>(PanelButton::TAB, "Active");
         buttons[TAB_PASSIVE] = std::make_unique<PanelButton>(PanelButton::TAB, "Passive");
         static_cast<PanelButton&>(*buttons[TAB_ACTIVE]).set_selected(true);
-        for (auto& key : keys)
-            key = Text(Text::A11B, Text::LEFT, Text::WHITE);
 
         change_job(stats.get_stat(Maplestat::JOB));
         change_sp(stats.get_stat(Maplestat::SP));
@@ -209,11 +214,7 @@ namespace jrc
     {
         UIPanel::update();
         quickslots.update();
-        for (size_t cell = 0; cell < CELLS; ++cell)
-        {
-            const std::string name = cell < quickslots.size() ? Keyboard::display_name(quickslots.key(cell)) : "";
-            if (keys[cell].get_text() != name) keys[cell].change_text(name);
-        }
+        pages.refresh(quickslots, shown);
         if (stale)
             refresh();
     }
@@ -230,9 +231,11 @@ namespace jrc
         rows.clear();
         std::array<size_t, 2> counts{};
         const auto joblevel = static_cast<Job::Level>(selected_tab());
-        // Text room beside the tile: the name leaves the Equipped pill, the levels leave the buttons.
+        // Text room beside the tile: the name leaves the Equipped pill; the levels leave the buttons or, stacked,
+        // share their line.
         const int pad = px(PAD), text = list.width() - px(BAR) - px(GAP) - 3 * pad - px(TILE);
         const int pill = equipped_label.width() + 2 * px(PILL_PADDING);
+        const auto levels = static_cast<int16_t>(stacked ? (text - px(GAP)) / 2 : text - action_width - px(GAP));
         for (int32_t skill_id : JobData::get(job.get_subjob(joblevel)).get_skills())
         {
             const SkillData& data = SkillData::get(skill_id);
@@ -249,8 +252,8 @@ namespace jrc
             row.level.change_text("Lv. " + std::to_string(level));
             row.max.change_text(max > 0 ? "Max Lv. " + std::to_string(max) : "");
             fit_text(row.name, static_cast<int16_t>(text - pill - px(GAP)));
-            fit_text(row.level, static_cast<int16_t>(text - action_width - px(GAP)));
-            fit_text(row.max, static_cast<int16_t>(text - action_width - px(GAP)));
+            fit_text(row.level, levels);
+            fit_text(row.max, levels);
         }
         if (selection >= static_cast<int>(rows.size()))
             selection = -1;
@@ -303,33 +306,14 @@ namespace jrc
         const int pad = px(PAD), gap = px(GAP);
         const bool touch = Constants::touch_first();
 
-        // Middle: a well holding the cells over the Skill Points box. The cells take the column count (6, 4, 3,
-        // or 2) that makes them largest, centred in the space above the box.
+        // Middle: a well holding the cells over the Skill Points box.
         well = inset(split[0], gap);
         const auto inner = inset(well, pad);
         sp_box = make_rect(inner.l(), inner.r(), inner.b() - px(SP_BOX), inner.b());
         const auto area = make_rect(inner.l(), inner.r(), inner.t(), sp_box.t() - gap);
-        int size = 0, columns = 3;
-        for (int option : {6, 4, 3, 2})
-        {
-            const int lines = (static_cast<int>(CELLS) + option - 1) / option;
-            const int fit = std::min((area.width() - (option - 1) * gap) / option,
-                (area.height() - (lines - 1) * gap) / lines);
-            if (fit > size)
-            {
-                size = fit;
-                columns = option;
-            }
-        }
-        const int lines = (static_cast<int>(CELLS) + columns - 1) / columns;
-        const int left = area.l() + (area.width() - columns * size - (columns - 1) * gap) / 2;
-        const int top = area.t() + (area.height() - lines * size - (lines - 1) * gap) / 2;
-        for (size_t cell = 0; cell < CELLS; ++cell)
-        {
-            const int x = left + static_cast<int>(cell) % columns * (size + gap);
-            const int y = top + static_cast<int>(cell) / columns * (size + gap);
-            cells[cell] = make_rect(x, x + size, y, y + size);
-        }
+        if (!touch || !place_arc(area))
+            place_grid(area);
+        pages.refresh(quickslots, shown);
 
         // Right: Active and Passive tabs over the cards and their scroll bar.
         const auto& right = split[1];
@@ -340,13 +324,73 @@ namespace jrc
         list = make_rect(right.l() + pad, right.r() - pad, strip.b() + pad, right.b() - pad);
         scroll.set_area(make_rect(list.r() - px(BAR), list.r(), list.t(), list.b()));
 
-        // Cards fit a name line and the buttons; the buttons leave the level lines their minimum width.
-        const int button = px(touch ? TARGET : ACTION_HEIGHT);
-        header_height = static_cast<int16_t>(std::max<int>(px(CARD), 2 * pad + px(LINE) + gap + button));
+        // Cards fit a name line and the buttons beside the level lines, which keep their minimum width. Where that
+        // leaves a button narrower than a touch target, the levels share one line and the buttons go under it,
+        // across the text column.
+        const int button = px(touch ? TARGET : ACTION_HEIGHT), line = px(LINE);
         const int text = list.width() - px(BAR) - gap - 3 * pad - px(TILE);
         action_width = static_cast<int16_t>(std::clamp<int>(text - px(MIN_TEXT) - gap, 0, 2 * px(ACTION_WIDTH) + gap));
+        stacked = (action_width - gap) / 2 < px(TARGET);
+        if (stacked)
+            action_width = static_cast<int16_t>(text);
+        header_height = static_cast<int16_t>(stacked ? 2 * pad + 2 * line + gap + button :
+            std::max<int>(px(CARD), 2 * pad + line + gap + button));
         stale = true;
         place_cards();
+    }
+
+    void UISkillbook::place_grid(const Rectangle<int16_t>& area)
+    {
+        // Two rows of six in action bar order, as large as the area allows, centred.
+        constexpr int COLUMNS = static_cast<int>(CELLS / 2);
+        const int gap = px(CELL_GAP);
+        const int size = std::max(0, std::min((area.width() - (COLUMNS - 1) * gap) / COLUMNS,
+            (area.height() - gap) / 2));
+        const int left = area.l() + (area.width() - COLUMNS * size - (COLUMNS - 1) * gap) / 2;
+        const int top = area.t() + (area.height() - 2 * size - gap) / 2;
+        for (size_t cell = 0; cell < CELLS; ++cell)
+        {
+            const int x = left + static_cast<int>(cell) % COLUMNS * (size + gap);
+            const int y = top + static_cast<int>(cell) / COLUMNS * (size + gap);
+            cells[cell] = make_rect(x, x + size, y, y + size);
+        }
+        shown = CELLS;
+        attack = dots = {};
+    }
+
+    bool UISkillbook::place_arc(const Rectangle<int16_t>& area)
+    {
+        // The touch HUD's attack button and skill arc, scaled uniformly and centred above the page dots' target.
+        const auto hud = UnifiedHudLayout::compute(Constants::usable_ui(), Constants::ui_per_css(), true);
+        if (hud.skill_count == 0)
+            return false;
+        dots = make_rect(area.l(), area.r(), area.b() - px(TARGET), area.b());
+        const auto room = make_rect(area.l(), area.r(), area.t(), dots.t() - px(GAP));
+        int l = hud.attack.l(), r = hud.attack.r(), t = hud.attack.t(), b = hud.attack.b();
+        for (size_t cell = 0; cell < hud.skill_count; ++cell)
+        {
+            const auto& box = hud.skills[cell];
+            l = std::min<int>(l, box.l());
+            r = std::max<int>(r, box.r());
+            t = std::min<int>(t, box.t());
+            b = std::max<int>(b, box.b());
+        }
+        const double scale = std::min(static_cast<double>(room.width()) / (r - l),
+            static_cast<double>(room.height()) / (b - t));
+        const int x0 = room.l() + (room.width() - static_cast<int>((r - l) * scale)) / 2;
+        const int y0 = room.t() + (room.height() - static_cast<int>((b - t) * scale)) / 2;
+        // Each square keeps its centre's place and its size, scaled.
+        const auto map = [&](const Rect& box) {
+            const int size = static_cast<int>(box.width() * scale);
+            const int x = x0 + static_cast<int>(std::lround((box.get_horizontal().center() - l) * scale)) - size / 2;
+            const int y = y0 + static_cast<int>(std::lround((box.get_vertical().center() - t) * scale)) - size / 2;
+            return make_rect(x, x + size, y, y + size);
+        };
+        attack = map(hud.attack);
+        shown = hud.skill_count;
+        for (size_t cell = 0; cell < CELLS; ++cell)
+            cells[cell] = cell < shown ? map(hud.skills[cell]) : Rect();
+        return true;
     }
 
     int16_t UISkillbook::card_height(size_t index) const
@@ -448,12 +492,13 @@ namespace jrc
 
     Rectangle<int16_t> UISkillbook::cell_bounds(size_t cell) const
     {
-        return cell < std::min(CELLS, quickslots.size()) ? cells[cell] : Rect();
+        return cell < shown ? cells[cell] : Rect();
     }
 
     Rectangle<int16_t> UISkillbook::unbind_bounds(size_t cell) const
     {
-        if (cell_bounds(cell).empty() || quickslots.mapping(cell).type == KeyType::NONE)
+        const int slot = cell_slot(cell);
+        if (slot < 0 || cell_bounds(cell).empty() || quickslots.mapping(slot).type == KeyType::NONE)
             return {};
         const auto mark = badge(cells[cell]);
         const int size = std::max<int>(mark.width(), px(Constants::touch_first() ? TARGET : BADGE_TARGET));
@@ -494,34 +539,21 @@ namespace jrc
     {
         draw_text_in(message, header_actions(), Text::RIGHT, UIStyle::NAV_TEXT);
 
-        // Middle well: round cells with the icon, a binding glyph, or a plus; key chips (desktop) and unbind badges.
+        // Middle well: the cells, and on touch the attack outline and the page dots on a dark pill.
         UIStyle::draw_rounded(well, UIStyle::CARD_RADIUS, UIStyle::WELL);
-        for (size_t cell = 0; cell < CELLS; ++cell)
+        if (!attack.empty())
         {
-            const auto box = cell_bounds(cell);
-            if (box.empty()) continue;
-            UIStyle::draw_circle(box, UIStyle::HUD_FILL);
-            UIStyle::draw_ring(box, px(2), UIStyle::TRACK);
-            if (const auto* icon = quickslots.icon(cell))
-            {
-                const float scale = std::min(2.0f, box.width() * CELL_ICON_SHARE / 32);
-                const auto half = static_cast<int16_t>(16 * scale);
-                icon->draw_scaled(Point<int16_t>(box.get_horizontal().center() - half, box.get_vertical().center() - half),
-                    scale);
-            }
-            else if (const auto glyph = binding_glyph(quickslots.mapping(cell)))
-                UIIcons::draw_glyph(*glyph, box, Color::WHITE, true);
-            else
-                UIIcons::draw_glyph(UIIcons::Glyph::PLUS, box, PLUS_TINT);
-            // Key names mean nothing on a phone.
-            if (!Constants::touch_first())
-                draw_key_chip(box, keys[cell], true);
-            if (!unbind_bounds(cell).empty())
-            {
-                const auto mark = badge(box);
-                UIStyle::draw_circle(mark, UIStyle::ORANGE);
-                UIIcons::draw_glyph(UIIcons::Glyph::CLOSE, mark);
-            }
+            UIStyle::draw_ring(attack, px(2), UIStyle::TEXT_MUTED);
+            UIIcons::draw_glyph(*binding_glyph({KeyType::ACTION, KeyAction::ATTACK}), attack, UIStyle::TEXT_MUTED);
+        }
+        for (size_t cell = 0; cell < shown; ++cell)
+            draw_cell(cell, !attack.empty());
+        if (!dots.empty())
+        {
+            const int dot = px(DOT), width = (2 * static_cast<int>(pages.page_count()) + 1) * dot;
+            const int left = dots.get_horizontal().center() - width / 2, top = dots.get_vertical().center() - dot;
+            UIStyle::draw_rounded(make_rect(left, left + width, top, top + 2 * dot), dot, UIStyle::HUD_FILL);
+            pages.draw_dots(make_rect(left, left + width, top + dot / 2, top + dot / 2 + 1), static_cast<int16_t>(dot));
         }
         const int pad = px(PAD);
         UIStyle::draw_rounded(sp_box, UIStyle::CARD_RADIUS, UIStyle::CARD);
@@ -539,6 +571,44 @@ namespace jrc
         scroll.draw();
     }
 
+    void UISkillbook::draw_cell(size_t cell, bool round) const
+    {
+        // HUD_FILL like the HUD's cells: round on the arc, rounded squares in the grid.
+        const auto& box = cells[cell];
+        if (round)
+        {
+            UIStyle::draw_circle(box, UIStyle::HUD_FILL);
+            UIStyle::draw_ring(box, px(2), UIStyle::TRACK);
+        }
+        else
+            UIStyle::draw_rounded(box, UIStyle::CARD_RADIUS, UIStyle::HUD_FILL);
+        const int slot = cell_slot(cell);
+        if (slot < 0)
+            return;
+
+        // The icon, a binding glyph, or a plus; key chips on desktop (key names mean nothing on a phone); the badge.
+        if (const auto* icon = quickslots.icon(slot))
+        {
+            const float share = round ? CELL_ICON_SHARE : TILE_ICON_PERCENT / 100.0f;
+            const float scale = std::min(2.0f, box.width() * share / 32);
+            const auto half = static_cast<int16_t>(16 * scale);
+            icon->draw_scaled(Point<int16_t>(box.get_horizontal().center() - half, box.get_vertical().center() - half),
+                scale);
+        }
+        else if (const auto glyph = binding_glyph(quickslots.mapping(slot)))
+            UIIcons::draw_glyph(*glyph, box, Color::WHITE, true);
+        else
+            UIIcons::draw_glyph(UIIcons::Glyph::PLUS, box, PLUS_TINT);
+        if (!Constants::touch_first())
+            draw_key_chip(box, quickslots.key_label(slot), true);
+        if (!unbind_bounds(cell).empty())
+        {
+            const auto mark = badge(box);
+            UIStyle::draw_circle(mark, UIStyle::ORANGE);
+            UIIcons::draw_glyph(UIIcons::Glyph::CLOSE, mark);
+        }
+    }
+
     void UISkillbook::draw_card(size_t index) const
     {
         const auto& card = cards[index];
@@ -552,7 +622,8 @@ namespace jrc
         UIStyle::draw_rounded(tile, UIStyle::SLOT_RADIUS, UIStyle::SLOT);
         draw_icon(row.icon, tile, tile.width() * TILE_ICON_PERCENT / 100);
 
-        // Name and the Equipped pill on top; the levels at the bottom of the top part, beside the buttons.
+        // Name and the Equipped pill on top; the levels at the bottom of the top part beside the buttons or, stacked,
+        // on one line above them.
         const int left = tile.r() + pad, right = card.r() - pad, bottom = card.t() + header_height - pad;
         draw_text_in(row.name, make_rect(left, right, card.t() + pad, card.t() + pad + line), Text::LEFT, UIStyle::TEXT);
         if (equipped(row.id))
@@ -562,8 +633,18 @@ namespace jrc
             UIStyle::draw_rounded(pill, pill.height() / 2, PILL);
             draw_text_in(equipped_label, pill, Text::CENTER);
         }
-        draw_text_in(row.level, make_rect(left, right, bottom - 2 * line, bottom - line), Text::LEFT, UIStyle::ORANGE);
-        draw_text_in(row.max, make_rect(left, right, bottom - line, bottom), Text::LEFT, UIStyle::TEXT);
+        if (stacked)
+        {
+            const auto levels = make_rect(left, right, card.t() + pad + line, card.t() + pad + 2 * line);
+            draw_text_in(row.level, levels, Text::LEFT, UIStyle::ORANGE);
+            draw_text_in(row.max, levels, Text::RIGHT, UIStyle::TEXT);
+        }
+        else
+        {
+            draw_text_in(row.level, make_rect(left, right, bottom - 2 * line, bottom - line), Text::LEFT,
+                UIStyle::ORANGE);
+            draw_text_in(row.max, make_rect(left, right, bottom - line, bottom), Text::LEFT, UIStyle::TEXT);
+        }
 
         if (static_cast<int>(index) == selection)
             draw_detail(make_rect(card.l(), card.r(), card.t() + header_height, card.b()));
@@ -626,12 +707,24 @@ namespace jrc
             return {down ? Cursor::CLICKING : Cursor::CANCLICK, true};
         }
 
-        for (size_t cell = 0; cell < CELLS; ++cell)
+        // A press on the page dots turns the page once.
+        if (dots.contains(cursorpos))
+        {
+            clear_tooltip();
+            if (down && UI::get().get_cursor_press_id() != page_press)
+            {
+                page_press = UI::get().get_cursor_press_id();
+                pages.step(quickslots, 1);
+            }
+            return {down ? Cursor::CLICKING : Cursor::CANCLICK, true};
+        }
+
+        for (size_t cell = 0; cell < shown; ++cell)
             if (unbind_bounds(cell).contains(cursorpos))
             {
                 clear_tooltip();
                 if (down)
-                    UIKeyConfig::assign_quickslot_mapping(quickslots.key(cell), {});
+                    UIKeyConfig::assign_quickslot_mapping(quickslots.key(cell_slot(cell)), {});
                 return {down ? Cursor::CLICKING : Cursor::CANCLICK, true};
             }
 
@@ -686,9 +779,9 @@ namespace jrc
 
     void UISkillbook::send_icon(const Icon& icon, Point<int16_t> cursorpos)
     {
-        for (size_t cell = 0; cell < CELLS; ++cell)
-            if (cell_bounds(cell).contains(cursorpos))
-                quickslots.bind(cell, icon.get_key_mapping());
+        for (size_t cell = 0; cell < shown; ++cell)
+            if (cell_slot(cell) >= 0 && cell_bounds(cell).contains(cursorpos))
+                quickslots.bind(cell_slot(cell), icon.get_key_mapping());
     }
 
     void UISkillbook::doubleclick(Point<int16_t> cursorpos)
@@ -737,8 +830,13 @@ namespace jrc
     {
         job.change_job(id);
         stale = true;
+        // Locked tiers show the level they open at.
         for (size_t tier = Job::BEGINNER; tier <= Job::FOURTH; ++tier)
-            set_tab_enabled(tier, tier <= job.get_level());
+        {
+            const bool open = tier <= job.get_level();
+            set_tab_enabled(tier, open);
+            set_tab_caption(tier, open ? "" : "Lv. " + std::to_string(TIER_LEVELS[tier]));
+        }
         select_tab(job.get_level());
     }
 

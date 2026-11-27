@@ -10,6 +10,7 @@
 #include "client/Graphics/GraphicsGL.h"
 #include "client/Graphics/RgbaTexture.h"
 #include "client/IO/UI.h"
+#include "client/IO/Components/UnifiedHudLayout.h"
 #include "client/IO/UITypes/UIKeyConfig.h"
 #include "client/IO/UITypes/UISkillBook.h"
 #include "client/Net/OutPacket.h"
@@ -18,6 +19,8 @@
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <cmath>
+#include <numeric>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -160,8 +163,13 @@ namespace
         using UISkillbook::LEVEL0;
         using UISkillbook::TAB_ACTIVE;
         using UISkillbook::TAB_PASSIVE;
+        using UISkillbook::attack_bounds;
         using UISkillbook::card_bounds;
         using UISkillbook::cell_bounds;
+        using UISkillbook::cell_count;
+        using UISkillbook::cell_slot;
+        using UISkillbook::dots_bounds;
+        using UISkillbook::page_count;
         using UISkillbook::equipped;
         using UISkillbook::expanded;
         using UISkillbook::first_card;
@@ -927,29 +935,47 @@ TEST_CASE("skills window fills its panes at 800x450, 800x500, 800x600 and the 71
         CHECK(drawn(SkillData::get(panel.skill_id(0)).get_name()));
         CHECK(drawn(Keyboard::display_name(UI::get().get_keyboard().get_quickslots()[1])) == !view.touch);
 
-        // Middle: the well fills its pane, the cells fill the well above the Skill Points box.
+        // Middle: the well fills its pane; the cells (and on touch the attack outline over the page dots) fill the
+        // well above the Skill Points box.
         const auto body = panel.body();
         const auto split = static_cast<int16_t>(body.l() + body.width() * 43 / 100);
         const Rectangle<int16_t> middle(body.l(), split, body.t(), body.b());
-        const auto well = panel.well_bounds(), sp = panel.sp_bounds();
+        const auto well = panel.well_bounds(), sp = panel.sp_bounds(), attack = panel.attack_bounds();
+        const auto dots = panel.dots_bounds();
         CHECK(inside(well, middle));
         CHECK(inside(sp, well));
         CHECK(sp.height() >= Constants::ui_pixels(28));
-        Rectangle<int16_t> block = panel.cell_bounds(0);
-        for (size_t cell = 0; cell < SkillsProbe::CELLS; ++cell)
+        CHECK(panel.cell_count() == (view.touch ? UnifiedHudLayout::compute(Constants::usable_ui(),
+            Constants::ui_per_css(), true).skill_count : SkillsProbe::CELLS));
+        CHECK(attack.empty() == !view.touch);
+        CHECK(dots.empty() == !view.touch);
+        Rectangle<int16_t> block = view.touch ? attack : panel.cell_bounds(0);
+        if (view.touch)
+        {
+            CHECK(inside(attack, well));
+            CHECK(inside(dots, well));
+            CHECK(dots.height() >= Constants::ui_pixels(44));
+            CHECK(dots.b() < sp.t());
+        }
+        for (size_t cell = 0; cell < panel.cell_count(); ++cell)
         {
             const auto box = panel.cell_bounds(cell);
+            CAPTURE(cell);
             CHECK(inside(box, well));
             CHECK(box.b() < sp.t());
             CHECK(box.width() == box.height());
-            CHECK(box.width() >= Constants::ui_pixels(44));
+            CHECK(box.width() >= Constants::ui_pixels(24));
+            if (view.touch)
+            {
+                CHECK(box.b() < dots.t());
+                CHECK_FALSE(intersect(box, attack));
+            }
             block = {std::min(block.l(), box.l()), std::max(block.r(), box.r()), std::min(block.t(), box.t()),
                 std::max(block.b(), box.b())};
-            for (size_t other = cell + 1; other < SkillsProbe::CELLS; ++other)
+            for (size_t other = cell + 1; other < panel.cell_count(); ++other)
                 CHECK_FALSE(intersect(box, panel.cell_bounds(other)));
         }
-        const bool narrow = middle.width() <= middle.height();
-        CHECK((narrow ? block.width() : block.height()) * 10 >= (narrow ? middle.width() : middle.height()) * 7);
+        CHECK(block.width() * 10 >= well.width() * 8);
         CHECK(panel.unbind_bounds(0).width() >= Constants::ui_pixels(view.touch ? 44 : 24));
 
         // Right: cards inside the list, 72-80 px tall on desktop, with a 60 px tile and the buttons at the bottom right.
@@ -997,6 +1023,174 @@ TEST_CASE("skills window fills its panes at 800x450, 800x500, 800x600 and the 71
             }
         }
     }
+}
+
+TEST_CASE("the desktop well shows the 12 quickslots in two rows of six in action bar order with key chips")
+{
+    Assets assets;
+    const auto stats = make_stats(100, 30, 0);
+    Skillbook book;
+    const auto sign = [](int value) { return (value > 0) - (value < 0); };
+    for (const auto& view : VIEWS)
+    {
+        if (view.touch) continue;
+        CAPTURE(view.height);
+        viewport(view.width, view.height, false);
+        SkillsProbe panel(stats, book);
+        panel.update();
+        const auto bar = UnifiedHudLayout::compute(Constants::usable_ui(), Constants::ui_per_css(), false).action_cells;
+        REQUIRE(panel.cell_count() == SkillsProbe::CELLS);
+        CHECK(panel.page_count() == 1);
+        CHECK(panel.attack_bounds().empty());
+        CHECK(panel.dots_bounds().empty());
+        // Every cell shows its own quickslot, placed as on the action bar.
+        for (size_t a = 0; a < SkillsProbe::CELLS; ++a)
+        {
+            CAPTURE(a);
+            CHECK(panel.cell_slot(a) == static_cast<int>(a));
+            for (size_t b = 0; b < SkillsProbe::CELLS; ++b)
+            {
+                CHECK(sign(panel.cell_bounds(a).l() - panel.cell_bounds(b).l()) == sign(bar[a].l() - bar[b].l()));
+                CHECK(sign(panel.cell_bounds(a).t() - panel.cell_bounds(b).t()) == sign(bar[a].t() - bar[b].t()));
+            }
+        }
+        CHECK(panel.cell_bounds(6).l() == panel.cell_bounds(0).l());
+        CHECK(panel.cell_bounds(6).t() > panel.cell_bounds(0).b());
+        CHECK(panel.cell_slot(SkillsProbe::CELLS) == -1);
+        rendered_text.clear();
+        panel.draw(0.0f);
+        for (uint8_t key : UI::get().get_keyboard().get_quickslots())
+            CHECK(drawn(Keyboard::display_name(key)));
+        // A tap below the cells turns no page.
+        click(panel, {center(panel.cell_bounds(0)).x(), static_cast<int16_t>(panel.cell_bounds(6).b() + 2)});
+        CHECK(panel.cell_slot(0) == 0);
+    }
+}
+
+TEST_CASE("the touch well is the HUD's attack button and skill arc in miniature, in arc order")
+{
+    Assets assets;
+    const auto stats = make_stats(100, 30, 0);
+    Skillbook book;
+    // The 710x400 phone and an 800x450 touch screen.
+    for (const View& view : {View{568, 320, true}, View{640, 360, true}})
+    {
+        CAPTURE(view.width);
+        viewport(view.width, view.height, view.touch);
+        SkillsProbe panel(stats, book);
+        panel.update();
+        const auto hud = UnifiedHudLayout::compute(Constants::usable_ui(), Constants::ui_per_css(), true);
+        REQUIRE(hud.skill_count > 0);
+        REQUIRE(panel.cell_count() == hud.skill_count);
+        const auto attack = panel.attack_bounds();
+        REQUIRE(attack.width() > 0);
+        CHECK(attack.width() == attack.height());
+        CHECK(attack.width() > panel.cell_bounds(0).width());
+        CHECK(panel.cell_bounds(hud.skill_count).empty());
+
+        // One scale for every offset from the attack button keeps the arc's shape; the lowest cell, directly left
+        // of the attack button, gives it.
+        const auto offset = [](const Rectangle<int16_t>& box, const Rectangle<int16_t>& from) {
+            return std::pair{center(box).x() - center(from).x(), center(box).y() - center(from).y()};
+        };
+        const double scale = offset(panel.cell_bounds(0), attack).first /
+            static_cast<double>(offset(hud.skills[0], hud.attack).first);
+        CHECK(scale > 0.3);
+        CHECK(scale < 1.0);
+        for (size_t cell = 0; cell < hud.skill_count; ++cell)
+        {
+            CAPTURE(cell);
+            const auto box = panel.cell_bounds(cell);
+            const auto [x, y] = offset(box, attack);
+            const auto [hud_x, hud_y] = offset(hud.skills[cell], hud.attack);
+            CHECK(std::abs(x - hud_x * scale) <= 2);
+            CHECK(std::abs(y - hud_y * scale) <= 2);
+            CHECK(std::abs(box.width() - hud.skills[cell].width() * scale) <= 2);
+            // Arc order: from the left of the attack button up to above it.
+            CHECK(center(box).x() <= center(attack).x() + 1);
+            if (cell > 0)
+            {
+                CHECK(center(box).y() < center(panel.cell_bounds(cell - 1)).y());
+                CHECK(center(box).x() > center(panel.cell_bounds(cell - 1)).x());
+            }
+        }
+    }
+}
+
+TEST_CASE("the touch well's page dots page through all 12 quickslots, and unbind and Equip save on any page")
+{
+    Assets assets;
+    viewport(568, 320, true);
+    const auto stats = make_stats(100, 30, 0);
+    Skillbook book;
+    learn(book, 100, 3, 5);
+    Keyboard& keyboard = UI::get().get_keyboard();
+    clear_quickslot_bindings(keyboard);
+    const auto keys = keyboard.get_quickslots();
+    SkillsProbe panel(stats, book);
+    panel.update();
+    const size_t per_page = panel.cell_count();
+    REQUIRE(per_page > 0);
+    REQUIRE(per_page < SkillsProbe::CELLS);
+    CHECK(panel.page_count() == (SkillsProbe::CELLS + per_page - 1) / per_page);
+    REQUIRE(panel.dots_bounds().height() >= Constants::ui_pixels(44));
+
+    // Each tap on the dots turns one page; the pages show every quickslot once, then wrap to the first.
+    std::vector<int> seen;
+    for (size_t page = 0; page < panel.page_count(); ++page)
+    {
+        for (size_t cell = 0; cell < per_page; ++cell)
+            if (panel.cell_slot(cell) >= 0)
+                seen.push_back(panel.cell_slot(cell));
+        CHECK(click(panel, center(panel.dots_bounds())));
+    }
+    std::sort(seen.begin(), seen.end());
+    std::vector<int> all(SkillsProbe::CELLS);
+    std::iota(all.begin(), all.end(), 0);
+    CHECK(seen == all);
+    CHECK(panel.cell_slot(0) == 0);
+    // A held press turns one page; a tap on a cell turns none.
+    ++press_id;
+    panel.send_cursor(true, center(panel.dots_bounds()));
+    panel.send_cursor(true, center(panel.dots_bounds()));
+    panel.send_cursor(false, center(panel.dots_bounds()));
+    CHECK(panel.cell_slot(0) == static_cast<int>(per_page));
+    click(panel, center(panel.cell_bounds(0)));
+    CHECK(panel.cell_slot(0) == static_cast<int>(per_page));
+    CHECK(packets.empty());
+
+    // The last quickslot's cell, on the last page: a dropped skill binds its key and its badge unbinds it.
+    size_t last = per_page;
+    for (size_t turn = 0; turn < panel.page_count() && last == per_page; ++turn)
+    {
+        for (size_t cell = 0; cell < per_page; ++cell)
+            if (panel.cell_slot(cell) == static_cast<int>(SkillsProbe::CELLS - 1))
+                last = cell;
+        if (last == per_page)
+            click(panel, center(panel.dots_bounds()));
+    }
+    REQUIRE(last < per_page);
+    dragged = nullptr;
+    ++press_id;
+    panel.send_cursor(true, center(panel.icon_bounds(usable_slot(panel))));
+    REQUIRE(dragged != nullptr);
+    panel.send_icon(*dragged, center(panel.cell_bounds(last)));
+    REQUIRE(packets.size() == 1);
+    CHECK(keyboard.get_maple_mapping(keys[SkillsProbe::CELLS - 1]) == dragged->get_key_mapping());
+    panel.update();
+    const auto mark = panel.unbind_bounds(last);
+    REQUIRE(mark.width() >= Constants::ui_pixels(44));
+    CHECK(click(panel, center(mark)));
+    REQUIRE(packets.size() == 2);
+    CHECK(keyboard.get_maple_mapping(keys[SkillsProbe::CELLS - 1]).type == KeyType::NONE);
+    panel.update();
+    CHECK(panel.unbind_bounds(last).empty());
+
+    // Equip binds to the first free quickslot whatever page shows.
+    const size_t slot = usable_slot(panel);
+    panel.press(SkillsProbe::EQUIP0 + slot);
+    REQUIRE(packets.size() == 3);
+    CHECK(keyboard.get_maple_mapping(keys[0]) == Keyboard::Mapping{ KeyType::SKILL, panel.skill_id(slot) });
 }
 
 TEST_CASE("key config shows control rows in two columns with key buttons and a footer at every view")
