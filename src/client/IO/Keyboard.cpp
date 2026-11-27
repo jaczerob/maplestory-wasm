@@ -18,6 +18,7 @@
 #include "Keyboard.h"
 
 #include <GLFW/glfw3.h>
+#include <algorithm>
 #include <iterator>
 
 
@@ -28,6 +29,18 @@ namespace jrc
         Keyboard::Mapping make_text_char_mapping(char ch)
         {
             return { KeyType::NUMBER, static_cast<unsigned char>(ch) };
+        }
+
+        // Right Ctrl, Shift, and Alt as their left keys.
+        uint8_t left_modifier(uint8_t key)
+        {
+            switch (key)
+            {
+            case 85: return 29;
+            case 86: return 42;
+            case 87: return 56;
+            default: return key;
+            }
         }
     }
 
@@ -98,13 +111,7 @@ namespace jrc
 
     std::string Keyboard::display_name(uint8_t key)
     {
-        switch (key)
-        {
-        case 85: key = 29; break;
-        case 86: key = 42; break;
-        case 87: key = 56; break;
-        default: break;
-        }
+        key = left_modifier(key);
         if (!is_bindable_key(key)) return {};
 
         const int32_t code = Keytable[key];
@@ -302,5 +309,15 @@ namespace jrc
     {
         if (keys.size() >= MIN_QUICKSLOTS && keys.size() <= MAX_QUICKSLOTS)
             quickslots_needs_save = quickslots != keys;
+    }
+
+    void Keyboard::place_quickslot_key(Quickslots& keys, size_t slot, uint8_t key)
+    {
+        if (slot >= keys.size())
+            return;
+        const uint8_t previous = keys[slot];
+        key = left_modifier(key);
+        std::replace(keys.begin(), keys.end(), key, previous);
+        keys[slot] = key;
     }
 }

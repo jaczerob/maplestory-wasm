@@ -88,9 +88,15 @@ and lays a `HUD_STRONG` drawer (`clamp(40% of W, 300, 520)` CSS px) over the rig
 usable rect, with Cash Shop and Trade glyphs beside Close, a four-column tile grid with key
 chips (desktop), and Options, Keys, and Quit glyphs along the bottom. A tap outside the
 drawer closes it. Options (`UIGameOptions`) and Key Config (`UIKeyConfig`) share the
-navigation Game, Keys, and Sound (`options_sections()`): picking Keys commits Options and
-sends `KEYCONFIG`; picking Game or Sound in Key Config closes it (asking to save) and opens
-Options at that section.
+navigation Game, Keys, Quick Slots, Hotkeys, Chat Keys, and Sound (`options_sections()`).
+Game and Sound are section bands with full-width slider and toggle rows. The four key groups
+are Key Config: two columns of action rows with key buttons. Select a key button, then press
+a key (`UI::send_key` routes it to `assign_key`); the key's previous action loses it, Escape
+cancels, and fixed keys (arrows, Enter, Escape) refuse. Quick Slots rows set each action-bar
+cell's key (`Keyboard::place_quickslot_key`). Reset and Delete All stage defaults or an
+empty keymap; Save sends the keymap and quickslot packets. Picking a key group in Options
+commits it and sends `KEYCONFIG`; picking Game or Sound in Key Config closes it (asking to
+save) and opens Options at that section.
 
 NPC Shop pairs merchant `PanelList` cards, each with its own Buy, with the Bag's tabs and a
 `SlotGrid` (`IO/Components/SlotGrid.h`) with Sell and Recharge (stars and bullets on the Use
@@ -151,7 +157,9 @@ the inventory grid on the right; equipped-inventory packets reach the member
 through `get_equips()`. A click or tap on a slot opens the item popup
 (`ItemCard`, `IO/Components/ItemCard.h`) with Drop and Use, Equip, or Unequip;
 stacks drop through `UIEnterNumber`. Desktop double-click and drag still work.
-`UIStatsinfo` is the Character window and `UISkillbook` the Skills window; its
+`UIStatsinfo` is the Character window and `UISkillbook` the Skills window: a well of
+round quickslot cells over a Skill Points box, and skill cards that expand in place with
+the description and a current to next level table. Its
 Equip button and the quickslot cells' unbind badge save through
 `UIKeyConfig::assign_quickslot_mapping` (an empty mapping clears a key).
 `PanelScroll` (`IO/Components/PanelScroll.h`) is the shared row scroll and bar

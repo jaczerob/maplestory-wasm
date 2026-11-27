@@ -4,31 +4,46 @@
 #include "UIKeyConfig.h"
 
 #include "UINotice.h"
-#include "UIQuickSlot.h"
 
 #include "../UI.h"
+#include "../Components/TextFit.h"
 #include "../Components/UIStyle.h"
 
 #include "../../Constants.h"
-#include "../../Data/ItemData.h"
-#include "../../Data/SkillData.h"
+#include "../../Net/Packets/ExtendedQuickslotPackets.h"
 #include "../../Net/Packets/PlayerPackets.h"
 
-#include "nlnx/nx.hpp"
-
 #include <algorithm>
-#include <cmath>
+#include <array>
+#include <iterator>
 
 namespace jrc
 {
     namespace
     {
-        constexpr int32_t FIRST_MENU_ACTION = 0;
-        constexpr int32_t LAST_MENU_ACTION = 41;
-        constexpr int32_t FIRST_ACTION_ACTION = 50;
-        constexpr int32_t LAST_ACTION_ACTION = 54;
-        constexpr int32_t FIRST_FACE_ACTION = 100;
-        constexpr int32_t LAST_FACE_ACTION = 106;
+        using Rect = Rectangle<int16_t>;
+
+        // CSS metrics: 45 px rows and 28 px key buttons at the 450-tall UI; rows and footer buttons grow to the
+        // 44 CSS px touch target.
+        constexpr double ROW = 36;
+        constexpr double TARGET = 44;
+        constexpr double FOOTER = 26;
+        constexpr double KEY = 22;
+        constexpr double GAP = 6;
+        constexpr double INSET = 10;
+        constexpr double BAR = 8;
+        // Share of a row's width its key button takes.
+        constexpr int KEY_PERCENT = 26;
+        // SLATE moved 55 % toward white: fixed keys look disabled.
+        constexpr Color FIXED_KEY{0xB8C3CFFFu};
+
+        int16_t px(double css) { return Constants::ui_pixels(css); }
+
+        Rect make_rect(int l, int r, int t, int b)
+        {
+            if (r <= l || b <= t) return {};
+            return {static_cast<int16_t>(l), static_cast<int16_t>(r), static_cast<int16_t>(t), static_cast<int16_t>(b)};
+        }
 
         std::map<int32_t, Keyboard::Mapping> default_basic_mappings()
         {
@@ -78,49 +93,101 @@ namespace jrc
             };
         }
 
+        // A key with its left or right twin: Ctrl, Alt, and Shift bind as pairs.
+        std::set<uint8_t> with_twin(uint8_t key)
+        {
+            static constexpr std::array<std::pair<uint8_t, uint8_t>, 3> twins{{{KeyConfig::LEFT_CONTROL,
+                KeyConfig::RIGHT_CONTROL}, {KeyConfig::LEFT_ALT, KeyConfig::RIGHT_ALT},
+                {KeyConfig::LEFT_SHIFT, KeyConfig::RIGHT_SHIFT}}};
+            for (const auto& [left, right] : twins)
+                if (key == left || key == right)
+                    return {left, right};
+            return {key};
+        }
+
         void erase_mapping_value(std::map<int32_t, Keyboard::Mapping>& mappings, const Keyboard::Mapping& mapping)
         {
-            std::vector<int32_t> to_remove;
-            for (const auto& kv : mappings)
-            {
-                if (kv.second == mapping)
-                {
-                    to_remove.push_back(kv.first);
-                }
-            }
-
-            for (int32_t key : to_remove)
-            {
-                mappings.erase(key);
-            }
+            for (auto it = mappings.begin(); it != mappings.end();)
+                it = it->second == mapping ? mappings.erase(it) : std::next(it);
         }
     }
 
-    UIKeyConfig::UIKeyConfig(const Inventory& in_inventory, const Skillbook& in_skillbook)
-        : UIPanel("Options", options_sections(), NAVIGATION),
-          inventory(in_inventory),
-          skillbook(in_skillbook),
-          keyboard(&UI::get().get_keyboard()),
-          dirty(false)
+    UIKeyConfig::UIKeyConfig(const Inventory&, const Skillbook&)
+        : UIPanel("Options", options_sections(), NAVIGATION), keyboard(&UI::get().get_keyboard()),
+          hint(Text::A12M, Text::LEFT, Text::WHITE)
     {
-        buttons[CANCEL] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Cancel", PanelButton::SECONDARY);
-        buttons[DEFAULT] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Default", PanelButton::SECONDARY);
-        buttons[DELETE] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Clear", PanelButton::SECONDARY);
-        buttons[KEYSETTING] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Quick Slot", PanelButton::SECONDARY);
-        buttons[OK] = std::make_unique<PanelButton>(PanelButton::BUTTON, "OK");
+        buttons[RESET] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Reset", PanelButton::TERTIARY);
+        buttons[DELETE_ALL] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Delete All", PanelButton::SECONDARY);
+        buttons[SAVE] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Save");
 
-        load_key_bounds();
-        staged_mappings = keyboard->get_maplekeys();
+        reset_from_keyboard();
         select_tab(static_cast<size_t>(OptionsSection::KEYS));
         update_screen(Constants::viewwidth(), Constants::viewheight());
     }
 
+    const std::vector<UIKeyConfig::Control>& UIKeyConfig::controls(OptionsSection section)
+    {
+        using Glyph = UIIcons::Glyph;
+        static const std::vector<Control> basic{{"Move Up", {}, "", Glyph::CHEVRON_UP},
+            {"Move Down", {}, "", Glyph::CHEVRON_DOWN}, {"Move Left", {}, "", Glyph::CHEVRON_LEFT},
+            {"Move Right", {}, "", Glyph::CHEVRON_RIGHT}, {"Attack", {KeyType::ACTION, KeyAction::ATTACK}},
+            {"Jump", {KeyType::ACTION, KeyAction::JUMP}}, {"Pick Up", {KeyType::ACTION, KeyAction::PICKUP}},
+            {"Sit", {KeyType::ACTION, KeyAction::SIT}}, {"NPC Chat", {KeyType::ACTION, KeyAction::NPCCHAT}},
+            {"Back", {}, "Esc"}};
+        static const std::vector<Control> hotkeys{{"Menu", {KeyType::MENU, KeyAction::MAINMENU}},
+            {"Character", {KeyType::MENU, KeyAction::CHARSTATS}}, {"Bag", {KeyType::MENU, KeyAction::INVENTORY}},
+            {"Equipment", {KeyType::MENU, KeyAction::EQUIPS}}, {"Skills", {KeyType::MENU, KeyAction::SKILLBOOK}},
+            {"Quests", {KeyType::MENU, KeyAction::QUESTLOG}}, {"World Map", {KeyType::MENU, KeyAction::WORLDMAP}},
+            {"Minimap", {KeyType::MENU, KeyAction::MINIMAP}}, {"Party", {KeyType::MENU, KeyAction::PARTY}},
+            {"Key Settings", {KeyType::MENU, KeyAction::KEYCONFIG}},
+            {"Cash Shop", {KeyType::MENU, KeyAction::CASHSHOP}}, {"Trade Market", {KeyType::MENU, KeyAction::MTS}}};
+        static const std::vector<Control> chat = [] {
+            std::vector<Control> rows{{"All Chat", {KeyType::MENU, KeyAction::CHATALL}},
+                {"Party Chat", {KeyType::MENU, KeyAction::CHATPT}}, {"Buddy Chat", {KeyType::MENU, KeyAction::CHATBUDDY}},
+                {"Guild Chat", {KeyType::MENU, KeyAction::CHATGUILD}},
+                {"Alliance Chat", {KeyType::MENU, KeyAction::CHATALLIANCE}}};
+            for (int32_t face = KeyAction::FACE1; face <= KeyAction::FACE7; ++face)
+                rows.push_back({"Emote " + std::to_string(face - KeyAction::FACE1 + 1), {KeyType::FACE, face}});
+            return rows;
+        }();
+        static const std::vector<Control> none;
+        switch (section)
+        {
+        case OptionsSection::KEYS: return basic;
+        case OptionsSection::HOTKEYS: return hotkeys;
+        case OptionsSection::CHAT: return chat;
+        default: return none;
+        }
+    }
+
+    bool UIKeyConfig::quickslot_rows() const
+    {
+        return selected_tab() == static_cast<size_t>(OptionsSection::QUICK_SLOTS);
+    }
+
+    void UIKeyConfig::build_rows()
+    {
+        rows = controls(static_cast<OptionsSection>(selected_tab()));
+        if (quickslot_rows())
+            for (size_t slot = 0; slot < staged_slots.size(); ++slot)
+                rows.push_back({"Quick Slot " + std::to_string(slot + 1)});
+        keys.assign(rows.size(), Text(Text::A12B, Text::LEFT, Text::WHITE));
+        select(-1);
+        scroll.reset();
+        layout_content();
+        update_keys();
+    }
+
     void UIKeyConfig::tab_changed(size_t tab)
     {
-        const auto keys = static_cast<size_t>(OptionsSection::KEYS);
-        if (tab == keys) return;
+        if (is_key_section(tab))
+        {
+            shown = tab;
+            build_rows();
+            return;
+        }
         leave_to = static_cast<OptionsSection>(tab);
-        select_tab(keys);
+        select_tab(shown);
         close();
     }
 
@@ -133,238 +200,264 @@ namespace jrc
         UI::get().emplace<UIGameOptions>(section);
     }
 
-    void UIKeyConfig::load_art()
-    {
-        nl::node src = nl::nx::ui["UIWindow.img"]["KeyConfig"];
-        icon = src["icon"];
-
-        keyboard_art = {Texture(src["backgrnd"]), Texture(src["backgrnd2"]), Texture(src["backgrnd3"])};
-        for (auto& layer : keyboard_art) layer.shift(layer.get_origin());
-        native_size = keyboard_art[0].get_dimensions();
-
-        load_action_icons();
-        load_unbound_action_positions();
-        reset_from_keyboard();
-        layout_content();
-    }
-
     void UIKeyConfig::layout_content()
     {
         const auto area = content();
-        const int16_t gap = Constants::ui_pixels(8);
-        const int16_t target = Constants::ui_pixels(44);
-        const int16_t width = std::min<int16_t>(Constants::ui_pixels(96), (area.width() - 4 * gap) / 5);
-        const auto left = static_cast<int16_t>(area.l() - position.x());
-        const auto right = static_cast<int16_t>(area.r() - position.x());
-        const auto bottom = static_cast<int16_t>(area.b() - position.y());
-        const auto top = static_cast<int16_t>(bottom - target);
-        const auto place = [&](uint16_t id, int16_t x) {
-            static_cast<PanelButton&>(*buttons.at(id)).set_area({x, static_cast<int16_t>(x + width), top, bottom});
-        };
-        // Default, Clear, and Quick Slot on the left; Cancel and OK on the right.
-        place(DEFAULT, left);
-        place(DELETE, static_cast<int16_t>(left + width + gap));
-        place(KEYSETTING, static_cast<int16_t>(left + 2 * (width + gap)));
-        place(CANCEL, static_cast<int16_t>(right - 2 * width - gap));
-        place(OK, static_cast<int16_t>(right - width));
+        const bool touch = Constants::touch_first();
+        const auto rel = [this](const Rect& screen) { return Rect(screen.getlt() - position, screen.getrb() - position); };
+        gap = px(GAP);
+        row_height = px(touch ? TARGET : ROW);
+        const int footer = px(touch ? TARGET : FOOTER);
 
-        // The keyboard art scales down to fit above the buttons and never up.
-        const int16_t view_width = area.width();
-        const int16_t view_height = std::max<int16_t>(1, area.height() - target - gap);
-        scale = native_size.x() > 0 && native_size.y() > 0 ?
-            std::min({1.0f, view_width / static_cast<float>(native_size.x()), view_height / static_cast<float>(native_size.y())}) :
-            1.0f;
-        scale = std::max(scale, 0.01f);
-        origin = {static_cast<int16_t>(area.l() + (view_width - scaled(native_size).x()) / 2), area.t()};
+        // Footer: Reset on the left; Delete All and Save on the right.
+        auto& reset = static_cast<PanelButton&>(*buttons.at(RESET));
+        const int reset_right = area.l() + reset.natural_width();
+        reset.set_area(rel(make_rect(area.l(), reset_right, area.b() - footer, area.b())));
+        PanelButton::place_row({static_cast<PanelButton*>(buttons.at(SAVE).get()),
+            static_cast<PanelButton*>(buttons.at(DELETE_ALL).get())},
+            rel(make_rect(reset_right + gap, area.r(), area.b() - footer, area.b())));
+
+        // Two columns of rows above the footer, with a scroll bar when they overflow.
+        const auto list = make_rect(area.l(), area.r(), area.t(), area.b() - footer - 2 * gap);
+        const size_t lines = (rows.size() + 1) / 2;
+        visible_lines = static_cast<size_t>(std::max(1, (list.height() + gap) / (row_height + gap)));
+        const int bar = lines > visible_lines ? px(BAR) : 0;
+        grid = make_rect(list.l(), list.r() - (bar > 0 ? bar + gap : 0), list.t(), list.b());
+        scroll.set_area(make_rect(list.r() - bar, list.r(), list.t(),
+            list.t() + static_cast<int>(visible_lines) * (row_height + gap) - gap));
+        scroll.set_extent(lines, visible_lines);
+
+        const int column = (grid.width() - gap) / 2;
+        labels.clear();
+        for (const auto& row : rows)
+        {
+            labels.emplace_back(Text::A13M, Text::LEFT, Text::WHITE, row.label);
+            fit_text(labels.back(), static_cast<int16_t>(column * (100 - KEY_PERCENT) / 100 - 3 * px(INSET)));
+        }
+    }
+
+    void UIKeyConfig::update()
+    {
+        UIPanel::update();
+        update_keys();
+    }
+
+    void UIKeyConfig::update_keys()
+    {
+        for (size_t row = 0; row < rows.size(); ++row)
+            if (const auto name = key_label(row); keys[row].get_text() != name)
+                keys[row].change_text(name);
+    }
+
+    size_t UIKeyConfig::row_count() const
+    {
+        return rows.size();
+    }
+
+    const std::string& UIKeyConfig::row_label(size_t row) const
+    {
+        return rows.at(row).label;
+    }
+
+    bool UIKeyConfig::fixed(size_t row) const
+    {
+        return row < rows.size() && !quickslot_rows() && rows[row].mapping.type == KeyType::NONE;
+    }
+
+    std::string UIKeyConfig::key_label(size_t row) const
+    {
+        if (row >= rows.size()) return {};
+        if (quickslot_rows()) return Keyboard::display_name(staged_slots[row]);
+        if (fixed(row)) return rows[row].fixed_key;
+        const auto bound = std::find_if(staged_mappings.begin(), staged_mappings.end(),
+            [&](const auto& entry) { return entry.second == rows[row].mapping; });
+        return bound == staged_mappings.end() ? "" : Keyboard::display_name(static_cast<uint8_t>(bound->first));
+    }
+
+    Rectangle<int16_t> UIKeyConfig::row_bounds(size_t row) const
+    {
+        const size_t line = row / 2;
+        if (row >= rows.size() || line < scroll.first() || line >= scroll.first() + visible_lines) return {};
+        const int column = (grid.width() - gap) / 2;
+        const int left = grid.l() + static_cast<int>(row % 2) * (column + gap);
+        const int top = grid.t() + static_cast<int>(line - scroll.first()) * (row_height + gap);
+        return make_rect(left, left + column, top, top + row_height);
+    }
+
+    Rectangle<int16_t> UIKeyConfig::key_bounds(size_t row) const
+    {
+        const auto box = row_bounds(row);
+        if (box.empty()) return {};
+        const int inset = px(INSET), width = box.width() * KEY_PERCENT / 100;
+        const int height = std::min<int>(px(KEY), box.height() - inset);
+        const int top = box.get_vertical().center() - height / 2;
+        return make_rect(box.r() - inset - width, box.r() - inset, top, top + height);
+    }
+
+    int UIKeyConfig::row_at(Point<int16_t> cursorpos) const
+    {
+        for (size_t row = 0; row < rows.size(); ++row)
+            if (row_bounds(row).contains(cursorpos))
+                return static_cast<int>(row);
+        return -1;
     }
 
     void UIKeyConfig::draw_content(float) const
     {
-        for (const auto& layer : keyboard_art) layer.draw({origin, scale, scale});
-
-        for (const auto& kv : staged_mappings)
+        draw_text_in(hint, header_actions(), Text::RIGHT, UIStyle::NAV_TEXT);
+        for (size_t row = 0; row < rows.size(); ++row)
         {
-            KeyConfig::Key key_slot = KeyConfig::actionbyid(kv.first);
-            if (key_bounds.count(key_slot) == 0)
-            {
-                continue;
-            }
+            const auto box = row_bounds(row);
+            if (box.empty()) continue;
+            UIStyle::draw_rounded(box, UIStyle::SLOT_RADIUS, UIStyle::CARD);
+            draw_text_in(labels[row], make_rect(box.l() + px(INSET), box.r(), box.t(), box.b()), Text::LEFT,
+                UIStyle::TEXT);
 
-            Icon* mapped = icon_for_mapping(kv.second);
-            if (mapped)
-            {
-                mapped->draw_scaled(origin + scaled(key_icon_position(key_slot)), scale);
-            }
+            const auto key = key_bounds(row);
+            const bool chosen = static_cast<int>(row) == selected;
+            UIStyle::draw_rounded(key, UIStyle::SLOT_RADIUS, chosen ? UIStyle::ORANGE : fixed(row) ? FIXED_KEY :
+                static_cast<int>(row) == hovered ? UIStyle::shade(UIStyle::SLATE, 0.06f) : UIStyle::SLATE);
+            if (rows[row].glyph)
+                UIIcons::draw_glyph(*rows[row].glyph, key);
+            else
+                draw_text_in(keys[row], key, Text::CENTER);
         }
+        scroll.draw();
+        // The footer's divider.
+        const auto area = content();
+        const int line = area.b() - px(Constants::touch_first() ? TARGET : FOOTER) - gap;
+        UIStyle::draw_rounded(make_rect(body().l(), body().r(), line, line + 1), 0, UIStyle::DIVIDER);
+    }
 
-        for (const auto& kv : action_icons)
-        {
-            if (bound_actions.count(kv.first) > 0)
-            {
-                continue;
-            }
-
-            auto pit = unbound_action_pos.find(kv.first);
-            if (pit != unbound_action_pos.end())
-            {
-                kv.second->draw_scaled(origin + scaled(pit->second), scale);
-            }
-        }
+    void UIKeyConfig::select(int row)
+    {
+        selected = row >= 0 && static_cast<size_t>(row) < rows.size() && !fixed(static_cast<size_t>(row)) ? row : -1;
+        hint.change_text(selected >= 0 ? "Press a key for " + rows[selected].label + " (Esc cancels)" : "");
     }
 
     UIElement::CursorResult UIKeyConfig::send_window_cursor(bool clicked, Point<int16_t> cursorpos)
     {
-        int32_t unbound_action = unbound_action_by_position(cursorpos);
-        if (unbound_action >= 0)
-        {
-            auto it = action_icons.find(unbound_action);
-            auto pit = unbound_action_pos.find(unbound_action);
-            if (it != action_icons.end() && pit != unbound_action_pos.end())
-            {
-                if (clicked)
-                {
-                    it->second->start_drag(cursorpos - origin - scaled(pit->second));
-                    UI::get().drag_icon(it->second.get());
-                    return { Cursor::GRABBING, true };
-                }
+        if (scroll.cursor(cursorpos, clicked))
+            return {clicked ? Cursor::CLICKING : Cursor::CANCLICK, true};
 
-                return { Cursor::CANGRAB, true };
-            }
+        const int row = row_at(cursorpos);
+        hovered = row;
+        if (row < 0)
+            return UIPanel::send_window_cursor(clicked, cursorpos);
+        if (fixed(static_cast<size_t>(row)))
+            return {Cursor::IDLE, true};
+
+        // A held press toggles once.
+        const uint64_t press = UI::get().get_cursor_press_id();
+        if (clicked && press != row_press)
+        {
+            row_press = press;
+            select(row == selected ? -1 : row);
+        }
+        return {clicked ? Cursor::CLICKING : Cursor::CANCLICK, true};
+    }
+
+    bool UIKeyConfig::remove_window_cursor(bool clicked, Point<int16_t> cursorpos)
+    {
+        hovered = -1;
+        if (scroll.cursor(cursorpos, clicked))
+            return clicked;
+        return UIPanel::remove_window_cursor(clicked, cursorpos);
+    }
+
+    void UIKeyConfig::send_scroll(double yoffset)
+    {
+        scroll.scroll_wheel(yoffset);
+    }
+
+    void UIKeyConfig::send_key(int32_t keycode, bool pressed, bool escape)
+    {
+        if (pressed && escape && is_capturing())
+            select(-1);
+        else
+            UIPanel::send_key(keycode, pressed, escape);
+    }
+
+    bool UIKeyConfig::assign_key(int32_t glfw_key)
+    {
+        if (!is_capturing())
+            return false;
+
+        // Escape and keys outside the maple keymap (arrows, Enter) belong to the game.
+        const auto key = keyboard->get_maple_key(glfw_key);
+        if (!key || *key == KeyConfig::ESCAPE || !Keyboard::is_bindable_key(*key))
+        {
+            hint.change_text("That key cannot be changed");
+            return false;
         }
 
-        KeyConfig::Key key_slot = key_by_position(cursorpos);
-        if (key_slot != KeyConfig::LENGTH)
-        {
-            Keyboard::Mapping mapping = staged_mapping(key_slot);
-            Icon* mapped = icon_for_mapping(mapping);
-            if (mapped)
-            {
-                if (clicked)
-                {
-                    mapped->start_drag(cursorpos - origin - scaled(key_icon_position(key_slot)));
-                    UI::get().drag_icon(mapped);
-                    return { Cursor::GRABBING, true };
-                }
-
-                return { Cursor::CANGRAB, true };
-            }
-        }
-
-        return UIPanel::send_window_cursor(clicked, cursorpos);
+        if (quickslot_rows())
+            Keyboard::place_quickslot_key(staged_slots, static_cast<size_t>(selected), *key);
+        else
+            stage_key(*key, rows[selected].mapping);
+        select(-1);
+        update_keys();
+        return true;
     }
 
     void UIKeyConfig::send_icon(const Icon& dropped, Point<int16_t> cursorpos)
     {
-        int32_t unbound_action = unbound_action_by_position(cursorpos);
-        if (unbound_action >= 0)
-        {
-            dropped.drop_on_bindings(cursorpos, true);
-            return;
-        }
-
-        if (key_by_position(cursorpos) != KeyConfig::LENGTH)
-        {
+        if (quickslot_rows() && row_at(cursorpos) >= 0)
             dropped.drop_on_bindings(cursorpos, false);
-        }
     }
 
     Button::State UIKeyConfig::button_pressed(uint16_t buttonid)
     {
+        select(-1);
         switch (buttonid)
         {
-        case CANCEL:
-            close();
-            break;
-        case DEFAULT:
-            UI::get().emplace<UIYesNo>("Revert to default key bindings?", [this](bool yes)
+        case RESET:
+            UI::get().emplace<UIYesNo>("Reset all keys to their defaults?", [this](bool yes)
             {
-                if (yes)
-                {
-                    reset_to_defaults();
-                }
+                if (yes) reset_to_defaults();
             });
             break;
-        case DELETE:
-            UI::get().emplace<UIYesNo>("Clear all key bindings?", [this](bool yes)
+        case DELETE_ALL:
+            UI::get().emplace<UIYesNo>("Delete all key bindings?", [this](bool yes)
             {
-                if (yes)
-                {
-                    clear_bindings();
-                }
+                if (yes) clear_bindings();
             });
             break;
-        case OK:
+        case SAVE:
             apply_staged_mappings();
-            deactivate();
-            break;
-        case KEYSETTING:
-            UI::get().emplace<UIQuickSlot>(*keyboard);
+            UIPanel::close();
             break;
         default:
             break;
         }
-
         return Button::NORMAL;
+    }
+
+    void UIKeyConfig::stage_key(uint8_t key, Keyboard::Mapping mapping)
+    {
+        erase_mapping_value(staged_mappings, mapping);
+        for (uint8_t target : with_twin(key))
+            staged_mappings[target] = mapping;
+        dirty = true;
     }
 
     void UIKeyConfig::stage_mapping(Point<int16_t> cursorposition, Keyboard::Mapping mapping)
     {
-        KeyConfig::Key key_slot = key_by_position(cursorposition);
-        if (key_slot == KeyConfig::LENGTH)
-        {
+        const int row = row_at(cursorposition);
+        if (!quickslot_rows() || row < 0 || mapping.type == KeyType::NONE ||
+            staged_mapping(staged_slots[row]) == mapping)
             return;
-        }
-
-        Keyboard::Mapping previous = staged_mapping(key_slot);
-        if (previous == mapping)
-        {
-            return;
-        }
-
-        if (previous.type != KeyType::NONE)
-        {
-            unstage_mapping(previous);
-        }
-
-        erase_mapping_value(staged_mappings, mapping);
-
-        if (key_slot == KeyConfig::LEFT_CONTROL || key_slot == KeyConfig::RIGHT_CONTROL)
-        {
-            staged_mappings[KeyConfig::LEFT_CONTROL] = mapping;
-            staged_mappings[KeyConfig::RIGHT_CONTROL] = mapping;
-        }
-        else if (key_slot == KeyConfig::LEFT_ALT || key_slot == KeyConfig::RIGHT_ALT)
-        {
-            staged_mappings[KeyConfig::LEFT_ALT] = mapping;
-            staged_mappings[KeyConfig::RIGHT_ALT] = mapping;
-        }
-        else if (key_slot == KeyConfig::LEFT_SHIFT || key_slot == KeyConfig::RIGHT_SHIFT)
-        {
-            staged_mappings[KeyConfig::LEFT_SHIFT] = mapping;
-            staged_mappings[KeyConfig::RIGHT_SHIFT] = mapping;
-        }
-        else
-        {
-            staged_mappings[key_slot] = mapping;
-        }
-
-        dirty = true;
-        rebuild_dynamic_icons();
-        rebuild_bound_actions();
+        stage_key(staged_slots[row], mapping);
+        update_keys();
     }
 
     void UIKeyConfig::unstage_mapping(Keyboard::Mapping mapping)
     {
         if (mapping.type == KeyType::NONE)
-        {
             return;
-        }
-
         erase_mapping_value(staged_mappings, mapping);
-
         dirty = true;
-        rebuild_dynamic_icons();
-        rebuild_bound_actions();
+        update_keys();
     }
 
     void UIKeyConfig::assign_quickslot_mapping(uint8_t key, Keyboard::Mapping mapping)
@@ -375,337 +468,105 @@ namespace jrc
             return;
         }
 
-        std::set<uint8_t> targets{key};
-        if (key == KeyConfig::LEFT_CONTROL || key == KeyConfig::RIGHT_CONTROL)
-        {
-            targets.insert(KeyConfig::LEFT_CONTROL);
-            targets.insert(KeyConfig::RIGHT_CONTROL);
-        }
-        else if (key == KeyConfig::LEFT_ALT || key == KeyConfig::RIGHT_ALT)
-        {
-            targets.insert(KeyConfig::LEFT_ALT);
-            targets.insert(KeyConfig::RIGHT_ALT);
-        }
-        else if (key == KeyConfig::LEFT_SHIFT || key == KeyConfig::RIGHT_SHIFT)
-        {
-            targets.insert(KeyConfig::LEFT_SHIFT);
-            targets.insert(KeyConfig::RIGHT_SHIFT);
-        }
-
+        const std::set<uint8_t> targets = with_twin(key);
         Keyboard& keyboard = UI::get().get_keyboard();
-        std::vector<std::tuple<int32_t, uint8_t, int32_t>> updates;
-        const std::map<int32_t, Keyboard::Mapping> current = keyboard.get_maplekeys();
-        for (const auto& entry : current)
-        {
-            uint8_t key_id = static_cast<uint8_t>(entry.first);
-            if (mapping.type != KeyType::NONE && entry.second == mapping && targets.count(key_id) == 0)
-            {
+        Updates updates;
+        for (const auto& [key_id, current] : keyboard.get_maplekeys())
+            if (mapping.type != KeyType::NONE && current == mapping && targets.count(static_cast<uint8_t>(key_id)) == 0)
                 updates.emplace_back(key_id, KeyType::NONE, 0);
-            }
-        }
-
         for (uint8_t target : targets)
-        {
             if (keyboard.get_maple_mapping(target) != mapping)
-            {
                 updates.emplace_back(target, static_cast<uint8_t>(mapping.type), mapping.action);
-            }
-        }
 
         if (!updates.empty())
         {
             ChangeKeyMapPacket(updates).dispatch();
-            for (const auto& update : updates)
+            for (const auto& [key_id, type, action] : updates)
             {
-                uint8_t key_id = static_cast<uint8_t>(std::get<0>(update));
-                uint8_t type = std::get<1>(update);
                 if (type == KeyType::NONE)
-                {
-                    keyboard.remove(key_id);
-                }
+                    keyboard.remove(static_cast<uint8_t>(key_id));
                 else
-                {
-                    keyboard.assign(key_id, type, std::get<2>(update));
-                }
+                    keyboard.assign(static_cast<uint8_t>(key_id), type, action);
             }
         }
 
         if (auto config = UI::get().get_element<UIKeyConfig>())
-        {
             config->sync_quickslot_mapping(targets, mapping);
-        }
     }
 
     void UIKeyConfig::sync_quickslot_mapping(const std::set<uint8_t>& keys, Keyboard::Mapping mapping)
     {
         erase_mapping_value(staged_mappings, mapping);
         for (uint8_t key : keys)
-        {
             staged_mappings[key] = mapping;
-        }
-
-        rebuild_dynamic_icons();
-        rebuild_bound_actions();
-        dirty = false;
-        for (int32_t key = 1; key < KeyConfig::LENGTH; ++key)
-        {
-            if (staged_mapping(key) != keyboard->get_maple_mapping(key))
-            {
-                dirty = true;
-                break;
-            }
-        }
+        dirty = !pending_updates().empty();
     }
 
-    void UIKeyConfig::load_key_bounds()
+    UIKeyConfig::Updates UIKeyConfig::pending_updates() const
     {
-        key_bounds.clear();
-
-        auto add_key = [&](KeyConfig::Key key, int16_t x, int16_t y, int16_t width = 32, int16_t height = 32)
+        Updates updates;
+        for (int32_t keycode = 1; keycode < KeyConfig::LENGTH; ++keycode)
         {
-            key_bounds[key] = Rectangle<int16_t>(
-                Point<int16_t>(x, y),
-                Point<int16_t>(x + width, y + height)
-            );
-        };
-
-        auto add_row = [&](std::initializer_list<KeyConfig::Key> keys, int16_t start_x, int16_t y, int16_t step = 34)
-        {
-            int16_t x = start_x;
-            for (KeyConfig::Key key : keys)
-            {
-                add_key(key, x, y);
-                x += step;
-            }
-        };
-
-        // The background already paints the keyboard legends. These bounds
-        // follow the visible key caps so dragging and dropping lines up with
-        // the artwork in the current UI.nx set.
-        add_key(KeyConfig::ESCAPE, 12, 26);
-        add_row(
-            {
-                KeyConfig::F1, KeyConfig::F2, KeyConfig::F3, KeyConfig::F4,
-                KeyConfig::F5, KeyConfig::F6, KeyConfig::F7, KeyConfig::F8,
-                KeyConfig::F9, KeyConfig::F10, KeyConfig::F11, KeyConfig::F12
-            },
-            80,
-            26
-        );
-        add_key(KeyConfig::SCROLL_LOCK, 546, 26);
-
-        add_key(KeyConfig::GRAVE_ACCENT, 12, 66);
-        add_row(
-            {
-                KeyConfig::NUM1, KeyConfig::NUM2, KeyConfig::NUM3, KeyConfig::NUM4,
-                KeyConfig::NUM5, KeyConfig::NUM6, KeyConfig::NUM7, KeyConfig::NUM8,
-                KeyConfig::NUM9, KeyConfig::NUM0, KeyConfig::MINUS, KeyConfig::EQUAL
-            },
-            46,
-            66
-        );
-        add_row({ KeyConfig::INSERT, KeyConfig::HOME, KeyConfig::PAGE_UP }, 512, 66);
-
-        add_row(
-            {
-                KeyConfig::Q, KeyConfig::W, KeyConfig::E, KeyConfig::R,
-                KeyConfig::T, KeyConfig::Y, KeyConfig::U, KeyConfig::I,
-                KeyConfig::O, KeyConfig::P, KeyConfig::LEFT_BRACKET,
-                KeyConfig::RIGHT_BRACKET, KeyConfig::BACKSLASH
-            },
-            62,
-            99
-        );
-        add_row({ KeyConfig::DELETE, KeyConfig::END, KeyConfig::PAGE_DOWN }, 512, 99);
-
-        add_row(
-            {
-                KeyConfig::A, KeyConfig::S, KeyConfig::D, KeyConfig::F,
-                KeyConfig::G, KeyConfig::H, KeyConfig::J, KeyConfig::K,
-                KeyConfig::L, KeyConfig::SEMICOLON, KeyConfig::APOSTROPHE
-            },
-            79,
-            132
-        );
-
-        add_key(KeyConfig::LEFT_SHIFT, 12, 165, 84, 32);
-        add_row(
-            {
-                KeyConfig::Z, KeyConfig::X, KeyConfig::C, KeyConfig::V,
-                KeyConfig::B, KeyConfig::N, KeyConfig::M, KeyConfig::COMMA,
-                KeyConfig::PERIOD
-            },
-            96,
-            165
-        );
-        add_key(KeyConfig::RIGHT_SHIFT, 436, 165, 68, 32);
-
-        add_key(KeyConfig::LEFT_CONTROL, 12, 198, 50, 32);
-        add_key(KeyConfig::LEFT_ALT, 112, 198, 54, 32);
-        add_key(KeyConfig::SPACE, 166, 198, 168, 32);
-        add_key(KeyConfig::RIGHT_ALT, 334, 198, 56, 32);
-        add_key(KeyConfig::RIGHT_CONTROL, 446, 198, 58, 32);
-    }
-
-    void UIKeyConfig::load_action_icons()
-    {
-        action_icons.clear();
-
-        for (int32_t action = FIRST_MENU_ACTION; action <= LAST_MENU_ACTION; ++action)
-        {
-            if (icon[action])
-            {
-                action_icons[action] = std::make_unique<Icon>(std::make_unique<KeyIcon>(Keyboard::Mapping(action_type(action), action)), icon[action], -1);
-            }
+            const Keyboard::Mapping staged = staged_mapping(keycode);
+            if (staged != keyboard->get_maple_mapping(keycode))
+                updates.emplace_back(keycode, static_cast<uint8_t>(staged.type), staged.action);
         }
-
-        for (int32_t action = FIRST_ACTION_ACTION; action <= LAST_ACTION_ACTION; ++action)
-        {
-            if (icon[action])
-            {
-                action_icons[action] = std::make_unique<Icon>(std::make_unique<KeyIcon>(Keyboard::Mapping(action_type(action), action)), icon[action], -1);
-            }
-        }
-
-        for (int32_t action = FIRST_FACE_ACTION; action <= LAST_FACE_ACTION; ++action)
-        {
-            if (icon[action])
-            {
-                action_icons[action] = std::make_unique<Icon>(std::make_unique<KeyIcon>(Keyboard::Mapping(action_type(action), action)), icon[action], -1);
-            }
-        }
-    }
-
-    void UIKeyConfig::load_unbound_action_positions()
-    {
-        unbound_action_pos.clear();
-
-        int16_t row_x = 8;
-        int16_t row_y = 267;
-        int16_t slot_width = 34;
-        int16_t slot_height = 34;
-
-        std::vector<int32_t> actions;
-        for (const auto& kv : action_icons)
-        {
-            actions.push_back(kv.first);
-        }
-
-        std::sort(actions.begin(), actions.end());
-
-        constexpr int32_t cols = 18;
-        for (size_t i = 0; i < actions.size(); ++i)
-        {
-            int32_t col = static_cast<int32_t>(i % cols);
-            int32_t row = static_cast<int32_t>(i / cols);
-            if (row > 2)
-            {
-                break;
-            }
-
-            unbound_action_pos[actions[i]] = {
-                static_cast<int16_t>(row_x + slot_width * col),
-                static_cast<int16_t>(row_y + slot_height * row)
-            };
-        }
-    }
-
-    void UIKeyConfig::rebuild_dynamic_icons()
-    {
-        // A drop can change bindings while the dispatcher still owns the dragged icon.
-        for (const auto& kv : staged_mappings)
-        {
-            const Keyboard::Mapping& mapping = kv.second;
-            if (mapping.type == KeyType::SKILL)
-            {
-                int32_t skill_id = mapping.action;
-                if (skill_icons.count(skill_id) == 0)
-                {
-                    Texture tx = SkillData::get(skill_id).get_icon(SkillData::NORMAL);
-                    skill_icons[skill_id] = std::make_unique<Icon>(std::make_unique<KeyIcon>(mapping), tx, -1);
-                }
-            }
-            else if (mapping.type == KeyType::ITEM)
-            {
-                int32_t item_id = mapping.action;
-                if (item_icons.count(item_id) == 0)
-                {
-                    Texture tx = ItemData::get(item_id).get_icon(false);
-                    item_icons[item_id] = std::make_unique<Icon>(std::make_unique<KeyIcon>(mapping), tx, -1);
-                }
-            }
-        }
-    }
-
-    void UIKeyConfig::rebuild_bound_actions()
-    {
-        bound_actions.clear();
-
-        for (const auto& kv : staged_mappings)
-        {
-            if (is_action_mapping(kv.second))
-            {
-                bound_actions.insert(kv.second.action);
-            }
-        }
+        return updates;
     }
 
     void UIKeyConfig::apply_staged_mappings()
     {
-        std::vector<std::tuple<int32_t, uint8_t, int32_t>> updates;
-
-        for (int32_t keycode = 1; keycode < KeyConfig::LENGTH; ++keycode)
-        {
-            Keyboard::Mapping staged = staged_mapping(keycode);
-            Keyboard::Mapping current = keyboard->get_maple_mapping(keycode);
-            if (staged != current)
-            {
-                updates.emplace_back(keycode, static_cast<uint8_t>(staged.type), staged.action);
-            }
-        }
-
+        const Updates updates = pending_updates();
         if (!updates.empty())
-        {
             ChangeKeyMapPacket(updates).dispatch();
-        }
-
-        for (const auto& update : updates)
+        for (const auto& [keycode, type, action] : updates)
         {
-            int32_t keycode = std::get<0>(update);
-            uint8_t type = std::get<1>(update);
-            int32_t action = std::get<2>(update);
             if (type == KeyType::NONE)
-            {
                 keyboard->remove(static_cast<uint8_t>(keycode));
-            }
             else
-            {
                 keyboard->assign(static_cast<uint8_t>(keycode), type, action);
-            }
         }
 
+        if (staged_slots != keyboard->get_quickslots())
+        {
+            SaveExtendedQuickslotsPacket(staged_slots).dispatch();
+            keyboard->set_quickslots(staged_slots);
+        }
         dirty = false;
     }
 
     void UIKeyConfig::reset_from_keyboard()
     {
         staged_mappings = keyboard->get_maplekeys();
+        staged_slots = keyboard->get_quickslots();
         dirty = false;
-        rebuild_dynamic_icons();
-        rebuild_bound_actions();
+        select(-1);
     }
 
     void UIKeyConfig::reset_to_defaults()
     {
         staged_mappings = default_basic_mappings();
+        staged_slots = Keyboard::DEFAULT_QUICKSLOTS;
         dirty = true;
-        rebuild_dynamic_icons();
-        rebuild_bound_actions();
+        update_keys();
+    }
+
+    void UIKeyConfig::clear_bindings()
+    {
+        staged_mappings.clear();
+        dirty = true;
+        update_keys();
+    }
+
+    bool UIKeyConfig::has_unsaved_changes() const
+    {
+        return dirty || staged_slots != keyboard->get_quickslots();
     }
 
     void UIKeyConfig::close()
     {
-        if (!dirty)
+        select(-1);
+        if (!has_unsaved_changes())
         {
             leave();
             return;
@@ -717,206 +578,16 @@ namespace jrc
     void UIKeyConfig::finish_close(bool save)
     {
         if (save)
-        {
             apply_staged_mappings();
-        }
         else
-        {
             reset_from_keyboard();
-        }
-
+        update_keys();
         leave();
-    }
-
-    void UIKeyConfig::clear_bindings()
-    {
-        staged_mappings.clear();
-        dirty = true;
-        rebuild_dynamic_icons();
-        rebuild_bound_actions();
-    }
-
-    Icon* UIKeyConfig::icon_for_mapping(const Keyboard::Mapping& mapping) const
-    {
-        if (mapping.type == KeyType::NONE)
-        {
-            return nullptr;
-        }
-
-        if (mapping.type == KeyType::SKILL)
-        {
-            auto it = skill_icons.find(mapping.action);
-            return it != skill_icons.end() ? it->second.get() : nullptr;
-        }
-
-        if (mapping.type == KeyType::ITEM)
-        {
-            auto it = item_icons.find(mapping.action);
-            return it != item_icons.end() ? it->second.get() : nullptr;
-        }
-
-        if (is_action_mapping(mapping))
-        {
-            auto it = action_icons.find(mapping.action);
-            return it != action_icons.end() ? it->second.get() : nullptr;
-        }
-
-        return nullptr;
-    }
-
-    Point<int16_t> UIKeyConfig::key_icon_position(KeyConfig::Key key) const
-    {
-        auto it = key_bounds.find(key);
-        if (it == key_bounds.end())
-        {
-            return {};
-        }
-
-        const Rectangle<int16_t>& bounds = it->second;
-        const int16_t icon_width = 32;
-        const int16_t icon_height = 32;
-        return {
-            static_cast<int16_t>(bounds.l() + std::max<int16_t>(0, (bounds.width() - icon_width) / 2)),
-            static_cast<int16_t>(bounds.t() + std::max<int16_t>(0, (bounds.height() - icon_height) / 2))
-        };
-    }
-
-    Point<int16_t> UIKeyConfig::scaled(Point<int16_t> point) const
-    {
-        return Point<int16_t>(std::lround(point.x() * scale), std::lround(point.y() * scale));
-    }
-
-    Rectangle<int16_t> UIKeyConfig::art_rect() const
-    {
-        return {origin, origin + scaled(native_size)};
-    }
-
-    Rectangle<int16_t> UIKeyConfig::key_rect(KeyConfig::Key key) const
-    {
-        const auto found = key_bounds.find(key);
-        if (found == key_bounds.end())
-        {
-            return {};
-        }
-
-        return {origin + scaled(found->second.getlt()), origin + scaled(found->second.getrb())};
-    }
-
-    Rectangle<int16_t> UIKeyConfig::palette_rect(int32_t action) const
-    {
-        const auto found = unbound_action_pos.find(action);
-        if (found == unbound_action_pos.end() || bound_actions.count(action) > 0)
-        {
-            return {};
-        }
-
-        return {origin + scaled(found->second), origin + scaled(found->second + Point<int16_t>(32, 32))};
-    }
-
-    Point<int16_t> UIKeyConfig::authored_position(Point<int16_t> cursorpos) const
-    {
-        const auto local = cursorpos - origin;
-        const auto restore = [this](int16_t coordinate) {
-            return static_cast<int16_t>(std::clamp(std::lround(coordinate / scale), -32768l, 32767l));
-        };
-        return {restore(local.x()), restore(local.y())};
     }
 
     Keyboard::Mapping UIKeyConfig::staged_mapping(int32_t keycode) const
     {
-        auto it = staged_mappings.find(keycode);
-        if (it == staged_mappings.end())
-        {
-            return {};
-        }
-
-        return it->second;
-    }
-
-    KeyConfig::Key UIKeyConfig::key_by_position(Point<int16_t> cursorpos) const
-    {
-        const auto point = authored_position(cursorpos);
-        for (const auto& kv : key_bounds)
-        {
-            if (kv.second.contains(point))
-            {
-                return kv.first;
-            }
-        }
-
-        return KeyConfig::LENGTH;
-    }
-
-    int32_t UIKeyConfig::unbound_action_by_position(Point<int16_t> cursorpos) const
-    {
-        const auto point = authored_position(cursorpos);
-        for (const auto& kv : unbound_action_pos)
-        {
-            if (bound_actions.count(kv.first) > 0)
-            {
-                continue;
-            }
-
-            Rectangle<int16_t> rect(kv.second, kv.second + Point<int16_t>(32, 32));
-            if (rect.contains(point))
-            {
-                return kv.first;
-            }
-        }
-
-        return -1;
-    }
-
-    bool UIKeyConfig::is_action_mapping(const Keyboard::Mapping& mapping) const
-    {
-        if (mapping.type != KeyType::MENU && mapping.type != KeyType::ACTION && mapping.type != KeyType::FACE)
-        {
-            return false;
-        }
-
-        return action_icons.count(mapping.action) > 0;
-    }
-
-    KeyType::Id UIKeyConfig::action_type(int32_t action)
-    {
-        if (action >= FIRST_FACE_ACTION && action <= LAST_FACE_ACTION)
-        {
-            return KeyType::FACE;
-        }
-
-        if (action >= FIRST_ACTION_ACTION && action <= LAST_ACTION_ACTION)
-        {
-            return KeyType::ACTION;
-        }
-
-        if (action >= FIRST_MENU_ACTION && action <= LAST_MENU_ACTION)
-        {
-            return KeyType::MENU;
-        }
-
-        return KeyType::NONE;
-    }
-
-    void UIKeyConfig::KeyIcon::drop_on_stage() const
-    {
-        if (auto keyconfig = UI::get().get_element<UIKeyConfig>())
-        {
-            keyconfig->unstage_mapping(mapping);
-        }
-    }
-
-    void UIKeyConfig::KeyIcon::drop_on_bindings(Point<int16_t> cursorposition, bool remove) const
-    {
-        if (auto keyconfig = UI::get().get_element<UIKeyConfig>())
-        {
-            if (remove)
-            {
-                keyconfig->unstage_mapping(mapping);
-            }
-            else
-            {
-                keyconfig->stage_mapping(cursorposition, mapping);
-            }
-        }
+        const auto it = staged_mappings.find(keycode);
+        return it == staged_mappings.end() ? Keyboard::Mapping{} : it->second;
     }
 }

@@ -49,7 +49,7 @@ namespace jrc
         constexpr double KNOB_INSET = 3;
         constexpr double UNDERLINE = 3;
         constexpr double UNDERLINE_INSET = 8;
-        constexpr double LOCK = 12;
+        constexpr double LOCK = 15;
         constexpr double CHEVRON = 32;
         constexpr double DIALOG_WIDTH = 720;
         constexpr double DIALOG_HEADER = 56;
@@ -183,12 +183,12 @@ namespace jrc
             draw_text_in(label, box, Text::CENTER, selected ? Color(Color::WHITE) : UIStyle::NAV_TEXT);
             return;
         }
-        // Locked: a lock glyph before the label, both muted and centred together.
+        // Locked: a lock glyph before the label, centred together and readable on NAV.
         const int lock = px(LOCK), gap = px(GAP) / 2;
         const int left = box.l() + (box.width() - label.width() - lock - gap) / 2;
         const int top = box.get_vertical().center() - lock / 2;
-        UIIcons::draw_glyph_in(UIIcons::Glyph::LOCK, make_rect(left, left + lock, top, top + lock), UIStyle::TEXT_MUTED);
-        draw_text_in(label, make_rect(left + lock + gap, box.r(), box.t(), box.b()), Text::LEFT, UIStyle::TEXT_MUTED);
+        UIIcons::draw_glyph_in(UIIcons::Glyph::LOCK, make_rect(left, left + lock, top, top + lock), UIStyle::NAV_TEXT);
+        draw_text_in(label, make_rect(left + lock + gap, box.r(), box.t(), box.b()), Text::LEFT, UIStyle::NAV_TEXT);
     }
 
     void PanelButton::draw_toggle(const Rect& box) const

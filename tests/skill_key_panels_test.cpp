@@ -15,7 +15,10 @@
 #include "client/Net/OutPacket.h"
 #include "nlnx/nx.hpp"
 
+#include <GLFW/glfw3.h>
+
 #include <algorithm>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -103,6 +106,51 @@ namespace
             CHECK(bounds.contains(text.second.getlt()));
     }
 
+    // The UI sizes Revision 2 designs for: 800x450, 800x500, and 800x600 desktops and a 710x400 phone.
+    struct View
+    {
+        double width;
+        double height;
+        bool touch;
+    };
+    constexpr View VIEWS[] = {{640, 360, false}, {640, 400, false}, {640, 480, false}, {568, 320, true}};
+
+    bool inside(const Rectangle<int16_t>& inner, const Rectangle<int16_t>& outer)
+    {
+        return inner.l() >= outer.l() && inner.r() <= outer.r() && inner.t() >= outer.t() && inner.b() <= outer.b();
+    }
+
+    // Overlap with area, unlike Rectangle::overlaps, which counts shared edges.
+    bool intersect(const Rectangle<int16_t>& a, const Rectangle<int16_t>& b)
+    {
+        return a.l() < b.r() && b.l() < a.r() && a.t() < b.b() && b.t() < a.b();
+    }
+
+    bool drawn_prefix(const std::string& prefix)
+    {
+        return std::any_of(rendered_text.begin(), rendered_text.end(),
+            [&](const auto& entry) { return entry.first.rfind(prefix, 0) == 0; });
+    }
+
+    std::optional<Point<int16_t>> drawn_at(const std::string& text)
+    {
+        for (const auto& [drawn_text, box] : rendered_text)
+            if (drawn_text == text)
+                return box.getlt();
+        return {};
+    }
+
+    // The first words of a skill description, past a leading "[Master Level : N]" line.
+    std::string first_words(std::string desc)
+    {
+        if (desc.rfind("[Master Level", 0) == 0)
+        {
+            desc.erase(0, desc.find(']') + 1);
+            desc.erase(0, desc.find_first_not_of(" \r\n\\nr"));
+        }
+        return desc.substr(0, 8);
+    }
+
     class SkillsProbe : public UISkillbook
     {
     public:
@@ -112,14 +160,21 @@ namespace
         using UISkillbook::LEVEL0;
         using UISkillbook::TAB_ACTIVE;
         using UISkillbook::TAB_PASSIVE;
+        using UISkillbook::card_bounds;
         using UISkillbook::cell_bounds;
+        using UISkillbook::equipped;
+        using UISkillbook::expanded;
+        using UISkillbook::first_card;
         using UISkillbook::icon_bounds;
+        using UISkillbook::list_bounds;
         using UISkillbook::show_passive;
         using UISkillbook::showing_passive;
         using UISkillbook::skill_count;
         using UISkillbook::skill_id;
-        using UISkillbook::skill_list;
+        using UISkillbook::sp_bounds;
+        using UISkillbook::stat_rows;
         using UISkillbook::unbind_bounds;
+        using UISkillbook::well_bounds;
         using UIPanel::body;
         using UIPanel::content;
         using UIPanel::select_tab;
@@ -130,14 +185,24 @@ namespace
         bool button_shown(uint16_t id) const { return buttons.at(id)->is_visible(); }
         Button::State button_state(uint16_t id) const { return buttons.at(id)->get_state(); }
         Rectangle<int16_t> button_area(uint16_t id) const { return buttons.at(id)->bounds(position); }
-        Rectangle<int16_t> row(size_t index) const { return skill_list().row_bounds(index); }
-        // A point on a card's text, clear of its icon well and buttons.
+        // Cards on screen.
+        size_t visible() const
+        {
+            size_t count = 0;
+            for (size_t index = 0; index < skill_count(); ++index)
+                count += !card_bounds(index).empty();
+            return count;
+        }
+        // A point on a card's name, clear of its tile and buttons.
         Point<int16_t> text(size_t index) const
         {
-            const auto card = row(index);
-            return {static_cast<int16_t>(card.l() + card.height() + 4), card.get_vertical().center()};
+            const auto card = card_bounds(index);
+            return {static_cast<int16_t>(icon_bounds(index).r() + 4), static_cast<int16_t>(card.t() + 14)};
         }
-        bool level_up(size_t index) { return click(*this, button_center(LEVEL0 + index)); }
+        bool level_up(size_t index)
+        {
+            return click(*this, button_center(static_cast<uint16_t>(LEVEL0 + index - first_card())));
+        }
         void press(uint16_t id) { click(*this, button_center(id)); }
     };
 
@@ -151,7 +216,7 @@ namespace
     // First visible card whose skill can be used from the quickslots.
     size_t usable_slot(const SkillsProbe& panel)
     {
-        for (size_t slot = 0; slot < panel.skill_list().visible() && slot < panel.skill_count(); ++slot)
+        for (size_t slot = 0; slot < panel.visible(); ++slot)
             if (!SkillData::get(panel.skill_id(slot)).is_passive())
                 return slot;
         FAIL("no usable skill in the first visible rows");
@@ -162,6 +227,21 @@ namespace
     {
         for (uint8_t key : keyboard.get_quickslots())
             keyboard.remove(key);
+    }
+
+    // Part of the server's default keymap, as the client receives it at login.
+    void default_keys(Keyboard& keyboard)
+    {
+        using Binding = std::tuple<uint8_t, KeyType::Id, int32_t>;
+        for (const auto& [key, type, action] : {Binding{KeyConfig::LEFT_ALT, KeyType::ACTION, KeyAction::JUMP},
+                 Binding{KeyConfig::RIGHT_ALT, KeyType::ACTION, KeyAction::JUMP},
+                 Binding{KeyConfig::LEFT_CONTROL, KeyType::ACTION, KeyAction::ATTACK},
+                 Binding{KeyConfig::RIGHT_CONTROL, KeyType::ACTION, KeyAction::ATTACK},
+                 Binding{KeyConfig::Z, KeyType::ACTION, KeyAction::PICKUP}, Binding{KeyConfig::X, KeyType::ACTION, KeyAction::SIT},
+                 Binding{KeyConfig::K, KeyType::MENU, KeyAction::SKILLBOOK},
+                 Binding{KeyConfig::I, KeyType::MENU, KeyAction::INVENTORY},
+                 Binding{KeyConfig::F1, KeyType::FACE, KeyAction::FACE1}})
+            keyboard.assign(key, type, action);
     }
 
     CharStats make_stats(uint16_t job, uint16_t level, uint16_t sp)
@@ -178,19 +258,22 @@ namespace
     public:
         using UIKeyConfig::UIKeyConfig;
         using UIKeyConfig::BUTTON_COUNT;
-        using UIKeyConfig::CANCEL;
-        using UIKeyConfig::DEFAULT;
-        using UIKeyConfig::DELETE;
-        using UIKeyConfig::KEYSETTING;
-        using UIKeyConfig::OK;
-        using UIKeyConfig::art_rect;
+        using UIKeyConfig::DELETE_ALL;
+        using UIKeyConfig::RESET;
+        using UIKeyConfig::SAVE;
         using UIKeyConfig::clear_bindings;
         using UIKeyConfig::finish_close;
+        using UIKeyConfig::fixed;
         using UIKeyConfig::has_unsaved_changes;
-        using UIKeyConfig::key_rect;
-        using UIKeyConfig::palette_rect;
+        using UIKeyConfig::key_bounds;
+        using UIKeyConfig::key_label;
         using UIKeyConfig::reset_to_defaults;
+        using UIKeyConfig::row_bounds;
+        using UIKeyConfig::row_count;
+        using UIKeyConfig::row_label;
+        using UIKeyConfig::selected_row;
         using UIKeyConfig::staged_mapping;
+        using UIKeyConfig::staged_quickslots;
         using UIPanel::content;
         using UIPanel::selected_tab;
         using UIPanel::tab_bounds;
@@ -202,12 +285,11 @@ namespace
             return position + Point<int16_t>(static_cast<int16_t>(dimension.x() - Constants::ui_pixels(26)),
                 Constants::ui_pixels(26));
         }
-        // First palette action that is still unbound.
-        int32_t any_palette_action() const
+        int row_of(const std::string& label) const
         {
-            for (int32_t action = 0; action <= 106; ++action)
-                if (palette_rect(action).width() > 0)
-                    return action;
+            for (size_t row = 0; row < row_count(); ++row)
+                if (row_label(row) == label)
+                    return static_cast<int>(row);
             return -1;
         }
     };
@@ -241,7 +323,7 @@ namespace jrc
     void GraphicsGL::drawtext(const DrawArgument& args, const std::string& text, const Text::Layout& layout, Text::Font,
         Text::Color, Text::Background, const Range<int16_t>*)
     {
-        rendered_text.emplace_back(text, Rectangle<int16_t>(args.getpos(), args.getpos() + Point<int16_t>(0, layout.height())));
+        rendered_text.emplace_back(text, Rectangle<int16_t>(args.getpos(), args.getpos() + layout.get_dimensions()));
     }
     void draw_rgba(size_t, int16_t, int16_t, const uint8_t*, const Rectangle<int16_t>& rect, const Color&)
     {
@@ -265,7 +347,7 @@ namespace jrc
 TEST_CASE("skills window shows tiers up to the job tier and keeps locked tiers inert")
 {
     Assets assets;
-    viewport(1280, 720, false);
+    viewport(640, 360, false);
     const auto stats = make_stats(110, 30, 5);
     Skillbook book;
     SkillsProbe panel(stats, book);
@@ -287,11 +369,14 @@ TEST_CASE("skills window shows tiers up to the job tier and keeps locked tiers i
     CHECK(panel.selected_tab() == 1);
     CHECK(panel.skill_id(0) / 10000 == 100);
 
-    // Tapping a locked tier changes nothing.
+    // Tapping a locked tier changes nothing; it still shows its label.
     const auto locked = panel.tab_bounds(4);
     REQUIRE(locked.width() > 0);
     click(panel, center(locked));
     CHECK(panel.selected_tab() == 1);
+    rendered_text.clear();
+    panel.draw(0.0f);
+    CHECK(drawn("4th"));
 
     panel.select_tab(0);
     panel.update();
@@ -302,7 +387,7 @@ TEST_CASE("skills window shows tiers up to the job tier and keeps locked tiers i
 TEST_CASE("skill cards show level and max level, Active and Passive split the skills, and Skill Points show")
 {
     Assets assets;
-    viewport(1280, 720, false);
+    viewport(640, 360, false);
     const auto stats = make_stats(100, 30, 7);
     Skillbook book;
     learn(book, 100, 2, 5);
@@ -315,13 +400,12 @@ TEST_CASE("skill cards show level and max level, Active and Passive split the sk
     REQUIRE(panel.skill_count() > 0);
     rendered_text.clear();
     panel.draw(0.0f);
-    for (const auto& label : {"Skills", "Skill Points 7", "Lv. 2", "Max Lv. 5", "Active", "Passive", "Equip",
+    for (const auto& label : {"Skills", "Skill Points", "7", "Lv. 2", "Max Lv. 5", "Active", "Passive", "Equip",
              "Level Up", "Beginner", "1st", "2nd", "3rd", "4th"})
         CHECK_MESSAGE(drawn(label), label);
     CHECK(drawn(SkillData::get(panel.skill_id(0)).get_name()));
-    // Descriptions are one line without the master level, which the card already shows.
-    for (const auto& text : rendered_text)
-        CHECK(text.first.rfind("[Master Level", 0) != 0);
+    // Collapsed cards carry no description.
+    CHECK_FALSE(drawn_prefix(first_words(SkillData::get(panel.skill_id(0)).get_desc())));
 
     const size_t active = panel.skill_count();
     for (size_t i = 0; i < active; ++i)
@@ -344,27 +428,47 @@ TEST_CASE("skill cards show level and max level, Active and Passive split the sk
     panel.update();
     rendered_text.clear();
     panel.draw(0.0f);
-    CHECK(drawn("Skill Points 6"));
-    CHECK_FALSE(drawn("Skill Points 7"));
+    CHECK(drawn("6"));
+    CHECK_FALSE(drawn("7"));
 
     book.set_skill(1000, 2, 3, 0);
     panel.update_skills(1000);
     panel.update_stat(Maplestat::LEVEL, 30);
     rendered_text.clear();
     panel.draw(0.0f);
-    CHECK(drawn("Skill Points 4"));
+    CHECK(drawn("4"));
+}
+
+TEST_CASE("an empty skill list shows a centred message")
+{
+    Assets assets;
+    viewport(640, 360, false);
+    const auto stats = make_stats(0, 10, 0);
+    Skillbook book;
+    SkillsProbe panel(stats, book);
+    panel.show_passive(true);
+    panel.update();
+    REQUIRE(panel.skill_count() == 0);
+    rendered_text.clear();
+    panel.draw(0.0f);
+    CHECK(drawn("No passive skills"));
+    panel.show_passive(false);
+    panel.update();
+    rendered_text.clear();
+    panel.draw(0.0f);
+    CHECK_FALSE(drawn("No active skills"));
 }
 
 TEST_CASE("Level Up spends SP once, is disabled without SP, and shows a disabled Max at the cap")
 {
     Assets assets;
-    viewport(1280, 720, false);
+    viewport(640, 360, false);
     const auto stats = make_stats(100, 30, 0);
     Skillbook book;
     learn(book, 100, 0, 5);
     SkillsProbe panel(stats, book);
     panel.update();
-    REQUIRE(panel.skill_count() > 1);
+    REQUIRE(panel.visible() > 1);
     const auto id = panel.skill_id(0);
     REQUIRE(panel.button_shown(SkillsProbe::LEVEL0));
 
@@ -404,7 +508,7 @@ TEST_CASE("Level Up spends SP once, is disabled without SP, and shows a disabled
 TEST_CASE("Level Up falls back to the data master level")
 {
     Assets assets;
-    viewport(1280, 720, false);
+    viewport(640, 360, false);
     const auto stats = make_stats(100, 30, 3);
     Skillbook book;
     // Servers send master level 0 for skills that were never advanced.
@@ -429,10 +533,10 @@ TEST_CASE("Level Up falls back to the data master level")
     CHECK(packets.size() == 1);
 }
 
-TEST_CASE("Equip binds an active skill to the first free quickslot and keeps an existing binding")
+TEST_CASE("Equip binds an active skill to the first free quickslot, keeps an existing binding, and shows Equipped")
 {
     Assets assets;
-    viewport(1280, 720, false);
+    viewport(640, 360, false);
     const auto stats = make_stats(100, 30, 0);
     Skillbook book;
     learn(book, 100, 3, 5);
@@ -443,15 +547,25 @@ TEST_CASE("Equip binds an active skill to the first free quickslot and keeps an 
     const auto slot = usable_slot(panel);
     const auto id = panel.skill_id(slot);
     const auto keys = keyboard.get_quickslots();
+    CHECK_FALSE(panel.equipped(id));
+    rendered_text.clear();
+    panel.draw(0.0f);
+    CHECK_FALSE(drawn("Equipped"));
 
     REQUIRE(panel.button_shown(SkillsProbe::EQUIP0 + slot));
-    CHECK(panel.button_area(SkillsProbe::EQUIP0 + slot).height() >= Constants::ui_pixels(36));
     panel.press(SkillsProbe::EQUIP0 + slot);
     REQUIRE(packets.size() == 1);
     CHECK(keyboard.get_maple_mapping(keys[0]) == Keyboard::Mapping{ KeyType::SKILL, id });
+    panel.update();
+    CHECK(panel.equipped(id));
     rendered_text.clear();
     panel.draw(0.0f);
     CHECK(drawn("Equipped on " + Keyboard::display_name(keys[0])));
+    // The pill sits on the equipped card's top right.
+    const auto pill = drawn_at("Equipped");
+    REQUIRE(pill.has_value());
+    CHECK(panel.card_bounds(slot).contains(*pill));
+    CHECK(pill->x() > panel.card_bounds(slot).get_horizontal().center());
 
     // Pressing again keeps the existing slot and sends nothing.
     panel.press(SkillsProbe::EQUIP0 + slot);
@@ -472,7 +586,7 @@ TEST_CASE("Equip binds an active skill to the first free quickslot and keeps an 
 TEST_CASE("Equip refuses when no quickslot is free and is unavailable for passive and unlearned skills")
 {
     Assets assets;
-    viewport(1280, 720, false);
+    viewport(640, 360, false);
     const auto stats = make_stats(100, 30, 0);
     Skillbook book;
     SkillsProbe panel(stats, book);
@@ -503,8 +617,8 @@ TEST_CASE("Equip refuses when no quickslot is free and is unavailable for passiv
     // Passive skills have no Equip button.
     panel.show_passive(true);
     panel.update();
-    REQUIRE(panel.skill_count() > 0);
-    for (size_t slot = 0; slot < panel.skill_count() && slot < panel.skill_list().visible(); ++slot)
+    REQUIRE(panel.visible() > 0);
+    for (size_t slot = 0; slot < panel.visible(); ++slot)
     {
         CHECK_FALSE(panel.button_shown(SkillsProbe::EQUIP0 + slot));
         CHECK(panel.button_shown(SkillsProbe::LEVEL0 + slot));
@@ -515,7 +629,7 @@ TEST_CASE("Equip refuses when no quickslot is free and is unavailable for passiv
 TEST_CASE("Quickslot cells show their keys, a cell's unbind badge clears it, and a dropped skill binds")
 {
     Assets assets;
-    viewport(1280, 720, false);
+    viewport(640, 360, false);
     const auto stats = make_stats(100, 30, 0);
     Skillbook book;
     learn(book, 100, 3, 5);
@@ -533,7 +647,7 @@ TEST_CASE("Quickslot cells show their keys, a cell's unbind badge clears it, and
         CAPTURE(cell);
         REQUIRE(panel.cell_bounds(cell).width() > 0);
         for (size_t other = cell + 1; other < SkillsProbe::CELLS; ++other)
-            CHECK_FALSE(panel.cell_bounds(cell).overlaps(panel.cell_bounds(other)));
+            CHECK_FALSE(intersect(panel.cell_bounds(cell), panel.cell_bounds(other)));
     }
     CHECK(panel.cell_bounds(SkillsProbe::CELLS).width() == 0);
     rendered_text.clear();
@@ -541,10 +655,13 @@ TEST_CASE("Quickslot cells show their keys, a cell's unbind badge clears it, and
     for (size_t cell = 0; cell < SkillsProbe::CELLS; ++cell)
         CHECK(drawn(Keyboard::display_name(keys[cell])));
 
-    // Only bound cells have a badge.
-    REQUIRE(panel.unbind_bounds(0).width() > 0);
+    // Only bound cells have a badge, and it sits on the cell's top right.
+    const auto mark = panel.unbind_bounds(0);
+    REQUIRE(mark.width() > 0);
+    CHECK(center(mark).x() > center(panel.cell_bounds(0)).x());
+    CHECK(center(mark).y() < center(panel.cell_bounds(0)).y());
     CHECK(panel.unbind_bounds(1).width() == 0);
-    CHECK(click(panel, center(panel.unbind_bounds(0))));
+    CHECK(click(panel, center(mark)));
     REQUIRE(packets.size() == 1);
     CHECK(keyboard.get_maple_mapping(keys[0]).type == KeyType::NONE);
     panel.update();
@@ -565,10 +682,10 @@ TEST_CASE("Quickslot cells show their keys, a cell's unbind badge clears it, and
     CHECK(packets.size() == 2);
 }
 
-TEST_CASE("dragging a usable skill icon carries its key mapping and drops on the key config")
+TEST_CASE("dragging a usable skill icon carries its key mapping and drops on the key config's quick slot rows")
 {
     Assets assets;
-    viewport(1280, 720, false);
+    viewport(640, 360, false);
     const auto stats = make_stats(100, 30, 0);
     Skillbook book;
     learn(book, 100, 3, 5);
@@ -580,6 +697,8 @@ TEST_CASE("dragging a usable skill icon carries its key mapping and drops on the
     CHECK(panel.send_cursor(true, center(panel.icon_bounds(slot))).handled);
     REQUIRE(dragged != nullptr);
     CHECK(dragged->get_key_mapping() == Keyboard::Mapping{ KeyType::SKILL, panel.skill_id(slot) });
+    // A drag does not expand the card.
+    CHECK(panel.expanded() == -1);
 
     // A held press keeps the first drag instead of restarting it.
     Icon* first = dragged;
@@ -591,19 +710,21 @@ TEST_CASE("dragging a usable skill icon carries its key mapping and drops on the
     Inventory inventory;
     KeyConfigProbe config(inventory, book);
     open_key_config = &config;
+    config.show_section(OptionsSection::QUICK_SLOTS);
     config.update();
-    config.stage_mapping(center(config.key_rect(KeyConfig::Q)), first->get_key_mapping());
-    CHECK(config.staged_mapping(KeyConfig::Q) == first->get_key_mapping());
-    first->drop_on_bindings(center(config.key_rect(KeyConfig::W)), false);
-    CHECK(config.staged_mapping(KeyConfig::W) == first->get_key_mapping());
-    CHECK(config.staged_mapping(KeyConfig::Q) == Keyboard::Mapping{});
+    const auto slots = config.staged_quickslots();
+    config.stage_mapping(center(config.row_bounds(0)), first->get_key_mapping());
+    CHECK(config.staged_mapping(slots[0]) == first->get_key_mapping());
+    first->drop_on_bindings(center(config.row_bounds(1)), false);
+    CHECK(config.staged_mapping(slots[1]) == first->get_key_mapping());
+    CHECK(config.staged_mapping(slots[0]) == Keyboard::Mapping{});
     open_key_config = nullptr;
 }
 
 TEST_CASE("passive and unlearned skills cannot be dragged")
 {
     Assets assets;
-    viewport(1280, 720, false);
+    viewport(640, 360, false);
     const auto stats = make_stats(100, 30, 0);
     Skillbook book;
     SkillsProbe panel(stats, book);
@@ -617,8 +738,8 @@ TEST_CASE("passive and unlearned skills cannot be dragged")
     learn(book, 100, 3, 5);
     panel.show_passive(true);
     panel.update();
-    REQUIRE(panel.skill_count() > 0);
-    for (size_t slot = 0; slot < panel.skill_count() && slot < panel.skill_list().visible(); ++slot)
+    REQUIRE(panel.visible() > 0);
+    for (size_t slot = 0; slot < panel.visible(); ++slot)
     {
         ++press_id;
         panel.send_cursor(true, center(panel.icon_bounds(slot)));
@@ -635,7 +756,7 @@ TEST_CASE("hovering or tapping a skill card shows its tooltip and leaving clears
     learn(book, 110, 3, 5);
     SkillsProbe panel(stats, book);
     panel.update();
-    REQUIRE(panel.skill_count() > 1);
+    REQUIRE(panel.visible() > 1);
 
     tooltips.clear();
     panel.send_cursor(false, panel.text(0));
@@ -651,10 +772,93 @@ TEST_CASE("hovering or tapping a skill card shows its tooltip and leaving clears
     CHECK(tooltips.back() == "clear");
 }
 
+TEST_CASE("selecting a card expands it in place with the description and a current to next level table")
+{
+    Assets assets;
+    viewport(640, 360, false);
+    const auto stats = make_stats(100, 30, 3);
+    Skillbook book;
+    learn(book, 100, 1, 5);
+    SkillsProbe panel(stats, book);
+    panel.update();
+    REQUIRE(panel.visible() > 1);
+    const auto collapsed = panel.card_bounds(0);
+    const auto second = panel.card_bounds(1);
+    CHECK(panel.expanded() == -1);
+    CHECK(panel.stat_rows() == 0);
+
+    // Expand: taller, the next card moves down, and the detail shows the description, Skill Lv. 1 -> 2, and the
+    // level descriptions.
+    click(panel, panel.text(0));
+    CHECK(panel.expanded() == 0);
+    const auto expanded = panel.card_bounds(0);
+    CHECK(expanded.t() == collapsed.t());
+    CHECK(expanded.height() > collapsed.height());
+    CHECK(panel.list_bounds().contains(expanded.getrb()));
+    if (!panel.card_bounds(1).empty())
+        CHECK(panel.card_bounds(1).t() > second.t());
+    REQUIRE(panel.stat_rows() > 0);
+    rendered_text.clear();
+    panel.draw(0.0f);
+    const SkillData& data = SkillData::get(panel.skill_id(0));
+    for (const auto& label : {"Skill Lv.", "Lv. 1", "Lv. 2"})
+        CHECK_MESSAGE(drawn(label), label);
+    CHECK(drawn_prefix(first_words(data.get_desc())));
+    CHECK(drawn_prefix("Lv. 1: "));
+    CHECK(drawn_prefix("Lv. 2: "));
+    // Everything the detail draws stays inside the card.
+    for (const auto& [text, box] : rendered_text)
+        if (box.t() >= expanded.t() + collapsed.height() && box.t() < expanded.b())
+            CHECK(box.b() <= expanded.b());
+
+    // A second tap collapses it; tapping another card moves the expansion there.
+    click(panel, panel.text(0));
+    CHECK(panel.expanded() == -1);
+    CHECK(panel.card_bounds(0) == collapsed);
+    click(panel, panel.text(1));
+    CHECK(panel.expanded() == 1);
+    // A held press toggles once.
+    panel.send_cursor(true, panel.text(1));
+    CHECK(panel.expanded() == 1);
+
+    // Buttons act without toggling the card.
+    CHECK(panel.level_up(1));
+    CHECK(panel.expanded() == 1);
+
+    // Switching tabs collapses.
+    panel.press(SkillsProbe::TAB_PASSIVE);
+    panel.update();
+    CHECK(panel.expanded() == -1);
+}
+
+TEST_CASE("an expanded card at the end of the list scrolls into view, and a skill at max level has no next column")
+{
+    Assets assets;
+    viewport(568, 320, true);
+    const auto stats = make_stats(110, 30, 0);
+    Skillbook book;
+    learn(book, 110, 5, 5);
+    SkillsProbe panel(stats, book);
+    panel.update();
+    REQUIRE(panel.skill_count() > panel.visible());
+    const size_t last = panel.first_card() + panel.visible() - 1;
+
+    click(panel, panel.text(last));
+    CHECK(panel.expanded() == static_cast<int>(last));
+    REQUIRE(panel.card_bounds(last).width() > 0);
+    CHECK(panel.list_bounds().contains(panel.card_bounds(last).getrb()));
+    CHECK(panel.first_card() > 0);
+    rendered_text.clear();
+    panel.draw(0.0f);
+    CHECK(drawn("Lv. 5"));
+    CHECK_FALSE(drawn("Lv. 6"));
+    CHECK_FALSE(drawn_prefix("Lv. 6: "));
+}
+
 TEST_CASE("double clicking a learned skill activates it and ignores empty space")
 {
     Assets assets;
-    viewport(1280, 720, false);
+    viewport(640, 360, false);
     const auto stats = make_stats(100, 30, 0);
     Skillbook book;
     SkillsProbe panel(stats, book);
@@ -679,163 +883,449 @@ TEST_CASE("skill cards scroll within bounds and their buttons follow the visible
     learn(book, 110, 1, 5);
     SkillsProbe panel(stats, book);
     panel.update();
-    const auto& list = panel.skill_list();
-    REQUIRE(panel.skill_count() > list.visible());
-    const size_t last = panel.skill_count() - list.visible();
+    REQUIRE(panel.skill_count() > panel.visible());
 
     panel.send_scroll(1);
-    CHECK(list.first() == 0);
+    CHECK(panel.first_card() == 0);
     panel.send_scroll(-1);
-    CHECK(list.first() == 1);
+    CHECK(panel.first_card() == 1);
+    CHECK(panel.card_bounds(0).empty());
     for (size_t i = 0; i < panel.skill_count() + 3; ++i)
         panel.send_scroll(-1);
-    CHECK(list.first() == last);
+    // The last card is the last visible one.
+    const size_t first = panel.first_card();
+    CHECK(first + panel.visible() == panel.skill_count());
 
     // The first button row now acts on the first visible card.
-    CHECK(panel.level_up(0));
+    CHECK(panel.level_up(first));
     REQUIRE(packets.size() == 1);
-    CHECK(packet_int(packets[0], 4) == panel.skill_id(last));
+    CHECK(packet_int(packets[0], 4) == panel.skill_id(first));
     for (size_t i = 0; i < panel.skill_count() + 3; ++i)
         panel.send_scroll(1);
-    CHECK(list.first() == 0);
+    CHECK(panel.first_card() == 0);
 }
 
-TEST_CASE("skills window fits the 568x320 touch, 1280x720 and 1920x1080 screens")
+TEST_CASE("skills window fills its panes at 800x450, 800x500, 800x600 and the 710x400 phone")
 {
     Assets assets;
     const auto stats = make_stats(110, 30, 4);
     Skillbook book;
     learn(book, 110, 1, 5);
-    for (const auto& screen : {std::tuple<double, double, bool>{568, 320, true}, {1280, 720, false}, {1920, 1080, false}})
+    for (const auto& view : VIEWS)
     {
-        const auto width = std::get<0>(screen);
-        const auto height = std::get<1>(screen);
-        const auto touch = std::get<2>(screen);
-        CAPTURE(width);
-        viewport(width, height, touch);
+        CAPTURE(view.width);
+        CAPTURE(view.height);
+        viewport(view.width, view.height, view.touch);
         UI::get().get_keyboard().assign(UI::get().get_keyboard().get_quickslots()[0], KeyType::SKILL, 1101004);
         SkillsProbe panel(stats, book);
         panel.update();
-        REQUIRE(panel.skill_count() > 0);
+        REQUIRE(panel.visible() > 0);
         check_contained(panel);
-        // Card names fit untruncated beside the buttons, even on a phone.
+        // Card names fit untruncated, even on a phone; key chips show on desktop only.
         CHECK(drawn(SkillData::get(panel.skill_id(0)).get_name()));
-        // Key chips show on desktop only.
-        CHECK(drawn(Keyboard::display_name(UI::get().get_keyboard().get_quickslots()[1])) == !touch);
+        CHECK(drawn(Keyboard::display_name(UI::get().get_keyboard().get_quickslots()[1])) == !view.touch);
 
+        // Middle: the well fills its pane, the cells fill the well above the Skill Points box.
         const auto body = panel.body();
-        const auto middle = static_cast<int16_t>(body.l() + body.width() * 34 / 100);
+        const auto split = static_cast<int16_t>(body.l() + body.width() * 43 / 100);
+        const Rectangle<int16_t> middle(body.l(), split, body.t(), body.b());
+        const auto well = panel.well_bounds(), sp = panel.sp_bounds();
+        CHECK(inside(well, middle));
+        CHECK(inside(sp, well));
+        CHECK(sp.height() >= Constants::ui_pixels(28));
+        Rectangle<int16_t> block = panel.cell_bounds(0);
         for (size_t cell = 0; cell < SkillsProbe::CELLS; ++cell)
         {
             const auto box = panel.cell_bounds(cell);
-            CHECK(box.l() >= body.l());
-            CHECK(box.r() <= middle);
-            CHECK(box.t() >= body.t());
-            CHECK(box.b() <= body.b());
-            CHECK(box.width() >= 36);
+            CHECK(inside(box, well));
+            CHECK(box.b() < sp.t());
+            CHECK(box.width() == box.height());
+            CHECK(box.width() >= Constants::ui_pixels(44));
+            block = {std::min(block.l(), box.l()), std::max(block.r(), box.r()), std::min(block.t(), box.t()),
+                std::max(block.b(), box.b())};
+            for (size_t other = cell + 1; other < SkillsProbe::CELLS; ++other)
+                CHECK_FALSE(intersect(box, panel.cell_bounds(other)));
         }
-        CHECK(panel.unbind_bounds(0).width() >= Constants::ui_pixels(touch ? 44 : 24));
+        const bool narrow = middle.width() <= middle.height();
+        CHECK((narrow ? block.width() : block.height()) * 10 >= (narrow ? middle.width() : middle.height()) * 7);
+        CHECK(panel.unbind_bounds(0).width() >= Constants::ui_pixels(view.touch ? 44 : 24));
 
-        for (size_t slot = 0; slot < panel.skill_list().visible() && slot < panel.skill_count(); ++slot)
+        // Right: cards inside the list, 72-80 px tall on desktop, with a 60 px tile and the buttons at the bottom right.
+        const Rectangle<int16_t> right(split, body.r(), body.t(), body.b());
+        CHECK(inside(panel.list_bounds(), right));
+        for (size_t slot = 0; slot < panel.visible(); ++slot)
         {
-            const auto card = panel.row(slot);
-            CHECK(card.l() >= middle);
-            // The buttons leave the text more than half of the card.
-            CHECK(panel.skill_list().action_bounds(slot).width() < card.width() / 2);
-            CHECK(card.r() <= body.r());
+            const size_t index = panel.first_card() + slot;
+            const auto card = panel.card_bounds(index);
+            CAPTURE(index);
+            CHECK(inside(card, panel.list_bounds()));
+            if (!view.touch)
+            {
+                CHECK(card.height() >= 72);
+                CHECK(card.height() <= 80);
+            }
+            if (slot > 0)
+                CHECK(card.t() > panel.card_bounds(index - 1).b());
+            const auto tile = panel.icon_bounds(index);
+            CHECK(tile.width() == Constants::ui_pixels(48));
+            CHECK(inside(tile, card));
+            std::vector<Rectangle<int16_t>> actions;
             for (uint16_t id : {static_cast<uint16_t>(SkillsProbe::LEVEL0 + slot), static_cast<uint16_t>(SkillsProbe::EQUIP0 + slot)})
             {
                 if (!panel.button_shown(id)) continue;
                 const auto button = panel.button_area(id);
-                CHECK(button.height() >= Constants::ui_pixels(touch ? 44 : 36));
-                CHECK(card.contains(button.getlt()));
-                CHECK(card.contains(button.getrb()));
+                actions.push_back(button);
+                CHECK(button.height() >= Constants::ui_pixels(view.touch ? 44 : 22.4));
+                CHECK(inside(button, card));
+                CHECK(button.l() > tile.r());
+                CHECK(button.b() > card.get_vertical().center());
             }
-            // Each card's text stays inside the card.
-            for (const auto& text : rendered_text)
-                if (card.contains(text.second.getlt()))
-                    CHECK(text.second.getlt().x() < card.r());
+            REQUIRE(actions.size() == 2);
+            CHECK_FALSE(intersect(actions[0], actions[1]));
+            CHECK(actions[0].l() > actions[1].r());
+            // The card's text stays inside it and clear of its buttons.
+            for (const auto& entry : rendered_text)
+            {
+                const auto& box = entry.second;
+                if (!card.contains(box.getlt()) || inside(box, actions[0]) || inside(box, actions[1])) continue;
+                CAPTURE(entry.first);
+                CHECK(box.r() <= card.r());
+                for (const auto& button : actions)
+                    CHECK_FALSE(intersect(box, button));
+            }
         }
     }
 }
 
-TEST_CASE("key config loads art on update and fits the 568x320 and 1280x720 screens")
+TEST_CASE("key config shows control rows in two columns with key buttons and a footer at every view")
 {
     Assets assets;
     Inventory inventory;
     Skillbook book;
-    for (const auto& screen : {std::tuple<double, double, bool>{568, 320, true}, {1280, 720, false}})
+    for (const auto& view : VIEWS)
     {
-        const auto width = std::get<0>(screen);
-        const auto height = std::get<1>(screen);
-        const auto touch = std::get<2>(screen);
-        CAPTURE(width);
-        viewport(width, height, touch);
-        KeyConfigProbe panel(inventory, book);
-        CHECK(panel.art_rect().width() == 0);
-        panel.update();
+        CAPTURE(view.width);
+        CAPTURE(view.height);
+        viewport(view.width, view.height, view.touch);
+        for (const auto group : {OptionsSection::KEYS, OptionsSection::QUICK_SLOTS, OptionsSection::HOTKEYS,
+                 OptionsSection::CHAT})
+        {
+            CAPTURE(static_cast<int>(group));
+            KeyConfigProbe panel(inventory, book);
+            panel.show_section(group);
+            panel.update();
+            CHECK(panel.selected_tab() == static_cast<size_t>(group));
+            REQUIRE(panel.row_count() > 0);
+            const auto content = panel.content();
+            std::vector<Rectangle<int16_t>> footer;
+            for (uint16_t id = 0; id < KeyConfigProbe::BUTTON_COUNT; ++id)
+            {
+                const auto button = panel.button_area(id);
+                footer.push_back(button);
+                CHECK(button.height() >= Constants::ui_pixels(view.touch ? 44 : 26));
+                CHECK(inside(button, content));
+                for (uint16_t other = 0; other < id; ++other)
+                    CHECK_FALSE(intersect(button, footer[other]));
+            }
+            // Reset on the left, Save on the right.
+            CHECK(panel.button_area(KeyConfigProbe::RESET).l() == content.l());
+            CHECK(panel.button_area(KeyConfigProbe::SAVE).r() == content.r());
 
-        const auto content = panel.content();
-        const auto art = panel.art_rect();
-        CHECK(art.width() > 0);
-        CHECK(content.contains(art.getlt()));
-        CHECK(content.contains(art.getrb()));
-        for (const auto key : {KeyConfig::ESCAPE, KeyConfig::Q, KeyConfig::SPACE, KeyConfig::RIGHT_CONTROL})
-        {
-            CHECK(art.contains(panel.key_rect(key).getlt()));
-            CHECK(art.contains(panel.key_rect(key).getrb()));
+            size_t shown = 0;
+            for (size_t row = 0; row < panel.row_count(); ++row)
+            {
+                const auto box = panel.row_bounds(row);
+                if (box.empty()) continue;
+                ++shown;
+                CHECK(inside(box, content));
+                CHECK(box.height() >= Constants::ui_pixels(view.touch ? 44 : 36));
+                // Two columns that split the width.
+                CHECK(box.width() * 2 > content.width() * 9 / 10);
+                CHECK(inside(panel.key_bounds(row), box));
+                for (const auto& button : footer)
+                    CHECK(box.b() < button.t());
+                for (size_t other = 0; other < row; ++other)
+                    CHECK_FALSE(intersect(box, panel.row_bounds(other)));
+            }
+            // At least three lines of two, even on the phone.
+            CHECK(shown >= std::min<size_t>(panel.row_count(), 6));
+            check_contained(panel);
+            for (const auto& label : {"Options", "Game", "Keys", "Quick Slots", "Hotkeys", "Chat Keys", "Sound", "Reset",
+                     "Delete All", "Save"})
+                CHECK_MESSAGE(drawn(label), label);
+            CHECK(drawn(panel.row_label(0)));
         }
-        for (uint16_t id = 0; id < KeyConfigProbe::BUTTON_COUNT; ++id)
-        {
-            const auto button = panel.button_area(id);
-            CHECK(button.height() >= Constants::ui_pixels(44));
-            CHECK(button.width() >= Constants::ui_pixels(44));
-            CHECK(content.contains(button.getlt()));
-            CHECK(content.contains(button.getrb()));
-            CHECK_FALSE(button.overlaps(art));
-            for (uint16_t other = id + 1; other < KeyConfigProbe::BUTTON_COUNT; ++other)
-                CHECK_FALSE(button.overlaps(panel.button_area(other)));
-        }
-        check_contained(panel);
-        for (const auto& label : {"Options", "Game", "Keys", "Sound", "Cancel", "Default", "Clear", "Quick Slot", "OK"})
-            CHECK(drawn(label));
     }
 }
 
-TEST_CASE("key config stages edits, saves them on OK, and sends one packet")
+TEST_CASE("key config groups list their actions and keys, with fixed keys marked")
 {
     Assets assets;
-    viewport(1280, 720, false);
+    default_keys(UI::get().get_keyboard());
+    viewport(640, 360, false);
+    Inventory inventory;
+    Skillbook book;
+    KeyConfigProbe panel(inventory, book);
+    panel.update();
+
+    // Basic: the movement and Back rows are fixed; the action rows show their keys.
+    CHECK(panel.row_label(0) == "Move Up");
+    CHECK(panel.fixed(0));
+    const auto jump = panel.row_of("Jump");
+    REQUIRE(jump >= 0);
+    CHECK_FALSE(panel.fixed(jump));
+    CHECK(panel.key_label(jump) == "Alt");
+    CHECK(panel.key_label(panel.row_of("Attack")) == "Ctrl");
+    CHECK(panel.key_label(panel.row_of("Back")) == "Esc");
+    CHECK(panel.fixed(panel.row_of("Back")));
+    rendered_text.clear();
+    panel.draw(0.0f);
+    for (const auto& label : {"Jump", "Alt", "Attack", "Ctrl", "Pick Up", "Z", "Back", "Esc"})
+        CHECK_MESSAGE(drawn(label), label);
+
+    // Quick Slots: one row per quickslot with its key.
+    panel.show_section(OptionsSection::QUICK_SLOTS);
+    panel.update();
+    const auto& slots = UI::get().get_keyboard().get_quickslots();
+    REQUIRE(panel.row_count() == slots.size());
+    for (size_t slot = 0; slot < slots.size(); ++slot)
+    {
+        CHECK(panel.row_label(slot) == "Quick Slot " + std::to_string(slot + 1));
+        CHECK(panel.key_label(slot) == Keyboard::display_name(slots[slot]));
+        CHECK_FALSE(panel.fixed(slot));
+    }
+
+    // Menu hotkeys and chat.
+    panel.show_section(OptionsSection::HOTKEYS);
+    panel.update();
+    CHECK(panel.key_label(panel.row_of("Skills")) == "K");
+    CHECK(panel.key_label(panel.row_of("Bag")) == "I");
+    panel.show_section(OptionsSection::CHAT);
+    panel.update();
+    CHECK(panel.key_label(panel.row_of("Emote 1")) == "F1");
+    CHECK(panel.row_of("Emote 7") >= 0);
+}
+
+TEST_CASE("selecting a key button and pressing a key rebinds the action, and the key's old action loses it")
+{
+    Assets assets;
+    default_keys(UI::get().get_keyboard());
+    viewport(640, 360, false);
     Inventory inventory;
     Skillbook book;
     Keyboard& keyboard = UI::get().get_keyboard();
     KeyConfigProbe panel(inventory, book);
     panel.update();
-    const Keyboard::Mapping skill{ KeyType::SKILL, 1001004 };
-    const auto before = keyboard.get_maple_mapping(KeyConfig::Q);
+    const auto jump = panel.row_of("Jump"), pickup = panel.row_of("Pick Up");
+    const Keyboard::Mapping jump_action{ KeyType::ACTION, KeyAction::JUMP };
 
-    panel.stage_mapping(center(panel.key_rect(KeyConfig::Q)), skill);
+    // Selecting highlights the button and asks for a key.
+    CHECK_FALSE(panel.is_capturing());
+    click(panel, center(panel.key_bounds(jump)));
+    CHECK(panel.is_capturing());
+    CHECK(panel.selected_row() == jump);
+    rendered_text.clear();
+    panel.draw(0.0f);
+    CHECK(drawn_prefix("Press a key for Jump"));
+
+    // Z held Pick Up: Jump moves to Z (from both Alt keys) and Pick Up is left without a key.
+    CHECK(panel.assign_key(GLFW_KEY_Z));
+    CHECK_FALSE(panel.is_capturing());
+    CHECK(panel.staged_mapping(KeyConfig::Z) == jump_action);
+    CHECK(panel.staged_mapping(KeyConfig::LEFT_ALT) == Keyboard::Mapping{});
+    CHECK(panel.staged_mapping(KeyConfig::RIGHT_ALT) == Keyboard::Mapping{});
+    panel.update();
+    CHECK(panel.key_label(jump) == "Z");
+    CHECK(panel.key_label(pickup).empty());
     CHECK(panel.has_unsaved_changes());
-    CHECK(panel.staged_mapping(KeyConfig::Q) == skill);
-    CHECK(keyboard.get_maple_mapping(KeyConfig::Q) == before);
+    // Nothing is sent or applied until Save.
     CHECK(packets.empty());
+    CHECK(keyboard.get_maple_mapping(KeyConfig::Z) == Keyboard::Mapping{ KeyType::ACTION, KeyAction::PICKUP });
 
-    panel.press(KeyConfigProbe::OK);
+    // A Ctrl key binds both Ctrl keys.
+    click(panel, center(panel.row_bounds(pickup)));
+    CHECK(panel.assign_key(GLFW_KEY_RIGHT_CONTROL));
+    CHECK(panel.staged_mapping(KeyConfig::LEFT_CONTROL) == Keyboard::Mapping{ KeyType::ACTION, KeyAction::PICKUP });
+    CHECK(panel.staged_mapping(KeyConfig::RIGHT_CONTROL) == Keyboard::Mapping{ KeyType::ACTION, KeyAction::PICKUP });
+    panel.update();
+    CHECK(panel.key_label(panel.row_of("Attack")).empty());
+
+    // A key press without a selection does nothing; a second tap on the selected button deselects it.
+    CHECK_FALSE(panel.assign_key(GLFW_KEY_X));
+    click(panel, center(panel.key_bounds(jump)));
+    click(panel, center(panel.key_bounds(jump)));
+    CHECK_FALSE(panel.is_capturing());
+
+    panel.press(KeyConfigProbe::SAVE);
     CHECK_FALSE(panel.is_active());
-    CHECK_FALSE(panel.has_unsaved_changes());
-    CHECK(keyboard.get_maple_mapping(KeyConfig::Q) == skill);
     REQUIRE(packets.size() == 1);
+    CHECK(keyboard.get_maple_mapping(KeyConfig::Z) == jump_action);
+    CHECK(keyboard.get_maple_mapping(KeyConfig::LEFT_ALT).type == KeyType::NONE);
+    CHECK(keyboard.get_maple_mapping(KeyConfig::RIGHT_CONTROL) == Keyboard::Mapping{ KeyType::ACTION, KeyAction::PICKUP });
 }
 
-TEST_CASE("key config OK without changes sends nothing")
+TEST_CASE("Escape cancels a key selection, and fixed rows and keys refuse to bind")
 {
     Assets assets;
-    viewport(1280, 720, false);
+    default_keys(UI::get().get_keyboard());
+    viewport(640, 360, false);
     Inventory inventory;
     Skillbook book;
     KeyConfigProbe panel(inventory, book);
     panel.update();
-    panel.press(KeyConfigProbe::OK);
+    const auto sit = panel.row_of("Sit");
+    const auto before = panel.key_label(sit);
+
+    // Escape while selecting cancels the selection and keeps the panel open; the next Escape closes it.
+    click(panel, center(panel.key_bounds(sit)));
+    REQUIRE(panel.is_capturing());
+    panel.send_key(0, true, true);
+    CHECK_FALSE(panel.is_capturing());
+    CHECK(panel.is_active());
+    CHECK(panel.key_label(sit) == before);
+
+    // Fixed rows cannot be selected.
+    for (const char* label : {"Move Up", "Move Left", "Back"})
+    {
+        click(panel, center(panel.key_bounds(panel.row_of(label))));
+        CHECK_FALSE(panel.is_capturing());
+    }
+    rendered_text.clear();
+    panel.draw(0.0f);
+    CHECK(drawn("Esc"));
+
+    // Keys the game owns (arrows, Enter, Escape) and unknown keys refuse; the selection stays for another key.
+    click(panel, center(panel.key_bounds(sit)));
+    for (int32_t key : {GLFW_KEY_LEFT, GLFW_KEY_UP, GLFW_KEY_ENTER, GLFW_KEY_ESCAPE, 0})
+    {
+        CAPTURE(key);
+        CHECK_FALSE(panel.assign_key(key));
+        CHECK(panel.is_capturing());
+    }
+    CHECK_FALSE(panel.has_unsaved_changes());
+    rendered_text.clear();
+    panel.draw(0.0f);
+    CHECK(drawn("That key cannot be changed"));
+    CHECK(panel.assign_key(GLFW_KEY_F12));
+    panel.update();
+    CHECK(panel.key_label(sit) == "F12");
+
+    panel.send_key(0, true, true);
+    CHECK(panel.is_active());
+    CHECK(added == std::vector<UIElement::Type>{UIElement::NOTICE});
+}
+
+TEST_CASE("quick slot rows rebind a cell's key, swapping with the cell that had it, and save the layout")
+{
+    Assets assets;
+    viewport(640, 360, false);
+    Inventory inventory;
+    Skillbook book;
+    Keyboard& keyboard = UI::get().get_keyboard();
+    const auto original = keyboard.get_quickslots();
+    KeyConfigProbe panel(inventory, book);
+    panel.show_section(OptionsSection::QUICK_SLOTS);
+    panel.update();
+
+    // Slot 2 takes slot 1's key; slot 1 takes slot 2's old key.
+    click(panel, center(panel.key_bounds(1)));
+    CHECK(panel.assign_key(GLFW_KEY_LEFT_SHIFT));
+    CHECK(panel.staged_quickslots()[1] == original[0]);
+    CHECK(panel.staged_quickslots()[0] == original[1]);
+    // A free key just replaces it; the keymap is untouched.
+    click(panel, center(panel.key_bounds(2)));
+    CHECK(panel.assign_key(GLFW_KEY_Q));
+    CHECK(panel.staged_quickslots()[2] == KeyConfig::Q);
+    CHECK(panel.has_unsaved_changes());
+    CHECK(keyboard.get_quickslots() == original);
+    panel.update();
+    CHECK(panel.key_label(2) == "Q");
+
+    panel.press(KeyConfigProbe::SAVE);
+    CHECK_FALSE(panel.is_active());
+    // Only the quickslot layout changed: one quickslot packet, no keymap packet.
+    REQUIRE(packets.size() == 1);
+    CHECK(keyboard.get_quickslots() == panel.staged_quickslots());
+    CHECK(keyboard.get_quickslots_needs_save());
+}
+
+TEST_CASE("key config rows scroll on a short phone")
+{
+    Assets assets;
+    viewport(568, 320, true);
+    Inventory inventory;
+    Skillbook book;
+    KeyConfigProbe panel(inventory, book);
+    panel.show_section(OptionsSection::QUICK_SLOTS);
+    panel.update();
+    REQUIRE(panel.row_count() >= 12);
+    CHECK(panel.row_bounds(panel.row_count() - 1).empty());
+    CHECK_FALSE(panel.row_bounds(0).empty());
+    for (size_t i = 0; i < panel.row_count(); ++i)
+        panel.send_scroll(-1);
+    CHECK(panel.row_bounds(0).empty());
+    CHECK_FALSE(panel.row_bounds(panel.row_count() - 1).empty());
+    CHECK(inside(panel.row_bounds(panel.row_count() - 1), panel.content()));
+    for (size_t i = 0; i < panel.row_count(); ++i)
+        panel.send_scroll(1);
+    CHECK_FALSE(panel.row_bounds(0).empty());
+}
+
+TEST_CASE("key config Reset and Delete All ask first and stage changes until saved")
+{
+    Assets assets;
+    default_keys(UI::get().get_keyboard());
+    viewport(640, 360, false);
+    Inventory inventory;
+    Skillbook book;
+    Keyboard& keyboard = UI::get().get_keyboard();
+    keyboard.assign(KeyConfig::Q, KeyType::SKILL, 1001004);
+    Keyboard::Quickslots moved = keyboard.get_quickslots();
+    std::swap(moved[0], moved[1]);
+    REQUIRE(keyboard.set_quickslots(moved));
+    KeyConfigProbe panel(inventory, book);
+    panel.update();
+    REQUIRE(panel.staged_mapping(KeyConfig::Q).type == KeyType::SKILL);
+
+    // The buttons ask first; answering "no" leaves everything as it was.
+    panel.press(KeyConfigProbe::RESET);
+    panel.press(KeyConfigProbe::DELETE_ALL);
+    CHECK(added == std::vector<UIElement::Type>(2, UIElement::NOTICE));
+    CHECK_FALSE(panel.has_unsaved_changes());
+
+    // Reset restores the default keymap and quickslot keys.
+    panel.reset_to_defaults();
+    CHECK(panel.has_unsaved_changes());
+    CHECK(panel.staged_mapping(KeyConfig::ESCAPE) == Keyboard::Mapping{ KeyType::MENU, KeyAction::MAINMENU });
+    CHECK(panel.staged_mapping(KeyConfig::Q) == Keyboard::Mapping{ KeyType::MENU, KeyAction::QUESTLOG });
+    CHECK(panel.staged_quickslots() == Keyboard::DEFAULT_QUICKSLOTS);
+    CHECK(keyboard.get_maple_mapping(KeyConfig::Q).type == KeyType::SKILL);
+    panel.update();
+    CHECK(panel.key_label(panel.row_of("Jump")) == "Alt");
+    CHECK(packets.empty());
+
+    // Delete All clears every binding.
+    panel.clear_bindings();
+    panel.update();
+    CHECK(panel.staged_mapping(KeyConfig::ESCAPE) == Keyboard::Mapping{});
+    CHECK(panel.key_label(panel.row_of("Jump")).empty());
+    panel.press(KeyConfigProbe::SAVE);
+    // The keymap and the quickslot layout each send one packet.
+    CHECK(packets.size() == 2);
+    for (const auto& [key, mapping] : keyboard.get_maplekeys())
+        CHECK(mapping.type == KeyType::NONE);
+    CHECK(keyboard.get_quickslots() == Keyboard::DEFAULT_QUICKSLOTS);
+}
+
+TEST_CASE("key config Save without changes sends nothing")
+{
+    Assets assets;
+    viewport(640, 360, false);
+    Inventory inventory;
+    Skillbook book;
+    KeyConfigProbe panel(inventory, book);
+    panel.update();
+    panel.press(KeyConfigProbe::SAVE);
     CHECK_FALSE(panel.is_active());
     CHECK(packets.empty());
 }
@@ -843,23 +1333,17 @@ TEST_CASE("key config OK without changes sends nothing")
 TEST_CASE("key config close asks to save only when there are changes")
 {
     Assets assets;
-    viewport(1280, 720, false);
+    default_keys(UI::get().get_keyboard());
+    viewport(640, 360, false);
     Inventory inventory;
     Skillbook book;
     Keyboard& keyboard = UI::get().get_keyboard();
-    const Keyboard::Mapping skill{ KeyType::SKILL, 1001004 };
 
-    // Clean: X, Cancel, and Escape close without a prompt.
+    // Clean: X and Escape close without a prompt.
     {
         KeyConfigProbe panel(inventory, book);
         panel.update();
         click(panel, panel.close_button());
-        CHECK_FALSE(panel.is_active());
-    }
-    {
-        KeyConfigProbe panel(inventory, book);
-        panel.update();
-        panel.press(KeyConfigProbe::CANCEL);
         CHECK_FALSE(panel.is_active());
     }
     {
@@ -873,137 +1357,38 @@ TEST_CASE("key config close asks to save only when there are changes")
     // Dirty: every close path prompts and keeps the panel open until answered.
     KeyConfigProbe panel(inventory, book);
     panel.update();
-    panel.stage_mapping(center(panel.key_rect(KeyConfig::Q)), skill);
+    click(panel, center(panel.key_bounds(panel.row_of("Sit"))));
+    REQUIRE(panel.assign_key(GLFW_KEY_F11));
     click(panel, panel.close_button());
-    panel.press(KeyConfigProbe::CANCEL);
-    CHECK(added.size() == 2);
+    CHECK(added.size() == 1);
     panel.send_key(0, false, true);
-    CHECK(added.size() == 2);
+    CHECK(added.size() == 1);
     panel.send_key(0, true, true);
-    CHECK(added == std::vector<UIElement::Type>(3, UIElement::NOTICE));
+    CHECK(added == std::vector<UIElement::Type>(2, UIElement::NOTICE));
     CHECK(panel.is_active());
-    CHECK(panel.staged_mapping(KeyConfig::Q) == skill);
+    CHECK(panel.staged_mapping(KeyConfig::F11) == Keyboard::Mapping{ KeyType::ACTION, KeyAction::SIT });
 
     // No discards the edit and closes; Yes saves and closes.
     panel.finish_close(false);
     CHECK_FALSE(panel.is_active());
-    CHECK(panel.staged_mapping(KeyConfig::Q) == keyboard.get_maple_mapping(KeyConfig::Q));
-    CHECK(keyboard.get_maple_mapping(KeyConfig::Q) != skill);
+    CHECK(panel.staged_mapping(KeyConfig::F11) == keyboard.get_maple_mapping(KeyConfig::F11));
     CHECK_FALSE(panel.has_unsaved_changes());
     CHECK(packets.empty());
 
     KeyConfigProbe saving(inventory, book);
     saving.update();
-    saving.stage_mapping(center(saving.key_rect(KeyConfig::Q)), skill);
+    click(saving, center(saving.key_bounds(saving.row_of("Sit"))));
+    REQUIRE(saving.assign_key(GLFW_KEY_F11));
     saving.finish_close(true);
     CHECK_FALSE(saving.is_active());
-    CHECK(keyboard.get_maple_mapping(KeyConfig::Q) == skill);
+    CHECK(keyboard.get_maple_mapping(KeyConfig::F11) == Keyboard::Mapping{ KeyType::ACTION, KeyAction::SIT });
     CHECK(packets.size() == 1);
 }
 
-TEST_CASE("key config default and clear stage changes until saved")
+TEST_CASE("key config ignores drops outside the quick slot rows and unbindable mappings")
 {
     Assets assets;
-    viewport(1280, 720, false);
-    Inventory inventory;
-    Skillbook book;
-    Keyboard& keyboard = UI::get().get_keyboard();
-    keyboard.assign(KeyConfig::Q, KeyType::SKILL, 1001004);
-    KeyConfigProbe panel(inventory, book);
-    panel.update();
-    REQUIRE(panel.staged_mapping(KeyConfig::Q).type == KeyType::SKILL);
-
-    // The buttons ask first; answering "no" leaves everything as it was.
-    panel.press(KeyConfigProbe::DEFAULT);
-    panel.press(KeyConfigProbe::DELETE);
-    CHECK(added == std::vector<UIElement::Type>(2, UIElement::NOTICE));
-    CHECK_FALSE(panel.has_unsaved_changes());
-
-    panel.reset_to_defaults();
-    CHECK(panel.has_unsaved_changes());
-    CHECK(panel.staged_mapping(KeyConfig::ESCAPE) == Keyboard::Mapping{ KeyType::MENU, KeyAction::MAINMENU });
-    CHECK(panel.staged_mapping(KeyConfig::Q) == Keyboard::Mapping{ KeyType::MENU, KeyAction::QUESTLOG });
-    CHECK(keyboard.get_maple_mapping(KeyConfig::Q).type == KeyType::SKILL);
-    CHECK(packets.empty());
-
-    panel.clear_bindings();
-    CHECK(panel.has_unsaved_changes());
-    CHECK(panel.staged_mapping(KeyConfig::ESCAPE) == Keyboard::Mapping{});
-    panel.press(KeyConfigProbe::OK);
-    CHECK(packets.size() == 1);
-    for (const auto& [key, mapping] : keyboard.get_maplekeys())
-        CHECK(mapping.type == KeyType::NONE);
-}
-
-TEST_CASE("key config Quick Slot button opens the quick slot editor")
-{
-    Assets assets;
-    viewport(1280, 720, false);
-    Inventory inventory;
-    Skillbook book;
-    KeyConfigProbe panel(inventory, book);
-    panel.update();
-    panel.press(KeyConfigProbe::KEYSETTING);
-    CHECK(added == std::vector<UIElement::Type>{ UIElement::QUICKSLOTCONFIG });
-}
-
-TEST_CASE("key config drags palette actions onto keys and back off")
-{
-    Assets assets;
-    viewport(1280, 720, false);
-    Inventory inventory;
-    Skillbook book;
-    Keyboard& keyboard = UI::get().get_keyboard();
-    for (const auto& [key, mapping] : keyboard.get_maplekeys())
-        keyboard.remove(static_cast<uint8_t>(key));
-    KeyConfigProbe panel(inventory, book);
-    open_key_config = &panel;
-    panel.update();
-    const auto action = panel.any_palette_action();
-    REQUIRE(action >= 0);
-
-    ++press_id;
-    CHECK(panel.send_cursor(true, center(panel.palette_rect(action))).handled);
-    REQUIRE(dragged != nullptr);
-    const auto mapping = dragged->get_key_mapping();
-    CHECK(mapping.action == action);
-
-    // Drop on a key: staged and removed from the palette.
-    Icon* palette_icon = dragged;
-    panel.send_icon(*palette_icon, center(panel.key_rect(KeyConfig::F)));
-    CHECK(panel.staged_mapping(KeyConfig::F) == mapping);
-    CHECK(panel.palette_rect(action).width() == 0);
-    CHECK(panel.has_unsaved_changes());
-
-    // Dragging the key's icon and dropping it between the keys does nothing.
-    dragged = nullptr;
-    ++press_id;
-    panel.send_cursor(true, center(panel.key_rect(KeyConfig::F)));
-    REQUIRE(dragged != nullptr);
-    Icon* key_icon = dragged;
-    panel.send_icon(*key_icon, panel.art_rect().getlt() + Point<int16_t>(1, 1));
-    CHECK(panel.staged_mapping(KeyConfig::F) == mapping);
-
-    // Dropping on a different key moves the binding.
-    panel.send_icon(*key_icon, center(panel.key_rect(KeyConfig::G)));
-    CHECK(panel.staged_mapping(KeyConfig::G) == mapping);
-    CHECK(panel.staged_mapping(KeyConfig::F) == Keyboard::Mapping{});
-
-    // Dropping on another palette action unbinds it and returns it to the palette.
-    int32_t other = action + 1;
-    while (other <= 106 && panel.palette_rect(other).width() == 0)
-        ++other;
-    REQUIRE(other <= 106);
-    panel.send_icon(*key_icon, center(panel.palette_rect(other)));
-    CHECK(panel.staged_mapping(KeyConfig::G) == Keyboard::Mapping{});
-    CHECK(panel.palette_rect(action).width() > 0);
-    open_key_config = nullptr;
-}
-
-TEST_CASE("key config ignores drops that miss keys and unbindable mappings")
-{
-    Assets assets;
-    viewport(1280, 720, false);
+    viewport(640, 360, false);
     Inventory inventory;
     Skillbook book;
     KeyConfigProbe panel(inventory, book);
@@ -1011,43 +1396,60 @@ TEST_CASE("key config ignores drops that miss keys and unbindable mappings")
     panel.update();
     const Keyboard::Mapping skill{ KeyType::SKILL, 1001004 };
 
-    // Outside the keyboard art and in the gap between the keys.
+    // Action groups take no drops; nor do the quick slot rows' gaps or an empty mapping.
+    panel.stage_mapping(center(panel.row_bounds(4)), skill);
+    panel.show_section(OptionsSection::QUICK_SLOTS);
+    panel.update();
     panel.stage_mapping(Point<int16_t>(0, 0), skill);
-    panel.stage_mapping(panel.art_rect().getlt() + Point<int16_t>(1, 1), skill);
+    panel.stage_mapping(center(panel.row_bounds(0)), Keyboard::Mapping{});
     CHECK_FALSE(panel.has_unsaved_changes());
 
-    // Staging the same mapping again on the same key is not a change.
-    panel.stage_mapping(center(panel.key_rect(KeyConfig::Q)), skill);
-    panel.press(KeyConfigProbe::OK);
+    // Staging the mapping its key already has is not a change.
+    const auto key = panel.staged_quickslots()[0];
+    panel.stage_mapping(center(panel.row_bounds(0)), skill);
+    CHECK(panel.staged_mapping(key) == skill);
+    panel.press(KeyConfigProbe::SAVE);
     REQUIRE(packets.size() == 1);
     KeyConfigProbe again(inventory, book);
+    open_key_config = &again;
+    again.show_section(OptionsSection::QUICK_SLOTS);
     again.update();
-    again.stage_mapping(center(again.key_rect(KeyConfig::Q)), skill);
+    again.stage_mapping(center(again.row_bounds(0)), skill);
     CHECK_FALSE(again.has_unsaved_changes());
 
-    // Unstaging a mapping that is not staged, or an empty one, changes nothing for the other keys.
+    // Unstaging an empty mapping changes nothing.
     again.unstage_mapping(Keyboard::Mapping{});
     CHECK_FALSE(again.has_unsaved_changes());
     open_key_config = nullptr;
 }
 
-TEST_CASE("key config is the Options Keys section and another section leaves through the save prompt")
+TEST_CASE("key config key groups switch rows in place; Game and Sound leave through the save prompt")
 {
     Assets assets;
-    viewport(1280, 720, false);
+    default_keys(UI::get().get_keyboard());
+    viewport(640, 360, false);
     Inventory inventory;
     Skillbook book;
-    const Keyboard::Mapping skill{ KeyType::SKILL, 1001004 };
     added.clear();
 
-    // Clean: Game closes the panel and opens Options at once.
+    // A key group switches the rows without leaving.
     {
         KeyConfigProbe panel(inventory, book);
         panel.update();
         CHECK(panel.selected_tab() == static_cast<size_t>(OptionsSection::KEYS));
+        click(panel, center(panel.key_bounds(panel.row_of("Jump"))));
+        click(panel, center(panel.tab_bounds(static_cast<size_t>(OptionsSection::HOTKEYS))));
+        CHECK(panel.is_active());
+        CHECK(panel.selected_tab() == static_cast<size_t>(OptionsSection::HOTKEYS));
+        CHECK(panel.row_label(0) == "Menu");
+        // The switch drops the selection.
+        CHECK_FALSE(panel.is_capturing());
+        CHECK(added.empty());
+
+        // Clean: Game closes the panel and opens Options at once.
         click(panel, center(panel.tab_bounds(static_cast<size_t>(OptionsSection::GAME))));
         CHECK_FALSE(panel.is_active());
-        CHECK(panel.selected_tab() == static_cast<size_t>(OptionsSection::KEYS));
+        CHECK(panel.selected_tab() == static_cast<size_t>(OptionsSection::HOTKEYS));
         CHECK(added == std::vector<UIElement::Type>{UIElement::GAMEOPTIONS});
     }
 
@@ -1055,7 +1457,8 @@ TEST_CASE("key config is the Options Keys section and another section leaves thr
     added.clear();
     KeyConfigProbe panel(inventory, book);
     panel.update();
-    panel.stage_mapping(center(panel.key_rect(KeyConfig::Q)), skill);
+    click(panel, center(panel.key_bounds(panel.row_of("Sit"))));
+    REQUIRE(panel.assign_key(GLFW_KEY_F11));
     click(panel, center(panel.tab_bounds(static_cast<size_t>(OptionsSection::SOUND))));
     CHECK(panel.is_active());
     CHECK(added == std::vector<UIElement::Type>{UIElement::NOTICE});
