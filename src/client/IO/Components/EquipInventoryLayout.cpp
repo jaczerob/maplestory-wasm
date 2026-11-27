@@ -1,5 +1,7 @@
 #include "EquipInventoryLayout.h"
 
+#include <algorithm>
+
 namespace jrc
 {
     namespace
@@ -30,7 +32,10 @@ namespace jrc
     EquipInventoryLayout::EquipInventoryLayout(const Rectangle<int16_t>& area, int16_t cell, int16_t gap, bool cash)
     {
         const int pitch = cell + gap;
-        const int top = area.t() + (area.height() - (ROWS * pitch - gap)) / 2;
+        // Rows spread over the area's height, never closer than one pitch.
+        const int row_pitch = std::max(pitch, (area.height() - cell) / (ROWS - 1));
+        const int span = (ROWS - 1) * row_pitch + cell;
+        const int top = area.t() + (area.height() - span) / 2;
         const int16_t offset = cash ? 100 : 0;
 
         for (int side = 0; side < 2; ++side)
@@ -40,7 +45,7 @@ namespace jrc
             {
                 const int column = i / ROWS;
                 const int x = side ? area.r() - cell - column * pitch : area.l() + column * pitch;
-                const int y = top + (i % ROWS) * pitch;
+                const int y = top + (i % ROWS) * row_pitch;
                 slots.push_back({entries[i].id, static_cast<int16_t>(entries[i].id + offset), entries[i].label,
                     {static_cast<int16_t>(x), static_cast<int16_t>(x + cell), static_cast<int16_t>(y),
                         static_cast<int16_t>(y + cell)}});
@@ -50,7 +55,7 @@ namespace jrc
         const auto left = static_cast<int16_t>(area.l() + COLUMNS * pitch);
         const auto right = static_cast<int16_t>(area.r() - COLUMNS * pitch);
         if (right - left >= cell)
-            preview = {left, right, area.t(), area.b()};
+            preview = {left, right, static_cast<int16_t>(top), static_cast<int16_t>(top + span)};
     }
 
     const std::vector<EquipInventoryLayout::Slot>& EquipInventoryLayout::get_slots() const

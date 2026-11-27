@@ -45,11 +45,11 @@ namespace
         using UIStatsinfo::BT_MP;
         using UIStatsinfo::BT_STR;
         using UIStatsinfo::body;
+        using UIStatsinfo::character_card;
         using UIStatsinfo::first_row;
-        using UIStatsinfo::group;
-        using UIStatsinfo::group_bounds;
         using UIStatsinfo::row_bounds;
-        using UIStatsinfo::show_group;
+        using UIStatsinfo::row_count;
+        using UIStatsinfo::section_bounds;
         using UIStatsinfo::stat_area;
 
         explicit Panel(const CharStats& stats) : UIStatsinfo(stats)
@@ -87,12 +87,27 @@ namespace
         }
     };
 
-    constexpr size_t BASE = 0, ATTACK = 1, DEFENSE = 2, OTHER = 3;
+    constexpr size_t SECTIONS = 4;
+    // Flat row indices: six Base rows (HP, MP, STR, DEX, INT, LUK), eight Attack, five Defense and three Other.
+    constexpr size_t ROWS = 22, LUK_ROW = 5;
 
     void viewport(double width, double height, bool touch = false)
     {
         Constants::set_viewport_metrics(width, height, 1);
         Constants::set_usable_ui(0, 0, width, height, touch, false);
+    }
+
+    // CSS viewports giving the UI sizes every device gets: 800x450, 800x500, 800x600, and a 710x400 phone.
+    struct View
+    {
+        double width, height;
+        bool touch;
+    };
+    constexpr View VIEWS[] = {{640, 360, false}, {640, 400, false}, {640, 480, false}, {568, 320, true}};
+
+    bool inside(const Rectangle<int16_t>& outer, const Rectangle<int16_t>& inner)
+    {
+        return inner.l() >= outer.l() && inner.r() <= outer.r() && inner.t() >= outer.t() && inner.b() <= outer.b();
     }
 
     StatsEntry make_entry(uint16_t ap)
@@ -145,27 +160,29 @@ TEST_CASE("Monster contact deals damage with and without equipped defense")
 }
 
 
-TEST_CASE("Character opens on the base stats and draws live stats, the AP chip, name, level, job and fame")
+TEST_CASE("Character draws every section with live stats, the AP chip, name, level, job, damage and fame")
 {
     NxFile ui("UI.nx", nl::nx::ui);
     reset_doubles();
-    viewport(1280, 720);
+    viewport(640, 360);
     CharStats stats(make_entry(0));
     stats.set_stat(Maplestat::FAME, static_cast<uint16_t>(-12));
     stats.set_total(Equipstat::STR, 60);
     stats.close_totalstats();
     Panel panel(stats);
-    CHECK(panel.group() == BASE);
     CHECK(panel.is_active());
 
     panel.update_all_stats();
     panel.render();
     for (const char* text : {"Character", "AP 0", "Base", "Attack", "Defense", "Other", "berry", "Lv. 34", "Beginner",
-             "Fame -12", "HP", "157 / 176", "105 / 105", "60 (53 + 7)"})
+             "Fame", "-12", "Damage", "HP", "157 / 176", "105 / 105", "60 (53 + 7)", "Crit rate", "W.DEF", "Honor"})
         CHECK_MESSAGE(drawn(text), text);
-    // Rows of the other groups stay hidden.
-    CHECK_FALSE(drawn("Crit rate"));
-    CHECK_FALSE(drawn("Honor"));
+    // On a desktop the rows all fit without scrolling.
+    CHECK(panel.row_count() == ROWS);
+    for (size_t row = 0; row < ROWS; ++row)
+        CHECK_FALSE(panel.row_bounds(row).empty());
+    panel.send_scroll(-1);
+    CHECK(panel.first_row() == 0);
 
     stats.set_stat(Maplestat::HP, 100);
     panel.update_all_stats();
@@ -213,12 +230,10 @@ TEST_CASE("AP buttons show on the base stats only while AP is available and spen
     }
     CHECK(disables == 6);
 
-    // Other groups have no AP buttons.
-    panel.show_group(ATTACK);
-    for (uint16_t id : ids)
-        CHECK_FALSE(panel.button(id).is_active());
-    panel.show_group(BASE);
-    CHECK(panel.button(Panel::BT_STR).is_active());
+    // Rows of the other sections have no AP button.
+    for (size_t row = LUK_ROW + 1; row < ROWS; ++row)
+        for (uint16_t id : ids)
+            CHECK_FALSE(panel.area(id).overlaps(panel.row_bounds(row)));
 
     stats.set_stat(Maplestat::AP, 0);
     panel.update_all_stats();
@@ -230,36 +245,7 @@ TEST_CASE("AP buttons show on the base stats only while AP is available and spen
     viewport(800, 600);
 }
 
-TEST_CASE("Tapping a group card shows its stat rows")
-{
-    NxFile ui("UI.nx", nl::nx::ui);
-    reset_doubles();
-    viewport(1280, 720);
-    const CharStats stats(make_entry(0));
-    Panel panel(stats);
-
-    struct Expected { size_t group; const char* shown; const char* hidden; };
-    for (const auto& expected : {Expected{ATTACK, "Crit rate", "STR"}, Expected{DEFENSE, "W.DEF", "Crit rate"},
-             Expected{OTHER, "Honor", "W.DEF"}, Expected{BASE, "STR", "Honor"}})
-    {
-        CAPTURE(expected.group);
-        CHECK(panel.tap(panel.group_bounds(expected.group)));
-        CHECK(panel.group() == expected.group);
-        panel.render();
-        CHECK(drawn(expected.shown));
-        CHECK_FALSE(drawn(expected.hidden));
-    }
-
-    // Out-of-range groups and taps between cards change nothing.
-    panel.show_group(4);
-    CHECK(panel.group() == BASE);
-    const auto first = panel.group_bounds(BASE);
-    panel.tap(Point<int16_t>(first.get_horizontal().center(), static_cast<int16_t>(first.b() + 1)));
-    CHECK(panel.group() == BASE);
-    viewport(800, 600);
-}
-
-TEST_CASE("Stat rows scroll within bounds and AP buttons follow their rows")
+TEST_CASE("On a phone the sections scroll within bounds and AP buttons follow their rows with touch targets")
 {
     NxFile ui("UI.nx", nl::nx::ui);
     reset_doubles();
@@ -268,21 +254,26 @@ TEST_CASE("Stat rows scroll within bounds and AP buttons follow their rows")
     Panel panel(stats);
     const int16_t target = Constants::ui_pixels(44);
 
-    // The compact panel shows only the first base rows: HP is in view, LUK is not.
+    // The phone shows the first base rows: HP is in view, LUK is not.
     CHECK(panel.first_row() == 0);
     CHECK(panel.button(Panel::BT_HP).is_active());
     CHECK_FALSE(panel.button(Panel::BT_LUK).is_active());
+    CHECK(panel.row_bounds(LUK_ROW).empty());
 
     panel.send_scroll(1);
     CHECK(panel.first_row() == 0);
     panel.send_scroll(-1);
     CHECK(panel.first_row() == 1);
-    CHECK_FALSE(panel.button(Panel::BT_HP).is_active());
     panel.scroll_to_end();
     const size_t end = panel.first_row();
-    CHECK(end >= 1);
+    CHECK(end > 1);
     panel.send_scroll(-1);
     CHECK(panel.first_row() == end);
+    // At the end the last rows of both columns are in view and HP has scrolled out.
+    CHECK_FALSE(panel.row_bounds(ROWS - 1).empty());
+    CHECK_FALSE(panel.row_bounds(ROWS - 4).empty());
+    CHECK(panel.row_bounds(0).empty());
+    CHECK_FALSE(panel.button(Panel::BT_HP).is_active());
     REQUIRE(panel.button(Panel::BT_LUK).is_active());
     panel.tap_button(Panel::BT_LUK);
     REQUIRE(packets.size() == 1);
@@ -291,13 +282,14 @@ TEST_CASE("Stat rows scroll within bounds and AP buttons follow their rows")
     {
         CHECK(panel.area(id).height() >= target);
         CHECK(panel.area(id).width() >= target);
-        CHECK(panel.stat_area().contains(panel.area(id).getlt()));
-        CHECK(panel.stat_area().contains(panel.area(id).getrb()));
+        CHECK(inside(panel.stat_area(), panel.area(id)));
     }
-
-    // A new group starts at its first row.
-    panel.show_group(ATTACK);
-    CHECK(panel.first_row() == 0);
+    // Partly scrolled-out cards are clipped to the stat area.
+    for (size_t section = 0; section < SECTIONS; ++section)
+        if (const auto card = panel.section_bounds(section); !card.empty())
+            CHECK(inside(panel.stat_area(), card));
+    CHECK(panel.section_bounds(SECTIONS).empty());
+    CHECK(panel.row_bounds(ROWS).empty());
     viewport(800, 600);
 }
 
@@ -308,13 +300,11 @@ TEST_CASE("Dragging the scroll bar jumps to the matching row and a stray release
     viewport(568, 320, true);
     const CharStats stats(make_entry(0));
     Panel panel(stats);
-    panel.show_group(ATTACK);
     const auto list = panel.stat_area();
-    const int16_t row = Constants::ui_pixels(44);
-    // The bar sits a gap right of the rows and spans the rows in view.
-    const auto x = static_cast<int16_t>(list.r() + Constants::ui_pixels(8) + Constants::ui_pixels(6));
+    // The bar sits in the padding right of the sections and spans the stat area.
+    const auto x = static_cast<int16_t>(list.r() + Constants::ui_pixels(8) / 2);
     const Point<int16_t> bar_top(x, static_cast<int16_t>(list.t() + 1));
-    const Point<int16_t> bar_bottom(x, static_cast<int16_t>(list.t() + list.height() / row * row - 1));
+    const Point<int16_t> bar_bottom(x, static_cast<int16_t>(list.b() - 1));
 
     ++press_id;
     CHECK(panel.send_cursor(true, bar_bottom).handled);
@@ -354,41 +344,82 @@ TEST_CASE("Close button and Escape close the panel, Escape release does not")
     viewport(800, 600);
 }
 
-TEST_CASE("Groups, rows and AP buttons fit their columns at every size without layout warnings")
+TEST_CASE("The character card and two columns of section cards fill the body without overlaps at every view")
 {
     NxFile ui("UI.nx", nl::nx::ui);
     reset_doubles();
     const CharStats stats(make_entry(3));
-    for (const auto& size : {Point<int16_t>(568, 320), Point<int16_t>(1280, 720), Point<int16_t>(1920, 1080)})
+    for (const auto& view : VIEWS)
     {
-        CAPTURE(size.x());
-        const bool touch = size.x() == 568;
-        viewport(size.x(), size.y(), touch);
+        viewport(view.width, view.height, view.touch);
+        CAPTURE(Constants::viewheight());
         Panel panel(stats);
         LogCapture log;
         panel.render();
         CHECK_MESSAGE(log.str().empty(), log.str());
 
-        const auto body = panel.body();
-        const auto left_edge = static_cast<int16_t>(body.l() + body.width() * 20 / 100);
-        const auto right_edge = static_cast<int16_t>(left_edge + body.width() * 42 / 100);
-        for (size_t group = BASE; group <= OTHER; ++group)
+        // The character card on the left and the stat area beside it fill the body.
+        const auto body = panel.body(), side = panel.character_card(), list = panel.stat_area();
+        CHECK(inside(body, side));
+        CHECK(inside(body, list));
+        CHECK(side.r() < list.l());
+        CHECK(side.height() * 10 >= body.height() * 9);
+        CHECK((list.r() - side.l()) * 100 >= body.width() * 95);
+        CHECK(side.width() * 4 >= body.width());
+
+        // Cards in view stay in the stat area without overlapping; on a phone Defense starts below the view, under
+        // the tall AP rows.
+        std::array<Rectangle<int16_t>, SECTIONS> cards;
+        for (size_t section = 0; section < SECTIONS; ++section)
         {
-            const auto card = panel.group_bounds(group);
-            CHECK(card.height() >= Constants::ui_pixels(44));
-            CHECK(card.r() <= left_edge);
-            CHECK(card.b() <= body.b());
+            cards[section] = panel.section_bounds(section);
+            CHECK(cards[section].empty() == (view.touch && section == 2));
+            if (cards[section].empty()) continue;
+            CHECK(inside(list, cards[section]));
+            for (size_t other = 0; other < section; ++other)
+                CHECK_FALSE(cards[section].overlaps(cards[other]));
         }
-        CHECK(panel.stat_area().l() >= left_edge);
-        CHECK(panel.stat_area().r() <= right_edge);
+        // Base and Defense stack on the left, Attack and Other on the right.
+        CHECK(cards[0].r() < cards[1].l());
+        CHECK(cards[0].t() == cards[1].t());
+        if (!view.touch)
+        {
+            CHECK(cards[0].l() == cards[2].l());
+            CHECK(cards[1].l() == cards[3].l());
+            CHECK(cards[0].b() < cards[2].t());
+            CHECK(cards[1].b() < cards[3].t());
+        }
+
+        // Rows sit inside their section's card without overlapping; on desktop every row fits and the cards
+        // fill the stat area's height.
+        const size_t first_rows[] = {0, 6, 14, 19, ROWS};
+        int bottom = list.t();
+        for (size_t section = 0; section < SECTIONS; ++section)
+            for (size_t row = first_rows[section]; row < first_rows[section + 1]; ++row)
+            {
+                CAPTURE(row);
+                const auto box = panel.row_bounds(row);
+                if (!view.touch) CHECK_FALSE(box.empty());
+                if (box.empty()) continue;
+                CHECK(inside(cards[section], box));
+                CHECK(box.height() >= Constants::ui_pixels(20));
+                if (row + 1 < first_rows[section + 1] && !panel.row_bounds(row + 1).empty())
+                    CHECK(box.b() <= panel.row_bounds(row + 1).t());
+                bottom = std::max<int>(bottom, cards[section].b());
+            }
+        if (!view.touch)
+            CHECK((bottom - list.t()) * 100 >= list.height() * 85);
+
+        // AP buttons sit on their rows with touch targets on a phone.
         for (uint16_t id : {Panel::BT_HP, Panel::BT_MP})
         {
             const auto box = panel.area(id);
-            CHECK(panel.get_bounds().contains(box.getlt()));
-            CHECK(panel.get_bounds().contains(box.getrb()));
-            CHECK(box.height() >= Constants::ui_pixels(touch ? 44 : 36));
+            REQUIRE(panel.button(id).is_active());
+            CHECK(inside(list, box));
+            CHECK(box.height() >= Constants::ui_pixels(view.touch ? 44 : 20));
         }
-        snapshot(artifact("stats-" + std::to_string(size.x()) + ".ppm"), size.x(), size.y());
+        snapshot(artifact("stats-" + std::to_string(Constants::viewwidth()) + "x" +
+            std::to_string(Constants::viewheight()) + ".ppm"), Constants::viewwidth(), Constants::viewheight());
     }
     viewport(800, 600);
 }

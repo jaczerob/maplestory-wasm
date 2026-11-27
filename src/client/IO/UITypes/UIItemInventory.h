@@ -20,6 +20,7 @@
 
 #include "../Components/Icon.h"
 #include "../Components/ItemCard.h"
+#include "../Components/PanelControls.h"
 #include "../Components/PanelScroll.h"
 #include "../Components/PanelShell.h"
 
@@ -33,9 +34,9 @@ namespace jrc
     class CharLook;
     class CharStats;
 
-    // The Bag: equipped slots around the character preview on the left, the inventory tabs over a five-column
-    // slot grid on the right. Selecting a slot opens the item popup. I, E, and the HUD Bag button open it.
-    // Spec: docs/mobile-ui/unified-ui.md#windows.
+    // The Bag: an Equipment | Cash switch over the equipped slots around the character column on the left, the
+    // inventory tabs over a five-column slot grid and a footer on the right. Selecting a slot opens the item
+    // popup. I, E, and the HUD Bag button open it. Spec: docs/mobile-ui/unified-ui.md#revision-2.
     class UIItemInventory : public UIPanel
     {
     public:
@@ -64,7 +65,7 @@ namespace jrc
     protected:
         static constexpr uint16_t TAB_COUNT = 5;
         // Tabs take BT_TAB to BT_TAB + TAB_COUNT - 1.
-        enum Buttons : uint16_t { BT_GATHER, BT_SORT, BT_CASH, BT_CLOSE_ITEM, BT_DROP, BT_ACTION, BT_TAB };
+        enum Buttons : uint16_t { BT_GATHER, BT_SORT, BT_CLOSE_ITEM, BT_DROP, BT_ACTION, BT_TAB };
 
         // A selected slot: an inventory tab and slot, or EQUIPPED and the worn address.
         struct Selection
@@ -95,6 +96,11 @@ namespace jrc
         int16_t slot_at(Point<int16_t> position) const;
         size_t first_row() const { return scroll.first(); }
         Rectangle<int16_t> scroll_area() const { return bar; }
+        Rectangle<int16_t> left_pane() const { return left; }
+        Rectangle<int16_t> right_pane() const { return right; }
+        Rectangle<int16_t> footer_area() const { return footer; }
+        // Equipment (0) or Cash (1) segment of the switch.
+        Rectangle<int16_t> layer_bounds(size_t index) const { return layer.segment_bounds(index); }
         // The open popup's slot; NONE while closed.
         const Selection& selection() const { return selected; }
         bool popup_open() const { return selected.tab != InventoryType::NONE; }
@@ -117,6 +123,8 @@ namespace jrc
         void close_popup();
         void refresh_popup();
         void layout_popup();
+        void layout_footer();
+        void switch_layer(size_t index);
         void sync_buttons();
         Action action_for(const Selection& slot) const;
         void run(Action action, const Selection& slot);
@@ -154,6 +162,7 @@ namespace jrc
         const CharLook* look;
         const CharStats* stats;
         UIEquipInventory equips;
+        SegmentedControl layer{{"Equipment", "Cash"}};
 
         Texture projectile;
         Text mesos;
@@ -177,6 +186,7 @@ namespace jrc
         size_t tab = 0;
 
         Selection selected;
+        Selection hovered;
         ItemCard card;
         ItemCard compare;
         int32_t shown_id = 0;

@@ -146,12 +146,16 @@ Config are in `skill_key_panels`; Shop, Storage, and notices are in
 `npc_shop_storage`; NPC dialogue is in `npc_chat` and `npc_dialog`.
 
 The Bag (`UIItemInventory`, opened by `INVENTORY`, `EQUIPS`, and the HUD Bag
-button) draws the equipped slots of its `UIEquipInventory` member on the left and
-the inventory grid on the right; equipped-inventory packets reach the member
+button) draws the equipped slots of its `UIEquipInventory` member on the left,
+under an Equipment | Cash switch for the cash layer, and the inventory grid on the
+right over a footer with the used-slot chip, Sort (enabled by Gather's response),
+and Gather; equipped-inventory packets reach the member
 through `get_equips()`. A click or tap on a slot opens the item popup
 (`ItemCard`, `IO/Components/ItemCard.h`) with Drop and Use, Equip, or Unequip;
 stacks drop through `UIEnterNumber`. Desktop double-click and drag still work.
-`UIStatsinfo` is the Character window and `UISkillbook` the Skills window; its
+`UIStatsinfo` is the Character window (a character card beside Base, Attack,
+Defense, and Other section cards, with AP buttons on the base rows) and
+`UISkillbook` the Skills window; its
 Equip button and the quickslot cells' unbind badge save through
 `UIKeyConfig::assign_quickslot_mapping` (an empty mapping clears a key).
 `PanelScroll` (`IO/Components/PanelScroll.h`) is the shared row scroll and bar

@@ -38,7 +38,7 @@ namespace jrc
         grid = EquipInventoryLayout(area, cell, gap, cash);
         labels.clear();
         for (const auto& slot : grid.get_slots())
-            labels.emplace_back(Text::A11M, Text::LEFT, Text::WHITE, slot.label);
+            labels.emplace_back(Text::A12M, Text::LEFT, Text::WHITE, slot.label);
     }
 
     void UIEquipInventory::update()
@@ -57,16 +57,19 @@ namespace jrc
             }
     }
 
-    void UIEquipInventory::draw(int16_t selected) const
+    void UIEquipInventory::draw(int16_t selected, int16_t hovered) const
     {
         const auto& slots = grid.get_slots();
         for (size_t i = 0; i < slots.size(); ++i)
         {
             const auto& slot = slots[i];
             const auto& item = worn[slot.equip_slot];
-            draw_slot(slot.bounds, item.texture, no_count, item.icon && slot.inventory_slot == selected);
+            const bool marked = item.icon && slot.inventory_slot == selected;
+            draw_slot(slot.bounds, item.texture, no_count, marked);
             if (!item.icon)
                 draw_text_in(labels[i], slot.bounds, Text::CENTER, UIStyle::TEXT_MUTED);
+            else if (!marked && slot.inventory_slot == hovered)
+                draw_hover(slot.bounds);
         }
     }
 

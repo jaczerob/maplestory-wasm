@@ -82,8 +82,12 @@ namespace jrc
 
     // SECTION band with its label at the left inset.
     void draw_section(const Rectangle<int16_t>& band, const Text& label);
+    // CARD with a soft steel tint peaking mid-height, behind a character preview.
+    void draw_backdrop(const Rectangle<int16_t>& area);
     // SLOT square with the icon centred, a shadowed count at the bottom right, and an ORANGE inset when selected.
     void draw_slot(const Rectangle<int16_t>& slot, const Texture& icon, const Text& count, bool selected);
+    // STEEL inset over a hovered slot.
+    void draw_hover(const Rectangle<int16_t>& slot);
     // Value chip width for label with an optional leading glyph.
     int16_t chip_width(const Text& label, bool glyph);
     // Value chip; on_header uses the translucent header fill and white text.
