@@ -466,7 +466,7 @@ TEST_CASE("Shop leaves once through the close button, Escape, or another panel o
     CHECK(packets.size() == 1);
 
     shop.reset(0);
-    const auto bounds = shop.get_bounds();
+    const auto bounds = jrc::PanelFrame::compute(jrc::Constants::usable_ui(), jrc::Constants::ui_per_css(), false, false, jrc::Constants::touch_first()).card;
     tap(shop, {static_cast<int16_t>(bounds.r() - Constants::ui_pixels(24)),
         static_cast<int16_t>(bounds.t() + Constants::ui_pixels(24))});
     CHECK_FALSE(shop.is_active());
@@ -666,7 +666,7 @@ TEST_CASE("Storage leaves once through Escape or the close button")
     CHECK(packets.back() == StorageActionPacket::leave().data());
 
     storage.open(0, 4, 0);
-    const auto bounds = storage.get_bounds();
+    const auto bounds = jrc::PanelFrame::compute(jrc::Constants::usable_ui(), jrc::Constants::ui_per_css(), false, false, jrc::Constants::touch_first()).card;
     tap(storage, {static_cast<int16_t>(bounds.r() - Constants::ui_pixels(24)),
         static_cast<int16_t>(bounds.t() + Constants::ui_pixels(24))});
     CHECK_FALSE(storage.is_active());
@@ -835,7 +835,7 @@ TEST_CASE("Dialogs are centred cards over a backdrop with 44 px touch buttons at
             CHECK(std::abs((bounds.l() + bounds.r()) - (usable.l() + usable.r())) <= 1);
             CHECK(std::abs((bounds.t() + bounds.b()) - (usable.t() + usable.b())) <= 1);
             const auto primary = Controls::bounds(*dialog, 0);
-            CHECK(primary.height() >= Constants::ui_pixels(touch ? 44 : 36));
+            CHECK(primary.height() >= Constants::ui_pixels(touch ? 44 : 34));
             CHECK(primary.width() >= Constants::ui_pixels(96));
             check_inside(bounds, primary);
             check_inside(bounds, Controls::bounds(*dialog, 100));

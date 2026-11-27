@@ -305,7 +305,7 @@ namespace jrc
 
         // Middle: a well holding the cells over the Skill Points box. The cells take the column count (6, 4, 3,
         // or 2) that makes them largest, centred in the space above the box.
-        well = inset(split[0], pad);
+        well = inset(split[0], gap);
         const auto inner = inset(well, pad);
         sp_box = make_rect(inner.l(), inner.r(), inner.b() - px(SP_BOX), inner.b());
         const auto area = make_rect(inner.l(), inner.r(), inner.t(), sp_box.t() - gap);
@@ -528,10 +528,9 @@ namespace jrc
         draw_text_in(sp_label, inset(sp_box, pad), Text::LEFT, UIStyle::TEXT);
         draw_text_in(sp_value, inset(sp_box, pad), Text::RIGHT, UIStyle::ORANGE);
 
-        // Right: the tab strip (bleeding to the canvas edge) over the cards.
-        const auto screen = Constants::screen_ui();
-        UIStyle::draw_rounded(make_rect(strip.l(), screen.r(), strip.t(), strip.b()), 0, UIStyle::CARD);
-        UIStyle::draw_rounded(make_rect(strip.l(), screen.r(), strip.b() - 1, strip.b()), 0, UIStyle::DIVIDER);
+        // Right: the tab strip over the cards.
+        UIStyle::draw_rounded(strip, 0, UIStyle::CARD);
+        UIStyle::draw_rounded(make_rect(strip.l(), strip.r(), strip.b() - 1, strip.b()), 0, UIStyle::DIVIDER);
         for (size_t index = 0; index < cards.size(); ++index)
             if (!cards[index].empty())
                 draw_card(index);

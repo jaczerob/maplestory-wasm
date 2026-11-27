@@ -11,11 +11,11 @@
 
 namespace jrc
 {
-    // One status message: white text on a HUD_FILL band fading out at both ends; the band fades after 3 s.
+    // One status message: TEXT on a white rounded bubble with a soft shadow; the bubble fades after 3 s.
     class StatusInfo
     {
     public:
-        // The colour is ignored: toasts are white.
+        // The colour is ignored: every toast uses TEXT.
         StatusInfo(const std::string& str, Text::Color color);
 
         // Shorten the message to a toast of at most max_width; the full text is kept for later resizes.

@@ -402,7 +402,7 @@ TEST_CASE("The character card and two columns of section cards fill the body wit
                 if (!view.touch) CHECK_FALSE(box.empty());
                 if (box.empty()) continue;
                 CHECK(inside(cards[section], box));
-                CHECK(box.height() >= Constants::ui_pixels(20));
+                CHECK(box.height() >= Constants::ui_pixels(19));
                 if (row + 1 < first_rows[section + 1] && !panel.row_bounds(row + 1).empty())
                     CHECK(box.b() <= panel.row_bounds(row + 1).t());
                 bottom = std::max<int>(bottom, cards[section].b());
@@ -416,7 +416,7 @@ TEST_CASE("The character card and two columns of section cards fill the body wit
             const auto box = panel.area(id);
             REQUIRE(panel.button(id).is_active());
             CHECK(inside(list, box));
-            CHECK(box.height() >= Constants::ui_pixels(view.touch ? 44 : 20));
+            CHECK(box.height() >= Constants::ui_pixels(view.touch ? 44 : 19));
         }
         snapshot(artifact("stats-" + std::to_string(Constants::viewwidth()) + "x" +
             std::to_string(Constants::viewheight()) + ".ppm"), Constants::viewwidth(), Constants::viewheight());

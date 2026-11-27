@@ -31,6 +31,18 @@
 
 namespace jrc
 {
+    // Typography roles (Revision 3): A13B labels drawn with a glyph box this many CSS px tall.
+    namespace TypeRole
+    {
+        inline constexpr double TITLE = 17, NAV = 12, BUTTON = 12, TAB = 12;
+
+        // Draw scale giving text the role's glyph box height; 1 while its font is unmeasured.
+        float scale(const Text& text, double role);
+        // Draws text at the role's size, shrunk to fit rect, centred vertically and aligned in it.
+        void draw(const Text& text, const Rectangle<int16_t>& rect, double role, Text::Alignment align,
+            const Color& tint = Color::WHITE);
+    }
+
     // Code-drawn control. BUTTON: filled button in a variant. ROUND: STEEL circle with a glyph or icon and an
     // optional label below. TAB: underline tab. NAV: left navigation row. TOGGLE: switch, on while selected.
     // GLYPH: bare white glyph, such as Close. Specs: docs/mobile-ui/unified-ui.md#components.
@@ -51,13 +63,14 @@ namespace jrc
         // Code-drawn icon; replaces the texture icon.
         void set_glyph(UIIcons::Glyph glyph);
         void set_label(const std::string& text);
-        // TAB count shown as a caption at the bottom right.
+        // TAB: a count after the label. NAV: a line above the label, such as a locked row's unlock level.
         void set_caption(const std::string& text);
         void set_variant(Variant variant);
         void set_selected(bool selected);
         bool is_selected() const;
         // Disables, or restores a disabled button to NORMAL, keeping hover and press states.
         void set_enabled(bool enabled);
+        // Label width as drawn, at its typography role's size.
         int16_t label_width() const;
         // Width fitting the label with padding; at least a 44 CSS px target (96 for BUTTON).
         int16_t natural_width() const;
@@ -69,6 +82,7 @@ namespace jrc
 
     private:
         Color state_fill(const Color& base) const;
+        double role() const;
         void draw_button(const Rectangle<int16_t>& box) const;
         void draw_round(const Rectangle<int16_t>& box) const;
         void draw_tab(const Rectangle<int16_t>& box) const;
@@ -85,20 +99,21 @@ namespace jrc
         bool selected = false;
     };
 
-    // Window frame rectangles in UI pixels: a header with the title and Close, optional left navigation,
-    // an optional underline tab strip, and the body below them.
+    // Window frame rectangles in UI pixels: a card holding a header with the title and Close, optional left
+    // navigation, an optional underline tab strip, and the body below them.
     struct PanelFrame
     {
-        Rectangle<int16_t> header, title, close, nav, tabs, body;
+        Rectangle<int16_t> card, header, title, close, nav, tabs, body;
         int16_t nav_row = 0;
 
-        // The frame fills usable; ui_per_css converts CSS pixels to UI pixels.
+        // The card is centred in usable, or fills it when card is false; ui_per_css converts CSS pixels to UI pixels.
         static PanelFrame compute(const Rectangle<int16_t>& usable, double ui_per_css, bool nav, bool tabs,
-            bool touch);
+            bool touch, bool card = true);
     };
 
-    // Full-screen window: frame, tabs (an underline strip or left navigation rows), and content.
-    // Opening a panel closes the open one. Contract: docs/ui-windows.md#panel-shell.
+    // Window card over a BACKDROP dim: frame, tabs (an underline strip or left navigation rows), and content.
+    // Presses on the backdrop are claimed and close nothing. Opening a panel closes the open one.
+    // Contract: docs/ui-windows.md#panel-shell.
     class UIPanel : public UIWindow
     {
     public:
@@ -148,8 +163,10 @@ namespace jrc
         // Places content after the panel moves or resizes.
         virtual void layout_content() {}
         virtual void draw_content(float alpha) const {}
-        // Background, header, title, navigation, and tab strip; a non-full-screen panel draws its own.
+        // Backdrop, card, header, title, navigation, and tab strip; a panel with its own frame draws it here.
         virtual void draw_frame() const;
+        // False lays the frame over the whole usable rect, for a panel that draws its own (the menu drawer).
+        virtual bool centred_card() const { return true; }
         virtual void tab_changed(size_t tab) {}
 
         // Adopters delegate unhandled input here so Close, the tabs, and the navigation chevrons work.

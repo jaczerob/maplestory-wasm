@@ -38,12 +38,12 @@ namespace jrc
         constexpr double GAP = 8;
         constexpr double PADDING = 12;
         constexpr double LABEL_PADDING = 16;
-        constexpr double BUTTON_HEIGHT = 36;
+        constexpr double BUTTON_HEIGHT = 34;
         constexpr double MIN_BUTTON = 96;
         constexpr double EDGE = 2;
         constexpr double ROUND_DIAMETER = 28;
         constexpr int ROUND_GLYPH_PERCENT = 55;
-        constexpr double CLOSE_GLYPH = 22;
+        constexpr double CLOSE_GLYPH = 20;
         constexpr double TOGGLE_WIDTH = 52;
         constexpr double TOGGLE_HEIGHT = 28;
         constexpr double KNOB_INSET = 3;
@@ -74,16 +74,32 @@ namespace jrc
             return make_rect(l, l + width, t, t + height);
         }
 
-        // Button face height: 36 CSS px, 44 on touch.
+        // Button face height: 34 CSS px, 44 on touch.
         int16_t button_height()
         {
             return px(Constants::touch_first() ? TARGET : BUTTON_HEIGHT);
         }
     }
 
+    float TypeRole::scale(const Text& text, double role)
+    {
+        const auto font = text.metrics();
+        const int glyphs = font.ascent + font.descent;
+        return glyphs > 0 ? px(role) / static_cast<float>(glyphs) : 1;
+    }
+
+    void TypeRole::draw(const Text& text, const Rect& rect, double role, Text::Alignment align, const Color& tint)
+    {
+        if (text.empty()) return;
+        const auto font = text.metrics();
+        // Unmeasured glyphs (fonts not loaded) draw at the font's own size.
+        if (font.ascent + font.descent <= 0 || text.width() <= 0) return draw_text_in(text, rect, align, tint);
+        draw_text_scaled_in(text, rect, tint, std::min(scale(text, role), text_fit_scale(text, rect)), align);
+    }
+
     PanelButton::PanelButton(Shape button_shape, const std::string& text, Variant button_variant)
         : shape(button_shape), variant(button_variant),
-          label(button_shape == ROUND ? Text::A11M : Text::A12B, Text::LEFT, Text::WHITE, text),
+          label(button_shape == ROUND ? Text::A11M : Text::A13B, Text::LEFT, Text::WHITE, text),
           caption(Text::A11M, Text::LEFT, Text::WHITE)
     {
         state = NORMAL;
@@ -93,6 +109,11 @@ namespace jrc
     Color PanelButton::state_fill(const Color& base) const
     {
         return state == MOUSEOVER ? UIStyle::shade(base, 0.06f) : state == PRESSED ? UIStyle::shade(base, -0.10f) : base;
+    }
+
+    double PanelButton::role() const
+    {
+        return shape == TAB ? TypeRole::TAB : shape == NAV ? TypeRole::NAV : TypeRole::BUTTON;
     }
 
     void PanelButton::draw(Point<int16_t> parentpos) const
@@ -131,7 +152,8 @@ namespace jrc
             UIStyle::draw_rounded(face, UIStyle::CARD_RADIUS, edge);
             UIStyle::draw_rounded(upper, UIStyle::CARD_RADIUS, state_fill(fill));
         }
-        draw_text_in(label, upper, Text::CENTER, disabled ? UIStyle::DISABLED_TEXT : Color(Color::WHITE));
+        TypeRole::draw(label, upper, TypeRole::BUTTON, Text::CENTER,
+            disabled ? UIStyle::DISABLED_TEXT : Color(Color::WHITE));
     }
 
     void PanelButton::draw_round(const Rect& box) const
@@ -162,13 +184,20 @@ namespace jrc
     {
         const Color color = state == DISABLED ? UIStyle::DISABLED : selected ? UIStyle::ORANGE :
             state == MOUSEOVER || state == PRESSED ? UIStyle::TEXT : UIStyle::TEXT_MUTED;
-        // The label and its count caption are centred together, the caption right after the label.
-        const int spacing = caption.empty() ? 0 : px(GAP) / 2;
-        const int left = box.l() + (box.width() - label.width() - spacing - caption.width()) / 2;
-        draw_text_in(label, make_rect(left, box.r(), box.t(), box.b()), Text::LEFT, color);
+        // The label and its count caption are centred together; the caption follows the label, its glyph box
+        // bottom on the label's.
+        const int spacing = caption.empty() ? 0 : px(GAP) / 2, after = spacing + caption.width();
+        const int left = std::max<int>(box.l(), box.l() + (box.width() - label_width() - after) / 2);
+        const auto line = make_rect(left, box.r() - after, box.t(), box.b());
+        TypeRole::draw(label, line, TypeRole::TAB, Text::LEFT, color);
         if (!caption.empty())
-            draw_text_in(caption, make_rect(left + label.width() + spacing, box.r(), box.t(), box.b()), Text::LEFT,
+        {
+            const auto font = caption.metrics();
+            const int bottom = box.get_vertical().center() + px(TypeRole::TAB) / 2;
+            const int right = left + std::min<int>(label_width(), line.width()) + spacing;
+            draw_text_in(caption, make_rect(right, box.r(), bottom - font.ascent - font.descent, bottom), Text::LEFT,
                 UIStyle::TEXT_MUTED);
+        }
         if (selected)
             UIStyle::draw_rounded(make_rect(box.l() + px(UNDERLINE_INSET), box.r() - px(UNDERLINE_INSET),
                 box.b() - px(UNDERLINE), box.b()), 1, UIStyle::ORANGE);
@@ -178,17 +207,24 @@ namespace jrc
     {
         if (selected) UIStyle::draw_rounded(box, 0, UIStyle::ORANGE);
         else if (state == MOUSEOVER || state == PRESSED) UIStyle::draw_rounded(box, 0, state_fill(UIStyle::NAV));
-        if (state != DISABLED)
+        // The caption line sits above the label line, the pair centred; a locked row puts a lock glyph before
+        // its label, centred together with it.
+        const auto font = caption.metrics();
+        const int above = caption.empty() ? 0 : font.ascent + font.descent, height = px(TypeRole::NAV);
+        const int top = box.get_vertical().center() - (above + height) / 2;
+        const Color color = selected ? Color(Color::WHITE) : UIStyle::NAV_TEXT;
+        if (above > 0) draw_text_in(caption, make_rect(box.l(), box.r(), top, top + above), Text::CENTER, color);
+        const bool locked = state == DISABLED;
+        const int lock = px(LOCK), before = locked ? lock + px(GAP) / 2 : 0;
+        const int left = std::max<int>(box.l(), box.l() + (box.width() - label_width() - before) / 2);
+        const auto line = make_rect(left + before, box.r(), top + above, top + above + height);
+        if (locked)
         {
-            draw_text_in(label, box, Text::CENTER, selected ? Color(Color::WHITE) : UIStyle::NAV_TEXT);
-            return;
+            const int middle = line.get_vertical().center();
+            UIIcons::draw_glyph_in(UIIcons::Glyph::LOCK, make_rect(left, left + lock, middle - lock / 2,
+                middle - lock / 2 + lock), UIStyle::NAV_TEXT);
         }
-        // Locked: a lock glyph before the label, centred together and readable on NAV.
-        const int lock = px(LOCK), gap = px(GAP) / 2;
-        const int left = box.l() + (box.width() - label.width() - lock - gap) / 2;
-        const int top = box.get_vertical().center() - lock / 2;
-        UIIcons::draw_glyph_in(UIIcons::Glyph::LOCK, make_rect(left, left + lock, top, top + lock), UIStyle::NAV_TEXT);
-        draw_text_in(label, make_rect(left + lock + gap, box.r(), box.t(), box.b()), Text::LEFT, UIStyle::NAV_TEXT);
+        TypeRole::draw(label, line, TypeRole::NAV, Text::LEFT, color);
     }
 
     void PanelButton::draw_toggle(const Rect& box) const
@@ -255,13 +291,14 @@ namespace jrc
 
     int16_t PanelButton::label_width() const
     {
-        return label.width();
+        return shape == ROUND ? label.width() :
+            static_cast<int16_t>(std::ceil(label.width() * TypeRole::scale(label, role())));
     }
 
     int16_t PanelButton::natural_width() const
     {
         return std::max<int16_t>(px(shape == BUTTON ? MIN_BUTTON : TARGET),
-            static_cast<int16_t>(label.width() + 2 * px(LABEL_PADDING)));
+            static_cast<int16_t>(label_width() + 2 * px(LABEL_PADDING)));
     }
 
     int16_t PanelButton::place_row(const std::vector<PanelButton*>& row, const Rect& area, bool fill)
@@ -288,20 +325,27 @@ namespace jrc
         return static_cast<int16_t>(right + gap);
     }
 
-    PanelFrame PanelFrame::compute(const Rect& usable, double ui_per_css, bool nav, bool tabs, bool touch)
+    PanelFrame PanelFrame::compute(const Rect& usable, double ui_per_css, bool nav, bool tabs, bool touch, bool card)
     {
         const auto css = [ui_per_css](double value) { return static_cast<int>(std::ceil(value * ui_per_css)); };
-        const int l = usable.l(), r = usable.r(), t = usable.t(), b = usable.b();
-        const int header = std::clamp(usable.height() * 11 / 100, css(40), css(64));
+        // The card keeps 2% of the height above and below and 5% of the width at the sides, and is at most
+        // 1.78 times as wide as it is tall.
+        const int height = card ? usable.height() - 2 * (usable.height() * 2 / 100) : usable.height();
+        const int width = card ? std::min(usable.width() - 2 * (usable.width() * 5 / 100), height * 178 / 100) :
+            usable.width();
+        const int l = usable.l() + (usable.width() - width) / 2, t = usable.t() + (usable.height() - height) / 2;
+        const int r = l + width, b = t + height;
+        const int header = std::max(height * 115 / 1000, css(40));
         PanelFrame frame;
+        frame.card = make_rect(l, r, t, b);
         frame.header = make_rect(l, r, t, t + header);
         frame.close = make_rect(r - header, r, t, t + header);
         frame.title = make_rect(l + css(16), r - header, t, t + header);
-        const int left = nav ? l + std::clamp(usable.width() * 12 / 100, css(96), css(156)) : l;
+        const int left = nav ? l + std::max(width * 17 / 100, css(96)) : l;
         if (nav)
         {
             frame.nav = make_rect(l, left, t + header, b);
-            frame.nav_row = static_cast<int16_t>(std::clamp(usable.height() * 125 / 1000, css(40), css(90)));
+            frame.nav_row = static_cast<int16_t>(std::max(height * 12 / 100, css(40)));
         }
         const int strip = tabs ? css(touch ? TARGET : 40) : 0;
         if (tabs) frame.tabs = make_rect(left, r, t + header, t + header + strip);
@@ -310,7 +354,7 @@ namespace jrc
     }
 
     UIPanel::UIPanel(const std::string& title_text, const std::vector<std::string>& tabs, TabStyle tab_style)
-        : UIWindow({0, 0}), title(Text::A18M, Text::LEFT, Text::WHITE, title_text), style(tab_style),
+        : UIWindow({0, 0}), title(Text::A13B, Text::LEFT, Text::WHITE, title_text), style(tab_style),
           full_title(title_text)
     {
         for (const auto glyph : {UIIcons::Glyph::CLOSE, UIIcons::Glyph::CHEVRON_UP, UIIcons::Glyph::CHEVRON_DOWN})
@@ -365,11 +409,10 @@ namespace jrc
 
     void UIPanel::draw_frame() const
     {
-        // Bleed the body and header to the canvas edges outside the usable rect.
-        const auto screen = get_bounds();
-        UIStyle::draw_rounded(screen, 0, UIStyle::BODY);
-        UIStyle::draw_rounded(make_rect(screen.l(), screen.r(), screen.t(), frame.header.b()), 0, UIStyle::HEADER);
-        draw_text_in(title, frame.title, Text::LEFT);
+        UIStyle::draw_rounded(Constants::usable_ui(), 0, UIStyle::BACKDROP);
+        UIStyle::draw_rounded(frame.card, 0, UIStyle::BODY);
+        UIStyle::draw_rounded(frame.header, 0, UIStyle::HEADER);
+        TypeRole::draw(title, frame.title, TypeRole::TITLE, Text::LEFT);
         UIStyle::draw_rounded(frame.nav, 0, UIStyle::NAV);
         UIStyle::draw_rounded(frame.tabs, 0, UIStyle::CARD);
         UIStyle::draw_rounded(make_rect(frame.tabs.l(), frame.tabs.r(), frame.tabs.b() - 1, frame.tabs.b()), 0,
@@ -392,14 +435,14 @@ namespace jrc
         const bool tabs = std::any_of(chrome.begin() + FIRST_TAB, chrome.end(),
             [](const auto& button) { return button->is_visible(); });
         frame = PanelFrame::compute(usable, Constants::ui_per_css(),
-            tabs && style == NAVIGATION, tabs && style == UNDERLINE, Constants::touch_first());
-        // Bounds cover the whole canvas; the frame keeps content inside the usable rect.
+            tabs && style == NAVIGATION, tabs && style == UNDERLINE, Constants::touch_first(), centred_card());
+        // Bounds cover the whole canvas so the backdrop takes every press; content stays inside the card.
         const auto screen = Constants::screen_ui();
         position = screen.getlt();
         dimension = screen.getrb() - screen.getlt();
         chrome[CLOSE]->set_area(relative(frame.close));
         title.change_text(full_title);
-        fit_text(title, frame.title.width());
+        fit_text(title, static_cast<int16_t>(frame.title.width() / TypeRole::scale(title, TypeRole::TITLE)));
         layout_tabs();
         const int pad = px(PADDING);
         content_area = make_rect(frame.body.l() + pad, frame.body.r() - pad, frame.body.t() + pad, frame.body.b() - pad);
@@ -492,7 +535,8 @@ namespace jrc
 
     Rect UIPanel::header_actions() const
     {
-        return make_rect(frame.title.l() + title.width() + px(PADDING), frame.close.l(), frame.header.t(),
+        const int title_width = static_cast<int>(std::ceil(title.width() * TypeRole::scale(title, TypeRole::TITLE)));
+        return make_rect(frame.title.l() + title_width + px(PADDING), frame.close.l(), frame.header.t(),
             frame.header.b());
     }
 
@@ -583,7 +627,12 @@ namespace jrc
             if (control.get_state() != Button::DISABLED && (!down || control.get_state() != Button::PRESSED))
                 control.set_state(over ? Button::MOUSEOVER : Button::NORMAL);
         }
-        if (!hit) return UIWindow::send_window_cursor(down, cursorpos);
+        if (!hit)
+        {
+            // The backdrop claims every press outside the card and closes nothing.
+            const auto result = UIWindow::send_window_cursor(down, cursorpos);
+            return result.handled || frame.card.contains(cursorpos) ? result : CursorResult{Cursor::IDLE, true};
+        }
         if (hit->get_state() == Button::DISABLED) return {Cursor::IDLE, true};
 
         const uint64_t press = UI::get().get_cursor_press_id();
@@ -635,8 +684,8 @@ namespace jrc
         UIStyle::draw_rounded(header, UIStyle::CARD_RADIUS, UIStyle::HEADER);
         UIStyle::draw_rounded(make_rect(header.l(), header.r(), header.b() - UIStyle::CARD_RADIUS, header.b()), 0,
             UIStyle::HEADER);
-        draw_text_in(title, make_rect(header.l() + close.width(), header.r() - close.width(), header.t(), header.b()),
-            Text::CENTER);
+        TypeRole::draw(title, make_rect(header.l() + close.width(), header.r() - close.width(), header.t(), header.b()),
+            TypeRole::TITLE, Text::CENTER);
     }
 
     void DialogFrame::place_buttons(PanelButton& primary, PanelButton* secondary, Point<int16_t> parent) const

@@ -95,3 +95,41 @@ TEST_CASE("fit_text shortens with an ellipsis, keeps fitting text, and clears wh
     fit_text(fits, 5);
     CHECK(fits.get_text().empty());
 }
+
+TEST_CASE("draw_text_scaled_in fills the rect by default and aligns a given scale left, centre, or right")
+{
+    test_support::HudFixture hud;
+    const Rectangle<int16_t> rect(100, 300, 40, 84);
+    // The double is 6 px per character with a 12 px glyph box: "Label" is 30 x 12.
+    const Text label(Text::A13B, Text::LEFT, Text::WHITE, "Label");
+    const float fit = text_fit_scale(label, rect);
+    CHECK(fit == doctest::Approx(44.0f / 12));
+    draw_text_scaled_in(label, rect);
+    REQUIRE(test_support::text_scales.size() == 1);
+    CHECK(test_support::text_scales[0] == doctest::Approx(fit));
+    CHECK(std::abs(test_support::text_positions[0].x() + 15 * fit - 200) <= 1);
+    CHECK(std::abs(test_support::text_positions[0].y() + 6 * fit - 62) <= 1);
+
+    // At scale 2 the text is 60 x 24, centred vertically: its glyph box starts 10 below the top.
+    for (const auto& [align, x] : {std::pair{Text::LEFT, 100}, std::pair{Text::CENTER, 170},
+         std::pair{Text::RIGHT, 240}})
+    {
+        const int left = x;
+        CAPTURE(left);
+        test_support::HudFixture::reset();
+        draw_text_scaled_in(label, rect, Color::WHITE, 2.0f, align);
+        REQUIRE(test_support::text_positions.size() == 1);
+        CHECK(test_support::text_positions[0] == Point<int16_t>(static_cast<int16_t>(x), 50));
+        CHECK(test_support::text_scales[0] == 2.0f);
+    }
+    // A right-aligned Text is drawn from its right end, so its draw x moves by its scaled width.
+    test_support::HudFixture::reset();
+    draw_text_scaled_in(Text(Text::A13B, Text::RIGHT, Text::WHITE, "Label"), rect, Color::WHITE, 2.0f, Text::LEFT);
+    CHECK(test_support::text_positions[0].x() == 160);
+
+    // Nothing draws in an empty rect or for empty text.
+    test_support::HudFixture::reset();
+    draw_text_scaled_in(label, {});
+    draw_text_scaled_in(Text(Text::A13B, Text::LEFT, Text::WHITE, ""), rect, Color::WHITE, 0, Text::LEFT);
+    CHECK(test_support::drawn_text.empty());
+}

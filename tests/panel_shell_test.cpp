@@ -43,11 +43,21 @@ namespace
         Constants::set_usable_ui(0, 0, width, height, touch, false);
     }
 
+    // The UI sizes every device gets: 800x450, 800x500, and 800x600 desktops and a 710x400 phone.
+    struct View { double width, height; bool touch; };
+    constexpr View VIEWS[] = {{640, 360, false}, {640, 400, false}, {640, 480, false}, {568, 320, true}};
+
+    bool inside(const Rectangle<int16_t>& outer, const Rectangle<int16_t>& rect)
+    {
+        return rect.l() >= outer.l() && rect.r() <= outer.r() && rect.t() >= outer.t() && rect.b() <= outer.b();
+    }
+
     class ProbePanel : public UIPanel
     {
     public:
-        explicit ProbePanel(const std::vector<std::string>& tabs = {}, TabStyle style = UNDERLINE)
-            : UIPanel("Probe", tabs, style)
+        explicit ProbePanel(const std::vector<std::string>& tabs = {}, TabStyle style = UNDERLINE,
+            const std::string& title = "Probe")
+            : UIPanel(title, tabs, style)
         {
             update_screen(Constants::viewwidth(), Constants::viewheight());
         }
@@ -73,6 +83,7 @@ namespace
         using UIPanel::header_actions;
         using UIPanel::panes;
         using UIPanel::set_tab_caption;
+        using UIPanel::set_tab_label;
 
         Rectangle<int16_t> close_area() const { return chrome.at(CLOSE)->bounds(position); }
         Rectangle<int16_t> tab_area(size_t tab) const { return chrome.at(tab + FIRST_TAB)->bounds(position); }
@@ -112,84 +123,261 @@ namespace
     };
 }
 
-TEST_CASE("Panel shell fills the usable rect with the window frame at every size")
+TEST_CASE("Panels are cards centred in the usable rect with the header, tabs, and body inside")
 {
     test_support::HudFixture hud;
-    for (const auto& size : {Point<int16_t>(568, 320), Point<int16_t>(1280, 720), Point<int16_t>(1920, 1080)})
+    for (const auto& view : VIEWS)
     {
-        CAPTURE(size.x());
-        viewport(size.x(), size.y(), size.x() == 568);
+        CAPTURE(view.height);
+        viewport(view.width, view.height, view.touch);
         const auto usable = Constants::usable_ui();
         ProbePanel panel({"One", "Two", "Three"});
+        // Input still covers the canvas: the backdrop takes what the card does not.
         CHECK(panel.get_bounds() == Constants::screen_ui());
 
         const auto& frame = panel.frame_rects();
-        const int16_t header = std::clamp<int16_t>(static_cast<int16_t>(usable.height() * 11 / 100),
-            Constants::ui_pixels(40), Constants::ui_pixels(64));
-        CHECK(frame.header == Rectangle<int16_t>(usable.l(), usable.r(), usable.t(), static_cast<int16_t>(usable.t() + header)));
-        // Close is a header-height square at the right; the title starts 16 in.
+        const auto card = frame.card;
+        CHECK(inside(usable, card));
+        // 2% of the height above and below, 5% of the width at the sides, centred.
+        CHECK(card.height() == usable.height() - 2 * (usable.height() * 2 / 100));
+        CHECK(card.width() == std::min(usable.width() - 2 * (usable.width() * 5 / 100), card.height() * 178 / 100));
+        CHECK(std::abs((card.l() - usable.l()) - (usable.r() - card.r())) <= 1);
+        CHECK(std::abs((card.t() - usable.t()) - (usable.b() - card.b())) <= 1);
+        // Header 11.5% of the card height (at least 40 CSS px); Close a header-height square at its right.
+        const int header = std::max(card.height() * 115 / 1000, static_cast<int>(Constants::ui_pixels(40)));
+        CHECK(frame.header == Rectangle<int16_t>(card.l(), card.r(), card.t(), static_cast<int16_t>(card.t() + header)));
         const auto close = panel.close_area();
-        CHECK(close == Rectangle<int16_t>(static_cast<int16_t>(usable.r() - header), usable.r(), usable.t(), frame.header.b()));
-        CHECK(close.width() >= Constants::ui_pixels(40));
-        CHECK(frame.title.l() == usable.l() + Constants::ui_pixels(16));
+        CHECK(close == Rectangle<int16_t>(static_cast<int16_t>(card.r() - header), card.r(), card.t(), frame.header.b()));
+        CHECK(frame.title.l() == card.l() + Constants::ui_pixels(16));
         CHECK(frame.title.r() <= close.l());
-        // Underline tabs: one equal-width strip across the body top.
+        // Underline tabs: one equal-width strip across the card under the header.
         CHECK(frame.tabs.t() == frame.header.b());
-        CHECK(frame.tabs.height() == Constants::ui_pixels(size.x() == 568 ? 44 : 40));
+        CHECK(frame.tabs.height() == Constants::ui_pixels(view.touch ? 44 : 40));
         for (size_t tab = 0; tab < 3; ++tab)
         {
-            const auto area_tab = panel.tab_area(tab);
-            CHECK(area_tab.t() == frame.tabs.t());
-            CHECK(area_tab.b() == frame.tabs.b());
-            CHECK(std::abs(area_tab.width() - frame.tabs.width() / 3) <= 1);
-            if (tab > 0) CHECK(area_tab.l() == panel.tab_area(tab - 1).r());
+            const auto area = panel.tab_area(tab);
+            CHECK(area.t() == frame.tabs.t());
+            CHECK(area.b() == frame.tabs.b());
+            CHECK(std::abs(area.width() - card.width() / 3) <= 1);
+            CHECK(area.l() == (tab == 0 ? card.l() : panel.tab_area(tab - 1).r()));
         }
-        CHECK(panel.tab_area(2).r() == usable.r());
-        CHECK(panel.body() == Rectangle<int16_t>(usable.l(), usable.r(), frame.tabs.b(), usable.b()));
+        CHECK(panel.tab_area(2).r() == card.r());
+        CHECK(panel.body() == Rectangle<int16_t>(card.l(), card.r(), frame.tabs.b(), card.b()));
         const int16_t pad = Constants::ui_pixels(12);
-        CHECK(panel.content() == Rectangle<int16_t>(static_cast<int16_t>(usable.l() + pad),
-            static_cast<int16_t>(usable.r() - pad), static_cast<int16_t>(frame.tabs.b() + pad),
-            static_cast<int16_t>(usable.b() - pad)));
+        CHECK(panel.content() == Rectangle<int16_t>(static_cast<int16_t>(card.l() + pad),
+            static_cast<int16_t>(card.r() - pad), static_cast<int16_t>(frame.tabs.b() + pad),
+            static_cast<int16_t>(card.b() - pad)));
         CHECK(frame.nav.width() == 0);
     }
     viewport(800, 600);
 }
 
-TEST_CASE("Window frame rects follow the spec clamps for the header, navigation, and rows")
+TEST_CASE("Window frame proportions follow the card, its aspect is capped, and the drawer frame fills usable")
 {
     struct Case { double width, height; };
-    for (const auto size : {Case{568, 320}, Case{1280, 720}, Case{1920, 1080}, Case{3000, 2000}, Case{400, 200}})
+    for (const auto size : {Case{640, 360}, Case{640, 400}, Case{640, 480}, Case{568, 320}, Case{1280, 360},
+         Case{3000, 2000}, Case{400, 200}})
     {
         CAPTURE(size.width);
+        CAPTURE(size.height);
         viewport(size.width, size.height);
         const auto usable = Constants::usable_ui();
-        const double ui_per_css = Constants::viewwidth() / Constants::csswidth();
-        const auto frame = PanelFrame::compute(usable, ui_per_css, true, false, false);
+        const double ui_per_css = Constants::ui_per_css();
         const auto css = [&](double value) { return static_cast<int>(std::ceil(value * ui_per_css)); };
-        const int h = usable.height(), w = usable.width();
-        CHECK(frame.header.height() == std::clamp(h * 11 / 100, css(40), css(64)));
-        CHECK(frame.nav.width() == std::clamp(w * 12 / 100, css(96), css(156)));
-        CHECK(frame.nav_row == std::clamp(h * 125 / 1000, css(40), css(90)));
+        const auto frame = PanelFrame::compute(usable, ui_per_css, true, false, false);
+        const auto& card = frame.card;
+        CHECK(inside(usable, card));
+        CHECK(card.width() * 100 <= card.height() * 178);
+        CHECK(frame.header.height() == std::max(card.height() * 115 / 1000, css(40)));
+        CHECK(frame.nav.width() == std::max(card.width() * 17 / 100, css(96)));
+        CHECK(frame.nav_row == std::max(card.height() * 12 / 100, css(40)));
+        CHECK(frame.nav.l() == card.l());
         CHECK(frame.nav.t() == frame.header.b());
-        CHECK(frame.nav.b() == usable.b());
-        CHECK(frame.body.l() == frame.nav.r());
-        CHECK(frame.body.r() == usable.r());
-        CHECK(frame.body.t() == frame.header.b());
+        CHECK(frame.nav.b() == card.b());
+        CHECK(frame.body == Rectangle<int16_t>(frame.nav.r(), card.r(), frame.header.b(), card.b()));
         CHECK(frame.tabs.width() == 0);
 
         // Tabs beside navigation start at the navigation's right edge.
         const auto both = PanelFrame::compute(usable, ui_per_css, true, true, true);
         CHECK(both.tabs.l() == both.nav.r());
+        CHECK(both.tabs.r() == both.card.r());
         CHECK(both.tabs.height() == css(44));
         CHECK(both.body.t() == both.tabs.b());
+
+        // Without the card the frame fills usable, as the menu drawer needs.
+        const auto full = PanelFrame::compute(usable, ui_per_css, false, false, false, false);
+        CHECK(full.card == usable);
+        CHECK(full.header.t() == usable.t());
+        CHECK(full.close.r() == usable.r());
+        CHECK(full.body == Rectangle<int16_t>(usable.l(), usable.r(), full.header.b(), usable.b()));
     }
-    // Spec reference points (CSS px): 1280 x 720 has a 64 header, 154 navigation, and 90 rows.
-    viewport(1280, 720);
-    const auto frame = PanelFrame::compute(Constants::usable_ui(), Constants::viewwidth() / Constants::csswidth(),
-        true, false, false);
-    CHECK(frame.header.height() == Constants::ui_pixels(64));
-    CHECK(frame.nav.width() == 128);
-    CHECK(frame.nav_row == Constants::usable_ui().height() * 125 / 1000);
+    // A wide screen caps the card at 1.78 times its height, well short of the 90% width.
+    viewport(1280, 360);
+    const auto usable = Constants::usable_ui();
+    const auto wide = PanelFrame::compute(usable, Constants::ui_per_css(), false, false, false);
+    CHECK(wide.card.width() == wide.card.height() * 178 / 100);
+    CHECK(wide.card.width() < usable.width() * 9 / 10);
+    CHECK(std::abs((wide.card.l() - usable.l()) - (usable.r() - wide.card.r())) <= 1);
+
+    // Reference: the 800 x 450 desktop (usable 800 x 440) gets a 720 x 424 card, a 40 CSS px header,
+    // 122 px navigation, and 40 CSS px rows.
+    viewport(640, 360);
+    const auto reference = PanelFrame::compute(Constants::usable_ui(), Constants::ui_per_css(), true, false, false);
+    CHECK(reference.card == Rectangle<int16_t>(40, 760, 8, 432));
+    CHECK(reference.header.height() == 50);
+    CHECK(reference.nav.width() == 122);
+    CHECK(reference.nav_row == 50);
+    // The 710 x 400 phone (usable 710 x 390): 640 x 376.
+    viewport(568, 320, true);
+    CHECK(PanelFrame::compute(Constants::usable_ui(), Constants::ui_per_css(), false, false, true).card ==
+        Rectangle<int16_t>(35, 675, 7, 383));
+    viewport(800, 600);
+}
+
+TEST_CASE("The backdrop dims the usable rect behind the card and claims every press without closing")
+{
+    test_support::HudFixture hud;
+    for (const auto& view : VIEWS)
+    {
+        CAPTURE(view.height);
+        viewport(view.width, view.height, view.touch);
+        const auto usable = Constants::usable_ui(), screen = Constants::screen_ui();
+        ProbePanel panel({"One"});
+        const auto card = panel.frame_rects().card;
+
+        // The dim first (black at 50% over usable), then the card's body.
+        test_support::rgba_draws.clear();
+        panel.draw(1.0f);
+        REQUIRE(test_support::rgba_draws.size() >= 2);
+        const auto dim = test_support::rgba_draws[0], body = test_support::rgba_draws[1];
+        CHECK(dim.bounds == usable);
+        CHECK(dim.color.r() == 0.0f);
+        CHECK(dim.color.g() == 0.0f);
+        CHECK(dim.color.b() == 0.0f);
+        CHECK(dim.color.a() == doctest::Approx(0.5f).epsilon(0.01));
+        CHECK(body.bounds == card);
+        CHECK(body.color.r() == UIStyle::BODY.r());
+
+        // Above, below, and beside the card, and outside usable: claimed, and nothing closes.
+        const int16_t x = center(card).x(), y = center(card).y();
+        for (const auto at : {Point<int16_t>(static_cast<int16_t>(card.l() - 2), y),
+             Point<int16_t>(static_cast<int16_t>(card.r() + 1), y), Point<int16_t>(x, static_cast<int16_t>(card.t() - 1)),
+             Point<int16_t>(x, static_cast<int16_t>(card.b() + 1)), Point<int16_t>(usable.l(), usable.t()),
+             Point<int16_t>(x, static_cast<int16_t>(screen.t() + 1))})
+        {
+            CAPTURE(at.x());
+            CAPTURE(at.y());
+            CHECK_FALSE(card.contains(at));
+            CHECK(panel.send_cursor(false, at).handled);
+            CHECK(panel.tap(at));
+            CHECK(panel.is_active());
+        }
+        CHECK(panel.closes == 0);
+        CHECK(panel.tab_changes.empty());
+        // Empty card body stays unclaimed, as before.
+        CHECK_FALSE(panel.tap(center(panel.body())));
+
+        // Escape and Close still close.
+        panel.send_key(0, true, true);
+        CHECK(panel.closes == 1);
+        panel.toggle_active();
+        CHECK(panel.tap(center(panel.close_area())));
+        CHECK(panel.closes == 2);
+        CHECK_FALSE(panel.is_active());
+    }
+    viewport(800, 600);
+}
+
+TEST_CASE("Typography roles draw labels at their glyph size, shrink to fit their rect, and align")
+{
+    test_support::HudFixture hud;
+    for (const auto& view : VIEWS)
+    {
+        CAPTURE(view.height);
+        viewport(view.width, view.height, view.touch);
+        // The double's text is 6 px per character with a 12 px glyph box: "Character" is 54 wide.
+        const Text label(Text::A13B, Text::LEFT, Text::WHITE, "Character");
+        const Rectangle<int16_t> wide(10, 410, 0, 60), narrow(0, 30, 0, 60);
+        for (const double role : {TypeRole::TITLE, TypeRole::NAV, TypeRole::BUTTON, TypeRole::TAB})
+        {
+            CAPTURE(role);
+            const float scale = TypeRole::scale(label, role);
+            CHECK(scale * 12 == doctest::Approx(Constants::ui_pixels(role)));
+            for (const auto align : {Text::LEFT, Text::CENTER, Text::RIGHT})
+            {
+                test_support::HudFixture::reset();
+                TypeRole::draw(label, wide, role, align);
+                REQUIRE(test_support::text_scales.size() == 1);
+                CHECK(test_support::text_scales[0] == doctest::Approx(scale));
+                const auto at = test_support::text_positions[0];
+                const float drawn = 54 * scale;
+                CHECK(std::abs(at.x() - (align == Text::LEFT ? 10 : align == Text::CENTER ? 210 - drawn / 2 :
+                    410 - drawn)) <= 1);
+                CHECK(std::abs(at.y() + 6 * scale - 30) <= 1);
+            }
+            // Too long for the rect: drawn smaller, never wider than the rect.
+            test_support::HudFixture::reset();
+            TypeRole::draw(label, narrow, role, Text::LEFT);
+            REQUIRE(test_support::text_scales.size() == 1);
+            CHECK(test_support::text_scales[0] < scale);
+            CHECK(54 * test_support::text_scales[0] <= narrow.width() + 0.01f);
+            CHECK(test_support::text_positions[0].x() >= narrow.l());
+        }
+        CHECK(TypeRole::scale(label, TypeRole::TITLE) > TypeRole::scale(label, TypeRole::BUTTON));
+        // Nothing draws in an empty rect or for empty text.
+        test_support::HudFixture::reset();
+        TypeRole::draw(label, {}, TypeRole::TITLE, Text::LEFT);
+        TypeRole::draw(Text(Text::A13B, Text::LEFT, Text::WHITE, ""), wide, TypeRole::TITLE, Text::LEFT);
+        CHECK(test_support::drawn_text.empty());
+    }
+    viewport(800, 600);
+}
+
+TEST_CASE("Titles, buttons, and tabs use the roles, long titles shorten, and labels fit their controls")
+{
+    test_support::HudFixture hud;
+    for (const auto& view : VIEWS)
+    {
+        CAPTURE(view.height);
+        viewport(view.width, view.height, view.touch);
+        ProbePanel panel({"Equip"});
+        const auto& frame = panel.frame_rects();
+        test_support::HudFixture::reset();
+        panel.draw(1.0f);
+        REQUIRE((test_support::drawn_text == std::vector<std::string>{"Probe", "Equip"}));
+        CHECK(test_support::text_scales[0] * 12 == doctest::Approx(Constants::ui_pixels(TypeRole::TITLE)));
+        CHECK(test_support::text_scales[1] * 12 == doctest::Approx(Constants::ui_pixels(TypeRole::TAB)));
+        // The title sits left in the header, its glyph box centred on it.
+        CHECK(test_support::text_positions[0].x() == frame.title.l());
+        CHECK(std::abs(test_support::text_positions[0].y() + 6 * test_support::text_scales[0] -
+            frame.header.get_vertical().center()) <= 1);
+        // Header actions start after the drawn title.
+        CHECK(panel.header_actions().l() >= frame.title.l() + 30 * test_support::text_scales[0]);
+
+        ProbePanel long_title({}, UIPanel::UNDERLINE, std::string(200, 'T'));
+        const auto& title_box = long_title.frame_rects().title;
+        test_support::HudFixture::reset();
+        long_title.draw(1.0f);
+        REQUIRE_FALSE(test_support::drawn_text.empty());
+        const auto& shown = test_support::drawn_text[0];
+        CHECK(shown.size() < 200);
+        CHECK(shown.compare(shown.size() - 3, 3, "...") == 0);
+        CHECK(test_support::text_positions[0].x() + static_cast<float>(shown.size() * 6) *
+            test_support::text_scales[0] <= title_box.r() + 1);
+        CHECK(long_title.header_actions().r() <= long_title.close_area().l());
+
+        // A button's natural width fits its scaled label; a narrow button shrinks the label to its face.
+        PanelButton button(PanelButton::BUTTON, std::string(40, 'W'));
+        const float scale = TypeRole::scale(Text(Text::A13B, Text::LEFT, Text::WHITE, "W"), TypeRole::BUTTON);
+        CHECK(button.label_width() == static_cast<int16_t>(std::ceil(240 * scale)));
+        CHECK(button.natural_width() == button.label_width() + 2 * Constants::ui_pixels(16));
+        button.set_area({0, 60, 0, Constants::ui_pixels(44)});
+        test_support::HudFixture::reset();
+        button.draw({});
+        REQUIRE(test_support::text_scales.size() == 1);
+        CHECK(240 * test_support::text_scales[0] <= 60.01f);
+        CHECK(test_support::text_positions[0].x() >= 0);
+    }
     viewport(800, 600);
 }
 
@@ -225,7 +413,7 @@ TEST_CASE("Panes split the body by percent and the header actions sit between th
     viewport(800, 600);
 }
 
-TEST_CASE("Navigation tabs are left rows; overflow adds chevrons that scroll one row and stop at the ends")
+TEST_CASE("Navigation tabs are left rows, and overflow adds chevrons that scroll one row and stop at the ends")
 {
     test_support::HudFixture hud;
     viewport(1280, 720);
@@ -438,15 +626,15 @@ TEST_CASE("Panel art loads on the first update, not on construction or resize")
     test_support::drawn_text.clear();
     panel.draw(1.0f);
     REQUIRE_FALSE(test_support::rgba_draws.empty());
-    CHECK(test_support::rgba_draws.front().bounds == panel.get_bounds());
+    CHECK(test_support::rgba_draws.front().bounds == Constants::usable_ui());
     for (const auto& draw : test_support::rgba_draws)
     {
         CHECK(panel.get_bounds().contains(draw.bounds.getlt()));
         CHECK(panel.get_bounds().contains(draw.bounds.getrb()));
     }
     CHECK((test_support::drawn_text == std::vector<std::string>{"Probe", "One"}));
-    // The close button is the bare code-drawn X glyph, 22 CSS px, centred in its header-height box.
-    const auto glyph = UIIcons::centered_square(panel.close_area(), Constants::ui_pixels(22));
+    // The close button is the bare code-drawn X glyph, 20 CSS px, centred in its header-height box.
+    const auto glyph = UIIcons::centered_square(panel.close_area(), Constants::ui_pixels(20));
     CHECK(std::any_of(test_support::rgba_draws.begin(), test_support::rgba_draws.end(),
         [&](const auto& draw) { return draw.bounds == glyph && draw.width == glyph.width(); }));
     viewport(800, 600);
@@ -611,16 +799,17 @@ namespace
         test_support::rgba_draws.clear();
         test_support::drawn_text.clear();
         test_support::text_positions.clear();
+        test_support::text_scales.clear();
         button.draw({});
     }
 }
 
-TEST_CASE("Buttons: variant fills, a 2 px darker bottom edge, hover, press, disabled, and a centred label")
+TEST_CASE("Buttons draw variant fills, a 2 px darker bottom edge, hover, press, disabled, and a centred label")
 {
     test_support::HudFixture hud;
     viewport(1280, 720);
     const Rectangle<int16_t> area(100, 300, 50, 94);
-    const int16_t height = Constants::ui_pixels(36), edge = Constants::ui_pixels(2);
+    const int16_t height = Constants::ui_pixels(34), edge = Constants::ui_pixels(2);
     const int16_t top = 50 + (44 - height) / 2;
     for (const auto& style : {std::tuple{PanelButton::PRIMARY, UIStyle::ORANGE, UIStyle::ORANGE_EDGE},
          std::tuple{PanelButton::SECONDARY, UIStyle::STEEL, UIStyle::STEEL_EDGE}})
@@ -631,13 +820,16 @@ TEST_CASE("Buttons: variant fills, a 2 px darker bottom edge, hover, press, disa
         PanelButton button(PanelButton::BUTTON, "Use", variant);
         button.set_area(area);
         draw_alone(button);
-        // The face is 36 CSS px tall, centred in the 44 px target; the edge fills its bottom 2 px.
+        // The face is 34 CSS px tall, centred in the 44 px target; the edge fills its bottom 2 px.
         CHECK(extent_of(shade) == Rectangle<int16_t>(100, 300, top, static_cast<int16_t>(top + height)));
         CHECK(extent_of(fill) == Rectangle<int16_t>(100, 300, top, static_cast<int16_t>(top + height - edge)));
         REQUIRE((test_support::drawn_text == std::vector<std::string>{"Use"}));
+        // The Button role: a 12 CSS px glyph box centred on the face above the edge.
+        const float scale = test_support::text_scales.front();
+        CHECK(scale * 12 == doctest::Approx(Constants::ui_pixels(12)));
         const auto at = test_support::text_positions.front();
-        CHECK(at.x() == 200 - 9);
-        CHECK(std::abs(at.y() + 6 - (top + (height - edge) / 2)) <= 1);
+        CHECK(std::abs(at.x() + 9 * scale - 200) <= 1);
+        CHECK(std::abs(at.y() + 6 * scale - (top + (height - edge) / 2.0f)) <= 1);
 
         button.set_state(Button::MOUSEOVER);
         draw_alone(button);
@@ -713,9 +905,12 @@ TEST_CASE("Round buttons, toggles, underline tabs, and navigation rows draw thei
     draw_alone(tab);
     CHECK((test_support::drawn_text == std::vector<std::string>{"Use", "12"}));
     CHECK(extent_of(UIStyle::ORANGE).width() == 0);
-    // The count follows the label rather than the tab's far edge.
-    CHECK(test_support::text_positions[1].x() >= test_support::text_positions[0].x());
+    // The count follows the label rather than the tab's far edge, its glyph box bottom on the label's.
+    const float tab_scale = test_support::text_scales[0];
+    CHECK(tab_scale * 12 == doctest::Approx(Constants::ui_pixels(TypeRole::TAB)));
+    CHECK(test_support::text_positions[1].x() >= test_support::text_positions[0].x() + 18 * tab_scale);
     CHECK(test_support::text_positions[1].x() + 12 <= 120);
+    CHECK(std::abs(test_support::text_positions[1].y() + 12 - (test_support::text_positions[0].y() + 12 * tab_scale)) <= 1);
     tab.set_selected(true);
     draw_alone(tab);
     const auto underline = extent_of(UIStyle::ORANGE);
@@ -737,6 +932,21 @@ TEST_CASE("Round buttons, toggles, underline tabs, and navigation rows draw thei
     const auto lock = extent_of(UIStyle::NAV_TEXT);
     CHECK(lock.width() == Constants::ui_pixels(15));
     CHECK(lock.r() < test_support::text_positions.front().x());
+    CHECK(test_support::text_scales.front() * 12 == doctest::Approx(Constants::ui_pixels(TypeRole::NAV)));
+
+    // The unlock level is a caption line above the lock and label, the pair centred in the row.
+    row.set_caption("Lv. 30");
+    draw_alone(row);
+    REQUIRE((test_support::drawn_text == std::vector<std::string>{"Lv. 30", "2nd"}));
+    const auto caption = test_support::text_positions[0], name = test_support::text_positions[1];
+    CHECK(caption.x() == (128 - 36) / 2);
+    CHECK(caption.y() + 12 <= name.y());
+    CHECK(caption.y() > 0);
+    CHECK(name.y() + 12 * test_support::text_scales[1] < 75);
+    CHECK(std::abs((caption.y() + name.y() + 12 * test_support::text_scales[1]) / 2.0f - 37.5f) <= 1);
+    const auto caption_lock = extent_of(UIStyle::NAV_TEXT);
+    CHECK(std::abs(caption_lock.get_vertical().center() - (name.y() + 6 * test_support::text_scales[1])) <= 1);
+    CHECK(caption_lock.r() < name.x());
 
     // Nothing draws without an area.
     PanelButton unplaced(PanelButton::BUTTON, "Hidden");

@@ -51,6 +51,7 @@ keep their values so the entry screens do not change.
 | `STEEL` / `STEEL_EDGE` | `#4C87B0` / `#3B6C8F` | Secondary buttons, toggles on, radios |
 | `SLATE` | `#617A95` | Tertiary buttons |
 | `DISABLED` / `DISABLED_TEXT` | `#C3C3C3` / `#F2F2F2` | Disabled buttons |
+| `SELECTED` | `#F6C944` | Selected list card fill |
 | `HUD_FILL` | `#1B202A` at 72 % | Chat, empty cells, quest rows, menus |
 | `HUD_STRONG` | `#181D25` at 92 % | Menu drawer, minimap card, NPC band |
 | `HUD_TILE` | `#1F2638` | Menu tiles, NPC choice rows |
@@ -59,7 +60,7 @@ keep their values so the entry screens do not change.
 | `HP` / `MP` / `EXP` | `#F2542D` / `#0CAEFD` / `#7AC300` | Bars |
 | `EXP_TEXT` | `#C6F07A` | EXP label |
 | `TRACK` | black at 45 % | Bar tracks |
-| `BACKDROP` | black at 45 % | Behind modal dialogs |
+| `BACKDROP` | black at 50 % | Behind window cards and modal dialogs |
 | `PARTY` | `#7DB52A` | Party button |
 | `BADGE` / `BADGE_EDGE` | `#342017` / `#D8B25A` | Level badge only |
 

@@ -960,8 +960,9 @@ TEST_CASE("Game options X button discards unconfirmed edits like Cancel")
     options.send_key(KeyAction::RIGHT, true, false);
     REQUIRE(Setting<BGMVolume>::get().load() == 51);
     const int16_t inset = Constants::ui_pixels(26);
-    const Point<int16_t> close(static_cast<int16_t>(options.panel_bounds().r() - inset),
-        static_cast<int16_t>(options.panel_bounds().t() + inset));
+    // Close is at the top right of the window card.
+    const auto card = jrc::PanelFrame::compute(jrc::Constants::usable_ui(), jrc::Constants::ui_per_css(), false, false, jrc::Constants::touch_first()).card;
+    const Point<int16_t> close(static_cast<int16_t>(card.r() - inset), static_cast<int16_t>(card.t() + inset));
     CHECK(tap(options, close));
     CHECK_FALSE(options.is_active());
     CHECK(Setting<BGMVolume>::get().load() == 50);
