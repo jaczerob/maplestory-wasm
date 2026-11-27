@@ -201,6 +201,11 @@ namespace jrc
         portal = p;
     }
 
+    void CharStats::set_channel(uint8_t c)
+    {
+        channel = c;
+    }
+
     void CharStats::set_mastery(float m)
     {
         mastery = m;
@@ -264,6 +269,11 @@ namespace jrc
     uint8_t CharStats::get_portal() const
     {
         return portal;
+    }
+
+    uint8_t CharStats::get_channel() const
+    {
+        return channel;
     }
 
     int64_t CharStats::get_exp() const

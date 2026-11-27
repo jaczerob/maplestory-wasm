@@ -38,7 +38,7 @@ namespace jrc
     }
 
     UINotice::UINotice(std::string title_text, std::string text, bool closable)
-        : UIWindow({0, 0}), title(Text::A18M, Text::LEFT, Text::WHITE, title_text), message_text(std::move(text))
+        : UIWindow({0, 0}), title(Text::A13B, Text::LEFT, Text::WHITE, title_text), message_text(std::move(text))
     {
         if (!closable) return;
         buttons[CLOSE] = std::make_unique<PanelButton>(PanelButton::GLYPH);

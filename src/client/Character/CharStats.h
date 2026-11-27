@@ -44,6 +44,8 @@ namespace jrc
         void set_exp(int64_t exp);
         void set_mapid(int32_t mapid);
         void set_portal(uint8_t portal);
+        // Zero-based channel from SET_FIELD.
+        void set_channel(uint8_t channel);
         void set_mastery(float mastery);
         void set_damagepercent(float damagepercent);
         void set_reducedamage(float reducedamage);
@@ -60,6 +62,7 @@ namespace jrc
 
         int32_t get_mapid() const;
         uint8_t get_portal() const;
+        uint8_t get_channel() const;
         int64_t get_exp() const;
         const std::string& get_name() const;
         const std::string& get_jobname() const;
@@ -93,6 +96,7 @@ namespace jrc
         int64_t exp;
         int32_t mapid;
         uint8_t portal;
+        uint8_t channel = 0;
         std::pair<int32_t, int8_t> rank;
         std::pair<int32_t, int8_t> jobrank;
         EnumMap<Maplestat::Id, uint16_t> basestats;

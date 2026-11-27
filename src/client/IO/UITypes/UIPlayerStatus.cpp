@@ -166,7 +166,8 @@ namespace jrc
     {
         namelabel.change_text(stats.get_name());
         std::string percent = std::to_string(100 * exp_percent());
-        exptext.change_text("EXP " + percent.substr(0, percent.find('.') + 3) + "%");
+        exptext.change_text("EXP " + percent.substr(0, percent.find('.') + 3) + "%  Ch. " +
+            std::to_string(stats.get_channel() + 1));
         hptext.change_text(grouped(stats.get_stat(Maplestat::HP)));
         mptext.change_text(grouped(stats.get_stat(Maplestat::MP)));
         leveltext.change_text(std::to_string(stats.get_stat(Maplestat::LEVEL)));

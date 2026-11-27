@@ -48,6 +48,7 @@ namespace jrc
         inline constexpr Color SLATE{0x617A95FFu};
         inline constexpr Color DISABLED{0xC3C3C3FFu};
         inline constexpr Color DISABLED_TEXT{0xF2F2F2FFu};
+        inline constexpr Color SELECTED{0xF6C944FFu};
 
         // Frameless HUD over the game.
         inline constexpr Color HUD_FILL{0x1B202AB8u};
@@ -60,7 +61,7 @@ namespace jrc
         inline constexpr Color EXP{0x7AC300FFu};
         inline constexpr Color EXP_TEXT{0xC6F07AFFu};
         inline constexpr Color TRACK{0x00000073u};
-        inline constexpr Color BACKDROP{0x00000073u};
+        inline constexpr Color BACKDROP{0x00000080u};
         inline constexpr Color PARTY{0x7DB52AFFu};
         inline constexpr Color BADGE{0x342017FFu};
         inline constexpr Color BADGE_EDGE{0xD8B25AFFu};

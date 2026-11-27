@@ -31,7 +31,7 @@ namespace
             static_cast<size_t>(Sound::BUTTONOVER)));
     }
 
-    // A full-screen panel with one OK button; Close closes it.
+    // A window card with one OK button; Close closes it.
     class Probe : public UIPanel
     {
     public:
@@ -161,7 +161,43 @@ TEST_CASE("A press that closes a window activates nothing beneath it on that pre
     CHECK((menu_actions == std::vector<KeyAction::Id>{KeyAction::CASHSHOP}));
 }
 
-TEST_CASE("A window that handles a press keeps the press while open; unhandled presses reach the world")
+TEST_CASE("A press on a window's backdrop is claimed, nothing beneath reacts, and the window stays open")
+{
+    desktop();
+    const auto icon = cash_shop_icon();
+    const auto card = PanelFrame::compute(Constants::usable_ui(), Constants::ui_per_css(), false, false, false).card;
+    // The Cash Shop icon reaches past the card's right edge onto the backdrop.
+    const Point<int16_t> backdrop(static_cast<int16_t>((card.r() + icon.r()) / 2), center(icon).y());
+    REQUIRE(icon.contains(backdrop));
+    REQUIRE_FALSE(card.contains(backdrop));
+    Game game(Rectangle<int16_t>{});
+
+    game.click(backdrop);
+    CHECK(game.panel().is_active());
+    CHECK(menu_actions.empty());
+    CHECK(hover_sounds() == 0);
+    // The press stays with the window while it is held, even over the icon.
+    ++test_support::cursor_press_id;
+    CHECK(game.send(Cursor::CLICKING, backdrop).has_value());
+    CHECK(game.router.captured == UIElement::QUESTLOG);
+    game.send(Cursor::CLICKING, center(icon));
+    game.send(Cursor::IDLE, center(icon));
+    CHECK(menu_actions.empty());
+    // Below the card, over the EXP line, nothing reaches the world either.
+    const auto exp_line = UnifiedHudLayout::current().exp;
+    REQUIRE(exp_line.t() > card.b());
+    ++test_support::cursor_press_id;
+    CHECK(game.send(Cursor::CLICKING, center(exp_line)).has_value());
+    game.send(Cursor::IDLE, center(exp_line));
+    CHECK(game.panel().is_active());
+
+    // Without the window, the icon works again.
+    game.panel().deactivate();
+    game.click(backdrop);
+    CHECK((menu_actions == std::vector<KeyAction::Id>{KeyAction::CASHSHOP}));
+}
+
+TEST_CASE("A window that handles a press keeps the press while open, and unhandled presses reach the world")
 {
     desktop();
     const auto icon = UnifiedHudLayout::current().icon_buttons[UnifiedHudLayout::MENU];

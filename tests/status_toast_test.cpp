@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace jrc;
@@ -69,31 +70,38 @@ namespace
         return messenger.button(id);
     }
 
-    // Panels drawn this frame, in draw order: each toast band is one fading HUD_FILL draw; the invitation's
-    // rounded HUD_STRONG fill is seven draws (three strips, four corners), merged into one panel.
-    std::vector<test_support::RgbaDraw> panels(const Probe& messenger)
+    bool same_rgb(const Color& a, const Color& b)
+    {
+        return a.r() == b.r() && a.g() == b.g() && a.b() == b.b();
+    }
+
+    // Panels drawn this frame in draw order: each toast's white CARD bubble and the invitation's HUD_STRONG fill.
+    // A rounded fill is several consecutive draws (strips and corners), merged into one panel.
+    std::vector<test_support::RgbaDraw> panels(const Probe& messenger, const Color& color)
     {
         test_support::rgba_draws.clear();
         messenger.draw(1.0f);
         std::vector<test_support::RgbaDraw> found;
-        size_t parts = 0;
+        bool previous = false;
         for (const auto& draw : test_support::rgba_draws)
         {
-            if (draw.color.r() == UIStyle::HUD_FILL.r() && draw.color.b() == UIStyle::HUD_FILL.b())
+            const bool match = same_rgb(draw.color, color);
+            if (match && previous)
             {
-                found.push_back(draw);
-                continue;
+                auto& merged = found.back().bounds;
+                merged = {std::min(merged.l(), draw.bounds.l()), std::max(merged.r(), draw.bounds.r()),
+                    std::min(merged.t(), draw.bounds.t()), std::max(merged.b(), draw.bounds.b())};
             }
-            if (draw.color.r() != UIStyle::HUD_STRONG.r() || draw.color.b() != UIStyle::HUD_STRONG.b()) continue;
-            if (parts++ % 7 == 0)
-            {
-                found.push_back(draw);
-                continue;
-            }
-            auto& merged = found.back().bounds;
-            merged = {std::min(merged.l(), draw.bounds.l()), std::max(merged.r(), draw.bounds.r()),
-                std::min(merged.t(), draw.bounds.t()), std::max(merged.b(), draw.bounds.b())};
+            else if (match) found.push_back(draw);
+            previous = match;
         }
+        return found;
+    }
+
+    std::vector<test_support::RgbaDraw> panels(const Probe& messenger)
+    {
+        auto found = panels(messenger, UIStyle::CARD);
+        for (const auto& invite : panels(messenger, UIStyle::HUD_STRONG)) found.push_back(invite);
         return found;
     }
 }
@@ -262,22 +270,54 @@ TEST_CASE("Toasts fade out and expire, and a rect with no room draws nothing")
     for (const auto& panel : panels(messenger)) CHECK(inside(messenger.toast_area, panel.bounds));
 }
 
-TEST_CASE("A toast is white text centred on a band that fades out at both ends")
+TEST_CASE("A toast is TEXT centred on a white rounded bubble over a soft shadow, centred in the notifications")
 {
     Fixture fixture;
-    screen(1280, 720, false);
-    Probe messenger;
-    messenger.show_status(Text::YELLOW, "Auto-battle disabled");
-    test_support::drawn_text.clear();
-    const auto drawn = panels(messenger);
-    REQUIRE(drawn.size() == 1);
-    const auto band = drawn.front();
-    // One generated fade texture, not a rounded fill; wider than the text by its padding on both sides.
-    CHECK(band.id != 0);
-    CHECK(band.width == band.bounds.width());
-    CHECK(band.bounds.width() == messenger.statusinfos.front().width());
-    CHECK(band.bounds.width() > static_cast<int16_t>(6 * std::string("Auto-battle disabled").size()));
-    CHECK(std::abs(band.bounds.get_horizontal().center() -
-        UnifiedHudLayout::current().notifications.get_horizontal().center()) <= 1);
-    CHECK(std::count(test_support::drawn_text.begin(), test_support::drawn_text.end(), "Auto-battle disabled") == 1);
+    for (const auto& view : {std::tuple{640, 360, false}, std::tuple{568, 320, true}, std::tuple{1280, 720, false}})
+    {
+        const auto [width, height, touch] = view;
+        CAPTURE(std::get<0>(view));
+        screen(static_cast<int16_t>(width), static_cast<int16_t>(height), touch);
+        Probe messenger;
+        const auto area = UnifiedHudLayout::current().notifications;
+        messenger.show_status(Text::YELLOW, "Auto-battle disabled");
+        test_support::drawn_text.clear();
+        test_support::text_positions.clear();
+        const auto drawn = panels(messenger);
+        REQUIRE(drawn.size() == 1);
+        const auto bubble = drawn.front().bounds;
+        const int16_t drop = Constants::ui_pixels(2), radius = Constants::ui_pixels(12);
+        const auto bubble_draws = test_support::rgba_draws;
+        // Padded around the text: 16 CSS px at the sides, 8 above and below; the shadow adds its drop below.
+        CHECK(bubble.width() == messenger.statusinfos.front().width());
+        CHECK(bubble.width() == 6 * 20 + 2 * Constants::ui_pixels(16));
+        CHECK(bubble.height() == 12 + 2 * Constants::ui_pixels(8));
+        CHECK(bubble.height() + drop == messenger.statusinfos.front().height());
+        CHECK(inside(area, bubble));
+        CHECK(std::abs(bubble.get_horizontal().center() - area.get_horizontal().center()) <= 1);
+        // Rounded corners: a corner texture of the bubble's radius (at most half its height) in its top left.
+        const auto corner = std::find_if(bubble_draws.begin(), bubble_draws.end(),
+            [&](const auto& draw) { return same_rgb(draw.color, UIStyle::CARD) && draw.id != 0; });
+        REQUIRE(corner != bubble_draws.end());
+        CHECK(corner->bounds.getlt() == bubble.getlt());
+        CHECK(corner->bounds.width() == std::min<int>(radius, bubble.height() / 2));
+        // The shadow is black at low alpha, drawn first, dropped below the bubble and inside the rect.
+        const auto shadows = panels(messenger, Color(0x000000FFu));
+        REQUIRE(shadows.size() == 1);
+        CHECK(shadows.front().bounds == Rectangle<int16_t>(bubble.l(), bubble.r(),
+            static_cast<int16_t>(bubble.t() + drop), static_cast<int16_t>(bubble.b() + drop)));
+        CHECK(shadows.front().color.a() < 0.25f);
+        CHECK(shadows.front().color.a() > 0.0f);
+        CHECK(inside(area, shadows.front().bounds));
+        CHECK(std::find_if(bubble_draws.begin(), bubble_draws.end(),
+            [](const auto& draw) { return same_rgb(draw.color, Color(0x000000FFu)); }) < corner);
+        // TEXT, centred: the double's text is 6 px per character with a 12 px glyph box.
+        test_support::drawn_text.clear();
+        test_support::text_positions.clear();
+        messenger.draw(1.0f);
+        CHECK(std::count(test_support::drawn_text.begin(), test_support::drawn_text.end(), "Auto-battle disabled") == 1);
+        REQUIRE(test_support::text_positions.size() == 1);
+        CHECK(std::abs(test_support::text_positions[0].x() + 60 - bubble.get_horizontal().center()) <= 1);
+        CHECK(std::abs(test_support::text_positions[0].y() + 6 - bubble.get_vertical().center()) <= 1);
+    }
 }

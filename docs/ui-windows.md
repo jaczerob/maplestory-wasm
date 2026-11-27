@@ -28,16 +28,19 @@ coordinate indicates that the window should use its initial layout anchor.
 ## Panel shell
 
 In-game panels use `UIPanel` (`IO/Components/PanelShell.h`), a `UIWindow` drawn
-as the window frame from [the unified UI spec](mobile-ui/unified-ui.md#components):
-a `HEADER` band with the title and a bare Close glyph, optional left navigation
-or underline tabs, and a light `BODY`. Menu, Game Options, the Quick Slot editor,
+as the window card from [the unified UI spec](mobile-ui/unified-ui.md#revision-3)
+over a `BACKDROP` dim: a `HEADER` band with the title and a bare Close glyph,
+optional left navigation or underline tabs, and a light `BODY`. Menu, Game Options, the Quick Slot editor,
 Character, Inventory, Skills, Key Config, NPC Shop, Storage, Quests, World map,
 and Party use it.
 
-- **Sizing:** every panel fills `Constants::usable_ui()`. `PanelFrame::compute`
-  owns the rects: header `clamp(11% of H, 40, 64)`, Close a header-height
-  square, navigation `clamp(12% of W, 96, 156)` wide with rows
-  `clamp(12.5% of H, 40, 90)`, and a 40 px tab strip (44 on touch). Metrics are
+- **Sizing:** every panel is a square-cornered card centred in
+  `Constants::usable_ui()`: height `H − 2 × 2% H`, width
+  `min(W − 2 × 5% W, 1.78 × height)`. `PanelFrame::compute` owns the rects inside
+  the card: header 11.5% of its height (at least 40), Close a header-height square
+  with a 20 px glyph, navigation 17% of its width (at least 96) with rows 12% of
+  its height (at least 40), and a 40 px tab strip (44 on touch). The menu drawer
+  overrides `centred_card()` to keep the frame on the whole usable rect. Metrics are
   CSS pixels converted with `Constants::ui_pixels` (ratio `Constants::ui_per_css()`).
   In game the UI zooms as if the CSS viewport were at most 640 × 360, so a
   1920 × 1080 desktop lays out 800 × 450 UI pixels and a 568 × 320 phone
@@ -48,8 +51,15 @@ and Party use it.
   protected `open()` (used by packet-opened panels), not `makeactive`. Toggling a
   panel off does not call `close()`.
 - **Input:** the shell handles the close button and tabs, then `UIWindow` input
-  and the `buttons` map. Escape press calls `close()`. Panels claim pointer input
-  inside their bounds. Gameplay keys keep their existing routing.
+  and the `buttons` map. Escape press calls `close()`. A panel's bounds cover the
+  canvas: the backdrop claims every press outside the card and closes nothing, so
+  nothing beneath (HUD, touch controls, world) receives it. Gameplay keys keep
+  their existing routing.
+- **Type:** `TypeRole` (Revision 3) draws A13B labels scaled to a glyph box of
+  17 CSS px for window and dialog titles and 12 for navigation, buttons, and tabs,
+  shrunk to fit their rect. `draw_text_scaled_in` takes an alignment for this. A
+  `NAV` row's caption (`set_tab_caption`, such as a locked row's "Lv. 30") sits
+  above its label; a `TAB` caption is the count after the label.
 - **Close button:** the code-drawn `UIIcons::Glyph::CLOSE`; the shell reads no NX
   art itself, so any target linking `PanelShell.cpp` also links `UIIcons.cpp`.
 

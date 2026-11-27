@@ -280,10 +280,12 @@ namespace
 
         Rectangle<int16_t> button_area(uint16_t id) const { return buttons.at(id)->bounds(position); }
         void press(uint16_t id) { click(*this, center(button_area(id))); }
+        // Close, at the top right of the window card.
         Point<int16_t> close_button() const
         {
-            return position + Point<int16_t>(static_cast<int16_t>(dimension.x() - Constants::ui_pixels(26)),
-                Constants::ui_pixels(26));
+            const auto card = jrc::PanelFrame::compute(jrc::Constants::usable_ui(), jrc::Constants::ui_per_css(), false, false, jrc::Constants::touch_first()).card;
+            return {static_cast<int16_t>(card.r() - Constants::ui_pixels(26)),
+                static_cast<int16_t>(card.t() + Constants::ui_pixels(26))};
         }
         int row_of(const std::string& label) const
         {

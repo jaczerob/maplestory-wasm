@@ -88,10 +88,11 @@ namespace jrc
         return std::min(rect.width() / static_cast<float>(width), rect.height() / static_cast<float>(height));
     }
 
-    // Draws single-line text at scale (by default, the scale that fills rect) centred in rect on its glyph box,
-    // tinted. For lettering that is part of a graphic and grows or shrinks with it.
+    // Draws single-line text at scale (by default, the scale that fills rect) on its glyph box, centred vertically
+    // in rect and aligned left, centre, or right, tinted. For lettering that grows or shrinks with a graphic, and
+    // for the typography roles.
     inline void draw_text_scaled_in(const Text& text, const Rectangle<int16_t>& rect, const Color& tint = Color::WHITE,
-        float scale = 0)
+        float scale = 0, Text::Alignment align = Text::CENTER)
     {
         if (scale <= 0) scale = text_fit_scale(text, rect);
         if (scale <= 0) return;
@@ -99,7 +100,9 @@ namespace jrc
         const int width = text.width(), height = font.ascent + font.descent;
         const float anchor = text.get_alignment() == Text::LEFT ? 0.0f : text.get_alignment() == Text::CENTER ?
             width / 2.0f : static_cast<float>(width);
-        const Point<int16_t> pos(static_cast<int16_t>(std::lround(rect.l() + (rect.width() - width * scale) / 2 + anchor * scale)),
+        const float spare = rect.width() - width * scale;
+        const float left = rect.l() + (align == Text::LEFT ? 0.0f : align == Text::CENTER ? spare / 2 : spare);
+        const Point<int16_t> pos(static_cast<int16_t>(std::lround(left + anchor * scale)),
             static_cast<int16_t>(std::lround(rect.t() + (rect.height() - height * scale) / 2 + (font.ascent - font.baseline) * scale)));
         text.draw(DrawArgument(pos, pos, {}, scale, scale, tint, 0.0f));
     }

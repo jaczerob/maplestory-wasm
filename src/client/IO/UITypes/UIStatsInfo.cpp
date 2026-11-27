@@ -36,7 +36,7 @@ namespace jrc
 
         // CSS pixel metrics; Constants::ui_pixels scales them with the UI.
         constexpr double TARGET = 44;
-        constexpr double MIN_ROW = 20;
+        constexpr double MIN_ROW = 19;
         constexpr double MAX_ROW = 32;
         constexpr double BAND = 24;
         constexpr double PAD = 8;

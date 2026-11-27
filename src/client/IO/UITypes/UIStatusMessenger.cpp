@@ -19,10 +19,13 @@ namespace jrc
     namespace
     {
         constexpr int16_t PAD = 8;
-        // Toast band padding in CSS px; the outer FADE percent of each end fades out.
-        constexpr double TOAST_PAD_X = 48;
-        constexpr double TOAST_PAD_Y = 6;
-        constexpr int FADE = 30;
+        // Toast bubble padding, corner radius, and shadow drop in CSS px.
+        constexpr double TOAST_PAD_X = 16;
+        constexpr double TOAST_PAD_Y = 8;
+        constexpr double TOAST_RADIUS = 12;
+        constexpr double TOAST_DROP = 2;
+        // The soft shadow under a bubble: black at 18 %.
+        constexpr Color TOAST_SHADOW{0x0000002Eu};
         constexpr int16_t GAP = 4;
         constexpr int16_t TITLE_HEIGHT = 18;
         constexpr int16_t MESSAGE_HEIGHT = 14;
@@ -56,16 +59,20 @@ namespace jrc
 
     int16_t StatusInfo::height() const
     {
-        return static_cast<int16_t>(text.height() + 2 * Constants::ui_pixels(TOAST_PAD_Y));
+        return static_cast<int16_t>(text.height() + 2 * Constants::ui_pixels(TOAST_PAD_Y) +
+            Constants::ui_pixels(TOAST_DROP));
     }
 
     void StatusInfo::draw(Point<int16_t> position, float alpha) const
     {
         if (text.empty()) return;
         const float interopc = opacity.get(alpha);
-        const Rectangle<int16_t> band(position, position + Point<int16_t>(width(), height()));
-        UIStyle::draw_fade(band, faded(UIStyle::HUD_FILL, interopc), FADE, FADE);
-        draw_text_in(text, band, Text::CENTER, faded(Color::WHITE, interopc));
+        const int16_t drop = Constants::ui_pixels(TOAST_DROP), radius = Constants::ui_pixels(TOAST_RADIUS);
+        const Rectangle<int16_t> bubble(position, position + Point<int16_t>(width(), height() - drop));
+        UIStyle::draw_rounded({bubble.l(), bubble.r(), static_cast<int16_t>(bubble.t() + drop),
+            static_cast<int16_t>(bubble.b() + drop)}, radius, faded(TOAST_SHADOW, interopc));
+        UIStyle::draw_rounded(bubble, radius, faded(UIStyle::CARD, interopc));
+        draw_text_in(text, bubble, Text::CENTER, faded(UIStyle::TEXT, interopc));
     }
 
     bool StatusInfo::update()

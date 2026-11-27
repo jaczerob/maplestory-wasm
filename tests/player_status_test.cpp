@@ -100,7 +100,7 @@ TEST_CASE("Player status fills the layout status and EXP rects with readable val
     CHECK(drawn("Lv"));
     CHECK(drawn("10"));
     CHECK(drawn("Status"));
-    CHECK(drawn("EXP 0.00%"));
+    CHECK(drawn("EXP 0.00%  Ch. 1"));
 
     stats.set_stat(Maplestat::HP, 1204);
     stats.set_stat(Maplestat::MP, 0);
@@ -162,7 +162,7 @@ TEST_CASE("HP, MP and EXP bars fill in proportion to their values")
     CHECK(extent_of(UIStyle::EXP).height() == layout.exp.height());
     CHECK(drawn("50"));
     CHECK(drawn("25"));
-    CHECK(drawn("EXP 50.00%"));
+    CHECK(drawn("EXP 50.00%  Ch. 1"));
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }
 
@@ -245,10 +245,37 @@ TEST_CASE("The level badge is a gold-edged shield with Lv over the level at ever
     Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
 }
 
+TEST_CASE("The EXP label names the current channel, counted from 1, after the percentage")
+{
+    test_support::HudFixture hud;
+    // The in-game 800 x 450 view.
+    desktop(640, 360);
+    CharStats stats = make_stats("Channel");
+    stats.set_exp(ExpTable::values[10] / 4);
+    UIPlayerStatus status(stats);
+    for (const auto& [channel, label] : {std::pair{0, "EXP 25.00%  Ch. 1"}, std::pair{2, "EXP 25.00%  Ch. 3"},
+         std::pair{19, "EXP 25.00%  Ch. 20"}, std::pair{255, "EXP 25.00%  Ch. 256"}})
+    {
+        const int number = channel;
+        CAPTURE(number);
+        stats.set_channel(static_cast<uint8_t>(channel));
+        CHECK(stats.get_channel() == channel);
+        redraw(status);
+        CHECK(drawn(label));
+        CHECK_FALSE(drawn("EXP 25.00%"));
+        // The whole label stays in the strip.
+        CHECK(UnifiedHudLayout::current().exp_label.contains(drawn_at(label)));
+    }
+    // A new character starts on the first channel until SET_FIELD says otherwise.
+    CHECK(make_stats("Fresh").get_channel() == 0);
+    Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT);
+}
+
 TEST_CASE("The EXP label sits on a black strip that fades out to the right, over the EXP line")
 {
     test_support::HudFixture hud;
-    for (const auto& size : {std::pair{1280, 720}, std::pair{568, 320}, std::pair{1920, 1080}})
+    // The in-game views: 800 x 450, 800 x 500, 800 x 600, and the 710 x 400 phone.
+    for (const auto& size : {std::pair{640, 360}, std::pair{640, 400}, std::pair{640, 480}, std::pair{568, 320}})
     {
         const auto [width, height] = size;
         CAPTURE(size.first);
@@ -264,7 +291,7 @@ TEST_CASE("The EXP label sits on a black strip that fades out to the right, over
         CHECK(strip->id != 0);
         CHECK(same_rgb(strip->color, Color(0x000000FFu)));
         CHECK(std::abs(strip->color.a() - 0.55f) < 0.01f);
-        const auto label = drawn_at("EXP 0.00%");
+        const auto label = drawn_at("EXP 0.00%  Ch. 1");
         CHECK(layout.exp_label.contains(label));
         CHECK(layout.exp_label.b() == layout.exp.t());
     }

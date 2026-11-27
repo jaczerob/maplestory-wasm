@@ -27,6 +27,7 @@ namespace jrc
         Button::State button_pressed(uint16_t id) override;
         void layout_content() override;
         void draw_frame() const override;
+        bool centred_card() const override { return false; }
         // Taps outside the drawer close it.
         CursorResult send_window_cursor(bool down, Point<int16_t> cursorpos) override;
         // Screen rectangle of the drawer.
