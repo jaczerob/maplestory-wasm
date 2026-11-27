@@ -33,9 +33,11 @@
 
 namespace jrc
 {
-    // Skills window: job tiers in the navigation (unreached tiers locked); the quickslot cells and Skill Points in
-    // a middle well; Active and Passive skill cards on the right, with Equip and Level Up. Selecting a card expands
-    // it with the description and a current to next level table. Spec: docs/mobile-ui/unified-ui.md#revision-2.
+    // Skills window: job tiers in the navigation (unreached tiers locked with their level); the quickslot cells and
+    // Skill Points in a middle well (desktop: two rows of six like the action bar; touch: the HUD's attack button
+    // and skill arc in miniature, paged); Active and Passive skill cards on the right, with Equip and Level Up.
+    // Selecting a card expands it with the description and a current to next level table.
+    // Spec: docs/mobile-ui/unified-ui.md#revision-3.
     class UISkillbook : public UIPanel
     {
     public:
@@ -78,11 +80,19 @@ namespace jrc
         // The expanded card, or -1.
         int expanded() const { return selection; }
         size_t first_card() const { return scroll.first(); }
-        // Screen rectangles: the middle well, the Skill Points box, and the card list.
+        // Screen rectangles: the middle well, the Skill Points box, the card list, and on touch the attack outline
+        // and the page dots' target.
         Rectangle<int16_t> well_bounds() const { return well; }
         Rectangle<int16_t> sp_bounds() const { return sp_box; }
         Rectangle<int16_t> list_bounds() const { return list; }
-        // A quickslot cell and its unbind badge's target; empty when out of range or unbound.
+        Rectangle<int16_t> attack_bounds() const { return attack; }
+        Rectangle<int16_t> dots_bounds() const { return dots; }
+        // Cells on screen: 12 on desktop, the HUD arc's count on touch.
+        size_t cell_count() const { return shown; }
+        // The quickslot a cell shows, or -1.
+        int cell_slot(size_t cell) const { return cell < shown ? pages.slot_at(cell) : -1; }
+        size_t page_count() const { return pages.page_count(); }
+        // A cell and its unbind badge's target; empty when out of range or unbound.
         Rectangle<int16_t> cell_bounds(size_t cell) const;
         Rectangle<int16_t> unbind_bounds(size_t cell) const;
         // A card, empty when scrolled out; its icon tile, which starts a drag.
@@ -120,6 +130,9 @@ namespace jrc
 
         void refresh();
         void build_detail();
+        // Well cells: two rows of six, or the touch HUD's attack and arc scaled into area (false when it has none).
+        void place_grid(const Rectangle<int16_t>& area);
+        bool place_arc(const Rectangle<int16_t>& area);
         // Card rectangles from the first visible card; keeps the scroll extent and buttons in step.
         void place_cards();
         void sync_buttons();
@@ -139,12 +152,14 @@ namespace jrc
         void equip(size_t index);
         void show_skill(int32_t skill_id);
         void clear_tooltip();
+        void draw_cell(size_t cell, bool round) const;
         void draw_card(size_t index) const;
         void draw_detail(const Rectangle<int16_t>& area) const;
 
         const CharStats& stats;
         const Skillbook& skillbook;
         QuickslotModel quickslots;
+        QuickslotPager pages;
 
         Job job;
         int16_t sp = 0;
@@ -155,7 +170,9 @@ namespace jrc
         Detail detail;
         PanelScroll scroll;
         std::array<Rectangle<int16_t>, CELLS> cells;
-        std::array<Text, CELLS> keys;
+        size_t shown = CELLS;
+        Rectangle<int16_t> attack;
+        Rectangle<int16_t> dots;
         Rectangle<int16_t> well;
         Rectangle<int16_t> sp_box;
         Rectangle<int16_t> strip;
@@ -167,10 +184,13 @@ namespace jrc
         Text message;
         int16_t header_height = 0;
         int16_t action_width = 0;
+        // Narrow cards put the levels on one line with the buttons under them.
+        bool stacked = false;
         int selection = -1;
         size_t shown_tab = 0;
         uint64_t drag_press = 0;
         uint64_t card_press = 0;
+        uint64_t page_press = 0;
         bool passive = false;
         bool stale = true;
     };
