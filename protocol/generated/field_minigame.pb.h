@@ -139,7 +139,7 @@ typedef struct _kitty_game_v1_MiniGameSeat {
 typedef struct _kitty_game_v1_MiniGameRoom {
     kitty_game_v1_MiniGameKind kind;
     char *title;
-    bool private;
+    bool password_protected;
     uint32_t piece;
     bool has_owner;
     kitty_game_v1_MiniGameSeat owner;
@@ -171,7 +171,7 @@ typedef struct _kitty_game_v1_MiniGameRoomChanged {
 typedef struct _kitty_game_v1_MiniGameBalloon {
     kitty_game_v1_MiniGameKind kind;
     char *title;
-    bool private;
+    bool password_protected;
     uint32_t piece;
     uint32_t occupants;
     bool started;
@@ -320,7 +320,7 @@ extern "C" {
 #define kitty_game_v1_MiniGameSeat_score_tag     4
 #define kitty_game_v1_MiniGameRoom_kind_tag      1
 #define kitty_game_v1_MiniGameRoom_title_tag     2
-#define kitty_game_v1_MiniGameRoom_private_tag   3
+#define kitty_game_v1_MiniGameRoom_password_protected_tag 3
 #define kitty_game_v1_MiniGameRoom_piece_tag     4
 #define kitty_game_v1_MiniGameRoom_owner_tag     5
 #define kitty_game_v1_MiniGameRoom_guest_tag     6
@@ -337,7 +337,7 @@ extern "C" {
 #define kitty_game_v1_MiniGameRoomChanged_declined_tag 4
 #define kitty_game_v1_MiniGameBalloon_kind_tag   1
 #define kitty_game_v1_MiniGameBalloon_title_tag  2
-#define kitty_game_v1_MiniGameBalloon_private_tag 3
+#define kitty_game_v1_MiniGameBalloon_password_protected_tag 3
 #define kitty_game_v1_MiniGameBalloon_piece_tag  4
 #define kitty_game_v1_MiniGameBalloon_occupants_tag 5
 #define kitty_game_v1_MiniGameBalloon_started_tag 6
@@ -462,7 +462,7 @@ X(a, STATIC,   SINGULAR, UINT32,   score,             4)
 #define kitty_game_v1_MiniGameRoom_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UENUM,    kind,              1) \
 X(a, POINTER,  SINGULAR, STRING,   title,             2) \
-X(a, STATIC,   SINGULAR, BOOL,     private,           3) \
+X(a, STATIC,   SINGULAR, BOOL,     password_protected,   3) \
 X(a, STATIC,   SINGULAR, UINT32,   piece,             4) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  owner,             5) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  guest,             6) \
@@ -495,7 +495,7 @@ X(a, STATIC,   ONEOF,    UENUM,    (change,declined,change.declined),   4)
 #define kitty_game_v1_MiniGameBalloon_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UENUM,    kind,              1) \
 X(a, POINTER,  SINGULAR, STRING,   title,             2) \
-X(a, STATIC,   SINGULAR, BOOL,     private,           3) \
+X(a, STATIC,   SINGULAR, BOOL,     password_protected,   3) \
 X(a, STATIC,   SINGULAR, UINT32,   piece,             4) \
 X(a, STATIC,   SINGULAR, UINT32,   occupants,         5) \
 X(a, STATIC,   SINGULAR, BOOL,     started,           6)
