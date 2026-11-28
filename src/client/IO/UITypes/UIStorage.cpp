@@ -24,7 +24,7 @@
 
 #include "../../Constants.h"
 #include "../../Data/ItemData.h"
-#include "../../Net/Packets/NpcInteractionPackets.h"
+#include "../../Net/ShopStorage.h"
 
 #include <algorithm>
 #include <limits>
@@ -251,7 +251,7 @@ namespace jrc
         stored.select(-1);
         carried.select(-1);
         UIPanel::close();
-        StorageActionPacket::leave().dispatch();
+        shop_storage::close_storage();
     }
 
     void UIStorage::set_items_for_all(const EnumMap<InventoryType::Id, std::vector<ItemEntry>>& items)
@@ -303,7 +303,7 @@ namespace jrc
             request_store_selected();
             break;
         case SORT:
-            StorageActionPacket::sort().dispatch();
+            shop_storage::arrange();
             break;
         case TAKE_MESOS:
             request_meso_change(false);
@@ -347,7 +347,7 @@ namespace jrc
             return;
 
         if (Constants::touch_first()) stored.select(-1);
-        StorageActionPacket(current_tab(), static_cast<uint8_t>(selection)).dispatch();
+        shop_storage::withdraw(current_tab(), static_cast<uint8_t>(selection));
     }
 
     void UIStorage::request_store_selected()
@@ -362,7 +362,7 @@ namespace jrc
         {
             auto on_enter = [this, entry](int32_t quantity) {
                 if (Constants::touch_first()) carried.select(-1);
-                StorageActionPacket(entry.slot, entry.id, quantity).dispatch();
+                shop_storage::deposit(entry.slot, entry.id, quantity);
             };
             UI::get().emplace<UIEnterNumber>("How many would you like to store?", on_enter, 1, max_quantity, 1, entry.id,
                 "Store");
@@ -370,7 +370,7 @@ namespace jrc
         }
 
         if (Constants::touch_first()) carried.select(-1);
-        StorageActionPacket(entry.slot, entry.id, 1).dispatch();
+        shop_storage::deposit(entry.slot, entry.id, 1);
     }
 
     void UIStorage::request_meso_change(bool store_to_storage)
@@ -390,7 +390,7 @@ namespace jrc
             return;
 
         auto on_enter = [store_to_storage](int32_t amount) {
-            StorageActionPacket(store_to_storage ? -amount : amount).dispatch();
+            shop_storage::transfer_meso(store_to_storage ? -amount : amount);
         };
         UI::get().emplace<UIEnterNumber>(
             store_to_storage ? "How many mesos would you like to store?" : "How many mesos would you like to take out?",

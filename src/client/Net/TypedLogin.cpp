@@ -129,16 +129,21 @@ void TypedLogin::fail(const std::string& message)
     show_error(message);
 }
 
+bool random_operation_id(uint8_t* bytes)
+{
+    return EM_ASM_INT({
+        if (!self.crypto?.getRandomValues) return 0;
+        self.crypto.getRandomValues(HEAPU8.subarray($0, $0 + 16));
+        return 1;
+    }, bytes);
+}
+
 void TypedLogin::send(ClientEnvelope cmd, bool durable)
 {
     PB_BYTES_ARRAY_T(16) operation{};
     if (durable) {
         operation.size = 16;
-        if (!EM_ASM_INT({
-            if (!self.crypto?.getRandomValues) return 0;
-            self.crypto.getRandomValues(HEAPU8.subarray($0, $0 + 16));
-            return 1;
-        }, operation.bytes)) {
+        if (!random_operation_id(operation.bytes)) {
             show_error("The browser could not create a secure operation identifier.");
             return;
         }

@@ -315,7 +315,8 @@ if(TEST_ASSETS)
         "${CLIENT}/IO/Components/Textfield.cpp"
         "${CLIENT}/IO/UITypes/UINotice.cpp"
         "${CLIENT}/IO/UITypes/UIShop.cpp"
-        "${CLIENT}/IO/UITypes/UIStorage.cpp")
+        "${CLIENT}/IO/UITypes/UIStorage.cpp"
+        "${CLIENT}/Net/ShopStorage.cpp")
     target_sources(shop_layout_test PRIVATE
         "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Textfield.cpp"
         "${CLIENT}/Graphics/Geometry.cpp" "${CLIENT}/IO/UITypes/UICashShopDialog.cpp")

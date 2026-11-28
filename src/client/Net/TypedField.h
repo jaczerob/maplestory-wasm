@@ -80,6 +80,17 @@ public:
     void pick_up(int32_t oid);
     // Requests a reactor hit; reactor_updated deltas carry the outcome.
     void hit_reactor(int32_t oid, int16_t stance, int32_t skill);
+    // NPC shop commands; profile patches and owner core carry the result, refusals change nothing.
+    void buy(int16_t offer, int32_t item_id, int32_t quantity);
+    void sell(int16_t slot, int32_t item_id, int32_t quantity);
+    void recharge(int16_t slot);
+    void close_shop();
+    // Storage commands with a fresh operation ID; accepted results replace the storage window.
+    void withdraw(InventoryType::Id tab, uint8_t index);
+    void deposit(int16_t slot, int32_t item_id, int32_t quantity);
+    void transfer_meso(int32_t amount);
+    void arrange_storage();
+    void close_storage();
     // Queues a controlled mob's AI transition for the next batch.
     void report_mob(int32_t oid, const PhysicsObject& body, uint8_t pose, bool facing_right);
     bool active() const { return active_; }
@@ -114,6 +125,10 @@ private:
     void party_notice(const kitty_game_v1_PartyNotice& notice);
     void party_result(kitty_game_v1_PartyOutcome outcome);
     void send_party(ClientEnvelope& cmd);
+    void open_shop(const kitty_game_v1_ShopOpened& shop);
+    void send_storage(ClientEnvelope& cmd);
+    void show_storage(const kitty_game_v1_OwnerStorage& storage);
+    void storage_result(const kitty_game_v1_StorageCommandResult& result);
     void reply(ClientEnvelope& cmd);
     void open_dialogue(ClientEnvelope& cmd);
     void send_quest(ClientEnvelope& cmd);
@@ -150,6 +165,9 @@ private:
     std::unordered_map<uint64_t, kitty_game_v1_SettingsGroup> settings_;
     // Pet IDs last shown per actor slot.
     std::unordered_map<int32_t, std::array<int32_t, 3>> pets_;
+    // Wire slot and item of each shown storage entry, per tab, from the last OwnerStorage.
+    struct Stored { int32_t slot, item_id; };
+    std::array<std::vector<Stored>, InventoryType::LENGTH> stored_;
 };
 }
 #endif

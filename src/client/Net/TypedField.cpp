@@ -15,6 +15,7 @@
 #include "Handlers/QuestHandlers.h"
 #include "Handlers/MessagingHandlers.h"
 #include "Handlers/PlayerHandlers.h"
+#include "Handlers/NpcInteractionHandlers.h"
 #include "../IO/UITypes/UIStatusBar.h"
 #include "../IO/UITypes/UIBuffList.h"
 #include "../IO/UITypes/UISkillBook.h"
@@ -23,6 +24,7 @@
 #include "../Timer.h"
 #include <algorithm>
 #include <cstdio>
+#include <limits>
 
 namespace jrc::game {
 namespace {
@@ -543,6 +545,22 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_quest_command_result_tag:
         // Accepted records arrive as profile patches; refusals mirror the v83 EnableActions.
         if (quests_.erase(event.in_reply_to) && !event.body.quest_command_result.accepted) UI::get().enable();
+        return true;
+    case kitty_game_v1_ServerEnvelope_shop_opened_tag:
+        open_shop(event.body.shop_opened);
+        return true;
+    case kitty_game_v1_ServerEnvelope_shop_command_result_tag:
+        return true; // The v83 client shows no shop transaction result.
+    case kitty_game_v1_ServerEnvelope_storage_opened_tag:
+        if (auto storage = UI::get().get_element<UIStorage>()) {
+            const auto& opened = event.body.storage_opened;
+            storage->open(opened.npc_template_id, static_cast<uint8_t>(opened.storage.slots), opened.storage.meso);
+            show_storage(opened.storage);
+        }
+        UI::get().enable();
+        return true;
+    case kitty_game_v1_ServerEnvelope_storage_command_result_tag:
+        storage_result(event.body.storage_command_result);
         return true;
     case kitty_game_v1_ServerEnvelope_drop_picked_up_tag:
     case kitty_game_v1_ServerEnvelope_pickup_rejected_tag:
@@ -1667,6 +1685,140 @@ bool TypedField::flush()
     ++next_report_;
     samples_.clear();
     return true;
+}
+
+// Mirrors OpenNpcShopHandler; the buy limit is the stack size for rechargeable offers.
+void TypedField::open_shop(const kitty_game_v1_ShopOpened& opened)
+{
+    auto shop = UI::get().get_element<UIShop>();
+    if (!shop) return;
+    shop->reset(opened.npc_template_id);
+    for (pb_size_t i = 0; i < opened.offers_count; ++i) {
+        const auto& offer = opened.offers[i];
+        shop->add_item(offer.item_id, offer.price, offer.pitch, 0, static_cast<int16_t>(offer.max_quantity));
+    }
+}
+
+void TypedField::buy(int16_t offer, int32_t item_id, int32_t quantity)
+{
+    if (!active_ || offer < 0 || item_id <= 0 || quantity <= 0) return;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_buy_shop_item_tag;
+    cmd.body.buy_shop_item = {offer, item_id, quantity};
+    send(cmd);
+}
+
+void TypedField::sell(int16_t slot, int32_t item_id, int32_t quantity)
+{
+    const auto type = InventoryType::by_item_id(item_id);
+    if (!active_ || slot <= 0 || quantity <= 0 || type == InventoryType::NONE || type == InventoryType::EQUIPPED) return;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_sell_shop_item_tag;
+    cmd.body.sell_shop_item = {true, wire_slot(type, slot), item_id, quantity};
+    send(cmd);
+}
+
+void TypedField::recharge(int16_t slot)
+{
+    const auto item_id = Stage::get().get_player().get_inventory().get_item_id(InventoryType::USE, slot);
+    if (!active_ || slot <= 0 || !item_id) return;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_recharge_shop_item_tag;
+    cmd.body.recharge_shop_item = {slot, item_id};
+    send(cmd);
+}
+
+void TypedField::close_shop()
+{
+    if (!active_) return;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_close_shop_tag;
+    send(cmd);
+}
+
+// Replaces the storage window's slots, meso and tabs, as each v83 StorageHandler mode does.
+void TypedField::show_storage(const kitty_game_v1_OwnerStorage& s)
+{
+    auto storage = UI::get().get_element<UIStorage>();
+    if (!storage) return;
+    EnumMap<InventoryType::Id, std::vector<UIStorage::ItemEntry>> items;
+    for (auto& tab : stored_) tab.clear();
+    for (pb_size_t i = 0; i < s.items_count; ++i) {
+        const auto& entry = s.items[i];
+        const auto type = inventory_type(entry.inventory_kind);
+        if (type == InventoryType::NONE || type == InventoryType::EQUIPPED) continue;
+        items[type].push_back({entry.item_id, entry.quantity});
+        stored_[type].push_back({entry.slot, entry.item_id});
+    }
+    storage->set_slots(static_cast<uint8_t>(s.slots));
+    storage->set_meso(s.meso);
+    storage->set_items_for_all(items);
+}
+
+// Refusals show the v83 storage message; every result re-enables the UI like StorageHandler.
+void TypedField::storage_result(const kitty_game_v1_StorageCommandResult& result)
+{
+    switch (result.reason) {
+    case kitty_game_v1_StorageRejection_STORAGE_REJECTION_INVENTORY_FULL: show_storage_error(0x0A); break;
+    case kitty_game_v1_StorageRejection_STORAGE_REJECTION_NOT_ENOUGH_MESO: show_storage_error(0x0B); break;
+    case kitty_game_v1_StorageRejection_STORAGE_REJECTION_STORAGE_FULL: show_storage_error(0x11); break;
+    default:
+        if (result.has_storage) show_storage(result.storage);
+    }
+    UI::get().enable();
+}
+
+void TypedField::send_storage(ClientEnvelope& cmd)
+{
+    PB_BYTES_ARRAY_T(16) operation{};
+    operation.size = 16;
+    if (!active_ || !random_operation_id(operation.bytes)) return;
+    cmd.operation_id = reinterpret_cast<pb_bytes_array_t*>(&operation);
+    send(cmd);
+}
+
+void TypedField::withdraw(InventoryType::Id tab, uint8_t index)
+{
+    if (tab <= InventoryType::NONE || tab >= InventoryType::EQUIPPED || index >= stored_[tab].size()) return;
+    const auto stored = stored_[tab][index];
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_withdraw_storage_item_tag;
+    cmd.body.withdraw_storage_item = {true, {inventory_kind(tab), stored.slot}, stored.item_id};
+    send_storage(cmd);
+}
+
+void TypedField::deposit(int16_t slot, int32_t item_id, int32_t quantity)
+{
+    const auto type = InventoryType::by_item_id(item_id);
+    if (slot <= 0 || quantity <= 0 || type == InventoryType::NONE || type == InventoryType::EQUIPPED) return;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_deposit_storage_item_tag;
+    cmd.body.deposit_storage_item = {true, wire_slot(type, slot), item_id, quantity};
+    send_storage(cmd);
+}
+
+void TypedField::transfer_meso(int32_t amount)
+{
+    if (amount == 0 || amount == std::numeric_limits<int32_t>::min()) return;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_transfer_storage_meso_tag;
+    cmd.body.transfer_storage_meso.amount = amount;
+    send_storage(cmd);
+}
+
+void TypedField::arrange_storage()
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_arrange_storage_tag;
+    send_storage(cmd);
+}
+
+void TypedField::close_storage()
+{
+    if (!active_) return;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_close_storage_tag;
+    send(cmd);
 }
 }
 #endif

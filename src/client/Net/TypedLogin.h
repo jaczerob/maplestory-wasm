@@ -7,6 +7,8 @@
 namespace jrc::game {
 // Converts a roster or field character into the client's login model.
 CharEntry character_entry(const kitty_game_v1_CharacterSummary& summary);
+// Fills a 16-byte operation ID from the browser's secure random source; false when unavailable.
+bool random_operation_id(uint8_t* bytes);
 
 class TypedLogin {
 public:
