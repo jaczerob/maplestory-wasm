@@ -31,20 +31,21 @@ namespace jrc::player_combat
         UI::get().emplace<UIOk>("You have died. Press OK to move to the nearest town.", [&player]() { revive(player); });
     }
 
-    void apply_hp(Player& player)
+    void set_dead(Player& player, bool dead)
     {
-        if (player.get_stats().get_stat(Maplestat::HP) == 0)
+        if (dead == player.is_dead())
+            return;
+        if (dead)
         {
-            if (!player.is_dead())
-            {
-                player.die();
-                offer_revive(player);
-            }
+            player.die();
+            offer_revive(player);
         }
-        else if (player.is_dead())
+        else
         {
             player.revive();
             UI::get().remove(UIElement::NOTICE);
         }
     }
+
+    void apply_hp(Player& player) { set_dead(player, player.get_stats().get_stat(Maplestat::HP) == 0); }
 }
