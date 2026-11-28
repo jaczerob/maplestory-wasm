@@ -12,6 +12,7 @@
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace jrc::game {
@@ -120,6 +121,13 @@ public:
     uint64_t add_buddy(const std::string& name, const std::string& group);
     uint64_t answer_buddy(int32_t cid, bool accept);
     uint64_t delete_buddy(int32_t cid);
+    // Guild commands (Net/Guild.cpp): the request sequence, zero when nothing was sent.
+    uint64_t create_guild(const std::string& name);
+    uint64_t invite_guild(const std::string& name);
+    uint64_t answer_guild(int32_t guild_id, bool accept);
+    uint64_t leave_guild();
+    uint64_t expel_guild(int32_t cid);
+    uint64_t rank_guild(int32_t cid, int32_t rank);
     // Character inspection and fame (Net/PlayerInfo.cpp); false when nothing was sent.
     bool request_character_info(int32_t character_id);
     // One fame command at a time; never to the owner.
@@ -176,6 +184,9 @@ private:
     void channel_rejected(kitty_game_v1_ChannelChangeRefusal reason);
     uint64_t send_buddy(ClientEnvelope& cmd);
     void buddy_result(uint64_t request, kitty_game_v1_BuddyOutcome outcome);
+    uint64_t send_guild(ClientEnvelope& cmd, std::string success);
+    void guild_result(uint64_t request, kitty_game_v1_GuildOutcome outcome);
+    void guild_invited(bool prompt);
     void character_info(const kitty_game_v1_CharacterInfoResult& result);
     void fame_result(const kitty_game_v1_FameResult& result);
     void reply(ClientEnvelope& cmd);
@@ -225,6 +236,9 @@ private:
     std::unordered_map<std::string, int64_t> cash_ids_;
     std::unordered_map<int64_t, std::string> cash_instances_;
     bool cash_shop_ = false;
+    // Success text of each pending guild command; the guild and inviter last prompted.
+    std::unordered_map<uint64_t, std::string> guild_;
+    std::pair<int32_t, int32_t> guild_invite_{};
 };
 }
 #endif

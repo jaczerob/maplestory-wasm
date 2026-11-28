@@ -273,6 +273,10 @@ namespace jrc
                 // A heart: two lobes over a point.
                 return disc(p, {0.33, 0.37}, 0.19) || disc(p, {0.67, 0.37}, 0.19) ||
                     polygon(p, {{0.15, 0.45}, {0.85, 0.45}, {0.5, 0.84}});
+            case Glyph::GUILD:
+                // A pennant on a pole.
+                return capsule(p, {0.26, 0.12}, {0.26, 0.88}, 0.06) ||
+                    polygon(p, {{0.32, 0.14}, {0.86, 0.32}, {0.32, 0.52}});
             case Glyph::COUNT:
                 break;
             }
