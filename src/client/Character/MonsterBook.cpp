@@ -27,10 +27,32 @@ namespace jrc
     void Monsterbook::set_cover(int32_t cov)
     {
         cover = cov;
+        ++revision;
     }
 
-    void Monsterbook::add_card(int16_t card, int8_t level)
+    void Monsterbook::add_card(int32_t card_id, int8_t level)
     {
-        cards[card] = level;
+        cards[card_id] = level;
+        ++revision;
+    }
+
+    void Monsterbook::set_summary(const Summary& value)
+    {
+        summary = value;
+        ++revision;
+    }
+
+    void Monsterbook::clear()
+    {
+        cover = 0;
+        cards.clear();
+        summary = {};
+        ++revision;
+    }
+
+    int8_t Monsterbook::get_level(int32_t card_id) const
+    {
+        const auto card = cards.find(card_id);
+        return card == cards.end() ? 0 : card->second;
     }
 }

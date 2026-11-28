@@ -481,6 +481,14 @@ target_sources(messenger_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "$
     "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/PanelControls.cpp"
     "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
 
+# Monster book (typed only): the book model, the seam's book apply, card notices and cover command against a
+# TypedField send double, and the window.
+client_test(monster_book_test unit test_hud_doubles test_inventory_stub test_char_info_data kitty_game_protocol)
+target_compile_definitions(monster_book_test PRIVATE KITTY_TYPED_GAME=1)
+target_sources(monster_book_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Character/MonsterBook.cpp"
+    "${CLIENT}/Net/MonsterBook.cpp" "${CLIENT}/IO/UITypes/UIMonsterBook.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
+    "${CLIENT}/IO/Components/PanelControls.cpp" "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
+
 
 client_test(char_info_test unit test_hud_doubles test_inventory_stub test_char_info_data kitty_game_protocol)
 target_compile_definitions(char_info_test PRIVATE KITTY_TYPED_GAME=1)

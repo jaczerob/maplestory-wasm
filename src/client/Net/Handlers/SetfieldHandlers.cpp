@@ -299,10 +299,10 @@ namespace jrc
         int16_t size = recv.read_short();
         for (int16_t i = 0; i < size; ++i)
         {
-            int16_t cid = recv.read_short();
+            int16_t cid = recv.read_short(); // The card item ID modulo 10000.
             int8_t mblv = recv.read_byte();
 
-            monsterbook.add_card(cid, mblv);
+            monsterbook.add_card(2380000 + cid, mblv);
         }
     }
 

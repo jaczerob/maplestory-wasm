@@ -17,6 +17,7 @@
 #include "client/Net/Channel.h"
 #include "client/Net/Guild.h"
 #include "client/Net/Messenger.h"
+#include "client/Net/MonsterBook.h"
 #include "client/Net/Handlers/PlayerHandlers.h"
 #include "client/Net/Packets/GameSettingsPackets.h"
 #include "client/Net/OutPacket.h"
@@ -205,7 +206,8 @@ namespace
     bool typed_only(uint16_t id)
     {
         return (id == UIMainMenu::CHANNEL && !channel::SUPPORTED) || (id == UIMainMenu::BUDDIES && !buddy::SUPPORTED) ||
-            (id == UIMainMenu::GUILD && !guild::SUPPORTED) || (id == UIMainMenu::MESSENGER && !messenger::SUPPORTED);
+            (id == UIMainMenu::GUILD && !guild::SUPPORTED) || (id == UIMainMenu::MESSENGER && !messenger::SUPPORTED) ||
+            (id == UIMainMenu::MONSTER_BOOK && !monster_book::SUPPORTED);
     }
 }
 
@@ -354,11 +356,12 @@ TEST_CASE("Menu drawer holds every action as a 44 px target at the right of the 
         CHECK(drawer.t() == usable.t());
         CHECK(drawer.b() == usable.b());
 
-        // The Channel, Buddies, Guild and Messenger tiles show only in the typed build.
+        // The Channel, Buddies, Guild, Messenger and Monster Book tiles show only in the typed build.
         CHECK(menu.button_active(UIMainMenu::CHANNEL) == channel::SUPPORTED);
         CHECK(menu.button_active(UIMainMenu::BUDDIES) == buddy::SUPPORTED);
         CHECK(menu.button_active(UIMainMenu::GUILD) == guild::SUPPORTED);
         CHECK(menu.button_active(UIMainMenu::MESSENGER) == messenger::SUPPORTED);
+        CHECK(menu.button_active(UIMainMenu::MONSTER_BOOK) == monster_book::SUPPORTED);
         const int16_t target = Constants::ui_pixels(44);
         for (uint16_t id = 0; id < UIMainMenu::ENTRY_COUNT; ++id)
         {
@@ -403,7 +406,8 @@ TEST_CASE("Menu drawer holds every action as a 44 px target at the right of the 
             UIIcons::Glyph::EQUIPMENT, UIIcons::Glyph::SKILLS, UIIcons::Glyph::QUESTS, UIIcons::Glyph::WORLD_MAP,
             UIIcons::Glyph::PARTY, UIIcons::Glyph::KEY_CONFIG, UIIcons::Glyph::QUICK_SLOTS,
             UIIcons::Glyph::OPTIONS, UIIcons::Glyph::CASH_SHOP, UIIcons::Glyph::TRADE, UIIcons::Glyph::QUIT,
-            UIIcons::Glyph::CHANNEL, UIIcons::Glyph::BUDDY, UIIcons::Glyph::GUILD, UIIcons::Glyph::TALK};
+            UIIcons::Glyph::CHANNEL, UIIcons::Glyph::BUDDY, UIIcons::Glyph::GUILD, UIIcons::Glyph::TALK,
+            UIIcons::Glyph::BOOK};
         static_assert(std::size(glyphs) == UIMainMenu::ENTRY_COUNT);
         for (uint16_t id = 0; id < UIMainMenu::ENTRY_COUNT; ++id)
         {
