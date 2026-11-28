@@ -5,6 +5,7 @@
 #include "../IO/UI.h"
 #include "../IO/UITypes/UINotice.h"
 #include "../Net/CashShopCommands.h"
+#include "../Net/Market.h"
 #include "../Net/OutPacket.h"
 #include "../Net/Packets/LoginPackets.h"
 #include "../Net/Session.h"
@@ -60,7 +61,7 @@ namespace jrc
         UI::get().cancel_drag();
         UI::get().disable();
         if (trade)
-            OutPacket(0x9C).dispatch();
+            market::enter();
         else
             cash_shop::enter();
     }
@@ -110,7 +111,10 @@ namespace jrc
         state = State::EXITING;
         started = std::chrono::steady_clock::now();
         notify("Returning to the game...");
-        cash_shop::leave();
+        if (trading)
+            market::leave();
+        else
+            cash_shop::leave();
     }
 
     void CashShop::update()

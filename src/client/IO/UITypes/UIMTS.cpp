@@ -6,7 +6,7 @@
 #include "../../Data/ItemData.h"
 #include "../../Gameplay/CashShop.h"
 #include "../../Graphics/Geometry.h"
-#include "../../Net/Packets/MTSPackets.h"
+#include "../../Net/Market.h"
 
 #include <algorithm>
 
@@ -162,7 +162,7 @@ namespace jrc
     void UIMTS::request_page()
     {
         if (CashShop::get().state == CashShop::State::OPEN)
-            MTSBrowsePacket(1, current_page.category, current_page.page).dispatch();
+            market::browse(current_page.category, current_page.page);
     }
 
     void UIMTS::update_page_controls()

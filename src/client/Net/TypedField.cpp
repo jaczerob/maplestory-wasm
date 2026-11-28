@@ -491,7 +491,8 @@ void TypedField::populate(const kitty_game_v1_FieldSnapshot& field)
     for (pb_size_t i = 0; i < field.public_drops_count; ++i) spawn_drop(field.public_drops[i], 0);
     for (pb_size_t i = 0; i < field.owner_drops.drops_count; ++i) spawn_drop(field.owner_drops.drops[i], owner_);
 
-    if (!entered_ || cash_shop_) { // Returning from Cash Shop presents like the v83 SET_FIELD.
+    // First entry, or the return from the Cash Shop or market, presents like the v83 SET_FIELD.
+    if (!entered_ || cash_shop_ || CashShop::get().trading) {
         entered_ = true;
         cash_shop_ = false;
         Sound(Sound::GAMESTART).play();
@@ -592,6 +593,9 @@ bool TypedField::apply(const ServerEnvelope& event)
         return true;
     case kitty_game_v1_ServerEnvelope_cash_shop_command_result_tag:
         return cash_result(event.in_reply_to, event.body.cash_shop_command_result);
+    case kitty_game_v1_ServerEnvelope_market_command_result_tag:
+        market_result(event.body.market_command_result);
+        return true;
     case kitty_game_v1_ServerEnvelope_drop_picked_up_tag:
     case kitty_game_v1_ServerEnvelope_pickup_rejected_tag:
         // The removal delta animates the loot; profile and core deltas carry the gain.
