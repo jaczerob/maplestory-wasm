@@ -6,6 +6,7 @@
 #include "Seating.h"
 #include "SocialState.h"
 #include "Trade.h"
+#include "MiniRoom.h"
 
 #include "../Audio/Audio.h"
 #include "../Gameplay/CashShop.h"
@@ -346,7 +347,7 @@ bool TypedField::receive(Received event, DirectSession& session, uint8_t channel
     switch (event->which_body) {
     case kitty_game_v1_ServerEnvelope_snapshot_begin_tag:
         active_ = false;
-        portal_ = dialogue_ = step_ = melee_ = attack_ = revive_ = 0;
+        portal_ = dialogue_ = step_ = melee_ = attack_ = revive_ = visit_ = 0;
         controlled_.clear();
         mob_reports_.clear();
         mob_batches_.clear();
@@ -752,6 +753,18 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_trade_notice_tag:
         trade_notice(event.body.trade_notice.kind);
         return true;
+    case kitty_game_v1_ServerEnvelope_player_shop_balloon_changed_tag:
+        shop_balloon(event.body.player_shop_balloon_changed);
+        return true;
+    case kitty_game_v1_ServerEnvelope_mini_game_balloon_changed_tag:
+        game_balloon(event.body.mini_game_balloon_changed);
+        return true;
+    case kitty_game_v1_ServerEnvelope_player_shop_command_result_tag:
+        visit_result(event.in_reply_to, mini_room::refusal_text(event.body.player_shop_command_result.status));
+        return true;
+    case kitty_game_v1_ServerEnvelope_mini_game_command_result_tag:
+        visit_result(event.in_reply_to, mini_room::refusal_text(event.body.mini_game_command_result.status));
+        return true;
     case kitty_game_v1_ServerEnvelope_buddy_command_result_tag:
         buddy_result(event.in_reply_to, event.body.buddy_command_result.outcome);
         return true;
@@ -784,6 +797,7 @@ bool TypedField::apply(const ServerEnvelope& event)
         guild_result(event.in_reply_to, kitty_game_v1_GuildOutcome_GUILD_OUTCOME_REJECTED);
         messenger_result(event.in_reply_to, false);
         trade_result(event.in_reply_to, kitty_game_v1_TradeCommandStatus_TRADE_COMMAND_STATUS_REJECTED);
+        visit_result(event.in_reply_to, mini_room::REFUSED);
         if (quests_.erase(event.in_reply_to)) UI::get().enable();
         if (const auto pending = settings_.find(event.in_reply_to); pending != settings_.end()) {
             settings_failed(pending->second);

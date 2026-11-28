@@ -34,6 +34,7 @@
 #include "MapleMap/MapReactors.h"
 #include "MapleMap/MapNpcs.h"
 #include "MapleMap/MapDrops.h"
+#include "MapleMap/MapMiniRooms.h"
 #include "Physics/Physics.h"
 
 #include "../Character/Player.h"
@@ -110,6 +111,8 @@ namespace jrc
         Combat& get_combat();
         // Returns the script tutorial guide; it outlives map changes.
         ScriptGuide& get_guide() { return guide; }
+        // Returns the mini-room balloons on the current map.
+        MapMiniRooms& get_minirooms();
 
         // Return a pointer to a character, possibly the player.
         Optional<Char> get_character(int32_t cid);
@@ -126,6 +129,8 @@ namespace jrc
         void update_directional_context();
         // Auto-loot: request a drop the living player overlaps.
         void check_drops();
+        // World position of a field character, possibly the player, for the mini-room balloons.
+        std::optional<Point<int16_t>> feet_of(int32_t cid) const;
         void update_intro_warp();
         bool is_intro_input_locked() const;
         void release_intro_locked_actions();
@@ -154,6 +159,7 @@ namespace jrc
         MapChars chars;
         MapMobs mobs;
         MapDrops drops;
+        MapMiniRooms minirooms;
         MapEffect effect;
         MapWeather weather;
         EventClock clock;

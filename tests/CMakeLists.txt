@@ -421,6 +421,13 @@ client_test(chair_test unit kitty_game_protocol)
 target_compile_definitions(chair_test PRIVATE KITTY_TYPED_GAME=1)
 target_sources(chair_test PRIVATE "${CLIENT}/Net/Seating.cpp")
 
+# Mini-room balloons (typed only): the code-drawn balloon, the field layer's presence, updates, removal and hit tests,
+# the balloon events, and the visit seam's envelopes and refusals against a TypedField send double.
+client_test(mini_room_balloon_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
+target_compile_definitions(mini_room_balloon_test PRIVATE KITTY_TYPED_GAME=1)
+target_sources(mini_room_balloon_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/MiniRoom.cpp"
+    "${CLIENT}/Gameplay/MapleMap/MapMiniRooms.cpp" "${CLIENT}/IO/Components/MiniRoomBalloon.cpp")
+
 # Script guide (F09.1): the guide badge, talk and hint lifetimes, and the chat balloon wrap width.
 client_test(script_guide_test unit test_hud_doubles test_inventory_stub)
 target_sources(script_guide_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/Gameplay/ScriptGuide.cpp"

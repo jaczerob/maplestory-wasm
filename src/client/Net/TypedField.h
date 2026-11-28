@@ -145,6 +145,9 @@ public:
     bool give_fame(int32_t character_id, bool raise);
     // A trade command (Net/Trade.cpp): the request sequence, zero when nothing was sent.
     uint64_t trade(kitty_game_v1_TradeCommand& command);
+    // Mini-room visits from a field balloon (Net/MiniRoom.cpp), one at a time; false when nothing was sent.
+    bool visit_shop(int32_t owner_id, bool merchant);
+    bool visit_mini_game(int32_t owner_id);
     // Queues a controlled mob's AI transition for the next batch.
     void report_mob(int32_t oid, const PhysicsObject& body, uint8_t pose, bool facing_right);
     bool active() const { return active_; }
@@ -209,6 +212,12 @@ private:
     void fame_result(const kitty_game_v1_FameResult& result);
     void trade_result(uint64_t request, kitty_game_v1_TradeCommandStatus status);
     void trade_notice(kitty_game_v1_TradeNoticeKind kind);
+    bool send_visit(ClientEnvelope& cmd);
+    // Ends the pending visit; a nonempty refusal is a red status line.
+    void visit_result(uint64_t request, const std::string& refusal);
+    // Shows, replaces or removes an owner's balloon in Stage's mini-room layer.
+    void shop_balloon(const kitty_game_v1_PlayerShopBalloonChanged& change);
+    void game_balloon(const kitty_game_v1_MiniGameBalloonChanged& change);
     void send_seat(ClientEnvelope& cmd);
     void seat_result(uint64_t request, bool accepted);
     // Shows or clears the actor's portable chair.
@@ -229,7 +238,7 @@ private:
     uint64_t revision_ = 0, core_revision_ = 0, drop_revision_ = 0, profile_revision_ = 0, stats_revision_ = 0;
     uint64_t motion_revision_ = 0, next_report_ = 1, generation_ = 0, portal_ = 0, dialogue_ = 0, step_ = 0, melee_ = 0;
     uint64_t skills_revision_ = 0, points_ = 0, pickup_ = 0, attack_ = 0, revive_ = 0, channel_change_ = 0;
-    uint64_t info_ = 0, fame_ = 0, seat_ = 0;
+    uint64_t info_ = 0, fame_ = 0, seat_ = 0, visit_ = 0;
     int32_t owner_ = 0;
     size_t idle_ = 0;
     bool active_ = false, loading_ = false, failed_ = false, entered_ = false, standing_ = false;
