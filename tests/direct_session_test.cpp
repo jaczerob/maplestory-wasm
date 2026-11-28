@@ -106,6 +106,13 @@ void test_session()
     check(s.session.send(move) == 0, "stale command epoch");
     move.field_epoch = 7;
     check(s.session.send(move) == 3, "field command");
+    ClientEnvelope chat{};
+    chat.which_body = kitty_game_v1_ClientEnvelope_send_chat_tag;
+    check(s.session.send(chat) == 0, "field command without epoch");
+    chat.field_epoch = 7;
+    check(s.session.send(chat) == 4, "family field command");
+    select.field_epoch = 7;
+    check(s.session.send(select) == 0, "session command with field epoch");
     s.session.cancel(3);
     ServerEnvelope denied{};
     denied.sequence = 5;

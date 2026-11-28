@@ -32,25 +32,26 @@ bool includes(const std::set<std::string>& all, const std::set<std::string>& sub
     return std::includes(all.begin(), all.end(), subset.begin(), subset.end());
 }
 
+// Session commands run before a field exists and carry no field epoch; every other command is
+// field-scoped, matching the server's ValidateClient.
 bool field_command(pb_size_t body)
 {
     switch (body) {
-    case kitty_game_v1_ClientEnvelope_report_movement_tag:
-    case kitty_game_v1_ClientEnvelope_field_ready_tag:
-    case kitty_game_v1_ClientEnvelope_use_portal_tag:
-    case kitty_game_v1_ClientEnvelope_talk_to_npc_tag:
-    case kitty_game_v1_ClientEnvelope_advance_dialogue_tag:
-    case kitty_game_v1_ClientEnvelope_answer_dialogue_tag:
-    case kitty_game_v1_ClientEnvelope_select_dialogue_option_tag:
-    case kitty_game_v1_ClientEnvelope_cancel_dialogue_tag:
-    case kitty_game_v1_ClientEnvelope_submit_dialogue_text_tag:
-    case kitty_game_v1_ClientEnvelope_submit_dialogue_number_tag:
-    case kitty_game_v1_ClientEnvelope_select_dialogue_style_tag:
-    case kitty_game_v1_ClientEnvelope_report_mob_movement_batch_tag:
-    case kitty_game_v1_ClientEnvelope_begin_melee_attack_tag:
-        return true;
-    default:
+    case kitty_game_v1_ClientEnvelope_hello_tag:
+    case kitty_game_v1_ClientEnvelope_accept_terms_tag:
+    case kitty_game_v1_ClientEnvelope_submit_login_pin_tag:
+    case kitty_game_v1_ClientEnvelope_authenticate_tag:
+    case kitty_game_v1_ClientEnvelope_select_world_tag:
+    case kitty_game_v1_ClientEnvelope_select_character_tag:
+    case kitty_game_v1_ClientEnvelope_register_selection_code_tag:
+    case kitty_game_v1_ClientEnvelope_create_character_tag:
+    case kitty_game_v1_ClientEnvelope_delete_character_tag:
+    case kitty_game_v1_ClientEnvelope_check_name_tag:
+    case kitty_game_v1_ClientEnvelope_logout_tag:
+    case kitty_game_v1_ClientEnvelope_enter_channel_tag:
         return false;
+    default:
+        return true;
     }
 }
 

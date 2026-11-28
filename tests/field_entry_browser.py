@@ -18,6 +18,12 @@ from login_presenter_browser import ROSTER, WORLD, LOGIN, click, edit_field, scr
 
 TRACE = """
 window.socketTrace = [];
+window.channelFrames = [];  // [direction, hex] per binary channel message, for decoding by tests.
+const frameHex = d => {
+    const bytes = d instanceof ArrayBuffer ? new Uint8Array(d)
+        : ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : null;
+    return bytes && Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+};
 const NativeWebSocket = window.WebSocket;
 window.WebSocket = class extends NativeWebSocket {
     constructor(...args) {
@@ -25,10 +31,16 @@ window.WebSocket = class extends NativeWebSocket {
         const entry = {url: new URL(this.url).pathname, sent: 0, received: 0, text: 0};
         this.trace = entry;
         socketTrace.push(entry);
-        this.addEventListener('message', e => typeof e.data === 'string' ? entry.text++ : entry.received++);
+        this.addEventListener('message', e => {
+            if (typeof e.data === 'string') return entry.text++;
+            entry.received++;
+            if (entry.url.startsWith('/game/channel')) channelFrames.push(['in', frameHex(e.data)]);
+        });
+        this.addEventListener('close', e => entry.closed = e.code);
     }
     send(data) {
         typeof data === 'string' ? this.trace.text++ : this.trace.sent++;
+        if (typeof data !== 'string' && this.trace.url.startsWith('/game/channel')) channelFrames.push(['out', frameHex(data)]);
         return super.send(data);
     }
 };
