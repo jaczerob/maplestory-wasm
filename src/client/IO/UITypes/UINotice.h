@@ -149,4 +149,37 @@ namespace jrc
         Rectangle<int16_t> item_area;
         uint64_t stepper_press = 0;
     };
+
+
+    // Text dialog: one field of at most limit bytes, Cancel, and action, which answers nonempty text.
+    class UIEnterText : public UINotice
+    {
+    public:
+        UIEnterText(std::string title, std::string question, std::function<void(const std::string& text)> texthandler,
+            size_t limit, const std::string& action = "OK");
+
+        void draw(float alpha) const override;
+        void update() override;
+        void update_screen(int16_t width, int16_t height) override;
+
+        CursorResult send_window_cursor(bool pressed, Point<int16_t> cursorpos) override;
+        void send_key(int32_t keycode, bool pressed, bool escape) override;
+
+    protected:
+        enum Buttons : uint16_t
+        {
+            OK, CANCEL
+        };
+
+        Button::State button_pressed(uint16_t buttonid) override;
+        void dismiss() override;
+
+    private:
+        void submit();
+        void cancel();
+
+        std::function<void(const std::string& text)> texthandler;
+        Textfield entry;
+        Rectangle<int16_t> box;
+    };
 }

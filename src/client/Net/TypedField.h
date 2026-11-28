@@ -148,6 +148,8 @@ public:
     // Mini-room visits from a field balloon (Net/MiniRoom.cpp), one at a time; false when nothing was sent.
     bool visit_shop(int32_t owner_id, bool merchant);
     bool visit_mini_game(int32_t owner_id);
+    // A player shop command (Net/PlayerShop.cpp): the request sequence, zero when nothing was sent.
+    uint64_t player_shop(kitty_game_v1_PlayerShopCommand& command);
     // Queues a controlled mob's AI transition for the next batch.
     void report_mob(int32_t oid, const PhysicsObject& body, uint8_t pose, bool facing_right);
     bool active() const { return active_; }
@@ -218,6 +220,8 @@ private:
     // Shows, replaces or removes an owner's balloon in Stage's mini-room layer.
     void shop_balloon(const kitty_game_v1_PlayerShopBalloonChanged& change);
     void game_balloon(const kitty_game_v1_MiniGameBalloonChanged& change);
+    void shop_result(uint64_t request, kitty_game_v1_PlayerShopCommandStatus status);
+    void shop_changed(const kitty_game_v1_PlayerShopChanged& change);
     void send_seat(ClientEnvelope& cmd);
     void seat_result(uint64_t request, bool accepted);
     // Shows or clears the actor's portable chair.
@@ -259,6 +263,8 @@ private:
     std::unordered_set<uint64_t> quests_, reactor_hits_, buddy_;
     // Pending trade commands by sequence, with the TradeCommand tag their refusal text names.
     std::unordered_map<uint64_t, pb_size_t> trade_;
+    // Pending player shop commands by sequence, with the PlayerShopCommand tag their refusal text names.
+    std::unordered_map<uint64_t, pb_size_t> shop_;
     // Pending settings requests by sequence; kept across snapshots so late replies still present.
     std::unordered_map<uint64_t, kitty_game_v1_SettingsGroup> settings_;
     // Pet IDs last shown per actor slot.

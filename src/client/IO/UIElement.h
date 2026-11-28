@@ -96,6 +96,7 @@ namespace jrc
             CHARINFO,
             TRADE,
             MESSENGER,
+            PLAYERSHOP,
             NUM_TYPES
         };
 
