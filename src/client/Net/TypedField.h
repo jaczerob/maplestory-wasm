@@ -69,6 +69,8 @@ public:
     void say(const std::string& text, kitty_game_v1_ChatChannel channel = kitty_game_v1_ChatChannel_CHAT_CHANNEL_FIELD);
     void whisper(const std::string& target, const std::string& text);
     void express(int32_t expression);
+    // Asks for the nearest map seat; an accepted seat arrives as a SIT movement reset.
+    void sit();
     // Party commands; PartyUpdated and PartyNotice present accepted changes, refusals print the v83 status line.
     void create_party();
     void leave_party();

@@ -29,6 +29,7 @@
 #include "../Net/Packets/GameplayPackets.h"
 #include "../Net/Packets/AttackAndSkillPackets.h"
 #include "../Net/PlayerCombat.h"
+#include "../Net/Seating.h"
 #include "../Net/Warp.h"
 #include "../Util/Misc.h"
 
@@ -290,7 +291,10 @@ namespace jrc
         }
 
         Optional<const Seat> seat = mapinfo.findseat(player.get_position());
-        player.set_seat(seat);
+        if (seating::local)
+            player.set_seat(seat);
+        else if (seat)
+            seating::sit();
     }
 
     void Stage::check_ladders(bool up)

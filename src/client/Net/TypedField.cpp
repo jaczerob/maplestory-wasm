@@ -735,6 +735,8 @@ bool TypedField::reset(const kitty_game_v1_MovementReset& reset)
     endpoint_ = point(baseline.state.position);
     auto& player = Stage::get().get_player();
     player.respawn(endpoint_, player.is_underwater());
+    // A server seat places the player like v83 Player::set_seat.
+    if (baseline.state.pose == kitty_game_v1_MotionPose_MOTION_POSE_SIT) player.set_state(Char::SIT);
     return true;
 }
 
@@ -1485,6 +1487,15 @@ void TypedField::express(int32_t expression)
     ClientEnvelope cmd{};
     cmd.which_body = kitty_game_v1_ClientEnvelope_change_expression_tag;
     cmd.body.change_expression.expression = expression;
+    send(cmd);
+}
+
+void TypedField::sit()
+{
+    if (!active_) return;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_sit_tag;
+    cmd.body.sit.which_seat = kitty_game_v1_Sit_nearest_seat_tag;
     send(cmd);
 }
 
