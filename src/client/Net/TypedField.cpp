@@ -677,6 +677,10 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_chat_result_tag:
         chat_result(event.body.chat_result);
         return true;
+    case kitty_game_v1_ServerEnvelope_chat_command_result_tag:
+        // Replies arrive as server-message notices; like the v83 @dispose EnableActions, unlock the UI.
+        UI::get().enable();
+        return true;
     case kitty_game_v1_ServerEnvelope_expression_result_tag:
         return true;
     case kitty_game_v1_ServerEnvelope_actor_expression_tag: {
