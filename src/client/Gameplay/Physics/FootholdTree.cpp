@@ -289,7 +289,7 @@ namespace jrc
             phobj.fhlayer = nextfh.layer();
         }
 
-        if (phobj.fhid == 0 || get_fh(phobj.fhid).is_wall())
+        if (phobj.fhid == 0)
         {
             phobj.fhid = curfh.id();
         }
