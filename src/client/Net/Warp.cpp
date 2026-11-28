@@ -17,6 +17,8 @@ namespace jrc::warp
         game::TypedField::get().portal(name);
         return true;
     }
+
+    void complete_intro_scene(int32_t) { game::TypedField::get().complete_intro_scene(); }
 #else
     bool enter(const std::string& name)
     {
@@ -25,5 +27,7 @@ namespace jrc::warp
     }
 
     bool enter_in_map(const std::string&) { return false; }
+
+    void complete_intro_scene(int32_t mapid) { ChangeMapPacket(false, mapid, "", false).dispatch(); }
 #endif
 }

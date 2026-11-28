@@ -27,7 +27,6 @@
 #include "../Configuration.h"
 #include "../Net/Chat.h"
 #include "../Net/Loot.h"
-#include "../Net/Packets/GameplayPackets.h"
 #include "../Net/Packets/AttackAndSkillPackets.h"
 #include "../Net/PlayerCombat.h"
 #include "../Net/Seating.h"
@@ -600,7 +599,7 @@ namespace jrc
             return;
         }
 
-        ChangeMapPacket(false, pending_intro_warp_mapid, "", false).dispatch();
+        warp::complete_intro_scene(pending_intro_warp_mapid);
         pending_intro_warp_mapid = -1;
         pending_intro_warp_delay_ms = 0;
     }
