@@ -28,6 +28,12 @@ public:
     // NPC conversation commands; replies carry the held dialogue and step identity.
     // Requests a basic melee attack; the server selects the action and resolves hits.
     bool melee();
+    // Requests a skill attack or a basic ranged attack (skill zero); the server resolves costs and hits.
+    bool attack(int32_t skill_id);
+    // Reports touch damage the client predicted from one mob; PlayerHit confirms a landed hit.
+    void contact(int32_t oid, int32_t mob_id, int32_t damage, bool from_left);
+    // Asks the server to return the dead owner to town.
+    void revive();
     // Sends key slot changes already applied by the key configuration UI.
     void change_keys(const std::vector<std::tuple<int32_t, uint8_t, int32_t>>& updates);
     // Skill family commands; the server resolves skill levels, costs and outcomes.
@@ -70,6 +76,8 @@ private:
     void effect(const kitty_game_v1_ActorEffect& effect);
     void hit(const kitty_game_v1_PlayerHit& hit);
     void summon(const kitty_game_v1_SummonChanged& change);
+    void flight(const kitty_game_v1_AttackFlightChanged& change);
+    void revive_refused();
     void points(ClientEnvelope& cmd);
     void reply(ClientEnvelope& cmd);
     bool flush();
@@ -81,7 +89,7 @@ private:
     uint8_t channel_ = 0;
     uint64_t revision_ = 0, core_revision_ = 0, drop_revision_ = 0, profile_revision_ = 0, stats_revision_ = 0;
     uint64_t motion_revision_ = 0, next_report_ = 1, generation_ = 0, portal_ = 0, dialogue_ = 0, step_ = 0, melee_ = 0;
-    uint64_t skills_revision_ = 0, points_ = 0;
+    uint64_t skills_revision_ = 0, points_ = 0, attack_ = 0, revive_ = 0;
     int32_t owner_ = 0;
     size_t idle_ = 0;
     bool active_ = false, loading_ = false, failed_ = false, entered_ = false;

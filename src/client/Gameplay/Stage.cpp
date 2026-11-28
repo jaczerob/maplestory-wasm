@@ -26,6 +26,7 @@
 #include "../Configuration.h"
 #include "../Net/Packets/GameplayPackets.h"
 #include "../Net/Packets/AttackAndSkillPackets.h"
+#include "../Net/PlayerCombat.h"
 #include "../Util/Misc.h"
 
 #include "nlnx/nx.hpp"
@@ -217,8 +218,7 @@ namespace jrc
         {
             if (MobAttack attack = mobs.create_attack(oid_id))
             {
-                MobAttackResult result = player.damage(attack);
-                TakeDamagePacket(result, TakeDamagePacket::TOUCH).dispatch();
+                player_combat::touched(player.damage(attack));
             }
         }
     }

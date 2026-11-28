@@ -178,7 +178,7 @@ namespace jrc
         return mobs.in_range(oid, attack);
     }
 
-    void Combat::show_hit(int32_t attacker, int32_t oid, const std::vector<std::pair<int32_t, bool>>& lines, bool toleft)
+    void Combat::show_hit(int32_t attacker, int32_t oid, const std::vector<std::pair<int32_t, bool>>& lines, bool toleft, int32_t skill)
     {
         if (!mobs.contains(oid) || lines.empty())
             return;
@@ -186,10 +186,45 @@ namespace jrc
         Optional<OtherChar> other = chars.get_char(attacker);
         if (attacker != player.get_oid() && other)
             user = other.get();
-        AttackUser attackuser = {0, user->get_level(), user->is_twohanded(), !toleft};
+        AttackUser attackuser = {user->get_skilllevel(skill), user->get_level(), user->is_twohanded(), !toleft};
         std::vector<DamageNumber> numbers = place_numbers(oid, lines);
         for (size_t i = 0; i < numbers.size(); i++)
-            damageeffects.emplace(0, attackuser, numbers[i], lines[i].first, toleft, oid, 0);
+            damageeffects.emplace(0, attackuser, numbers[i], lines[i].first, toleft, oid, skill);
+    }
+
+    void Combat::show_attack(int32_t cid, int32_t skillid, int8_t level, uint8_t speed, const std::string& action)
+    {
+        if (Optional<OtherChar> ouser = chars.get_char(cid))
+        {
+            OtherChar& user = *ouser;
+            user.update_skill(skillid, level);
+            user.update_speed(speed);
+            get_move(skillid).apply_useeffects(user);
+            user.attack(action);
+            user.set_afterimage(skillid);
+        }
+    }
+
+    void Combat::show_flight(int32_t owner, int32_t skillid, int32_t bulletid, int32_t target, Point<int16_t> start,
+        Point<int16_t> end, bool toleft, uint16_t count, uint16_t spacing)
+    {
+        const Char* user = &player;
+        Optional<OtherChar> other = chars.get_char(owner);
+        if (owner != player.get_oid())
+        {
+            if (!other)
+                return;
+            user = other.get();
+        }
+        // Bullet adds its own 30 px lead and 26 px lift; the server start already includes both.
+        const Point<int16_t> origin = start - Point<int16_t>(toleft ? -30 : 30, -26);
+        const Point<int16_t> aim = mobs.contains(target) ? mobs.get_mob_body_position(target) : end;
+        const Animation animation = get_move(skillid).get_bullet(*user, bulletid);
+        for (uint16_t i = 0; i < count; i++)
+        {
+            DamageEffect effect{{}, {}, 0, toleft, target, skillid, true};
+            bulleteffects.emplace(i * spacing, std::move(effect), Bullet{animation, origin, toleft}, aim);
+        }
     }
 
     void Combat::apply_move(const SpecialMove& move)
@@ -198,9 +233,10 @@ namespace jrc
         {
             Attack attack = player.prepare_attack(move.is_skill());
 #ifdef KITTY_TYPED_GAME
-            // The server resolves damage. Other attack kinds wait for their typed families.
+            // The server resolves targets, costs and damage; basic close swings keep their melee intent.
             std::printf("Typed attack move %d type %d\n", move.get_id(), static_cast<int>(attack.type));
-            if (move.get_id() != 0 || attack.type != Attack::CLOSE || !game::TypedField::get().melee())
+            auto& field = game::TypedField::get();
+            if (!(move.get_id() == 0 && attack.type == Attack::CLOSE ? field.melee() : field.attack(move.get_id())))
                 return;
             move.apply_useeffects(player);
             move.apply_actions(player, attack.type);
@@ -422,6 +458,8 @@ namespace jrc
 
     void Combat::apply_damage_effect(const DamageEffect& effect)
     {
+        if (effect.visual)
+            return;
         Point<int16_t> body_position = mobs.get_mob_body_position(effect.target_oid);
         damagenumbers.push_back(effect.number);
         damagenumbers.back().set_x(body_position.x());

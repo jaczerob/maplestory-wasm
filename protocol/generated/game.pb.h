@@ -14,6 +14,7 @@
 #include "combat.pb.h"
 #include "owner_inventory.pb.h"
 #include "skills.pb.h"
+#include "combat_attack.pb.h"
 
 #if PB_PROTO_HEADER_VERSION != 40
 #error Regenerate this file with the current version of nanopb generator.
@@ -60,6 +61,9 @@ typedef struct _kitty_game_v1_ClientEnvelope {
         kitty_game_v1_DropMeso drop_meso;
         kitty_game_v1_UseInventoryItem use_inventory_item;
         kitty_game_v1_ArrangeInventory arrange_inventory;
+        kitty_game_v1_BeginAttack begin_attack;
+        kitty_game_v1_ReportMobContact report_mob_contact;
+        kitty_game_v1_Revive revive;
     } body;
 } kitty_game_v1_ClientEnvelope;
 
@@ -112,6 +116,12 @@ typedef struct _kitty_game_v1_ServerEnvelope {
         kitty_game_v1_PlayerAreaChanged player_area_changed;
         kitty_game_v1_InventoryCommandAccepted inventory_command_accepted;
         kitty_game_v1_InventoryCommandRejected inventory_command_rejected;
+        kitty_game_v1_AttackResult attack_result;
+        kitty_game_v1_AttackStarted attack_started;
+        kitty_game_v1_AttackFlightChanged attack_flight_changed;
+        kitty_game_v1_ProjectileChanged projectile_changed;
+        kitty_game_v1_MobContactResult mob_contact_result;
+        kitty_game_v1_ReviveResult revive_result;
     } body;
 } kitty_game_v1_ServerEnvelope;
 
@@ -164,6 +174,9 @@ extern "C" {
 #define kitty_game_v1_ClientEnvelope_drop_meso_tag 62
 #define kitty_game_v1_ClientEnvelope_use_inventory_item_tag 63
 #define kitty_game_v1_ClientEnvelope_arrange_inventory_tag 64
+#define kitty_game_v1_ClientEnvelope_begin_attack_tag 120
+#define kitty_game_v1_ClientEnvelope_report_mob_contact_tag 121
+#define kitty_game_v1_ClientEnvelope_revive_tag  122
 #define kitty_game_v1_ServerEnvelope_sequence_tag 1
 #define kitty_game_v1_ServerEnvelope_in_reply_to_tag 2
 #define kitty_game_v1_ServerEnvelope_field_epoch_tag 3
@@ -210,6 +223,12 @@ extern "C" {
 #define kitty_game_v1_ServerEnvelope_player_area_changed_tag 57
 #define kitty_game_v1_ServerEnvelope_inventory_command_accepted_tag 70
 #define kitty_game_v1_ServerEnvelope_inventory_command_rejected_tag 71
+#define kitty_game_v1_ServerEnvelope_attack_result_tag 130
+#define kitty_game_v1_ServerEnvelope_attack_started_tag 131
+#define kitty_game_v1_ServerEnvelope_attack_flight_changed_tag 132
+#define kitty_game_v1_ServerEnvelope_projectile_changed_tag 133
+#define kitty_game_v1_ServerEnvelope_mob_contact_result_tag 134
+#define kitty_game_v1_ServerEnvelope_revive_result_tag 135
 
 /* Struct field encoding specification for nanopb */
 #define kitty_game_v1_ClientEnvelope_FIELDLIST(X, a) \
@@ -249,7 +268,10 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,move_inventory_item,body.move_inventory
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,drop_inventory_item,body.drop_inventory_item),  61) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,drop_meso,body.drop_meso),  62) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,use_inventory_item,body.use_inventory_item),  63) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (body,arrange_inventory,body.arrange_inventory),  64)
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,arrange_inventory,body.arrange_inventory),  64) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,begin_attack,body.begin_attack), 120) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,report_mob_contact,body.report_mob_contact), 121) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,revive,body.revive), 122)
 #define kitty_game_v1_ClientEnvelope_CALLBACK NULL
 #define kitty_game_v1_ClientEnvelope_DEFAULT NULL
 #define kitty_game_v1_ClientEnvelope_body_hello_MSGTYPE kitty_game_v1_Hello
@@ -286,6 +308,9 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,arrange_inventory,body.arrange_inventor
 #define kitty_game_v1_ClientEnvelope_body_drop_meso_MSGTYPE kitty_game_v1_DropMeso
 #define kitty_game_v1_ClientEnvelope_body_use_inventory_item_MSGTYPE kitty_game_v1_UseInventoryItem
 #define kitty_game_v1_ClientEnvelope_body_arrange_inventory_MSGTYPE kitty_game_v1_ArrangeInventory
+#define kitty_game_v1_ClientEnvelope_body_begin_attack_MSGTYPE kitty_game_v1_BeginAttack
+#define kitty_game_v1_ClientEnvelope_body_report_mob_contact_MSGTYPE kitty_game_v1_ReportMobContact
+#define kitty_game_v1_ClientEnvelope_body_revive_MSGTYPE kitty_game_v1_Revive
 
 #define kitty_game_v1_ServerEnvelope_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UINT64,   sequence,          1) \
@@ -333,7 +358,13 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,player_hit,body.player_hit),  55) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,summon_changed,body.summon_changed),  56) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,player_area_changed,body.player_area_changed),  57) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,inventory_command_accepted,body.inventory_command_accepted),  70) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (body,inventory_command_rejected,body.inventory_command_rejected),  71)
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,inventory_command_rejected,body.inventory_command_rejected),  71) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,attack_result,body.attack_result), 130) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,attack_started,body.attack_started), 131) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,attack_flight_changed,body.attack_flight_changed), 132) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,projectile_changed,body.projectile_changed), 133) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,mob_contact_result,body.mob_contact_result), 134) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,revive_result,body.revive_result), 135)
 #define kitty_game_v1_ServerEnvelope_CALLBACK NULL
 #define kitty_game_v1_ServerEnvelope_DEFAULT NULL
 #define kitty_game_v1_ServerEnvelope_body_welcome_MSGTYPE kitty_game_v1_Welcome
@@ -378,6 +409,12 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,inventory_command_rejected,body.invento
 #define kitty_game_v1_ServerEnvelope_body_player_area_changed_MSGTYPE kitty_game_v1_PlayerAreaChanged
 #define kitty_game_v1_ServerEnvelope_body_inventory_command_accepted_MSGTYPE kitty_game_v1_InventoryCommandAccepted
 #define kitty_game_v1_ServerEnvelope_body_inventory_command_rejected_MSGTYPE kitty_game_v1_InventoryCommandRejected
+#define kitty_game_v1_ServerEnvelope_body_attack_result_MSGTYPE kitty_game_v1_AttackResult
+#define kitty_game_v1_ServerEnvelope_body_attack_started_MSGTYPE kitty_game_v1_AttackStarted
+#define kitty_game_v1_ServerEnvelope_body_attack_flight_changed_MSGTYPE kitty_game_v1_AttackFlightChanged
+#define kitty_game_v1_ServerEnvelope_body_projectile_changed_MSGTYPE kitty_game_v1_ProjectileChanged
+#define kitty_game_v1_ServerEnvelope_body_mob_contact_result_MSGTYPE kitty_game_v1_MobContactResult
+#define kitty_game_v1_ServerEnvelope_body_revive_result_MSGTYPE kitty_game_v1_ReviveResult
 
 extern const pb_msgdesc_t kitty_game_v1_ClientEnvelope_msg;
 extern const pb_msgdesc_t kitty_game_v1_ServerEnvelope_msg;
@@ -388,13 +425,13 @@ extern const pb_msgdesc_t kitty_game_v1_ServerEnvelope_msg;
 
 /* Maximum encoded size of messages (where known) */
 #if defined(kitty_game_v1_Hello_size) && defined(kitty_game_v1_Authenticate_size) && defined(kitty_game_v1_SelectCharacter_size) && defined(kitty_game_v1_CreateCharacter_size) && defined(kitty_game_v1_DeleteCharacter_size) && defined(kitty_game_v1_CheckName_size) && defined(kitty_game_v1_ReportMovement_size) && defined(kitty_game_v1_EnterChannel_size) && defined(kitty_game_v1_UsePortal_size) && defined(kitty_game_v1_RegisterSelectionCode_size) && defined(kitty_game_v1_SubmitDialogueText_size) && defined(kitty_game_v1_ReportMobMovementBatch_size) && defined(kitty_game_v1_SubmitLoginPin_size) && defined(kitty_game_v1_ChangeKeyBindings_size)
-union kitty_game_v1_ClientEnvelope_body_size_union {char f10[(6 + kitty_game_v1_Hello_size)]; char f11[(6 + kitty_game_v1_Authenticate_size)]; char f13[(6 + kitty_game_v1_SelectCharacter_size)]; char f14[(6 + kitty_game_v1_CreateCharacter_size)]; char f15[(6 + kitty_game_v1_DeleteCharacter_size)]; char f16[(7 + kitty_game_v1_CheckName_size)]; char f18[(7 + kitty_game_v1_ReportMovement_size)]; char f19[(7 + kitty_game_v1_EnterChannel_size)]; char f21[(7 + kitty_game_v1_UsePortal_size)]; char f27[(7 + kitty_game_v1_RegisterSelectionCode_size)]; char f28[(7 + kitty_game_v1_SubmitDialogueText_size)]; char f31[(7 + kitty_game_v1_ReportMobMovementBatch_size)]; char f34[(7 + kitty_game_v1_SubmitLoginPin_size)]; char f35[(7 + kitty_game_v1_ChangeKeyBindings_size)]; char f0[36];};
+union kitty_game_v1_ClientEnvelope_body_size_union {char f10[(6 + kitty_game_v1_Hello_size)]; char f11[(6 + kitty_game_v1_Authenticate_size)]; char f13[(6 + kitty_game_v1_SelectCharacter_size)]; char f14[(6 + kitty_game_v1_CreateCharacter_size)]; char f15[(6 + kitty_game_v1_DeleteCharacter_size)]; char f16[(7 + kitty_game_v1_CheckName_size)]; char f18[(7 + kitty_game_v1_ReportMovement_size)]; char f19[(7 + kitty_game_v1_EnterChannel_size)]; char f21[(7 + kitty_game_v1_UsePortal_size)]; char f27[(7 + kitty_game_v1_RegisterSelectionCode_size)]; char f28[(7 + kitty_game_v1_SubmitDialogueText_size)]; char f31[(7 + kitty_game_v1_ReportMobMovementBatch_size)]; char f34[(7 + kitty_game_v1_SubmitLoginPin_size)]; char f35[(7 + kitty_game_v1_ChangeKeyBindings_size)]; char f0[38];};
 #endif
-#if defined(kitty_game_v1_Welcome_size) && defined(kitty_game_v1_Authenticated_size) && defined(kitty_game_v1_CharactersListed_size) && defined(kitty_game_v1_CharacterCreated_size) && defined(kitty_game_v1_NameChecked_size) && defined(kitty_game_v1_Handoff_size) && defined(kitty_game_v1_ProtocolError_size) && defined(kitty_game_v1_ActorMoved_size) && defined(kitty_game_v1_SnapshotBegin_size) && defined(kitty_game_v1_SnapshotPart_size) && defined(kitty_game_v1_FieldDelta_size) && defined(kitty_game_v1_DialogueOpened_size) && defined(kitty_game_v1_DialogueChanged_size) && defined(kitty_game_v1_MobDamaged_size) && defined(kitty_game_v1_MobMovementBatchResult_size) && defined(kitty_game_v1_MeleeAttackAccepted_size) && defined(kitty_game_v1_KeyBindingsChanged_size) && defined(kitty_game_v1_OwnerSkillsChanged_size) && defined(kitty_game_v1_ActorEffect_size)
-union kitty_game_v1_ServerEnvelope_body_size_union {char f10[(6 + kitty_game_v1_Welcome_size)]; char f11[(6 + kitty_game_v1_Authenticated_size)]; char f12[(6 + kitty_game_v1_CharactersListed_size)]; char f13[(6 + kitty_game_v1_CharacterCreated_size)]; char f15[(6 + kitty_game_v1_NameChecked_size)]; char f16[(7 + kitty_game_v1_Handoff_size)]; char f18[(7 + kitty_game_v1_ProtocolError_size)]; char f21[(7 + kitty_game_v1_ActorMoved_size)]; char f22[(7 + kitty_game_v1_SnapshotBegin_size)]; char f23[(7 + kitty_game_v1_SnapshotPart_size)]; char f26[(7 + kitty_game_v1_FieldDelta_size)]; char f29[(7 + kitty_game_v1_DialogueOpened_size)]; char f30[(7 + kitty_game_v1_DialogueChanged_size)]; char f36[(7 + kitty_game_v1_MobDamaged_size)]; char f37[(7 + kitty_game_v1_MobMovementBatchResult_size)]; char f38[(7 + kitty_game_v1_MeleeAttackAccepted_size)]; char f41[(7 + kitty_game_v1_KeyBindingsChanged_size)]; char f50[(7 + kitty_game_v1_OwnerSkillsChanged_size)]; char f54[(7 + kitty_game_v1_ActorEffect_size)]; char f0[107];};
+#if defined(kitty_game_v1_Welcome_size) && defined(kitty_game_v1_Authenticated_size) && defined(kitty_game_v1_CharactersListed_size) && defined(kitty_game_v1_CharacterCreated_size) && defined(kitty_game_v1_NameChecked_size) && defined(kitty_game_v1_Handoff_size) && defined(kitty_game_v1_ProtocolError_size) && defined(kitty_game_v1_ActorMoved_size) && defined(kitty_game_v1_SnapshotBegin_size) && defined(kitty_game_v1_SnapshotPart_size) && defined(kitty_game_v1_FieldDelta_size) && defined(kitty_game_v1_DialogueOpened_size) && defined(kitty_game_v1_DialogueChanged_size) && defined(kitty_game_v1_MobDamaged_size) && defined(kitty_game_v1_MobMovementBatchResult_size) && defined(kitty_game_v1_MeleeAttackAccepted_size) && defined(kitty_game_v1_KeyBindingsChanged_size) && defined(kitty_game_v1_OwnerSkillsChanged_size) && defined(kitty_game_v1_ActorEffect_size) && defined(kitty_game_v1_AttackStarted_size)
+union kitty_game_v1_ServerEnvelope_body_size_union {char f10[(6 + kitty_game_v1_Welcome_size)]; char f11[(6 + kitty_game_v1_Authenticated_size)]; char f12[(6 + kitty_game_v1_CharactersListed_size)]; char f13[(6 + kitty_game_v1_CharacterCreated_size)]; char f15[(6 + kitty_game_v1_NameChecked_size)]; char f16[(7 + kitty_game_v1_Handoff_size)]; char f18[(7 + kitty_game_v1_ProtocolError_size)]; char f21[(7 + kitty_game_v1_ActorMoved_size)]; char f22[(7 + kitty_game_v1_SnapshotBegin_size)]; char f23[(7 + kitty_game_v1_SnapshotPart_size)]; char f26[(7 + kitty_game_v1_FieldDelta_size)]; char f29[(7 + kitty_game_v1_DialogueOpened_size)]; char f30[(7 + kitty_game_v1_DialogueChanged_size)]; char f36[(7 + kitty_game_v1_MobDamaged_size)]; char f37[(7 + kitty_game_v1_MobMovementBatchResult_size)]; char f38[(7 + kitty_game_v1_MeleeAttackAccepted_size)]; char f41[(7 + kitty_game_v1_KeyBindingsChanged_size)]; char f50[(7 + kitty_game_v1_OwnerSkillsChanged_size)]; char f54[(7 + kitty_game_v1_ActorEffect_size)]; char f131[(7 + kitty_game_v1_AttackStarted_size)]; char f0[130];};
 #endif
 /* kitty_game_v1_ClientEnvelope_size depends on runtime parameters */
-#if defined(kitty_game_v1_Welcome_size) && defined(kitty_game_v1_Authenticated_size) && defined(kitty_game_v1_CharactersListed_size) && defined(kitty_game_v1_CharacterCreated_size) && defined(kitty_game_v1_NameChecked_size) && defined(kitty_game_v1_Handoff_size) && defined(kitty_game_v1_ProtocolError_size) && defined(kitty_game_v1_ActorMoved_size) && defined(kitty_game_v1_SnapshotBegin_size) && defined(kitty_game_v1_SnapshotPart_size) && defined(kitty_game_v1_FieldDelta_size) && defined(kitty_game_v1_DialogueOpened_size) && defined(kitty_game_v1_DialogueChanged_size) && defined(kitty_game_v1_MobDamaged_size) && defined(kitty_game_v1_MobMovementBatchResult_size) && defined(kitty_game_v1_MeleeAttackAccepted_size) && defined(kitty_game_v1_KeyBindingsChanged_size) && defined(kitty_game_v1_OwnerSkillsChanged_size) && defined(kitty_game_v1_ActorEffect_size)
+#if defined(kitty_game_v1_Welcome_size) && defined(kitty_game_v1_Authenticated_size) && defined(kitty_game_v1_CharactersListed_size) && defined(kitty_game_v1_CharacterCreated_size) && defined(kitty_game_v1_NameChecked_size) && defined(kitty_game_v1_Handoff_size) && defined(kitty_game_v1_ProtocolError_size) && defined(kitty_game_v1_ActorMoved_size) && defined(kitty_game_v1_SnapshotBegin_size) && defined(kitty_game_v1_SnapshotPart_size) && defined(kitty_game_v1_FieldDelta_size) && defined(kitty_game_v1_DialogueOpened_size) && defined(kitty_game_v1_DialogueChanged_size) && defined(kitty_game_v1_MobDamaged_size) && defined(kitty_game_v1_MobMovementBatchResult_size) && defined(kitty_game_v1_MeleeAttackAccepted_size) && defined(kitty_game_v1_KeyBindingsChanged_size) && defined(kitty_game_v1_OwnerSkillsChanged_size) && defined(kitty_game_v1_ActorEffect_size) && defined(kitty_game_v1_AttackStarted_size)
 #define KITTY_GAME_V1_GAME_PB_H_MAX_SIZE         kitty_game_v1_ServerEnvelope_size
 #define kitty_game_v1_ServerEnvelope_size        (35 + sizeof(union kitty_game_v1_ServerEnvelope_body_size_union))
 #endif

@@ -8,6 +8,7 @@
 #include "session.pb.h"
 #include "combat.pb.h"
 #include "skills.pb.h"
+#include "combat_attack.pb.h"
 
 #if PB_PROTO_HEADER_VERSION != 40
 #error Regenerate this file with the current version of nanopb generator.
@@ -173,6 +174,8 @@ typedef struct _kitty_game_v1_MobDamaged {
     uint64_t action_id;
     bool has_melee_impact;
     kitty_game_v1_MeleeImpact melee_impact;
+    bool has_attack_impact;
+    kitty_game_v1_AttackImpact attack_impact;
 } kitty_game_v1_MobDamaged;
 
 typedef struct _kitty_game_v1_MobDamageLine {
@@ -521,7 +524,7 @@ extern "C" {
 #define kitty_game_v1_FieldMob_init_default      {0, 0, false, kitty_game_v1_MotionPosition_init_default, _kitty_game_v1_MobPose_MIN, 0, false, 0, 0, 0, 0, 0, NULL, false, 0, false, 0, 0, 0, 0, 0, NULL, 0}
 #define kitty_game_v1_MobStatus_init_default     {_kitty_game_v1_MobStatusKind_MIN, 0, 0}
 #define kitty_game_v1_MobHealthPercent_init_default {0, 0}
-#define kitty_game_v1_MobDamaged_init_default    {0, false, kitty_game_v1_MotionPosition_init_default, 0, NULL, 0, false, kitty_game_v1_MeleeImpact_init_default}
+#define kitty_game_v1_MobDamaged_init_default    {0, false, kitty_game_v1_MotionPosition_init_default, 0, NULL, 0, false, kitty_game_v1_MeleeImpact_init_default, false, kitty_game_v1_AttackImpact_init_default}
 #define kitty_game_v1_MobDamageLine_init_default {0, 0}
 #define kitty_game_v1_FieldReactor_init_default  {0, 0, false, kitty_game_v1_MotionPosition_init_default, 0, 0}
 #define kitty_game_v1_FieldDrop_init_default     {0, 0, 0, false, kitty_game_v1_MotionPosition_init_default, false, kitty_game_v1_MotionPosition_init_default, 0, 0}
@@ -557,7 +560,7 @@ extern "C" {
 #define kitty_game_v1_FieldMob_init_zero         {0, 0, false, kitty_game_v1_MotionPosition_init_zero, _kitty_game_v1_MobPose_MIN, 0, false, 0, 0, 0, 0, 0, NULL, false, 0, false, 0, 0, 0, 0, 0, NULL, 0}
 #define kitty_game_v1_MobStatus_init_zero        {_kitty_game_v1_MobStatusKind_MIN, 0, 0}
 #define kitty_game_v1_MobHealthPercent_init_zero {0, 0}
-#define kitty_game_v1_MobDamaged_init_zero       {0, false, kitty_game_v1_MotionPosition_init_zero, 0, NULL, 0, false, kitty_game_v1_MeleeImpact_init_zero}
+#define kitty_game_v1_MobDamaged_init_zero       {0, false, kitty_game_v1_MotionPosition_init_zero, 0, NULL, 0, false, kitty_game_v1_MeleeImpact_init_zero, false, kitty_game_v1_AttackImpact_init_zero}
 #define kitty_game_v1_MobDamageLine_init_zero    {0, 0}
 #define kitty_game_v1_FieldReactor_init_zero     {0, 0, false, kitty_game_v1_MotionPosition_init_zero, 0, 0}
 #define kitty_game_v1_FieldDrop_init_zero        {0, 0, 0, false, kitty_game_v1_MotionPosition_init_zero, false, kitty_game_v1_MotionPosition_init_zero, 0, 0}
@@ -647,6 +650,7 @@ extern "C" {
 #define kitty_game_v1_MobDamaged_lines_tag       3
 #define kitty_game_v1_MobDamaged_action_id_tag   4
 #define kitty_game_v1_MobDamaged_melee_impact_tag 5
+#define kitty_game_v1_MobDamaged_attack_impact_tag 6
 #define kitty_game_v1_MobDamageLine_amount_tag   1
 #define kitty_game_v1_MobDamageLine_critical_tag 2
 #define kitty_game_v1_FieldReactor_object_id_tag 1
@@ -937,12 +941,14 @@ X(a, STATIC,   SINGULAR, INT32,    object_id,         1) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  position,          2) \
 X(a, POINTER,  REPEATED, MESSAGE,  lines,             3) \
 X(a, STATIC,   SINGULAR, UINT64,   action_id,         4) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  melee_impact,      5)
+X(a, STATIC,   OPTIONAL, MESSAGE,  melee_impact,      5) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  attack_impact,     6)
 #define kitty_game_v1_MobDamaged_CALLBACK NULL
 #define kitty_game_v1_MobDamaged_DEFAULT NULL
 #define kitty_game_v1_MobDamaged_position_MSGTYPE kitty_game_v1_MotionPosition
 #define kitty_game_v1_MobDamaged_lines_MSGTYPE kitty_game_v1_MobDamageLine
 #define kitty_game_v1_MobDamaged_melee_impact_MSGTYPE kitty_game_v1_MeleeImpact
+#define kitty_game_v1_MobDamaged_attack_impact_MSGTYPE kitty_game_v1_AttackImpact
 
 #define kitty_game_v1_MobDamageLine_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, INT32,    amount,            1) \

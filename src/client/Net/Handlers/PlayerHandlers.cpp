@@ -26,6 +26,7 @@
 #include "../../IO/UITypes/UIStatusBar.h"
 #include "../../IO/UITypes/UISkillBook.h"
 #include "../../Net/Packets/GameplayPackets.h"
+#include "../../Net/PlayerCombat.h"
 #include "../../Gameplay/CashShop.h"
 #include "Helpers/QuickslotParser.h"
 #include "Helpers/ExtendedQuickslotParser.h"
@@ -195,7 +196,7 @@ namespace jrc
 
         if (stat == Maplestat::HP)
         {
-            handle_hp_state(player);
+            player_combat::apply_hp(player);
         }
 
         bool update_statsinfo = need_statsinfo_update(stat);
@@ -214,32 +215,6 @@ namespace jrc
         }
 
         return recalculate;
-    }
-
-    void ChangeStatsHandler::handle_hp_state(Player& player) const
-    {
-        uint16_t hp = player.get_stats().get_stat(Maplestat::HP);
-        if (hp == 0)
-        {
-            if (!player.is_dead())
-            {
-                player.die();
-
-                UI::get().emplace<UIOk>(
-                    "You have died. Press OK to move to the nearest town.",
-                    [&player]() {
-                        // Cosmic enters its death respawn path only when the
-                        // CHANGE_MAP request carries a non--1 target map id.
-                        ChangeMapPacket(true, player.get_stats().get_mapid(), "", false).dispatch();
-                    }
-                );
-            }
-        }
-        else if (player.is_dead())
-        {
-            player.revive();
-            UI::get().remove(UIElement::NOTICE);
-        }
     }
 
     bool ChangeStatsHandler::need_statsinfo_update(Maplestat::Id stat) const
