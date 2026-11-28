@@ -32,30 +32,30 @@ namespace jrc
             recv.skip(8);
             return item;
         }
+    }
 
-        std::string error_message(uint8_t code)
+    std::string cash_shop_error(uint8_t code)
+    {
+        switch (code)
         {
-            switch (code)
-            {
-            case 0xA3: return "The request timed out. Check your Cash Inventory before trying again.";
-            case 0xA5: return "You do not have enough cash.";
-            case 0xA8: return "You cannot send a gift to your own account.";
-            case 0xA9: case 0xBD: case 0xBE: return "Please check the recipient's character name.";
-            case 0xAA: case 0xB8: return "This item is restricted to a different gender.";
-            case 0xAB: case 0xAC: case 0xBB: return "There is not enough inventory space.";
-            case 0xB0: return "That coupon code is invalid.";
-            case 0xB1: return "Too many invalid coupon attempts. Please try again later.";
-            case 0xB2: return "That coupon has expired.";
-            case 0xB3: return "That coupon has already been redeemed.";
-            case 0xBF: case 0xC0: return "This item is currently unavailable.";
-            case 0xC2: return "You do not have enough mesos.";
-            case 0xC4: return "The birthday does not match the account. Use YYYYMMDD.";
-            case 0xCD: return "You have reached the daily purchase limit.";
-            case 0xD0: return "This account has reached its coupon limit.";
-            case 0xD2: return "Coupon redemption is currently unavailable.";
-            case 0xE6: return "This item cannot be purchased with Maple Points.";
-            default: return "Cash Shop could not complete the request (code " + std::to_string(code) + ").";
-            }
+        case 0xA3: return "The request timed out. Check your Cash Inventory before trying again.";
+        case 0xA5: return "You do not have enough cash.";
+        case 0xA8: return "You cannot send a gift to your own account.";
+        case 0xA9: case 0xBD: case 0xBE: return "Please check the recipient's character name.";
+        case 0xAA: case 0xB8: return "This item is restricted to a different gender.";
+        case 0xAB: case 0xAC: case 0xBB: return "There is not enough inventory space.";
+        case 0xB0: return "That coupon code is invalid.";
+        case 0xB1: return "Too many invalid coupon attempts. Please try again later.";
+        case 0xB2: return "That coupon has expired.";
+        case 0xB3: return "That coupon has already been redeemed.";
+        case 0xBF: case 0xC0: return "This item is currently unavailable.";
+        case 0xC2: return "You do not have enough mesos.";
+        case 0xC4: return "The birthday does not match the account. Use YYYYMMDD.";
+        case 0xCD: return "You have reached the daily purchase limit.";
+        case 0xD0: return "This account has reached its coupon limit.";
+        case 0xD2: return "Coupon redemption is currently unavailable.";
+        case 0xE6: return "This item cannot be purchased with Maple Points.";
+        default: return "Cash Shop could not complete the request (code " + std::to_string(code) + ").";
         }
     }
 
@@ -191,7 +191,7 @@ namespace jrc
             break;
         }
         case 0x5C:
-            shop.failed(error_message(static_cast<uint8_t>(recv.read_byte())));
+            shop.failed(cash_shop_error(static_cast<uint8_t>(recv.read_byte())));
             break;
         case 0x5E:
         {

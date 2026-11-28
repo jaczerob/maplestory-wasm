@@ -91,6 +91,16 @@ public:
     void transfer_meso(int32_t amount);
     void arrange_storage();
     void close_storage();
+    // Cash Shop commands; currency is the v83 selector (1, 2 or 4). Mutations carry a fresh operation ID.
+    void enter_cash_shop();
+    void leave_cash_shop();
+    void buy_cash(int32_t sn, int32_t currency, int32_t price);
+    void gift_cash(int32_t sn, const std::string& recipient, const std::string& message, int32_t price);
+    void move_cash(int64_t id, bool to_locker);
+    void redeem_coupon(const std::string& code);
+    void expand_cash(int32_t currency, uint8_t type);
+    // Client Cash Inventory identifier of a cash item instance, the v83 cash ID role.
+    int64_t cash_id(const std::string& instance_id);
     // Queues a controlled mob's AI transition for the next batch.
     void report_mob(int32_t oid, const PhysicsObject& body, uint8_t pose, bool facing_right);
     bool active() const { return active_; }
@@ -129,6 +139,11 @@ private:
     void send_storage(ClientEnvelope& cmd);
     void show_storage(const kitty_game_v1_OwnerStorage& storage);
     void storage_result(const kitty_game_v1_StorageCommandResult& result);
+    bool send_cash(ClientEnvelope& cmd, bool durable, std::string success);
+    void cash_command(ClientEnvelope& cmd, std::string success);
+    bool cash_result(uint64_t request, const kitty_game_v1_CashShopCommandResult& result);
+    void open_cash_shop(const kitty_game_v1_CashShopState& state);
+    void show_cash(const kitty_game_v1_CashShopState& state);
     void reply(ClientEnvelope& cmd);
     void open_dialogue(ClientEnvelope& cmd);
     void send_quest(ClientEnvelope& cmd);
@@ -168,6 +183,12 @@ private:
     // Wire slot and item of each shown storage entry, per tab, from the last OwnerStorage.
     struct Stored { int32_t slot, item_id; };
     std::array<std::vector<Stored>, InventoryType::LENGTH> stored_;
+    // Pending Cash Shop commands by sequence with the v83 success text; cash IDs both ways.
+    struct CashCommand { pb_size_t body; std::string success; };
+    std::unordered_map<uint64_t, CashCommand> cash_;
+    std::unordered_map<std::string, int64_t> cash_ids_;
+    std::unordered_map<int64_t, std::string> cash_instances_;
+    bool cash_shop_ = false;
 };
 }
 #endif

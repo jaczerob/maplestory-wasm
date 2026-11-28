@@ -11,6 +11,7 @@
 #include "../IO/UITypes/UIItemInventory.h"
 #include "../IO/UITypes/UIShop.h"
 #include "../IO/UITypes/UIStorage.h"
+#include "Handlers/CashShopHandlers.h"
 #include "Handlers/InventoryHandlers.h"
 #include "Handlers/QuestHandlers.h"
 #include "Handlers/MessagingHandlers.h"
@@ -187,6 +188,31 @@ void add_item(Inventory& inventory, const kitty_game_v1_InventoryEntry& entry)
     } else {
         inventory.add_item(type, slot, entry.item_id, entry.cash, entry.expiration, entry.quantity, owner, entry.flags);
     }
+    if (entry.cash && entry.instance_id && *entry.instance_id)
+        inventory.set_cash_identity(type, slot, TypedField::get().cash_id(entry.instance_id), entry.expiration);
+}
+
+kitty_game_v1_CashCurrency cash_currency(int32_t selector)
+{
+    switch (selector) {
+    case 1: return kitty_game_v1_CashCurrency_CASH_CURRENCY_NX_CREDIT;
+    case 2: return kitty_game_v1_CashCurrency_CASH_CURRENCY_MAPLE_POINT;
+    case 4: return kitty_game_v1_CashCurrency_CASH_CURRENCY_NX_PREPAID;
+    default: return kitty_game_v1_CashCurrency_CASH_CURRENCY_UNSPECIFIED;
+    }
+}
+
+// The v83 Cash Shop error code whose text presents a refusal; zero shows the generic failure.
+uint8_t cash_error_code(kitty_game_v1_CashShopRejection reason)
+{
+    switch (reason) {
+    case kitty_game_v1_CashShopRejection_CASH_SHOP_REJECTION_NOT_ENOUGH_CASH: return 0xA5;
+    case kitty_game_v1_CashShopRejection_CASH_SHOP_REJECTION_NO_SPACE: return 0xAB;
+    case kitty_game_v1_CashShopRejection_CASH_SHOP_REJECTION_OFFER_UNAVAILABLE: return 0xBF;
+    case kitty_game_v1_CashShopRejection_CASH_SHOP_REJECTION_RECIPIENT_UNAVAILABLE: return 0xA9;
+    case kitty_game_v1_CashShopRejection_CASH_SHOP_REJECTION_COUPON_UNAVAILABLE: return 0xB0;
+    default: return 0;
+    }
 }
 
 // The v83 progress string concatenates the per-target values.
@@ -338,6 +364,7 @@ bool TypedField::receive(Received event, DirectSession& session, uint8_t channel
         inventory_.clear();
         quests_.clear();
         reactor_hits_.clear();
+        cash_.clear();
         buffered_.clear();
         reports_.clear();
         samples_.clear();
@@ -464,8 +491,9 @@ void TypedField::populate(const kitty_game_v1_FieldSnapshot& field)
     for (pb_size_t i = 0; i < field.public_drops_count; ++i) spawn_drop(field.public_drops[i], 0);
     for (pb_size_t i = 0; i < field.owner_drops.drops_count; ++i) spawn_drop(field.owner_drops.drops[i], owner_);
 
-    if (!entered_) {
+    if (!entered_ || cash_shop_) { // Returning from Cash Shop presents like the v83 SET_FIELD.
         entered_ = true;
+        cash_shop_ = false;
         Sound(Sound::GAMESTART).play();
         CashShop::get().closed();
         UI::get().change_state(UI::GAME);
@@ -562,6 +590,8 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_storage_command_result_tag:
         storage_result(event.body.storage_command_result);
         return true;
+    case kitty_game_v1_ServerEnvelope_cash_shop_command_result_tag:
+        return cash_result(event.in_reply_to, event.body.cash_shop_command_result);
     case kitty_game_v1_ServerEnvelope_drop_picked_up_tag:
     case kitty_game_v1_ServerEnvelope_pickup_rejected_tag:
         // The removal delta animates the loot; profile and core deltas carry the gain.
@@ -1820,6 +1850,194 @@ void TypedField::close_storage()
     ClientEnvelope cmd{};
     cmd.which_body = kitty_game_v1_ClientEnvelope_close_storage_tag;
     send(cmd);
+}
+
+int64_t TypedField::cash_id(const std::string& instance_id)
+{
+    const auto [it, added] = cash_ids_.try_emplace(instance_id, static_cast<int64_t>(cash_ids_.size() + 1));
+    if (added) cash_instances_[it->second] = instance_id;
+    return it->second;
+}
+
+// Sends a Cash Shop command and keeps the v83 text its accepted result shows.
+bool TypedField::send_cash(ClientEnvelope& cmd, bool durable, std::string success)
+{
+    PB_BYTES_ARRAY_T(16) operation{};
+    if (durable) {
+        operation.size = 16;
+        if (!random_operation_id(operation.bytes)) return false;
+        cmd.operation_id = reinterpret_cast<pb_bytes_array_t*>(&operation);
+    }
+    const auto request = send(cmd);
+    if (request) cash_[request] = {cmd.which_body, std::move(success)};
+    return request != 0;
+}
+
+void TypedField::cash_command(ClientEnvelope& cmd, std::string success)
+{
+    if (!cash_shop_ || !send_cash(cmd, true, std::move(success)))
+        CashShop::get().failed("Cash Shop could not send the request.");
+}
+
+void TypedField::enter_cash_shop()
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_enter_cash_shop_tag;
+    if (!active_ || cash_shop_ || !send_cash(cmd, false, {})) CashShop::get().entry_rejected();
+}
+
+// The reply is the next field snapshot; activation closes the Cash Shop.
+void TypedField::leave_cash_shop()
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_leave_cash_shop_tag;
+    if (cash_shop_ && send_cash(cmd, false, {})) return;
+    auto& shop = CashShop::get();
+    shop.state = CashShop::State::OPEN;
+    shop.failed("Unable to return to the channel. Please try Exit again.");
+}
+
+void TypedField::buy_cash(int32_t sn, int32_t currency, int32_t price)
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_buy_cash_item_tag;
+    cmd.body.buy_cash_item = {sn, cash_currency(currency), price};
+    cash_command(cmd, "Purchase complete. Your items are in Cash Inventory.");
+}
+
+// v83 gifts spend NX Prepaid.
+void TypedField::gift_cash(int32_t sn, const std::string& recipient, const std::string& message, int32_t price)
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_gift_cash_item_tag;
+    cmd.body.gift_cash_item = {sn, kitty_game_v1_CashCurrency_CASH_CURRENCY_NX_PREPAID, price,
+                               const_cast<char*>(recipient.c_str()), const_cast<char*>(message.c_str())};
+    cash_command(cmd, "Gift sent to " + recipient + ".");
+}
+
+void TypedField::move_cash(int64_t id, bool to_locker)
+{
+    const auto instance = cash_instances_.find(id);
+    if (instance == cash_instances_.end()) {
+        CashShop::get().failed("This item has no transferable Cash Inventory identifier.");
+        return;
+    }
+    ClientEnvelope cmd{};
+    auto* instance_id = const_cast<char*>(instance->second.c_str());
+    if (to_locker) {
+        cmd.which_body = kitty_game_v1_ClientEnvelope_store_cash_item_tag;
+        cmd.body.store_cash_item.instance_id = instance_id;
+    } else {
+        cmd.which_body = kitty_game_v1_ClientEnvelope_take_cash_item_tag;
+        cmd.body.take_cash_item.instance_id = instance_id;
+    }
+    cash_command(cmd, to_locker ? "Item moved to Cash Inventory." : "Item moved to your character's inventory.");
+}
+
+void TypedField::redeem_coupon(const std::string& code)
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_redeem_cash_coupon_tag;
+    cmd.body.redeem_cash_coupon.code = const_cast<char*>(code.c_str());
+    cash_command(cmd, "Coupon redeemed.");
+}
+
+// Type 0 buys four storage slots, 1-4 four slots in that inventory tab.
+void TypedField::expand_cash(int32_t currency, uint8_t type)
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_expand_cash_capacity_tag;
+    auto& expand = cmd.body.expand_cash_capacity;
+    expand.currency = cash_currency(currency);
+    expand.target = type ? kitty_game_v1_CashCapacityTarget_CASH_CAPACITY_TARGET_INVENTORY
+                         : kitty_game_v1_CashCapacityTarget_CASH_CAPACITY_TARGET_STORAGE;
+    if (type) expand.inventory_kind = inventory_kind(static_cast<InventoryType::Id>(type));
+    cash_command(cmd, type ? "Inventory expanded." : "Storage expanded.");
+}
+
+// Presents a result with the calls of the v83 CashOperation handler; refusals show its error text.
+bool TypedField::cash_result(uint64_t request, const kitty_game_v1_CashShopCommandResult& result)
+{
+    const auto found = cash_.find(request);
+    if (found == cash_.end()) return false;
+    const auto command = std::move(found->second);
+    cash_.erase(found);
+    auto& shop = CashShop::get();
+    const bool entering = command.body == kitty_game_v1_ClientEnvelope_enter_cash_shop_tag;
+    if (result.reason != kitty_game_v1_CashShopRejection_CASH_SHOP_REJECTION_UNSPECIFIED || !result.has_state) {
+        if (entering) shop.entry_rejected();
+        else shop.failed(cash_shop_error(cash_error_code(result.reason)));
+        return true;
+    }
+    if (entering) {
+        open_cash_shop(result.state);
+        return true;
+    }
+    show_cash(result.state);
+    auto& inventory = Stage::get().get_player().get_inventory();
+    if (command.body == kitty_game_v1_ClientEnvelope_store_cash_item_tag &&
+        inventory.get_cash_id(shop.pending_type, shop.pending_slot) == shop.pending_id)
+        inventory.modify(shop.pending_type, shop.pending_slot, Inventory::REMOVE, 0, Inventory::MOVE_NONE);
+    for (pb_size_t i = 0; i < result.placed_count; ++i) add_item(inventory, result.placed[i]);
+    const auto& wallet = result.state.wallet;
+    shop.succeeded(command.success, true);
+    shop.receive_balance({wallet.nx_credit, wallet.maple_point, wallet.nx_prepaid});
+    return true;
+}
+
+// Mirrors SetCashShopHandler and the locker, gift and balance packets that follow it.
+void TypedField::open_cash_shop(const kitty_game_v1_CashShopState& s)
+{
+    cash_shop_ = true;
+    controlled_.clear();
+    mob_reports_.clear();
+    samples_.clear();
+    reports_.clear();
+    auto& shop = CashShop::get();
+    shop.opened();
+    shop.modifiers.clear();
+    decltype(shop.bestsellers) bestsellers{};
+    const auto featured = std::min<pb_size_t>(s.featured_serial_numbers_count, 5);
+    for (size_t category = 1; category < bestsellers.size(); ++category)
+        for (auto& row : bestsellers[category]) std::copy_n(s.featured_serial_numbers, featured, row.begin());
+    shop.bestsellers = bestsellers;
+    Stage::get().clear();
+    UI::get().change_state(UI::CASHSHOP);
+    UI::get().enable();
+    Music("BgmUI.img/CashShop").play();
+    show_cash(s);
+    for (pb_size_t i = 0; i < s.locker_count; ++i) {
+        const auto& gift = s.locker[i];
+        if (gift.gift_from && *gift.gift_from)
+            shop.notify(std::string("Gift from ") + gift.gift_from + ": " + (gift.gift_message ? gift.gift_message : ""));
+    }
+    shop.receive_balance({s.wallet.nx_credit, s.wallet.maple_point, s.wallet.nx_prepaid});
+}
+
+// Replaces the Cash Inventory, slot counts, bag capacities and meso like the v83 locker and capacity results.
+void TypedField::show_cash(const kitty_game_v1_CashShopState& s)
+{
+    constexpr int64_t filetime_epoch = 116444736000000000LL; // The Unix epoch in 100 ns FILETIME ticks.
+    auto& shop = CashShop::get();
+    std::map<int64_t, CashItem> locker;
+    for (pb_size_t i = 0; i < s.locker_count; ++i) {
+        const auto& entry = s.locker[i];
+        CashItem item;
+        item.id = cash_id(entry.instance_id ? entry.instance_id : "");
+        item.item_id = entry.item_id;
+        item.sn = entry.serial_number;
+        item.count = static_cast<uint16_t>(entry.quantity);
+        item.sender = entry.gift_from ? entry.gift_from : "";
+        item.expiration = entry.expires_unix_ms > 0 ? filetime_epoch + entry.expires_unix_ms * 10000 : 0;
+        locker[item.id] = std::move(item);
+    }
+    shop.locker = std::move(locker);
+    shop.storage_slots = static_cast<uint16_t>(s.storage_slots);
+    shop.character_slots = static_cast<uint16_t>(s.character_slots);
+    auto& inventory = Stage::get().get_player().get_inventory();
+    for (pb_size_t i = 0; i < s.inventory_capacities_count && i < 4; ++i)
+        inventory.set_slotmax(static_cast<InventoryType::Id>(InventoryType::EQUIP + i), static_cast<uint8_t>(s.inventory_capacities[i]));
+    inventory.set_meso(s.meso);
 }
 }
 #endif
