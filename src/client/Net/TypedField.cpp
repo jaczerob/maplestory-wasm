@@ -26,6 +26,8 @@
 #include "../IO/UITypes/UINpcTalk.h"
 #include "../IO/Window.h"
 #include "../Timer.h"
+#include "nlnx/nx.hpp"
+
 #include <algorithm>
 #include <cstdio>
 #include <limits>
@@ -599,16 +601,36 @@ bool TypedField::apply(const ServerEnvelope& event)
         // v83 sends no reply; the reactor_updated delta animates an accepted hit.
         return reactor_hits_.erase(event.in_reply_to) == 1;
     case kitty_game_v1_ServerEnvelope_field_effect_shown_tag: {
-        // Mirrors FieldEffectHandler (screen) and ShowItemGainInChatHandler modes 18 and 23 (intro, info).
+        // Mirrors FieldEffectHandler (screen), v83 FIELD_EFFECT modes 4 and 6 (Sound/Field.img sound, music) and
+        // ShowItemGainInChatHandler modes 18 and 23 (intro, info). OBJECT is not presented: no shipped script sends
+        // it and MapTilesObjs has no object state API.
         const auto& effect = event.body.field_effect_shown;
         if (!effect.path) return true;
-        if (effect.kind == kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_INTRO)
-            messaging::show_intro(effect.path);
-        else if (effect.kind == kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_SCREEN ||
-                 effect.kind == kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_INFO)
-            Stage::get().add_effect(effect.path);
+        switch (effect.kind) {
+        case kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_INTRO: messaging::show_intro(effect.path); break;
+        case kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_SCREEN:
+        case kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_INFO: Stage::get().add_effect(effect.path); break;
+        case kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_SOUND:
+            Sound(nl::nx::sound["Field.img"].resolve(effect.path)).play();
+            break;
+        case kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_MUSIC:
+            if (const auto path = bgm_path(effect.path); !path.empty()) Music(path).play();
+            break;
+        default: break;
+        }
         return true;
     }
+    case kitty_game_v1_ServerEnvelope_field_weather_changed_tag: {
+        // v83 BLOW_WEATHER: the item's art falls across the screen and its message shows as a status toast.
+        const auto& weather = event.body.field_weather_changed;
+        Stage::get().set_weather(weather.active ? weather.item_id : 0);
+        if (weather.active && weather.message && *weather.message) messaging::show_status(Text::WHITE, weather.message);
+        return true;
+    }
+    case kitty_game_v1_ServerEnvelope_event_timer_changed_tag:
+        // v83 CLOCK: the owner's event countdown; zero clears it.
+        Stage::get().set_event_timer(event.body.event_timer_changed.remaining_seconds);
+        return true;
     case kitty_game_v1_ServerEnvelope_key_bindings_changed_tag:
         apply_controls(event.body.key_bindings_changed.controls);
         return true;
