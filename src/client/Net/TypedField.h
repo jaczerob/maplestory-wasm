@@ -149,6 +149,12 @@ public:
     // The current room's chat lines, oldest first, and a count that grows whenever they change.
     const std::deque<std::string>& messenger_lines() const { return messenger_lines_; }
     uint64_t messenger_received() const { return messenger_received_; }
+    // Family commands (Net/Family.cpp): the request sequence, zero when nothing was sent.
+    uint64_t create_family();
+    uint64_t invite_family(const std::string& name);
+    uint64_t answer_family(int32_t senior_id, bool accept);
+    uint64_t leave_family();
+    uint64_t set_family_precepts(const std::string& precepts);
     // Character inspection and fame (Net/PlayerInfo.cpp); false when nothing was sent.
     bool request_character_info(int32_t character_id);
     bool request_own_info();
@@ -239,6 +245,10 @@ private:
     void messenger_result(uint64_t request, bool accepted);
     void messenger_chat(const std::string& sender, const std::string& text);
     void messenger_synced(bool prompt);
+    struct FamilyCommand { std::string accepted, refused; };
+    uint64_t send_family(ClientEnvelope& cmd, FamilyCommand texts);
+    void family_result(uint64_t request, kitty_game_v1_FamilyOutcome outcome);
+    void family_synced(bool prompt);
     void character_info(const kitty_game_v1_CharacterInfoResult& result);
     void fame_result(const kitty_game_v1_FameResult& result);
     void trade_result(uint64_t request, kitty_game_v1_TradeCommandStatus status);
@@ -335,6 +345,9 @@ private:
     int32_t messenger_room_ = 0;
     std::deque<std::string> messenger_lines_;
     uint64_t messenger_received_ = 0;
+    // Result texts of each pending family command; the senior whose invitation was last prompted.
+    std::unordered_map<uint64_t, FamilyCommand> family_;
+    int32_t family_invite_ = 0;
     // Pending game room commands by sequence with their MiniGameCommand tag; the room the owner sits in.
     std::unordered_map<uint64_t, pb_size_t> mini_game_;
     std::optional<mini_game::Room> mini_game_room_;

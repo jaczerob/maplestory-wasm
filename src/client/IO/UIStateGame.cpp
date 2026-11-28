@@ -45,6 +45,7 @@
 #ifdef KITTY_TYPED_GAME
 #include "UITypes/UIBuddyList.h"
 #include "UITypes/UIGuild.h"
+#include "UITypes/UIFamily.h"
 #include "UITypes/UIMessenger.h"
 #include "UITypes/UIMonsterBook.h"
 #endif
@@ -516,6 +517,9 @@ namespace jrc
                     break;
                 case KeyAction::MONSTERBOOK:
                     emplace<UIMonsterBook>();
+                    break;
+                case KeyAction::FAMILY:
+                    emplace<UIFamily>();
                     break;
 #endif
                 default:

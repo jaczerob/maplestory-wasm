@@ -285,6 +285,11 @@ namespace jrc
                 // An envelope: a rounded card with its flap's V cut out.
                 return box(p, 0.10, 0.24, 0.90, 0.76, 0.06) && !capsule(p, {0.16, 0.32}, {0.5, 0.56}, 0.04) &&
                     !capsule(p, {0.84, 0.32}, {0.5, 0.56}, 0.04);
+            case Glyph::FAMILY:
+                // A tree: a senior's head over two juniors', joined by a bracket.
+                return disc(p, {0.5, 0.24}, 0.14) || disc(p, {0.24, 0.76}, 0.13) || disc(p, {0.76, 0.76}, 0.13) ||
+                    capsule(p, {0.5, 0.38}, {0.5, 0.52}, 0.045) || capsule(p, {0.24, 0.52}, {0.76, 0.52}, 0.045) ||
+                    capsule(p, {0.24, 0.52}, {0.24, 0.63}, 0.045) || capsule(p, {0.76, 0.52}, {0.76, 0.63}, 0.045);
             case Glyph::COUNT:
                 break;
             }
