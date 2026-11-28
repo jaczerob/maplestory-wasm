@@ -32,6 +32,10 @@ namespace jrc
             chair.draw(false, absp, flip, alpha);
         }
 
+        // A mount moves its rider's navel onto its own.
+        const Point<int16_t> ridep = absp + mount.seat(look.get_navel(), flip);
+        mount.draw(false, absp, flip);
+
         Color color;
         if (invincible)
         {
@@ -47,21 +51,29 @@ namespace jrc
         {
             color = Color::WHITE;
         }
-        look.draw({ absp, color }, alpha);
+        if (morph)
+        {
+            morph.draw(DrawArgument(absp, color) + DrawArgument(flip), alpha);
+        }
+        else
+        {
+            look.draw({ ridep, color }, alpha);
+            afterimage.draw(look.get_frame(), { ridep, flip }, alpha);
+        }
 
-        afterimage.draw(look.get_frame(), { absp, flip }, alpha);
+        mount.draw(true, absp, flip);
 
         if (seated)
         {
             chair.draw(true, absp, flip, alpha);
         }
 
-        if (ironbody)
+        if (ironbody && !morph)
         {
             float ibalpha = ironbody.alpha();
             float scale   = 1.0f + ibalpha;
             float opacity = 1.0f - ibalpha;
-            look.draw({ absp, scale, scale, opacity }, alpha);
+            look.draw({ ridep, scale, scale, opacity }, alpha);
         }
 
         for (auto& pet : pets)
@@ -97,6 +109,8 @@ namespace jrc
         });
         effects.update();
         chair.update();
+        mount.update();
+        morph.update();
         chatballoon.update();
         invincible.update();
         ironbody.update();
@@ -260,6 +274,25 @@ namespace jrc
         }
     }
 
+    void Char::set_mount(const MountLook& ride)
+    {
+        const bool remount = ride.mount_id != mount.get_mount_id() || ride.saddle_id != mount.get_saddle_id();
+        const bool remorph = ride.morph_id != morph.get_id();
+        if (remount)
+        {
+            mount = ride.mount_id ? Mount(ride.mount_id, ride.saddle_id) : Mount();
+        }
+        if (remorph)
+        {
+            morph = ride.morph_id ? Morph(ride.morph_id) : Morph();
+        }
+        // Only the poses change; the state machine keeps its own.
+        if (remount || remorph)
+        {
+            Char::set_state(state);
+        }
+    }
+
     void Char::set_expression(int32_t expid)
     {
         Expression::Id expression = Expression::byaction(expid);
@@ -320,7 +353,9 @@ namespace jrc
         state = st;
 
         Stance::Id stance = Stance::by_state(state);
-        look.set_stance(stance);
+        look.set_stance(mount ? Mount::rider(stance) : stance);
+        mount.set_stance(stance);
+        morph.set_stance(stance);
     }
 
     void Char::add_pet(uint8_t index, int32_t iid, const std::string& name,

@@ -17,6 +17,8 @@
 #include <utility>
 #include <vector>
 
+namespace jrc { struct MountLook; }
+
 namespace jrc::game {
 // Owns the active field: snapshot activation, ordered deltas and the owner's movement reports.
 class TypedField {
@@ -80,6 +82,9 @@ public:
     void sit();
     void sit_chair(int32_t item_id);
     void stand();
+    // Mount commands (Net/Mounts.cpp), one at a time. dismount is false unless skill_id is the riding skill.
+    bool dismount(int32_t skill_id);
+    void feed_mount(int16_t slot, int32_t item_id);
     // Party commands; PartyUpdated and PartyNotice present accepted changes, refusals print the v83 status line.
     void create_party();
     void leave_party();
@@ -258,6 +263,12 @@ private:
     void seat_result(uint64_t request, bool accepted);
     // Shows or clears the actor's portable chair.
     void seat(const kitty_game_v1_FieldActor& actor);
+    void send_mount(ClientEnvelope& cmd);
+    void mount_result(uint64_t request, bool accepted);
+    // Shows or clears the actor's mount and morph.
+    void mount(int32_t actor_id, const MountLook& ride);
+    // Presents mount growth (Net/PlayerInfo.cpp).
+    void mount_stats(const kitty_game_v1_ActorMountStats& stats);
     bool social_changed(const kitty_game_v1_OwnerSocial& social);
     void monster_book(const kitty_game_v1_OwnerMonsterBook& book, bool notify);
     void monster_book_cover_result(uint64_t request, bool accepted);
@@ -276,10 +287,11 @@ private:
     uint64_t revision_ = 0, core_revision_ = 0, drop_revision_ = 0, profile_revision_ = 0, stats_revision_ = 0;
     uint64_t motion_revision_ = 0, next_report_ = 1, generation_ = 0, portal_ = 0, dialogue_ = 0, step_ = 0, melee_ = 0;
     uint64_t skills_revision_ = 0, points_ = 0, pickup_ = 0, attack_ = 0, revive_ = 0, channel_change_ = 0;
-    uint64_t info_ = 0, fame_ = 0, seat_ = 0, visit_ = 0;
-    int32_t owner_ = 0;
+    uint64_t info_ = 0, fame_ = 0, seat_ = 0, visit_ = 0, mount_ = 0;
+    // The owner's MONSTER_RIDING buff source, or zero while not riding.
+    int32_t owner_ = 0, riding_skill_ = 0;
     size_t idle_ = 0;
-    bool active_ = false, loading_ = false, failed_ = false, entered_ = false, standing_ = false;
+    bool active_ = false, loading_ = false, failed_ = false, entered_ = false, standing_ = false, feeding_ = false;
     Point<int16_t> endpoint_;
     kitty_game_v1_MotionState last_state_{};
     std::unordered_set<uint64_t> reports_;

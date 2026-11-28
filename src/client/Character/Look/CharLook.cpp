@@ -606,6 +606,11 @@ namespace jrc
         }
     }
 
+    Point<int16_t> CharLook::get_navel() const
+    {
+        return drawinfo.get_body_position(stance.get(), stframe.get());
+    }
+
     void CharLook::set_direction(bool f)
     {
         flip = f;

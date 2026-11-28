@@ -1,6 +1,7 @@
 #include "InventoryCommands.h"
 
 #ifdef KITTY_TYPED_GAME
+#include "Mounts.h"
 #include "TypedField.h"
 #else
 #include "Packets/InventoryPackets.h"
@@ -20,7 +21,12 @@ namespace jrc::inventory_commands
     }
 
     void unequip(int16_t worn, int16_t destination) { TypedField::get().move_item(InventoryType::EQUIPPED, worn, InventoryType::EQUIP, destination); }
-    void use(int16_t slot, int32_t item_id) { TypedField::get().use_item(slot, item_id); }
+    // Mount food feeds the equipped mount instead of being used.
+    void use(int16_t slot, int32_t item_id)
+    {
+        if (item_id == mounts::FOOD) TypedField::get().feed_mount(slot, item_id);
+        else TypedField::get().use_item(slot, item_id);
+    }
     void scroll(int16_t source, Equipslot::Id slot) { TypedField::get().enhance_equipment(source, slot); }
     void gather(InventoryType::Id tab) { TypedField::get().arrange(tab, false); }
     void sort(InventoryType::Id tab) { TypedField::get().arrange(tab, true); }

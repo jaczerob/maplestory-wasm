@@ -99,6 +99,15 @@ namespace jrc
         refresh();
     }
 
+    void UICharInfo::mount_changed(uint32_t level, uint32_t exp, uint32_t tiredness)
+    {
+        if (!info.mount) return;
+        info.mount->level = level;
+        info.mount->exp = exp;
+        info.mount->tiredness = tiredness;
+        layout_content();
+    }
+
     void UICharInfo::refresh()
     {
         for (const auto id : {BT_FAME_UP, BT_FAME_DOWN})

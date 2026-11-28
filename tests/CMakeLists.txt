@@ -271,6 +271,7 @@ if(TEST_ASSETS)
         "${CLIENT}/Gameplay/MapleMap/MapReactors.cpp" "${CLIENT}/Gameplay/MapleMap/Mob.cpp" "${CLIENT}/Gameplay/Spawn.cpp"
         "${CLIENT}/Character/Player.cpp" "${CLIENT}/Character/PlayerStates.cpp" "${CLIENT}/Character/Char.cpp"
         "${CLIENT}/Character/Chair.cpp" "${CLIENT}/Net/Seating.cpp"
+        "${CLIENT}/Character/Mount.cpp" "${CLIENT}/Character/Morph.cpp" "${CLIENT}/Net/Mounts.cpp"
         "${CLIENT}/Net/InventoryCommands.cpp" "${CLIENT}/Net/Reactors.cpp"
         "${CLIENT}/Character/OtherChar.cpp" "${CLIENT}/Character/SkillBook.cpp"
         "${CLIENT}/Character/MonsterBook.cpp" "${CLIENT}/Character/CharEffect.cpp"
@@ -420,6 +421,13 @@ target_sources(channel_selector_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOU
 client_test(chair_test unit kitty_game_protocol)
 target_compile_definitions(chair_test PRIVATE KITTY_TYPED_GAME=1)
 target_sources(chair_test PRIVATE "${CLIENT}/Net/Seating.cpp")
+
+# Mounts and morphs (typed only): the mount seam's envelopes and results against a TypedField send double, actor
+# mounts, and the mount and morph art read from a synthetic NX tree.
+client_test(mount_test unit test_nx kitty_game_protocol)
+target_compile_definitions(mount_test PRIVATE KITTY_TYPED_GAME=1)
+target_sources(mount_test PRIVATE "${CLIENT}/Net/Mounts.cpp" "${CLIENT}/Net/InventoryCommands.cpp"
+    "${CLIENT}/Character/Mount.cpp" "${CLIENT}/Character/Morph.cpp" "${CLIENT}/Character/Look/Stance.cpp")
 
 # Mini-room balloons (typed only): the code-drawn balloon, the field layer's presence, updates, removal and hit tests,
 # the balloon events, and the visit seam's envelopes and refusals against a TypedField send double.

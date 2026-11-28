@@ -3,6 +3,7 @@
 #include "TypedLogin.h"
 #include "InventoryWire.h"
 #include "PlayerCombat.h"
+#include "Mounts.h"
 #include "Seating.h"
 #include "SocialState.h"
 #include "Trade.h"
@@ -247,7 +248,8 @@ void spawn_actor(const kitty_game_v1_FieldActor& actor)
     const auto stance = Movement::stance_byte(char_state(actor.pose), actor.facing_right);
     Stage::get().get_chars().spawn({entry.cid, entry.look, static_cast<uint8_t>(actor.character.level),
                                     static_cast<int16_t>(actor.character.job_id), entry.stats.name,
-                                    static_cast<int8_t>(stance), point(actor.position), seating::chair_of(actor)});
+                                    static_cast<int8_t>(stance), point(actor.position), seating::chair_of(actor),
+                                    mounts::look_of(actor)});
 }
 
 void spawn_npc(const kitty_game_v1_FieldNpc& npc)
@@ -352,7 +354,7 @@ bool TypedField::receive(Received event, DirectSession& session, uint8_t channel
     switch (event->which_body) {
     case kitty_game_v1_ServerEnvelope_snapshot_begin_tag:
         active_ = false;
-        portal_ = dialogue_ = step_ = melee_ = attack_ = revive_ = visit_ = 0;
+        portal_ = dialogue_ = step_ = melee_ = attack_ = revive_ = visit_ = mount_ = 0;
         controlled_.clear();
         mob_reports_.clear();
         mob_batches_.clear();
@@ -484,6 +486,7 @@ void TypedField::populate(const kitty_game_v1_FieldSnapshot& field)
         if (field.actors[i].character.character_id != owner_) spawn_actor(field.actors[i]);
         apply_pets(field.actors[i]);
         seat(field.actors[i]);
+        mount(field.actors[i].character.character_id, mounts::look_of(field.actors[i]));
     }
     for (pb_size_t i = 0; i < field.npcs_count; ++i) spawn_npc(field.npcs[i]);
     for (pb_size_t i = 0; i < field.mobs_count; ++i) {
@@ -800,6 +803,12 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_seat_result_tag:
         seat_result(event.in_reply_to, event.body.seat_result.accepted);
         return true;
+    case kitty_game_v1_ServerEnvelope_mount_command_result_tag:
+        mount_result(event.in_reply_to, event.body.mount_command_result.accepted);
+        return true;
+    case kitty_game_v1_ServerEnvelope_actor_mount_stats_tag:
+        mount_stats(event.body.actor_mount_stats);
+        return true;
     case kitty_game_v1_ServerEnvelope_messenger_command_result_tag:
         messenger_result(event.in_reply_to, event.body.messenger_command_result.accepted);
         return true;
@@ -831,6 +840,7 @@ bool TypedField::apply(const ServerEnvelope& event)
         if (event.in_reply_to && event.in_reply_to == info_) character_info({});
         if (event.in_reply_to && event.in_reply_to == fame_) fame_result({});
         seat_result(event.in_reply_to, false);
+        mount_result(event.in_reply_to, false);
         inventory_.erase(event.in_reply_to);
         reactor_hits_.erase(event.in_reply_to);
         buddy_result(event.in_reply_to, kitty_game_v1_BuddyOutcome_BUDDY_OUTCOME_REJECTED);
@@ -908,10 +918,12 @@ bool TypedField::delta(const kitty_game_v1_FieldDelta& d)
         if (d.change.actor_added.character.character_id != owner_) spawn_actor(d.change.actor_added);
         apply_pets(d.change.actor_added);
         seat(d.change.actor_added);
+        mount(d.change.actor_added.character.character_id, mounts::look_of(d.change.actor_added));
         return true;
     case kitty_game_v1_FieldDelta_actor_updated_tag: {
         apply_pets(d.change.actor_updated);
         seat(d.change.actor_updated);
+        mount(d.change.actor_updated.character.character_id, mounts::look_of(d.change.actor_updated));
         const auto& summary = d.change.actor_updated.character;
         const auto level = static_cast<uint16_t>(summary.level);
         if (summary.character_id == owner_) {
@@ -1174,6 +1186,7 @@ bool TypedField::apply_skills(const kitty_game_v1_OwnerSkills& s)
     auto skillbook = UI::get().get_element<UISkillbook>();
     std::unordered_set<int32_t> skills, cooling, sources;
     std::unordered_set<Buffstat::Id> stats;
+    int32_t riding = 0;
     auto change_skill = [&](int32_t id, int32_t level, int32_t master, int64_t expires) {
         if (book.get_level(id) == level && book.get_masterlevel(id) == master) return;
         player.change_skill(id, level, master, expires);
@@ -1201,6 +1214,7 @@ bool TypedField::apply_skills(const kitty_game_v1_OwnerSkills& s)
         for (pb_size_t j = 0; j < buff.stats_count; ++j) {
             const auto stat = buff_stat(buff.stats[j].stat);
             if (stat == Buffstat::NONE) continue;
+            if (stat == Buffstat::MONSTER_RIDING) riding = buff.source_id;
             stats.insert(stat);
             player.give_buff({stat, static_cast<int16_t>(buff.stats[j].value), buff.source_id, remaining});
         }
@@ -1212,6 +1226,7 @@ bool TypedField::apply_skills(const kitty_game_v1_OwnerSkills& s)
     cooldown_ids_ = std::move(cooling);
     buff_sources_ = std::move(sources);
     buff_stats_ = std::move(stats);
+    riding_skill_ = riding;
     player.recalc_stats(false);
     return true;
 }
@@ -1219,6 +1234,7 @@ bool TypedField::apply_skills(const kitty_game_v1_OwnerSkills& s)
 void TypedField::effect(const kitty_game_v1_ActorEffect& e)
 {
     if (e.which_effect == kitty_game_v1_ActorEffect_enhancement_tag) return enhanced(e.actor_id, e.effect.enhancement);
+    if (e.which_effect == kitty_game_v1_ActorEffect_mount_tag) return mount(e.actor_id, mounts::look_of(e.effect.mount));
     // The v83 client presents only skill-use effects; attack actions own their pose.
     if (e.which_effect != kitty_game_v1_ActorEffect_skill_cast_tag || e.effect.skill_cast.action_id) return;
     const auto& cast = e.effect.skill_cast;

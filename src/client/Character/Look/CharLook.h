@@ -61,6 +61,8 @@ namespace jrc
         uint16_t get_attackdelay(size_t no, uint8_t first_frame) const;
         uint8_t get_frame() const;
         Stance::Id get_stance() const;
+        // Body navel of the current stance and frame, relative to the feet.
+        Point<int16_t> get_navel() const;
 
         const Body* get_body() const;
         const Hair* get_hair() const;
