@@ -101,6 +101,7 @@ namespace jrc
             MINIGAME,
             MAILBOX,
             MERCHANTCOLLECTION,
+            FAMILY,
             NUM_TYPES
         };
 

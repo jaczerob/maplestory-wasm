@@ -156,7 +156,17 @@ and the 5,000 meso delivery fee, red when above the balance) and Send, beside th
 segmented control in its footer; the selected slot is the item (a second press takes it off), and a stack asks how many.
 Commands go through `Net/Mailbox.h`, one at a time, each but `OpenMailbox` with a fresh operation ID; an accepted
 `MailCommandResult` replaces the list and a refusal keeps it, both shown in the header note and a status line.
-`MailArrived` prints a yellow status line and reloads an open mailbox. The v83 build hides the six tiles and the entry. Options (`UIGameOptions`) and Key Config (`UIKeyConfig`) share the
+`MailArrived` prints a yellow status line and reloads an open mailbox. A fifteenth typed tile, Family (the tree glyph;
+also the `FAMILY` key), opens `UIFamily`. In a family it shows the family name, the owner's reputation
+("Reputation N / total - N today") and the precepts over the pedigree chart in the server's v83 order (leader, the
+owner's senior's senior and senior, the owner, co-junior, juniors and their juniors), each card indented by generation
+with "Relation - Lv. N - Rep N / total - Channel N" or "Offline", a crown on the leader and an outline on the owner, and
+the member and generation counts in the header. A pending invitation shows as a card with Accept and Decline. The footer
+has Found outside a family, Add Junior while fewer than two juniors (a `UIEnterText` name), Precepts for the leader (a
+`UIEnterText` of up to 200 bytes) and Leave for any junior (after a `UIYesNo`). It reads the family section of
+`game::SocialState`. Commands go through `Net/Family.h`; `FamilyCommandResult` sets the panel's status line and prints a
+status line, red for a refusal or an outage. A newly arrived invitation also opens a `UIYesNo` (Join, Decline). The v83
+build hides the seven tiles and the entry. Options (`UIGameOptions`) and Key Config (`UIKeyConfig`) share the
 navigation Game, Keys, Quick Slots, Hotkeys, Chat Keys, and Sound (`options_sections()`).
 Game and Sound are section bands with full-width slider and toggle rows. The four key groups
 are Key Config: two columns of action rows with key buttons. Select a key button, then press

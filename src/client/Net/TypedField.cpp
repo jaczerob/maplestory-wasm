@@ -463,6 +463,7 @@ void TypedField::populate(const kitty_game_v1_FieldSnapshot& field)
     if (field.has_owner_social && !social_changed(field.owner_social)) failed_ = true;
     guild_invited(false);
     messenger_synced(false);
+    family_synced(false);
     monster_book(field.owner_monster_book, false); // Absent (no book gateway) leaves it empty.
     skill_ids_.clear();
     cooldown_ids_.clear();
@@ -758,6 +759,7 @@ bool TypedField::apply(const ServerEnvelope& event)
         if (!social_changed(event.body.owner_social_changed)) return false;
         guild_invited(true);
         messenger_synced(true);
+        family_synced(true);
         return true;
     case kitty_game_v1_ServerEnvelope_trade_command_result_tag:
         trade_result(event.in_reply_to, event.body.trade_command_result.status);
@@ -803,6 +805,9 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_messenger_command_result_tag:
         messenger_result(event.in_reply_to, event.body.messenger_command_result.accepted);
         return true;
+    case kitty_game_v1_ServerEnvelope_family_command_result_tag:
+        family_result(event.in_reply_to, event.body.family_command_result.outcome);
+        return true;
     case kitty_game_v1_ServerEnvelope_owner_monster_book_changed_tag:
         if (event.body.owner_monster_book_changed.has_book) monster_book(event.body.owner_monster_book_changed.book, true);
         return true;
@@ -836,6 +841,7 @@ bool TypedField::apply(const ServerEnvelope& event)
         buddy_result(event.in_reply_to, kitty_game_v1_BuddyOutcome_BUDDY_OUTCOME_REJECTED);
         guild_result(event.in_reply_to, kitty_game_v1_GuildOutcome_GUILD_OUTCOME_REJECTED);
         messenger_result(event.in_reply_to, false);
+        family_result(event.in_reply_to, kitty_game_v1_FamilyOutcome_FAMILY_OUTCOME_REJECTED);
         monster_book_cover_result(event.in_reply_to, false);
         trade_result(event.in_reply_to, kitty_game_v1_TradeCommandStatus_TRADE_COMMAND_STATUS_REJECTED);
         visit_result(event.in_reply_to, mini_room::REFUSED);

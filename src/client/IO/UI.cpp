@@ -401,6 +401,7 @@ namespace jrc
             UIElement::MESSENGER,
             UIElement::MONSTERBOOK,
             UIElement::MAILBOX,
+            UIElement::FAMILY,
             UIElement::PLAYERMENU,
             UIElement::CHARINFO,
             UIElement::STATSINFO,
