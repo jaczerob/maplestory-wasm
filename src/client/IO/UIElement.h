@@ -92,6 +92,7 @@ namespace jrc
             CHANNEL,
             BUDDYLIST,
             PLAYERMENU,
+            TRADE,
             NUM_TYPES
         };
 

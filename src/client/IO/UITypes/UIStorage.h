@@ -16,6 +16,7 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #pragma once
+#include "../Components/BagPane.h"
 #include "../Components/PanelList.h"
 #include "../Components/PanelShell.h"
 #include "../Components/SlotGrid.h"
@@ -31,8 +32,8 @@
 
 namespace jrc
 {
-    // NPC storage: the storage grid with Retrieve and Sort beside the Bag grid with Store, mesos chips with Withdraw
-    // and Deposit above each grid, and one tab strip for both.
+    // NPC storage: the storage grid with Retrieve and Sort beside the shared Bag pane with Store, mesos chips
+    // with Withdraw and Deposit above each grid, and one tab strip for both.
     class UIStorage : public UIPanel
     {
     public:
@@ -58,7 +59,6 @@ namespace jrc
         void set_items_for_tab(InventoryType::Id type, const std::vector<ItemEntry>& items);
         void set_slots(uint8_t value);
         void set_meso(int32_t meso);
-        void modify(InventoryType::Id type);
 
     protected:
         enum Buttons : uint16_t { TAKE, SORT, TAKE_MESOS, STORE, STORE_MESOS };
@@ -76,12 +76,11 @@ namespace jrc
         // Storage pane, Bag pane.
         const std::array<Rectangle<int16_t>, 2>& storage_panes() const { return views; }
         SlotGrid stored;
-        SlotGrid carried;
+        BagPane bag;
 
     private:
         void clear_tooltip();
         void show_item(int index, bool storage_side);
-        void refresh_inventory_tab();
         void refresh_actions();
 
         void request_take_selected();
@@ -90,12 +89,9 @@ namespace jrc
 
         const Inventory& inventory;
         EnumMap<InventoryType::Id, std::vector<ItemEntry>> storage_items;
-        std::vector<InventoryItem> carried_items;
 
         Text storage_label;
-        Text inventory_label;
         Text storage_mesos;
-        Text carried_mesos;
         Text slots_label;
         std::array<Rectangle<int16_t>, 2> views;
         Point<int16_t> last_cursor;

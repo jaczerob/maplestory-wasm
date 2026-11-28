@@ -124,6 +124,8 @@ public:
     bool request_character_info(int32_t character_id);
     // One fame command at a time; never to the owner.
     bool give_fame(int32_t character_id, bool raise);
+    // A trade command (Net/Trade.cpp): the request sequence, zero when nothing was sent.
+    uint64_t trade(kitty_game_v1_TradeCommand& command);
     // Queues a controlled mob's AI transition for the next batch.
     void report_mob(int32_t oid, const PhysicsObject& body, uint8_t pose, bool facing_right);
     bool active() const { return active_; }
@@ -178,6 +180,9 @@ private:
     void buddy_result(uint64_t request, kitty_game_v1_BuddyOutcome outcome);
     void character_info(const kitty_game_v1_CharacterInfoResult& result);
     void fame_result(const kitty_game_v1_FameResult& result);
+    void trade_result(uint64_t request, kitty_game_v1_TradeCommandStatus status);
+    void trade_notice(kitty_game_v1_TradeNoticeKind kind);
+    bool social_changed(const kitty_game_v1_OwnerSocial& social);
     void reply(ClientEnvelope& cmd);
     void open_dialogue(ClientEnvelope& cmd);
     void send_quest(ClientEnvelope& cmd);
@@ -212,6 +217,8 @@ private:
     std::unordered_set<uint64_t> mob_batches_;
     std::unordered_map<uint64_t, kitty_game_v1_InventoryArrangement> inventory_;
     std::unordered_set<uint64_t> quests_, reactor_hits_, buddy_;
+    // Pending trade commands by sequence, with the TradeCommand tag their refusal text names.
+    std::unordered_map<uint64_t, pb_size_t> trade_;
     // Pending settings requests by sequence; kept across snapshots so late replies still present.
     std::unordered_map<uint64_t, kitty_game_v1_SettingsGroup> settings_;
     // Pet IDs last shown per actor slot.

@@ -132,7 +132,7 @@ namespace
         using UIStorage::SORT;
         using UIStorage::TAKE;
         using UIStorage::TAKE_MESOS;
-        using UIStorage::carried;
+        using UIStorage::bag;
         using UIStorage::current_tab;
         using UIStorage::select_tab;
         using UIStorage::storage_panes;
@@ -498,7 +498,7 @@ TEST_CASE("Storage takes and stores the selected item and moves mesos within lim
     storage.set_items_for_all(items);
     storage.update();
     REQUIRE(storage.stored.size() == 2);
-    REQUIRE(storage.carried.size() == 1);
+    REQUIRE(storage.bag.grid().size() == 1);
 
     // Retrieve and Store need a selection; empty storage mesos disable Withdraw.
     for (uint16_t id : {Storage::TAKE, Storage::STORE, Storage::TAKE_MESOS})
@@ -515,7 +515,7 @@ TEST_CASE("Storage takes and stores the selected item and moves mesos within lim
     REQUIRE(packets.size() == 1);
     CHECK(packets.back() == StorageActionPacket(InventoryType::EQUIP, 0).data());
 
-    storage.select_slot(storage.carried, 0);
+    storage.select_slot(storage.bag.grid(), 0);
     CHECK(storage.stored.selected() == -1);
     storage.press(Storage::STORE);
     REQUIRE(packets.size() == 2);
@@ -526,8 +526,8 @@ TEST_CASE("Storage takes and stores the selected item and moves mesos within lim
     storage.update();
     CHECK(storage.current_tab() == InventoryType::USE);
     CHECK(storage.stored.size() == 1);
-    REQUIRE(storage.carried.size() == 3);
-    storage.select_slot(storage.carried, 0);
+    REQUIRE(storage.bag.grid().size() == 3);
+    storage.select_slot(storage.bag.grid(), 0);
     storage.press(Storage::STORE);
     auto amount = UI::get().get_element<UIEnterNumber>();
     REQUIRE(amount);
@@ -590,7 +590,7 @@ TEST_CASE("Storage without carried mesos offers no deposit and shows its slot us
     CHECK(drawn("Bag"));
 
     // Full storage is the server's to reject: Store still sends one request.
-    storage.select_slot(storage.carried, 0);
+    storage.select_slot(storage.bag.grid(), 0);
     storage.press(Storage::STORE);
     REQUIRE(packets.size() == 1);
     CHECK(packets.back() == StorageActionPacket(3, TOP, 1).data());
@@ -600,7 +600,7 @@ TEST_CASE("Storage without carried mesos offers no deposit and shows its slot us
     storage.select_slot(storage.stored, 0);
     REQUIRE(packets.size() == 2);
     CHECK(packets.back() == StorageActionPacket(InventoryType::EQUIP, 0).data());
-    storage.rightclick(center(storage.carried.slot_bounds(0)));
+    storage.rightclick(center(storage.bag.grid().slot_bounds(0)));
     REQUIRE(packets.size() == 3);
     CHECK(packets.back() == StorageActionPacket(3, TOP, 1).data());
 }
@@ -632,7 +632,7 @@ TEST_CASE("Storage panes, scrolling, and selection fit 568x320, 1280x720, and 19
             check_inside(bounds, storage.action(id));
         }
         check_inside(panes[0], storage.stored.slot_bounds(0));
-        check_inside(panes[1], storage.carried.slot_bounds(0));
+        check_inside(panes[1], storage.bag.grid().slot_bounds(0));
         CHECK_FALSE(storage.stored.slot_bounds(0).overlaps(storage.action(Storage::TAKE_MESOS)));
         CHECK_FALSE(storage.stored.slot_bounds(0).overlaps(storage.action(Storage::TAKE)));
 

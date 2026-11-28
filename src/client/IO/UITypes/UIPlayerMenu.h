@@ -6,7 +6,7 @@
 namespace jrc
 {
     // Menu for another character in the field (DialogFrame titled with the name): a two-column grid of entries
-    // and a status line. Fame stays open for its result; Info, Whisper and Party Invite hand off and close.
+    // and a status line. Fame stays open for its result; Info, Whisper, Party Invite and Trade hand off and close.
     class UIPlayerMenu : public UINotice
     {
     public:
@@ -14,7 +14,7 @@ namespace jrc
         static constexpr bool FOCUSED = true;
         static constexpr bool TOGGLED = false;
 
-        // Trade, Add Buddy and Report stay hidden until their windows exist.
+        // Add Buddy and Report stay hidden until their windows exist; Trade shows in the typed build.
         enum Entry : uint16_t { INFO, FAME_UP, FAME_DOWN, WHISPER, PARTY, TRADE, BUDDY, REPORT, NUM_ENTRIES };
 
         UIPlayerMenu(int32_t character_id, std::string name);

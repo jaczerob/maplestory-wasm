@@ -217,7 +217,7 @@ namespace jrc
             return element && element->is_active() ? element.get() : nullptr;
         };
         if (auto* modal = active(focused)) return modal;
-        for (auto type : {UIElement::NPCTALK, UIElement::SHOP, UIElement::STORAGE,
+        for (auto type : {UIElement::NPCTALK, UIElement::SHOP, UIElement::STORAGE, UIElement::TRADE,
              UIElement::WORLDMAP, UIElement::SYSTEMMENU, UIElement::MAINMENU})
         {
             if (auto* modal = active(type)) return modal;
