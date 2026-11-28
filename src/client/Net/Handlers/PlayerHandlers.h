@@ -76,7 +76,6 @@ namespace jrc
 
     private:
         bool handle_stat(Maplestat::Id stat, InPacket& recv) const;
-        void handle_hp_state(Player& player) const;
         bool need_statsinfo_update(Maplestat::Id stat) const;
         bool need_skillbook_update(Maplestat::Id stat) const;
     };

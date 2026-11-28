@@ -281,7 +281,7 @@ if(TEST_ASSETS)
     target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/UITypes/UIQuestTracker.cpp")
     target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/Components/AreaButton.cpp"
         "${CLIENT}/Gameplay/MapleMap/MapObjects.cpp")
-    target_sources(hud_menu_test PRIVATE "${CLIENT}/Net/Handlers/PlayerHandlers.cpp"
+    target_sources(hud_menu_test PRIVATE "${CLIENT}/Net/Handlers/PlayerHandlers.cpp" "${CLIENT}/Net/PlayerCombat.cpp"
         "${CLIENT}/Net/Handlers/Helpers/GameSettingsParser.cpp"
         "${CLIENT}/Net/Handlers/Helpers/QuickslotParser.cpp"
         "${CLIENT}/Net/Handlers/Helpers/ExtendedQuickslotParser.cpp")

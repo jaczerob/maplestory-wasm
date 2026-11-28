@@ -1,6 +1,7 @@
 #ifdef KITTY_TYPED_GAME
 #include "TypedField.h"
 #include "TypedLogin.h"
+#include "PlayerCombat.h"
 
 #include "../Audio/Audio.h"
 #include "../Gameplay/CashShop.h"
@@ -291,7 +292,7 @@ bool TypedField::receive(Received event, DirectSession& session, uint8_t channel
     switch (event->which_body) {
     case kitty_game_v1_ServerEnvelope_snapshot_begin_tag:
         active_ = false;
-        portal_ = dialogue_ = step_ = melee_ = 0;
+        portal_ = dialogue_ = step_ = melee_ = attack_ = revive_ = 0;
         controlled_.clear();
         mob_reports_.clear();
         mob_batches_.clear();
@@ -465,6 +466,27 @@ bool TypedField::apply(const ServerEnvelope& event)
         std::printf("Typed melee %s\n", event.which_body == kitty_game_v1_ServerEnvelope_melee_attack_accepted_tag ? "accepted" : "rejected");
         melee_ = 0;
         return true;
+    case kitty_game_v1_ServerEnvelope_attack_result_tag:
+        if (event.in_reply_to != attack_) return false;
+        attack_ = 0;
+        return true;
+    case kitty_game_v1_ServerEnvelope_revive_result_tag:
+        if (event.in_reply_to != revive_) return false;
+        revive_ = 0;
+        if (!event.body.revive_result.accepted) revive_refused();
+        return true;
+    case kitty_game_v1_ServerEnvelope_attack_started_tag: {
+        const auto& started = event.body.attack_started;
+        const auto& action = started.action;
+        // The owner predicted its own pose.
+        if (action.actor_id != owner_ && action.action_name)
+            Stage::get().get_combat().show_attack(action.actor_id, started.skill_id, static_cast<int8_t>(started.level),
+                                                  static_cast<uint8_t>(action.attack_speed), action.action_name);
+        return true;
+    }
+    case kitty_game_v1_ServerEnvelope_attack_flight_changed_tag:
+        flight(event.body.attack_flight_changed);
+        return true;
     case kitty_game_v1_ServerEnvelope_mob_damaged_tag:
         std::printf("Typed mob %d damaged by %u lines\n", event.body.mob_damaged.object_id, static_cast<unsigned>(event.body.mob_damaged.lines_count));
         damaged(event.body.mob_damaged);
@@ -557,6 +579,8 @@ bool TypedField::apply(const ServerEnvelope& event)
         std::printf("Typed field error %d: %s\n", static_cast<int>(event.body.error.code), event.body.error.safe_message ? event.body.error.safe_message : "");
         if (event.in_reply_to && event.in_reply_to == melee_) melee_ = 0;
         if (event.in_reply_to && event.in_reply_to == pickup_) pickup_ = 0;
+        if (event.in_reply_to && event.in_reply_to == attack_) attack_ = 0;
+        if (event.in_reply_to && event.in_reply_to == revive_) revive_refused();
         inventory_.erase(event.in_reply_to);
         if (quests_.erase(event.in_reply_to)) UI::get().enable();
         if (event.in_reply_to && event.in_reply_to == points_) {
@@ -676,6 +700,7 @@ bool TypedField::delta(const kitty_game_v1_FieldDelta& d)
         for (pb_size_t i = 0; i < core.inventory_capacities_count && i < 5; ++i)
             inventory.set_slotmax(kinds[i], static_cast<uint8_t>(core.inventory_capacities[i]));
         stage.get_player().recalc_stats(false);
+        player_combat::apply_hp(stage.get_player());
         return true;
     }
     case kitty_game_v1_FieldDelta_owner_movement_stats_tag:
@@ -853,9 +878,9 @@ void TypedField::effect(const kitty_game_v1_ActorEffect& e)
 
 void TypedField::hit(const kitty_game_v1_PlayerHit& h)
 {
-    auto& stage = Stage::get();
-    if (h.actor_id == owner_) stage.get_player().show_damage(h.damage);
-    else if (auto other = stage.get_chars().get_char(h.actor_id)) other->show_damage(h.damage);
+    // Like v83, the owner already showed its predicted touch damage, which also starts its immunity.
+    if (h.actor_id == owner_) return;
+    if (auto other = Stage::get().get_chars().get_char(h.actor_id)) other->show_damage(h.damage);
 }
 
 void TypedField::summon(const kitty_game_v1_SummonChanged& change)
@@ -904,7 +929,7 @@ void TypedField::spend_sp(int32_t skill_id)
 
 bool TypedField::melee()
 {
-    if (!active_ || portal_ || melee_ || (!samples_.empty() && !flush())) return false;
+    if (!active_ || portal_ || melee_ || attack_ || (!samples_.empty() && !flush())) return false;
     ClientEnvelope cmd{};
     cmd.which_body = kitty_game_v1_ClientEnvelope_begin_melee_attack_tag;
     melee_ = send(cmd);
@@ -912,13 +937,70 @@ bool TypedField::melee()
     return melee_ != 0;
 }
 
+bool TypedField::attack(int32_t skill_id)
+{
+    if (!active_ || portal_ || melee_ || attack_ || (!samples_.empty() && !flush())) return false;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_begin_attack_tag;
+    cmd.body.begin_attack.skill_id = skill_id;
+    attack_ = send(cmd);
+    return attack_ != 0;
+}
+
+void TypedField::contact(int32_t oid, int32_t mob_id, int32_t damage, bool from_left)
+{
+    if (!active_ || portal_ || (!samples_.empty() && !flush())) return;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_report_mob_contact_tag;
+    auto& report = cmd.body.report_mob_contact;
+    report.mob_object_id = oid;
+    report.mob_template_id = mob_id;
+    report.damage = std::max(damage, 0);
+    report.from_left = from_left;
+    send(cmd);
+}
+
+void TypedField::revive()
+{
+    if (!active_ || revive_) return; // Runs inside the prompt's OK handler; a failed send ends the session.
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_revive_tag;
+    revive_ = send(cmd);
+}
+
+void TypedField::revive_refused()
+{
+    revive_ = 0;
+    auto& player = Stage::get().get_player();
+    if (player.is_dead()) player_combat::offer_revive(player);
+}
+
+void TypedField::flight(const kitty_game_v1_AttackFlightChanged& change)
+{
+    // Bullets end at their target, so removal needs no presenter.
+    if (change.which_change != kitty_game_v1_AttackFlightChanged_launched_tag) return;
+    const auto& f = change.change.launched;
+    Stage::get().get_combat().show_flight(f.owner_actor_id, f.skill_id, f.projectile_id ? f.projectile_id : f.skill_id,
+                                          f.target_object_id, point(f.start), point(f.end), !f.facing_right,
+                                          static_cast<uint16_t>(f.bullet_count), static_cast<uint16_t>(f.spacing_ms));
+}
+
 void TypedField::damaged(const kitty_game_v1_MobDamaged& hit)
 {
     std::vector<std::pair<int32_t, bool>> lines;
     for (pb_size_t i = 0; i < hit.lines_count; ++i) lines.emplace_back(hit.lines[i].amount, hit.lines[i].critical);
-    const auto attacker = hit.has_melee_impact ? hit.melee_impact.actor_id : owner_;
-    const bool toleft = hit.has_melee_impact && !hit.melee_impact.facing_right;
-    Stage::get().get_combat().show_hit(attacker, hit.object_id, lines, toleft);
+    auto attacker = owner_;
+    bool toleft = false;
+    int32_t skill = 0;
+    if (hit.has_melee_impact) {
+        attacker = hit.melee_impact.actor_id;
+        toleft = !hit.melee_impact.facing_right;
+    } else if (hit.has_attack_impact) {
+        attacker = hit.attack_impact.actor_id;
+        toleft = !hit.attack_impact.facing_right;
+        skill = hit.attack_impact.skill_id;
+    }
+    Stage::get().get_combat().show_hit(attacker, hit.object_id, lines, toleft, skill);
 }
 
 void TypedField::control(const kitty_game_v1_FieldMob& mob)
