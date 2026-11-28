@@ -7,6 +7,7 @@
 #include "../../Net/Guild.h"
 #include "../../Net/SocialState.h"
 #include "../../Util/Misc.h"
+#include "../../Util/UtcDate.h"
 
 #include <algorithm>
 
@@ -29,7 +30,7 @@ namespace jrc
         {
             const auto replies = thread.reply_count == 1 ? "1 reply" : std::to_string(thread.reply_count) + " replies";
             return {thread.local_thread_id, thread.author_id, str(thread.title), std::string(notice ? "Notice - " : "") +
-                author(thread.author_name) + " - " + guild::post_date(thread.timestamp_unix_ms) + " - " + replies,
+                author(thread.author_name) + " - " + utc_date(thread.timestamp_unix_ms) + " - " + replies,
                 thread.icon, notice};
         }
     }
@@ -53,7 +54,7 @@ namespace jrc
             view = BoardView::THREAD;
             const auto& thread = board.opened;
             opened_post = {thread.local_thread_id, thread.author_id, str(thread.title),
-                author(thread.author_name) + " - " + guild::post_date(thread.timestamp_unix_ms), thread.icon,
+                author(thread.author_name) + " - " + utc_date(thread.timestamp_unix_ms), thread.icon,
                 thread.local_thread_id == 0};
             opened_body.change_text(str(thread.body));
             reply_page = board.reply_page_index;
@@ -61,7 +62,7 @@ namespace jrc
             for (pb_size_t i = 0; i < board.replies_count; ++i)
             {
                 const auto& r = board.replies[i];
-                board_posts.push_back({r.reply_id, r.author_id, author(r.author_name) + " - " + guild::post_date(r.timestamp_unix_ms),
+                board_posts.push_back({r.reply_id, r.author_id, author(r.author_name) + " - " + utc_date(r.timestamp_unix_ms),
                     str(r.text), -1, false});
             }
         }

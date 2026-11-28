@@ -10,7 +10,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <ctime>
 #include <vector>
 #endif
 
@@ -263,20 +262,6 @@ namespace jrc::guild
         for (const auto& family : FAMILIES)
             if (logo >= family.first && logo <= family.last) return family.name;
         return nullptr;
-    }
-
-    std::string post_date(int64_t unix_ms)
-    {
-        const auto seconds = static_cast<std::time_t>(std::max<int64_t>(0, unix_ms) / 1000);
-        std::tm date{};
-#ifdef _WIN32
-        gmtime_s(&date, &seconds);
-#else
-        gmtime_r(&seconds, &date);
-#endif
-        char text[16];
-        std::strftime(text, sizeof(text), "%Y-%m-%d", &date);
-        return text;
     }
 
     std::string rank_title(const kitty_game_v1_GuildState& guild, int32_t rank)

@@ -400,6 +400,7 @@ namespace jrc
             UIElement::GUILD,
             UIElement::MESSENGER,
             UIElement::MONSTERBOOK,
+            UIElement::MAILBOX,
             UIElement::PLAYERMENU,
             UIElement::CHARINFO,
             UIElement::STATSINFO,

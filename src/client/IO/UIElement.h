@@ -99,6 +99,7 @@ namespace jrc
             MONSTERBOOK,
             PLAYERSHOP,
             MINIGAME,
+            MAILBOX,
             NUM_TYPES
         };
 

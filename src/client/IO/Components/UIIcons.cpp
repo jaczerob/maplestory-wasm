@@ -281,6 +281,10 @@ namespace jrc
                 // An open book: two pages rising from the spine to their outer edges.
                 return polygon(p, {{0.10, 0.24}, {0.47, 0.34}, {0.47, 0.84}, {0.10, 0.74}}) ||
                     polygon(p, {{0.53, 0.34}, {0.90, 0.24}, {0.90, 0.74}, {0.53, 0.84}});
+            case Glyph::MAIL:
+                // An envelope: a rounded card with its flap's V cut out.
+                return box(p, 0.10, 0.24, 0.90, 0.76, 0.06) && !capsule(p, {0.16, 0.32}, {0.5, 0.56}, 0.04) &&
+                    !capsule(p, {0.84, 0.32}, {0.5, 0.56}, 0.04);
             case Glyph::COUNT:
                 break;
             }

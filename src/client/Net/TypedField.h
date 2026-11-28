@@ -166,6 +166,8 @@ public:
     uint64_t set_monster_book_cover(int32_t card_id);
     // A player shop command (Net/PlayerShop.cpp): the request sequence, zero when nothing was sent.
     uint64_t player_shop(kitty_game_v1_PlayerShopCommand& command);
+    // A mail command (Net/Mailbox.cpp): the request sequence, zero when nothing was sent.
+    uint64_t mail(ClientEnvelope& cmd);
     // Queues a controlled mob's AI transition for the next batch.
     void report_mob(int32_t oid, const PhysicsObject& body, uint8_t pose, bool facing_right);
     bool active() const { return active_; }
@@ -247,6 +249,8 @@ private:
     void mini_game_changed(const kitty_game_v1_MiniGameRoomChanged& change);
     // Forgets the room and hides its window.
     void mini_game_drop();
+    // box is the accepted reply's mailbox, null on refusal.
+    void mail_result(uint64_t request, kitty_game_v1_MailRejection reason, const kitty_game_v1_Mailbox* box);
     void send_seat(ClientEnvelope& cmd);
     void seat_result(uint64_t request, bool accepted);
     // Shows or clears the actor's portable chair.
@@ -292,6 +296,8 @@ private:
     std::unordered_map<uint64_t, pb_size_t> trade_;
     // Pending player shop commands by sequence, with the PlayerShopCommand tag their refusal text names.
     std::unordered_map<uint64_t, pb_size_t> shop_;
+    // Pending mail commands by sequence, with the ClientEnvelope tag their result text names.
+    std::unordered_map<uint64_t, pb_size_t> mail_;
     // Pending settings requests by sequence; kept across snapshots so late replies still present.
     std::unordered_map<uint64_t, kitty_game_v1_SettingsGroup> settings_;
     // Pet IDs last shown per actor slot.

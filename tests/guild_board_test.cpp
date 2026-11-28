@@ -30,6 +30,7 @@
 #include "client/Net/Guild.h"
 #include "client/Net/SocialState.h"
 #include "client/Net/TypedField.h"
+#include "client/Util/UtcDate.h"
 #undef private
 
 using namespace jrc;
@@ -688,10 +689,10 @@ TEST_CASE("Emblem steps wrap within each part and cross mark families; unknown v
 
 TEST_CASE("Board dates read as UTC days")
 {
-    CHECK(guild::post_date(DAY) == "2025-11-28");
-    CHECK(guild::post_date(0) == "1970-01-01");
-    CHECK(guild::post_date(-5) == "1970-01-01");
-    CHECK(guild::post_date(1700000000000) == "2023-11-14");
+    CHECK(utc_date(DAY) == "2025-11-28");
+    CHECK(utc_date(0) == "1970-01-01");
+    CHECK(utc_date(-5) == "1970-01-01");
+    CHECK(utc_date(1700000000000) == "2023-11-14");
 }
 
 TEST_CASE("Tabs follow the rank: none outside a guild, Members and Board for ranks 3-5, Settings for ranks 1-2")

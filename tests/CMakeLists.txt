@@ -534,6 +534,15 @@ target_sources(player_shop_room_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOU
     "${CLIENT}/IO/UITypes/UIPlayerShop.cpp" "${CLIENT}/IO/Components/BagPane.cpp" "${CLIENT}/IO/Components/PanelList.cpp"
     "${CLIENT}/IO/Components/PanelControls.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
     "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
+
+# Duey mailbox (typed only): the mail seam's envelopes, fees and results against a TypedField send double, arrival
+# notices, and the mailbox window's Received and Send tabs beside the shared Bag pane.
+client_test(mailbox_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
+target_compile_definitions(mailbox_test PRIVATE KITTY_TYPED_GAME=1)
+target_sources(mailbox_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/Mailbox.cpp"
+    "${CLIENT}/IO/UITypes/UIMailbox.cpp" "${CLIENT}/IO/Components/BagPane.cpp" "${CLIENT}/IO/Components/PanelList.cpp"
+    "${CLIENT}/IO/Components/PanelControls.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
+    "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
 if(TEST_ASSETS)
     foreach(name quickslot_ui_test character_stats_test item_inventory_test skill_key_panels_test)
         target_sources(${name} PRIVATE ${UI_ICONS_SOURCE})

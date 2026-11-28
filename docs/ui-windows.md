@@ -147,7 +147,16 @@ outlined, and a footer with the selected card's name and level beside Clear Cove
 `Monsterbook` (`Character/MonsterBook.h`), which `TypedField` fills from the snapshot and `OwnerMonsterBookChanged`.
 The cover command goes through `Net/MonsterBook.h`, one at a time; `MonsterBookCoverResult` sets the status line and
 prints a status message, red for a refusal. A changed book prints "Monster Book: <card> (N/5)" for each new or raised
-card and plays the card-gain effect. The v83 build hides the five tiles and the entry. Options (`UIGameOptions`) and Key Config (`UIKeyConfig`) share the
+card and plays the card-gain effect. A fourteenth typed tile, Mailbox (the envelope glyph), opens `UIMailbox` and reads
+the mailbox (`OpenMailbox`). Received lists the pending parcels ("From <sender>", item and count or "Mesos", mesos, the
+UTC date and the note), then the Cash Shop gifts still in the Cash Inventory (no actions; Take collects them in the Cash
+Shop); a selected parcel enables Claim, Send Back and Delete (Delete asks first). Send holds the recipient field beside a
+mesos button (`UIEnterNumber`, up to the balance), the note field, the item line, the cost line (mesos plus the trade fee
+and the 5,000 meso delivery fee, red when above the balance) and Send, beside the shared Bag pane with the bag tabs as a
+segmented control in its footer; the selected slot is the item (a second press takes it off), and a stack asks how many.
+Commands go through `Net/Mailbox.h`, one at a time, each but `OpenMailbox` with a fresh operation ID; an accepted
+`MailCommandResult` replaces the list and a refusal keeps it, both shown in the header note and a status line.
+`MailArrived` prints a yellow status line and reloads an open mailbox. The v83 build hides the six tiles and the entry. Options (`UIGameOptions`) and Key Config (`UIKeyConfig`) share the
 navigation Game, Keys, Quick Slots, Hotkeys, Chat Keys, and Sound (`options_sections()`).
 Game and Sound are section bands with full-width slider and toggle rows. The four key groups
 are Key Config: two columns of action rows with key buttons. Select a key button, then press
