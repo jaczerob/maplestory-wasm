@@ -1,0 +1,1601 @@
+[
+  {
+    "name": "error_go",
+    "type": "ServerEnvelope",
+    "wireHex": "08081004920109080510011a03626164",
+    "protoJson": {
+      "sequence": "8",
+      "inReplyTo": "4",
+      "error": {
+        "code": "ERROR_CODE_INVALID_ARGUMENT",
+        "retryable": true,
+        "safeMessage": "bad"
+      }
+    }
+  },
+  {
+    "name": "hello_go",
+    "type": "ClientEnvelope",
+    "wireHex": "0801523008011a0a676f2d6669787475726522201111111111111111111111111111111111111111111111111111111111111111",
+    "protoJson": {
+      "sequence": "1",
+      "hello": {
+        "major": 1,
+        "clientBuild": "go-fixture",
+        "contentSourceHash": "ERERERERERERERERERERERERERERERERERERERERERE="
+      }
+    }
+  },
+  {
+    "name": "movement_go",
+    "type": "ClientEnvelope",
+    "wireHex": "08021004920124080110021a1e0a130a05081710c6011001180320012801300138071205081710c8011808",
+    "protoJson": {
+      "sequence": "2",
+      "fieldEpoch": "4",
+      "reportMovement": {
+        "reportSequence": "1",
+        "movementRevision": "2",
+        "samples": [
+          {
+            "state": {
+              "position": {
+                "x": -12,
+                "y": 99
+              },
+              "mode": "MOTION_MODE_NORMAL",
+              "pose": "MOTION_POSE_FALL",
+              "facingRight": true,
+              "grounded": true,
+              "footholdId": 1,
+              "climbableId": 7
+            },
+            "previousPosition": {
+              "x": -12,
+              "y": 100
+            },
+            "durationMs": 8
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "movement_rust",
+    "type": "ClientEnvelope",
+    "wireHex": "08091009920123080210031a1d0a0e0a0808feff0310ffff0310011801120808feff0310ffff03188002",
+    "protoJson": {
+      "sequence": "9",
+      "fieldEpoch": "9",
+      "reportMovement": {
+        "reportSequence": "2",
+        "movementRevision": "3",
+        "samples": [
+          {
+            "state": {
+              "position": {
+                "x": 32767,
+                "y": -32768
+              },
+              "mode": "MOTION_MODE_NORMAL",
+              "pose": "MOTION_POSE_STAND"
+            },
+            "previousPosition": {
+              "x": 32767,
+              "y": -32768
+            },
+            "durationMs": 256
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "selection_go",
+    "type": "ServerEnvelope",
+    "wireHex": "08071002620410022801",
+    "protoJson": {
+      "sequence": "7",
+      "inReplyTo": "2",
+      "charactersListed": {
+        "channelId": 2,
+        "deleteRequiresVerification": true
+      }
+    }
+  },
+  {
+    "name": "selection_rust",
+    "type": "ClientEnvelope",
+    "wireHex": "08ffffffffffffffffff01620610ffffffff07",
+    "protoJson": {
+      "sequence": "18446744073709551615",
+      "selectWorld": {
+        "channelId": 2147483647
+      }
+    }
+  },
+  {
+    "name": "select_world",
+    "type": "ClientEnvelope",
+    "wireHex": "080362021002",
+    "protoJson": {
+      "sequence": "3",
+      "selectWorld": {
+        "worldId": 0,
+        "channelId": 2
+      }
+    }
+  },
+  {
+    "name": "roster",
+    "type": "ServerEnvelope",
+    "wireHex": "080310032001624110021a2d082a120a53616d706c654865726f180a20642a1918a09c0120b0ea012a0f08f0bb4f10f5ffffffffffffffff01320a082a1023180c2004280438034001",
+    "protoJson": {
+      "sequence": "3",
+      "inReplyTo": "3",
+      "responseEnd": true,
+      "charactersListed": {
+        "worldId": 0,
+        "channelId": 2,
+        "characterSlots": 3,
+        "characters": [
+          {
+            "characterId": 42,
+            "name": "SampleHero",
+            "level": 10,
+            "jobId": 100,
+            "appearance": {
+              "faceId": 20000,
+              "hairId": 30000,
+              "equippedItems": [
+                {
+                  "itemId": 1302000,
+                  "slot": -11
+                }
+              ]
+            }
+          }
+        ],
+        "selectionDetails": [
+          {
+            "characterId": 42,
+            "strength": 35,
+            "dexterity": 12,
+            "intelligence": 4,
+            "luck": 4
+          }
+        ],
+        "selectionCodePolicy": "CHARACTER_SELECTION_CODE_POLICY_DISABLED"
+      }
+    }
+  },
+  {
+    "name": "report_movement",
+    "type": "ClientEnvelope",
+    "wireHex": "08111007920122080210011a1c0a110a05085810f001100118022001280130041205085010f0011810",
+    "protoJson": {
+      "sequence": "17",
+      "fieldEpoch": "7",
+      "reportMovement": {
+        "reportSequence": "2",
+        "movementRevision": "1",
+        "samples": [
+          {
+            "previousPosition": {
+              "x": 40,
+              "y": 120
+            },
+            "state": {
+              "position": {
+                "x": 44,
+                "y": 120
+              },
+              "mode": "MOTION_MODE_NORMAL",
+              "pose": "MOTION_POSE_WALK",
+              "facingRight": true,
+              "grounded": true,
+              "footholdId": 4
+            },
+            "durationMs": 16
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "movement_accepted",
+    "type": "ServerEnvelope",
+    "wireHex": "08191011180720019a0117080210011a110a05085810f00110011802200128013004",
+    "protoJson": {
+      "sequence": "25",
+      "inReplyTo": "17",
+      "responseEnd": true,
+      "fieldEpoch": "7",
+      "movementAccepted": {
+        "throughReportSequence": "2",
+        "movementRevision": "1",
+        "finalState": {
+          "position": {
+            "x": 44,
+            "y": 120
+          },
+          "mode": "MOTION_MODE_NORMAL",
+          "pose": "MOTION_POSE_WALK",
+          "facingRight": true,
+          "grounded": true,
+          "footholdId": 4
+        }
+      }
+    }
+  },
+  {
+    "name": "actor_moved",
+    "type": "ServerEnvelope",
+    "wireHex": "081f1809aa0122082a10011a1c0a110a05085810f001100118022001280130041205085010f0011810",
+    "protoJson": {
+      "sequence": "31",
+      "fieldEpoch": "9",
+      "actorMoved": {
+        "actorId": 42,
+        "movementRevision": "1",
+        "samples": [
+          {
+            "previousPosition": {
+              "x": 40,
+              "y": 120
+            },
+            "state": {
+              "position": {
+                "x": 44,
+                "y": 120
+              },
+              "mode": "MOTION_MODE_NORMAL",
+              "pose": "MOTION_POSE_WALK",
+              "facingRight": true,
+              "grounded": true,
+              "footholdId": 4
+            },
+            "durationMs": 16
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "begin_melee_attack",
+    "type": "ClientEnvelope",
+    "wireHex": "08121007820200",
+    "protoJson": {
+      "sequence": "18",
+      "fieldEpoch": "7",
+      "beginMeleeAttack": {}
+    }
+  },
+  {
+    "name": "melee_attack_rejected",
+    "type": "ServerEnvelope",
+    "wireHex": "081a101218072001ba0200",
+    "protoJson": {
+      "sequence": "26",
+      "inReplyTo": "18",
+      "fieldEpoch": "7",
+      "responseEnd": true,
+      "meleeAttackRejected": {}
+    }
+  },
+  {
+    "name": "admission_challenge_terms",
+    "type": "ServerEnvelope",
+    "wireHex": "080210022001c202020801",
+    "protoJson": {
+      "sequence": "2",
+      "inReplyTo": "2",
+      "responseEnd": true,
+      "admissionChallenge": {
+        "requirement": "ADMISSION_REQUIREMENT_ACCEPT_TERMS"
+      }
+    }
+  },
+  {
+    "name": "admission_challenge_verify_pin",
+    "type": "ServerEnvelope",
+    "wireHex": "080310032001c202020803",
+    "protoJson": {
+      "sequence": "3",
+      "inReplyTo": "3",
+      "responseEnd": true,
+      "admissionChallenge": {
+        "requirement": "ADMISSION_REQUIREMENT_VERIFY_PIN"
+      }
+    }
+  },
+  {
+    "name": "accept_terms",
+    "type": "ClientEnvelope",
+    "wireHex": "08038a0200",
+    "protoJson": {
+      "sequence": "3",
+      "acceptTerms": {}
+    }
+  },
+  {
+    "name": "submit_login_pin",
+    "type": "ClientEnvelope",
+    "wireHex": "08049202060a0431323334",
+    "protoJson": {
+      "sequence": "4",
+      "submitLoginPin": {
+        "pin": "1234"
+      }
+    }
+  },
+  {
+    "name": "change_key_bindings",
+    "type": "ClientEnvelope",
+    "wireHex": "082810039a020a0a04081d10040a020838",
+    "protoJson": {
+      "sequence": "40",
+      "fieldEpoch": "3",
+      "changeKeyBindings": {
+        "bindings": [
+          {
+            "key": 29,
+            "type": 4
+          },
+          {
+            "key": 56
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "key_bindings_changed",
+    "type": "ServerEnvelope",
+    "wireHex": "0829102818032001ca02100a0e08021204081d1004120408121004",
+    "protoJson": {
+      "sequence": "41",
+      "inReplyTo": "40",
+      "fieldEpoch": "3",
+      "responseEnd": true,
+      "keyBindingsChanged": {
+        "controls": {
+          "revision": "2",
+          "bindings": [
+            {
+              "key": 29,
+              "type": 4
+            },
+            {
+              "key": 18,
+              "type": 4
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "move_inventory_item",
+    "type": "ClientEnvelope",
+    "wireHex": "08321003e203100a04080310041204080310021880897a",
+    "protoJson": {
+      "sequence": "50",
+      "fieldEpoch": "3",
+      "moveInventoryItem": {
+        "source": {
+          "inventoryKind": "INVENTORY_KIND_CONSUMABLE",
+          "slot": 2
+        },
+        "destination": {
+          "inventoryKind": "INVENTORY_KIND_CONSUMABLE",
+          "slot": 1
+        },
+        "itemId": 2000000
+      }
+    }
+  },
+  {
+    "name": "equip_inventory_item",
+    "type": "ClientEnvelope",
+    "wireHex": "08331003e203100a040802100212040801101518f0bb4f",
+    "protoJson": {
+      "sequence": "51",
+      "fieldEpoch": "3",
+      "moveInventoryItem": {
+        "source": {
+          "inventoryKind": "INVENTORY_KIND_EQUIPMENT",
+          "slot": 1
+        },
+        "destination": {
+          "inventoryKind": "INVENTORY_KIND_EQUIPPED",
+          "slot": -11
+        },
+        "itemId": 1302000
+      }
+    }
+  },
+  {
+    "name": "drop_inventory_item",
+    "type": "ClientEnvelope",
+    "wireHex": "08341003ea030d0a0408051002108092f4011804",
+    "protoJson": {
+      "sequence": "52",
+      "fieldEpoch": "3",
+      "dropInventoryItem": {
+        "source": {
+          "inventoryKind": "INVENTORY_KIND_ETC",
+          "slot": 1
+        },
+        "itemId": 4000000,
+        "quantity": 4
+      }
+    }
+  },
+  {
+    "name": "drop_meso",
+    "type": "ClientEnvelope",
+    "wireHex": "08351003f203020864",
+    "protoJson": {
+      "sequence": "53",
+      "fieldEpoch": "3",
+      "dropMeso": {
+        "amount": 100
+      }
+    }
+  },
+  {
+    "name": "use_inventory_item",
+    "type": "ClientEnvelope",
+    "wireHex": "08361003fa030608021080897a",
+    "protoJson": {
+      "sequence": "54",
+      "fieldEpoch": "3",
+      "useInventoryItem": {
+        "slot": 1,
+        "itemId": 2000000
+      }
+    }
+  },
+  {
+    "name": "arrange_inventory",
+    "type": "ClientEnvelope",
+    "wireHex": "0837100382040408031001",
+    "protoJson": {
+      "sequence": "55",
+      "fieldEpoch": "3",
+      "arrangeInventory": {
+        "inventoryKind": "INVENTORY_KIND_CONSUMABLE",
+        "arrangement": "INVENTORY_ARRANGEMENT_GATHER"
+      }
+    }
+  },
+  {
+    "name": "inventory_command_accepted",
+    "type": "ServerEnvelope",
+    "wireHex": "0838103318032001b20400",
+    "protoJson": {
+      "sequence": "56",
+      "inReplyTo": "51",
+      "fieldEpoch": "3",
+      "responseEnd": true,
+      "inventoryCommandAccepted": {}
+    }
+  },
+  {
+    "name": "inventory_command_rejected",
+    "type": "ServerEnvelope",
+    "wireHex": "0839103618032001ba04020802",
+    "protoJson": {
+      "sequence": "57",
+      "inReplyTo": "54",
+      "fieldEpoch": "3",
+      "responseEnd": true,
+      "inventoryCommandRejected": {
+        "reason": "INVENTORY_REJECTION_STALE_ITEM"
+      }
+    }
+  },
+  {
+    "name": "use_skill",
+    "type": "ClientEnvelope",
+    "wireHex": "08281003c2020408ab8c3d",
+    "protoJson": {
+      "sequence": "40",
+      "fieldEpoch": "3",
+      "useSkill": {
+        "skillId": 1001003
+      }
+    }
+  },
+  {
+    "name": "spend_ability_point",
+    "type": "ClientEnvelope",
+    "wireHex": "08291003ca02020801",
+    "protoJson": {
+      "sequence": "41",
+      "fieldEpoch": "3",
+      "spendAbilityPoint": {
+        "stat": "ABILITY_STAT_STRENGTH"
+      }
+    }
+  },
+  {
+    "name": "spend_skill_point",
+    "type": "ClientEnvelope",
+    "wireHex": "082a1003d2020408c0843d",
+    "protoJson": {
+      "sequence": "42",
+      "fieldEpoch": "3",
+      "spendSkillPoint": {
+        "skillId": 1000000
+      }
+    }
+  },
+  {
+    "name": "skill_use_accepted",
+    "type": "ServerEnvelope",
+    "wireHex": "083c1028180320019a03020801",
+    "protoJson": {
+      "sequence": "60",
+      "inReplyTo": "40",
+      "fieldEpoch": "3",
+      "responseEnd": true,
+      "skillUseResult": {
+        "accepted": true
+      }
+    }
+  },
+  {
+    "name": "skill_use_denied",
+    "type": "ServerEnvelope",
+    "wireHex": "083d1028180320019a0300",
+    "protoJson": {
+      "sequence": "61",
+      "inReplyTo": "40",
+      "fieldEpoch": "3",
+      "responseEnd": true,
+      "skillUseResult": {}
+    }
+  },
+  {
+    "name": "ability_point_result",
+    "type": "ServerEnvelope",
+    "wireHex": "083e102818032001a203020801",
+    "protoJson": {
+      "sequence": "62",
+      "inReplyTo": "40",
+      "fieldEpoch": "3",
+      "responseEnd": true,
+      "abilityPointResult": {
+        "accepted": true
+      }
+    }
+  },
+  {
+    "name": "skill_point_result",
+    "type": "ServerEnvelope",
+    "wireHex": "083f102818032001aa03020801",
+    "protoJson": {
+      "sequence": "63",
+      "inReplyTo": "40",
+      "fieldEpoch": "3",
+      "responseEnd": true,
+      "skillPointResult": {
+        "accepted": true
+      }
+    }
+  },
+  {
+    "name": "owner_skills_changed",
+    "type": "ServerEnvelope",
+    "wireHex": "084018039203360a340802120608ab8c3d10011a0708ab8c3d10b817221208ab8c3d10e0d40318f8cc032204080310142a0b0801107e1801202728a01f",
+    "protoJson": {
+      "sequence": "64",
+      "fieldEpoch": "3",
+      "ownerSkillsChanged": {
+        "skills": {
+          "revision": "2",
+          "skills": [
+            {
+              "skillId": 1001003,
+              "level": 1
+            }
+          ],
+          "cooldowns": [
+            {
+              "skillId": 1001003,
+              "remainingMs": 3000
+            }
+          ],
+          "buffs": [
+            {
+              "sourceId": 1001003,
+              "durationMs": 60000,
+              "remainingMs": 59000,
+              "stats": [
+                {
+                  "stat": "BUFF_STAT_WEAPON_DEFENSE",
+                  "value": 10
+                }
+              ]
+            }
+          ],
+          "ailments": [
+            {
+              "kind": "AILMENT_KIND_SLOW",
+              "mobSkillId": 126,
+              "mobSkillLevel": 1,
+              "value": -20,
+              "remainingMs": 4000
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "actor_effect_skill_cast",
+    "type": "ServerEnvelope",
+    "wireHex": "08411803b203130807120f08ab8c3d10011a0508f001104f2001",
+    "protoJson": {
+      "sequence": "65",
+      "fieldEpoch": "3",
+      "actorEffect": {
+        "actorId": 7,
+        "skillCast": {
+          "skillId": 1001003,
+          "level": 1,
+          "position": {
+            "x": 120,
+            "y": -40
+          },
+          "facingRight": true
+        }
+      }
+    }
+  },
+  {
+    "name": "actor_effect_mount",
+    "type": "ServerEnvelope",
+    "wireHex": "08421803b2030c0807420808b08b7410c0d974",
+    "protoJson": {
+      "sequence": "66",
+      "fieldEpoch": "3",
+      "actorEffect": {
+        "actorId": 7,
+        "mount": {
+          "mountId": 1902000,
+          "saddleId": 1912000
+        }
+      }
+    }
+  },
+  {
+    "name": "player_hit_mob",
+    "type": "ServerEnvelope",
+    "wireHex": "08431803ba031f0807100c1a0508f001104f20dc0b288194ebdc0330848e06420508c801104f",
+    "protoJson": {
+      "sequence": "67",
+      "fieldEpoch": "3",
+      "playerHit": {
+        "actorId": 7,
+        "damage": 12,
+        "position": {
+          "x": 120,
+          "y": -40
+        },
+        "immunityMs": 1500,
+        "mobObjectId": 1000000001,
+        "mobTemplateId": 100100,
+        "mobPosition": {
+          "x": 100,
+          "y": -40
+        }
+      }
+    }
+  },
+  {
+    "name": "player_hit_environment",
+    "type": "ServerEnvelope",
+    "wireHex": "08441803ba030b080710051a0508f001104f",
+    "protoJson": {
+      "sequence": "68",
+      "fieldEpoch": "3",
+      "playerHit": {
+        "actorId": 7,
+        "damage": 5,
+        "position": {
+          "x": 120,
+          "y": -40
+        }
+      }
+    }
+  },
+  {
+    "name": "summon_spawn",
+    "type": "ServerEnvelope",
+    "wireHex": "08451803c2031b0a1508ac02100718daf0bd0120012a0508f001104f300410012001",
+    "protoJson": {
+      "sequence": "69",
+      "fieldEpoch": "3",
+      "summonChanged": {
+        "state": {
+          "objectId": 300,
+          "ownerActorId": 7,
+          "skillId": 3111002,
+          "level": 1,
+          "position": {
+            "x": 120,
+            "y": -40
+          },
+          "stance": 4
+        },
+        "action": "SUMMON_ACTION_SPAWN",
+        "animated": true
+      }
+    }
+  },
+  {
+    "name": "summon_removed",
+    "type": "ServerEnvelope",
+    "wireHex": "08461803c203100a0a08ac02100718daf0bd0110041801",
+    "protoJson": {
+      "sequence": "70",
+      "fieldEpoch": "3",
+      "summonChanged": {
+        "state": {
+          "objectId": 300,
+          "ownerActorId": 7,
+          "skillId": 3111002
+        },
+        "action": "SUMMON_ACTION_REMOVE",
+        "removed": true
+      }
+    }
+  },
+  {
+    "name": "player_area_spawned",
+    "type": "ServerEnvelope",
+    "wireHex": "08471803ca03260a240890031007189bec800120012a0508f001104f3205087810c7013a0308e80250c03e5801",
+    "protoJson": {
+      "sequence": "71",
+      "fieldEpoch": "3",
+      "playerAreaChanged": {
+        "spawned": {
+          "objectId": 400,
+          "ownerActorId": 7,
+          "skillId": 2111003,
+          "level": 1,
+          "position": {
+            "x": 120,
+            "y": -40
+          },
+          "leftTop": {
+            "x": 60,
+            "y": -100
+          },
+          "rightBottom": {
+            "x": 180
+          },
+          "remainingMs": 8000,
+          "poison": true
+        }
+      }
+    }
+  },
+  {
+    "name": "player_area_removed",
+    "type": "ServerEnvelope",
+    "wireHex": "08481803ca0303109003",
+    "protoJson": {
+      "sequence": "72",
+      "fieldEpoch": "3",
+      "playerAreaChanged": {
+        "removedObjectId": 400
+      }
+    }
+  },
+  {
+    "name": "start_quest",
+    "type": "ClientEnvelope",
+    "wireHex": "08281003e2080608e80710b410",
+    "protoJson": {
+      "sequence": "40",
+      "fieldEpoch": "3",
+      "startQuest": {
+        "questId": 1000,
+        "npcTemplateId": 2100
+      }
+    }
+  },
+  {
+    "name": "complete_quest",
+    "type": "ClientEnvelope",
+    "wireHex": "08291003ea080608e80710b410",
+    "protoJson": {
+      "sequence": "41",
+      "fieldEpoch": "3",
+      "completeQuest": {
+        "questId": 1000,
+        "npcTemplateId": 2100
+      }
+    }
+  },
+  {
+    "name": "complete_quest_reward_selection",
+    "type": "ClientEnvelope",
+    "wireHex": "082a1003ea080808e80710b4101801",
+    "protoJson": {
+      "sequence": "42",
+      "fieldEpoch": "3",
+      "completeQuest": {
+        "questId": 1000,
+        "npcTemplateId": 2100,
+        "rewardSelection": 1
+      }
+    }
+  },
+  {
+    "name": "forfeit_quest",
+    "type": "ClientEnvelope",
+    "wireHex": "082b1003f2080308e807",
+    "protoJson": {
+      "sequence": "43",
+      "fieldEpoch": "3",
+      "forfeitQuest": {
+        "questId": 1000
+      }
+    }
+  },
+  {
+    "name": "open_quest_dialogue",
+    "type": "ClientEnvelope",
+    "wireHex": "082c1003fa080608e80710b410",
+    "protoJson": {
+      "sequence": "44",
+      "fieldEpoch": "3",
+      "openQuestDialogue": {
+        "questId": 1000,
+        "npcTemplateId": 2100
+      }
+    }
+  },
+  {
+    "name": "quest_command_accepted",
+    "type": "ServerEnvelope",
+    "wireHex": "085a102818032001b209020801",
+    "protoJson": {
+      "sequence": "90",
+      "inReplyTo": "40",
+      "fieldEpoch": "3",
+      "responseEnd": true,
+      "questCommandResult": {
+        "accepted": true
+      }
+    }
+  },
+  {
+    "name": "quest_command_refused",
+    "type": "ServerEnvelope",
+    "wireHex": "085b102918032001b20900",
+    "protoJson": {
+      "sequence": "91",
+      "inReplyTo": "41",
+      "fieldEpoch": "3",
+      "responseEnd": true,
+      "questCommandResult": {}
+    }
+  },
+  {
+    "name": "owner_profile_patch_quests",
+    "type": "ServerEnvelope",
+    "wireHex": "085c1803d20131e2012e0804100522120a1008e80710013a0908848e061203303033220f0a0d08e907100218c08df6d7063001220310ea07",
+    "protoJson": {
+      "sequence": "92",
+      "fieldEpoch": "3",
+      "fieldDelta": {
+        "ownerProfilePatch": {
+          "baseRevision": "4",
+          "revision": "5",
+          "questChanges": [
+            {
+              "upsert": {
+                "questId": 1000,
+                "status": 1,
+                "progress": [
+                  {
+                    "targetId": 100100,
+                    "value": "003"
+                  }
+                ]
+              }
+            },
+            {
+              "upsert": {
+                "questId": 1001,
+                "status": 2,
+                "timeUnixSeconds": 1795000000,
+                "completed": 1
+              }
+            },
+            {
+              "removedQuestId": 1002
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "begin_attack_skill",
+    "type": "ClientEnvelope",
+    "wireHex": "083c1003c20705088c9e8001",
+    "protoJson": {
+      "sequence": "60",
+      "fieldEpoch": "3",
+      "beginAttack": {
+        "skillId": 2101004
+      }
+    }
+  },
+  {
+    "name": "begin_attack_basic",
+    "type": "ClientEnvelope",
+    "wireHex": "083d1003c20700",
+    "protoJson": {
+      "sequence": "61",
+      "fieldEpoch": "3",
+      "beginAttack": {}
+    }
+  },
+  {
+    "name": "report_mob_contact",
+    "type": "ClientEnvelope",
+    "wireHex": "083e1003ca070a080910848e06180c2001",
+    "protoJson": {
+      "sequence": "62",
+      "fieldEpoch": "3",
+      "reportMobContact": {
+        "mobObjectId": 9,
+        "mobTemplateId": 100100,
+        "damage": 12,
+        "fromLeft": true
+      }
+    }
+  },
+  {
+    "name": "revive",
+    "type": "ClientEnvelope",
+    "wireHex": "083f1003d20700",
+    "protoJson": {
+      "sequence": "63",
+      "fieldEpoch": "3",
+      "revive": {}
+    }
+  },
+  {
+    "name": "attack_result_accepted",
+    "type": "ServerEnvelope",
+    "wireHex": "085d103c180320019208020801",
+    "protoJson": {
+      "sequence": "93",
+      "inReplyTo": "60",
+      "fieldEpoch": "3",
+      "responseEnd": true,
+      "attackResult": {
+        "accepted": true
+      }
+    }
+  },
+  {
+    "name": "attack_result_denied",
+    "type": "ServerEnvelope",
+    "wireHex": "085e103d18032001920800",
+    "protoJson": {
+      "sequence": "94",
+      "inReplyTo": "61",
+      "fieldEpoch": "3",
+      "responseEnd": true,
+      "attackResult": {}
+    }
+  },
+  {
+    "name": "mob_contact_result_accepted",
+    "type": "ServerEnvelope",
+    "wireHex": "085f103e18032001b208020801",
+    "protoJson": {
+      "sequence": "95",
+      "inReplyTo": "62",
+      "fieldEpoch": "3",
+      "responseEnd": true,
+      "mobContactResult": {
+        "accepted": true
+      }
+    }
+  },
+  {
+    "name": "mob_contact_result_denied",
+    "type": "ServerEnvelope",
+    "wireHex": "0860103e18032001b20800",
+    "protoJson": {
+      "sequence": "96",
+      "inReplyTo": "62",
+      "fieldEpoch": "3",
+      "responseEnd": true,
+      "mobContactResult": {}
+    }
+  },
+  {
+    "name": "revive_result_denied",
+    "type": "ServerEnvelope",
+    "wireHex": "0861103f18032001ba0800",
+    "protoJson": {
+      "sequence": "97",
+      "inReplyTo": "63",
+      "fieldEpoch": "3",
+      "responseEnd": true,
+      "reviveResult": {}
+    }
+  },
+  {
+    "name": "attack_started",
+    "type": "ServerEnvelope",
+    "wireHex": "086218039a08260a1d080710151a06616c65727432220508f001104f280130d80438ac024806108c9e80011801",
+    "protoJson": {
+      "sequence": "98",
+      "fieldEpoch": "3",
+      "attackStarted": {
+        "action": {
+          "actorId": 7,
+          "actionId": "21",
+          "actionName": "alert2",
+          "origin": {
+            "x": 120,
+            "y": -40
+          },
+          "facingRight": true,
+          "durationMs": 600,
+          "releaseMs": 300,
+          "attackSpeed": 6
+        },
+        "skillId": 2101004,
+        "level": 1
+      }
+    }
+  },
+  {
+    "name": "attack_flight_launched",
+    "type": "ServerEnvelope",
+    "wireHex": "08631803a2082c0a2a081f1015180720ac95b701280130e0dd7d3809420508f001104f4a0508d804104f500158900360026878",
+    "protoJson": {
+      "sequence": "99",
+      "fieldEpoch": "3",
+      "attackFlightChanged": {
+        "launched": {
+          "flightId": "31",
+          "actionId": "21",
+          "ownerActorId": 7,
+          "skillId": 3001004,
+          "level": 1,
+          "projectileId": 2060000,
+          "targetObjectId": 9,
+          "start": {
+            "x": 120,
+            "y": -40
+          },
+          "end": {
+            "x": 300,
+            "y": -40
+          },
+          "facingRight": true,
+          "durationMs": 400,
+          "bulletCount": 2,
+          "spacingMs": 120
+        }
+      }
+    }
+  },
+  {
+    "name": "attack_flight_removed",
+    "type": "ServerEnvelope",
+    "wireHex": "08641803a20802101f",
+    "protoJson": {
+      "sequence": "100",
+      "fieldEpoch": "3",
+      "attackFlightChanged": {
+        "removedFlightId": "31"
+      }
+    }
+  },
+  {
+    "name": "projectile_checkpoint",
+    "type": "ServerEnvelope",
+    "wireHex": "08651803aa081f0a1d08f4031007188bfa880220012a0508f001104f30d804388f0340014864",
+    "protoJson": {
+      "sequence": "101",
+      "fieldEpoch": "3",
+      "projectileChanged": {
+        "checkpoint": {
+          "objectId": 500,
+          "ownerActorId": 7,
+          "skillId": 4341003,
+          "level": 1,
+          "position": {
+            "x": 120,
+            "y": -40
+          },
+          "velocityX": 300,
+          "velocityY": -200,
+          "facingRight": true,
+          "elapsedMs": 100
+        }
+      }
+    }
+  },
+  {
+    "name": "projectile_detonated",
+    "type": "ServerEnvelope",
+    "wireHex": "08661803aa0813121108f4031007188bfa880220012a0308e003",
+    "protoJson": {
+      "sequence": "102",
+      "fieldEpoch": "3",
+      "projectileChanged": {
+        "detonated": {
+          "objectId": 500,
+          "ownerActorId": 7,
+          "skillId": 4341003,
+          "level": 1,
+          "position": {
+            "x": 240
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "projectile_removed",
+    "type": "ServerEnvelope",
+    "wireHex": "08671803aa080318f403",
+    "protoJson": {
+      "sequence": "103",
+      "fieldEpoch": "3",
+      "projectileChanged": {
+        "removedObjectId": 500
+      }
+    }
+  },
+  {
+    "name": "mob_damaged_ranged_impact",
+    "type": "ServerEnvelope",
+    "wireHex": "08681803a202220809120508d804104f1a02081e1a02081c2015320d0807100118ac95b70120e0dd7d",
+    "protoJson": {
+      "sequence": "104",
+      "fieldEpoch": "3",
+      "mobDamaged": {
+        "objectId": 9,
+        "position": {
+          "x": 300,
+          "y": -40
+        },
+        "lines": [
+          {
+            "amount": 30
+          },
+          {
+            "amount": 28
+          }
+        ],
+        "actionId": "21",
+        "attackImpact": {
+          "actorId": 7,
+          "facingRight": true,
+          "skillId": 3001004,
+          "projectileId": 2060000
+        }
+      }
+    }
+  },
+  {
+    "name": "mob_damaged_skill_impact",
+    "type": "ServerEnvelope",
+    "wireHex": "08691803a2021a0809120508d804104f1a0408371001320908071001188c9e8001",
+    "protoJson": {
+      "sequence": "105",
+      "fieldEpoch": "3",
+      "mobDamaged": {
+        "objectId": 9,
+        "position": {
+          "x": 300,
+          "y": -40
+        },
+        "lines": [
+          {
+            "amount": 55,
+            "critical": true
+          }
+        ],
+        "attackImpact": {
+          "actorId": 7,
+          "facingRight": true,
+          "skillId": 2101004
+        }
+      }
+    }
+  },
+  {
+    "name": "send_chat_field",
+    "type": "ClientEnvelope",
+    "wireHex": "08051003a2060f0801120b68656c6c6f206669656c64",
+    "protoJson": {
+      "sequence": "5",
+      "fieldEpoch": "3",
+      "sendChat": {
+        "channel": "CHAT_CHANNEL_FIELD",
+        "text": "hello field"
+      }
+    }
+  },
+  {
+    "name": "send_chat_whisper",
+    "type": "ClientEnvelope",
+    "wireHex": "08061003a2061008021204707373741a06467269656e64",
+    "protoJson": {
+      "sequence": "6",
+      "fieldEpoch": "3",
+      "sendChat": {
+        "channel": "CHAT_CHANNEL_WHISPER",
+        "text": "psst",
+        "targetName": "Friend"
+      }
+    }
+  },
+  {
+    "name": "chat_result_delivered",
+    "type": "ServerEnvelope",
+    "wireHex": "0850100618032001f2060c080210011a06467269656e64",
+    "protoJson": {
+      "sequence": "80",
+      "inReplyTo": "6",
+      "fieldEpoch": "3",
+      "responseEnd": true,
+      "chatResult": {
+        "channel": "CHAT_CHANNEL_WHISPER",
+        "outcome": "CHAT_OUTCOME_DELIVERED",
+        "targetName": "Friend"
+      }
+    }
+  },
+  {
+    "name": "chat_result_recipient_not_found",
+    "type": "ServerEnvelope",
+    "wireHex": "0851100718032001f2060c080210021a064e6f626f6479",
+    "protoJson": {
+      "sequence": "81",
+      "inReplyTo": "7",
+      "fieldEpoch": "3",
+      "responseEnd": true,
+      "chatResult": {
+        "channel": "CHAT_CHANNEL_WHISPER",
+        "outcome": "CHAT_OUTCOME_RECIPIENT_NOT_FOUND",
+        "targetName": "Nobody"
+      }
+    }
+  },
+  {
+    "name": "chat_received_field",
+    "type": "ServerEnvelope",
+    "wireHex": "08521803fa0619080110071a06506c61796572220b68656c6c6f206669656c64",
+    "protoJson": {
+      "sequence": "82",
+      "fieldEpoch": "3",
+      "chatReceived": {
+        "channel": "CHAT_CHANNEL_FIELD",
+        "senderId": 7,
+        "senderName": "Player",
+        "text": "hello field"
+      }
+    }
+  },
+  {
+    "name": "chat_received_whisper_echo",
+    "type": "ServerEnvelope",
+    "wireHex": "08531803fa061a080210071a06506c617965722204707373742a06467269656e64",
+    "protoJson": {
+      "sequence": "83",
+      "fieldEpoch": "3",
+      "chatReceived": {
+        "channel": "CHAT_CHANNEL_WHISPER",
+        "senderId": 7,
+        "senderName": "Player",
+        "text": "psst",
+        "recipientName": "Friend"
+      }
+    }
+  },
+  {
+    "name": "chat_received_staff_whisper",
+    "type": "ServerEnvelope",
+    "wireHex": "08541803fa061008021a055374616666220568656c6c6f",
+    "protoJson": {
+      "sequence": "84",
+      "fieldEpoch": "3",
+      "chatReceived": {
+        "channel": "CHAT_CHANNEL_WHISPER",
+        "senderName": "Staff",
+        "text": "hello"
+      }
+    }
+  },
+  {
+    "name": "change_expression",
+    "type": "ClientEnvelope",
+    "wireHex": "08081003aa06020802",
+    "protoJson": {
+      "sequence": "8",
+      "fieldEpoch": "3",
+      "changeExpression": {
+        "expression": 2
+      }
+    }
+  },
+  {
+    "name": "expression_result",
+    "type": "ServerEnvelope",
+    "wireHex": "08551008180320018207020801",
+    "protoJson": {
+      "sequence": "85",
+      "inReplyTo": "8",
+      "fieldEpoch": "3",
+      "responseEnd": true,
+      "expressionResult": {
+        "accepted": true
+      }
+    }
+  },
+  {
+    "name": "actor_expression",
+    "type": "ServerEnvelope",
+    "wireHex": "085618038a070408071002",
+    "protoJson": {
+      "sequence": "86",
+      "fieldEpoch": "3",
+      "actorExpression": {
+        "actorId": 7,
+        "expression": 2
+      }
+    }
+  },
+  {
+    "name": "gameplay_notice_server_message",
+    "type": "ServerEnvelope",
+    "wireHex": "08571803da010d2a0b0806120757656c636f6d65",
+    "protoJson": {
+      "sequence": "87",
+      "fieldEpoch": "3",
+      "gameplayNotice": {
+        "serverMessage": {
+          "style": "SERVER_MESSAGE_STYLE_SYSTEM",
+          "text": "Welcome"
+        }
+      }
+    }
+  },
+  {
+    "name": "pick_up_drop",
+    "type": "ClientEnvelope",
+    "wireHex": "08091003820506088194ebdc03",
+    "protoJson": {
+      "sequence": "9",
+      "fieldEpoch": "3",
+      "pickUpDrop": {
+        "objectId": 1000000001
+      }
+    }
+  },
+  {
+    "name": "pet_pick_up_drop",
+    "type": "ClientEnvelope",
+    "wireHex": "080a1003820508088294ebdc031009",
+    "protoJson": {
+      "sequence": "10",
+      "fieldEpoch": "3",
+      "pickUpDrop": {
+        "objectId": 1000000002,
+        "petId": 9
+      }
+    }
+  },
+  {
+    "name": "drop_picked_up",
+    "type": "ServerEnvelope",
+    "wireHex": "0828100918032001d20500",
+    "protoJson": {
+      "sequence": "40",
+      "inReplyTo": "9",
+      "fieldEpoch": "3",
+      "responseEnd": true,
+      "dropPickedUp": {}
+    }
+  },
+  {
+    "name": "pickup_rejected_owned",
+    "type": "ServerEnvelope",
+    "wireHex": "0829100a18032001da05020803",
+    "protoJson": {
+      "sequence": "41",
+      "inReplyTo": "10",
+      "fieldEpoch": "3",
+      "responseEnd": true,
+      "pickupRejected": {
+        "reason": "PICKUP_REJECTION_OWNED"
+      }
+    }
+  },
+  {
+    "name": "public_drop_looted",
+    "type": "ServerEnvelope",
+    "wireHex": "082a1803d2010d080cba0108088194ebdc031007",
+    "protoJson": {
+      "sequence": "42",
+      "fieldEpoch": "3",
+      "fieldDelta": {
+        "fieldRevision": "12",
+        "publicDropRemoved": {
+          "objectId": 1000000001,
+          "looterActorId": 7
+        }
+      }
+    }
+  },
+  {
+    "name": "toggle_pet",
+    "type": "ClientEnvelope",
+    "wireHex": "080b10038a0509080210c096b1021801",
+    "protoJson": {
+      "sequence": "11",
+      "fieldEpoch": "3",
+      "togglePet": {
+        "slot": 1,
+        "itemId": 5000000,
+        "lead": true
+      }
+    }
+  },
+  {
+    "name": "report_pet_movement",
+    "type": "ClientEnvelope",
+    "wireHex": "080c100392050d0809120508f001104f1801200e",
+    "protoJson": {
+      "sequence": "12",
+      "fieldEpoch": "3",
+      "reportPetMovement": {
+        "petId": 9,
+        "position": {
+          "x": 120,
+          "y": -40
+        },
+        "stance": 1,
+        "footholdId": 14
+      }
+    }
+  },
+  {
+    "name": "send_pet_chat",
+    "type": "ClientEnvelope",
+    "wireHex": "080d10039a050a080910031a046d656f77",
+    "protoJson": {
+      "sequence": "13",
+      "fieldEpoch": "3",
+      "sendPetChat": {
+        "petId": 9,
+        "action": 3,
+        "text": "meow"
+      }
+    }
+  },
+  {
+    "name": "command_pet",
+    "type": "ClientEnvelope",
+    "wireHex": "080e1003a2050408091001",
+    "protoJson": {
+      "sequence": "14",
+      "fieldEpoch": "3",
+      "commandPet": {
+        "petId": 9,
+        "command": 1
+      }
+    }
+  },
+  {
+    "name": "set_pet_ignored_items",
+    "type": "ClientEnvelope",
+    "wireHex": "080f1003aa050b080912079392f40180897a",
+    "protoJson": {
+      "sequence": "15",
+      "fieldEpoch": "3",
+      "setPetIgnoredItems": {
+        "petId": 9,
+        "itemIds": [
+          4000019,
+          2000000
+        ]
+      }
+    }
+  },
+  {
+    "name": "pet_command_accepted",
+    "type": "ServerEnvelope",
+    "wireHex": "082b100b18032001e20500",
+    "protoJson": {
+      "sequence": "43",
+      "inReplyTo": "11",
+      "fieldEpoch": "3",
+      "responseEnd": true,
+      "petCommandAccepted": {}
+    }
+  },
+  {
+    "name": "pet_command_rejected",
+    "type": "ServerEnvelope",
+    "wireHex": "082c100e18032001ea0500",
+    "protoJson": {
+      "sequence": "44",
+      "inReplyTo": "14",
+      "fieldEpoch": "3",
+      "responseEnd": true,
+      "petCommandRejected": {}
+    }
+  },
+  {
+    "name": "pet_acted_trick",
+    "type": "ServerEnvelope",
+    "wireHex": "082d1803f205080807220408011001",
+    "protoJson": {
+      "sequence": "45",
+      "fieldEpoch": "3",
+      "petActed": {
+        "actorId": 7,
+        "trick": {
+          "command": 1,
+          "success": true
+        }
+      }
+    }
+  },
+  {
+    "name": "actor_updated_pets",
+    "type": "ServerEnvelope",
+    "wireHex": "082e1803d20135080d5a310a1608071206506c61796572180a2a0818a09c0120b0ea01120508f001104f1801320e100918c096b10222054b69747479",
+    "protoJson": {
+      "sequence": "46",
+      "fieldEpoch": "3",
+      "fieldDelta": {
+        "fieldRevision": "13",
+        "actorUpdated": {
+          "character": {
+            "characterId": 7,
+            "name": "Player",
+            "level": 10,
+            "appearance": {
+              "faceId": 20000,
+              "hairId": 30000
+            }
+          },
+          "position": {
+            "x": 120,
+            "y": -40
+          },
+          "pose": "ACTOR_POSE_STAND",
+          "pets": [
+            {
+              "petId": 9,
+              "itemId": 5000000,
+              "name": "Kitty"
+            }
+          ]
+        }
+      }
+    }
+  }
+]
