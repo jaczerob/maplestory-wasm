@@ -44,7 +44,7 @@ namespace jrc
         // Channel load the server reports for a full channel.
         static constexpr int32_t FULL_LOAD = 800;
 
-        // channel_loads: world 0's channel loads from the server list; channel: the selected (0-based) one.
+        // channel_loads: the channel loads from the server list; channel: the selected (0-based) one.
         UICharSelect(std::vector<CharEntry> characters,
                      uint8_t count,
                      uint8_t slots,

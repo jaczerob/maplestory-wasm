@@ -115,7 +115,7 @@ namespace jrc
                 Setting<DefaultAccount>::get().save(account.name);
             }
 
-            // Request the list of worlds and channels online.
+            // Request the server list with the channels online.
             ServerRequestPacket().dispatch();
         }
     }
@@ -138,15 +138,15 @@ namespace jrc
 
     void ServerlistHandler::handle(InPacket& recv) const
     {
-        // No world screen: world 0's entry requests the character list, and the end of the list reports
+        // The entry requests the character list, and the end of the list reports
         // a server without channels on the login screen.
         while (recv.available())
         {
-            const World world = LoginParser::parse_world(recv);
+            const ServerListEntry entry = LoginParser::parse_server_entry(recv);
             // Each login visits character select anew, in a town other than the last one.
-            if (world.wid == 0)
+            if (!entry.end)
                 TownBackdrop::new_visit();
-            if (LoginChannels::get().list(world))
+            if (LoginChannels::get().list(entry))
                 continue;
 
             if (auto login = UI::get().get_element<UILogin>())

@@ -24,7 +24,7 @@ namespace jrc
     namespace LoginParser
     {
         Account parse_account(InPacket& recv);
-        World parse_world(InPacket& recv);
+        ServerListEntry parse_server_entry(InPacket& recv);
         CharEntry parse_charentry(InPacket& recv);
         StatsEntry parse_stats(InPacket& recv, LookEntry* appearance = nullptr);
         LookEntry parse_look(InPacket& recv);

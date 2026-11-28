@@ -35,13 +35,13 @@ namespace jrc
         void handle(InPacket& recv) const override;
     };
 
-    // Handles the packet that contains information on worlds and channels.
+    // Handles the server list, which carries the channel loads.
     class ServerlistHandler : public PacketHandler
     {
         void handle(InPacket& recv) const override;
     };
 
-    // Handler for a packet that contains information on all chars on this world.
+    // Handler for a packet that contains information on all chars of the account.
     class CharlistHandler : public PacketHandler
     {
         void handle(InPacket& recv) const override;

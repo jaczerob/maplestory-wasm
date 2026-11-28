@@ -57,7 +57,7 @@ namespace
         CHECK(layout.check.height() == layout.check.width());
     }
 
-    test_support::PacketFixture world_packet(int8_t id, const std::vector<int32_t>& loads)
+    test_support::PacketFixture server_entry(int8_t id, const std::vector<int32_t>& loads)
     {
         test_support::PacketFixture packet(0x0A);
         packet.write_byte(id);
@@ -88,7 +88,9 @@ namespace
     bool list(const test_support::PacketFixture& packet)
     {
         auto input = packet.input();
-        return LoginChannels::get().list(LoginParser::parse_world(input));
+        const ServerListEntry entry = LoginParser::parse_server_entry(input);
+        CHECK_FALSE(input.available()); // The whole v83 entry is read.
+        return LoginChannels::get().list(entry);
     }
 
     void check_charlist_request(uint8_t channel)
@@ -214,10 +216,10 @@ TEST_CASE("Channel choice keeps a saved channel in range")
     CHECK(LoginChannels::choose(1, 0) == 0);
 }
 
-TEST_CASE("Server list with world 0 requests the saved channel")
+TEST_CASE("Server list requests the saved channel")
 {
     reset(1);
-    CHECK(list(world_packet(0, {120, 40})));
+    CHECK(list(server_entry(0, {120, 40})));
     check_charlist_request(1);
     CHECK(LoginChannels::get().get_loads() == std::vector<int32_t>{120, 40});
     CHECK(LoginChannels::get().is_pending());
@@ -229,13 +231,10 @@ TEST_CASE("Server list with world 0 requests the saved channel")
     CHECK(Setting<DefaultChannel>::get().load() == 1);
 }
 
-TEST_CASE("Server list ignores other worlds")
+TEST_CASE("Server list ignores the entry id byte")
 {
     reset(0);
-    CHECK(list(world_packet(1, {5, 5, 5})));
-    CHECK(sent.empty());
-    CHECK(list(world_packet(0, {7})));
-    CHECK(list(world_packet(2, {9, 9})));
+    CHECK(list(server_entry(3, {7})));
     check_charlist_request(0);
     CHECK(LoginChannels::get().get_loads() == std::vector<int32_t>{7});
     CHECK(list(end_packet()));
@@ -244,7 +243,7 @@ TEST_CASE("Server list ignores other worlds")
 TEST_CASE("A saved channel out of range opens channel 1")
 {
     reset(4);
-    CHECK(list(world_packet(0, {1, 2})));
+    CHECK(list(server_entry(0, {1, 2})));
     check_charlist_request(0);
     LoginChannels::get().received();
     CHECK(Setting<DefaultChannel>::get().load() == 0);
@@ -252,17 +251,16 @@ TEST_CASE("A saved channel out of range opens channel 1")
 
 TEST_CASE("Server list without usable channels reports at its end")
 {
-    SUBCASE("World 0 without channels")
+    SUBCASE("An entry without channels")
     {
         reset(0);
-        CHECK(list(world_packet(0, {})));
+        CHECK(list(server_entry(0, {})));
         CHECK(sent.empty());
         CHECK(LoginChannels::get().get_loads().empty());
     }
-    SUBCASE("No world 0")
+    SUBCASE("No entry")
     {
         reset(0);
-        CHECK(list(world_packet(3, {1})));
         CHECK(sent.empty());
     }
     CHECK_FALSE(LoginChannels::get().is_pending());
@@ -274,7 +272,7 @@ TEST_CASE("Server list without usable channels reports at its end")
 TEST_CASE("Channel switches wait for the character list in flight")
 {
     reset(0);
-    REQUIRE(list(world_packet(0, {10, 20, 30})));
+    REQUIRE(list(server_entry(0, {10, 20, 30})));
     sent.clear();
     CHECK_FALSE(LoginChannels::get().request(2));
     CHECK(sent.empty());
@@ -302,7 +300,7 @@ TEST_CASE("A refused channel frees the request and keeps the current channel")
     // Nothing pending: a stray server status is not a refusal.
     CHECK_FALSE(LoginChannels::get().rejected());
 
-    REQUIRE(list(world_packet(0, {10, 20})));
+    REQUIRE(list(server_entry(0, {10, 20})));
     LoginChannels::get().received();
     sent.clear();
     REQUIRE(LoginChannels::get().request(1));

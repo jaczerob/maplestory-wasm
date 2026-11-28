@@ -13,13 +13,12 @@ namespace jrc
         return saved < count ? saved : 0;
     }
 
-    bool LoginChannels::list(const World& world)
+    bool LoginChannels::list(const ServerListEntry& entry)
     {
-        if (world.wid == -1) return pending;
-        if (world.wid != 0) return true;
+        if (entry.end) return pending;
 
         clear();
-        loads = world.chloads;
+        loads = entry.chloads;
         request(choose(Setting<DefaultChannel>::get().load(), loads.size()));
         return true;
     }
@@ -30,7 +29,7 @@ namespace jrc
 
         pending = true;
         requested = channel;
-        CharlistRequestPacket(0, channel).dispatch();
+        CharlistRequestPacket(channel).dispatch();
         return true;
     }
 

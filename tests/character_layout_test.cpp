@@ -331,10 +331,7 @@ TEST_CASE("Character select switches channel, shows it pending and recovers from
     // No channels known yet: nothing to switch to.
     CHECK_FALSE(selection.switch_channel(1));
 
-    World world{};
-    world.wid = 0;
-    world.chloads = {10, 800};
-    REQUIRE(LoginChannels::get().list(world));
+    REQUIRE(LoginChannels::get().list(ServerListEntry{{10, 800}, false}));
     LoginChannels::get().received();
 
     // The current channel and channels out of range send nothing.
