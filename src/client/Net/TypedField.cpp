@@ -734,6 +734,12 @@ bool TypedField::reset(const kitty_game_v1_MovementReset& reset)
     samples_.clear();
     endpoint_ = point(baseline.state.position);
     auto& player = Stage::get().get_player();
+    // A server death freezes the player where it fell, as in v83; it reports nothing until revived.
+    if (baseline.state.pose == kitty_game_v1_MotionPose_MOTION_POSE_DEAD) {
+        player_combat::set_dead(player, true);
+        return true;
+    }
+    player_combat::set_dead(player, false); // A revival in place closes the death prompt.
     player.respawn(endpoint_, player.is_underwater());
     // A server seat places the player like v83 Player::set_seat.
     if (baseline.state.pose == kitty_game_v1_MotionPose_MOTION_POSE_SIT) player.set_state(Char::SIT);
@@ -894,7 +900,7 @@ bool TypedField::delta(const kitty_game_v1_FieldDelta& d)
 
 void TypedField::report(const PhysicsObject& body, uint8_t state, bool facing_right, uint32_t climbable, bool underwater)
 {
-    if (!active_ || failed_ || portal_) return;
+    if (!active_ || failed_ || portal_ || state == Char::DIED) return; // A dead player cannot move.
     kitty_game_v1_MotionSample sample{};
     sample.has_state = sample.has_previous_position = true;
     auto& s = sample.state;
