@@ -229,6 +229,18 @@ void spawn_drop(const kitty_game_v1_FieldDrop& drop, int32_t owner)
     Stage::get().get_drops().spawn({drop.object_id, meso ? drop.meso : drop.item_id, meso, owner,
                                     point(drop.source_position), point(drop.position), 0, mode, false});
 }
+
+// Like RemoveLootHandler: mode 2 flies a looted drop to its looter, mode 0 fades it out.
+void remove_drop(const kitty_game_v1_FieldObjectRemoved& removed)
+{
+    auto& stage = Stage::get();
+    Optional<PhysicsObject> looter;
+    if (removed.looter_actor_id) {
+        if (auto character = stage.get_character(removed.looter_actor_id)) looter = character->get_phobj();
+        Sound(Sound::PICKUP).play();
+    }
+    stage.get_drops().remove(removed.object_id, removed.looter_actor_id ? 2 : 0, looter.get());
+}
 }
 
 TypedField& TypedField::get()
@@ -371,9 +383,11 @@ void TypedField::populate(const kitty_game_v1_FieldSnapshot& field)
     player.recalc_stats(true);
 
     Stage::get().load(field.map.map_id, endpoint_);
+    pets_.clear();
     for (pb_size_t i = 0; i < field.actors_count; ++i) {
         levels_[field.actors[i].character.character_id] = static_cast<uint16_t>(field.actors[i].character.level);
         if (field.actors[i].character.character_id != owner_) spawn_actor(field.actors[i]);
+        apply_pets(field.actors[i]);
     }
     for (pb_size_t i = 0; i < field.npcs_count; ++i) spawn_npc(field.npcs[i]);
     for (pb_size_t i = 0; i < field.mobs_count; ++i) {
@@ -443,6 +457,12 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_inventory_command_rejected_tag:
         inventory_result(event.in_reply_to, event.which_body == kitty_game_v1_ServerEnvelope_inventory_command_accepted_tag);
         return true;
+    case kitty_game_v1_ServerEnvelope_drop_picked_up_tag:
+    case kitty_game_v1_ServerEnvelope_pickup_rejected_tag:
+        // The removal delta animates the loot; profile and core deltas carry the gain.
+        if (event.in_reply_to != pickup_) return false;
+        pickup_ = 0;
+        return true;
     case kitty_game_v1_ServerEnvelope_key_bindings_changed_tag:
         apply_controls(event.body.key_bindings_changed.controls);
         return true;
@@ -493,6 +513,7 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_error_tag:
         std::printf("Typed field error %d: %s\n", static_cast<int>(event.body.error.code), event.body.error.safe_message ? event.body.error.safe_message : "");
         if (event.in_reply_to && event.in_reply_to == melee_) melee_ = 0;
+        if (event.in_reply_to && event.in_reply_to == pickup_) pickup_ = 0;
         inventory_.erase(event.in_reply_to);
         if (event.in_reply_to && event.in_reply_to == points_) {
             points_ = 0;
@@ -532,8 +553,10 @@ bool TypedField::delta(const kitty_game_v1_FieldDelta& d)
     case kitty_game_v1_FieldDelta_actor_added_tag:
         levels_[d.change.actor_added.character.character_id] = static_cast<uint16_t>(d.change.actor_added.character.level);
         if (d.change.actor_added.character.character_id != owner_) spawn_actor(d.change.actor_added);
+        apply_pets(d.change.actor_added);
         return true;
     case kitty_game_v1_FieldDelta_actor_updated_tag: {
+        apply_pets(d.change.actor_updated);
         const auto& summary = d.change.actor_updated.character;
         const auto level = static_cast<uint16_t>(summary.level);
         if (summary.character_id == owner_) {
@@ -551,6 +574,7 @@ bool TypedField::delta(const kitty_game_v1_FieldDelta& d)
         return true;
     }
     case kitty_game_v1_FieldDelta_actor_removed_tag:
+        pets_.erase(d.change.actor_removed.actor_id);
         stage.get_chars().remove(d.change.actor_removed.actor_id);
         return true;
     case kitty_game_v1_FieldDelta_actor_moved_tag: {
@@ -588,7 +612,7 @@ bool TypedField::delta(const kitty_game_v1_FieldDelta& d)
     }
     case kitty_game_v1_FieldDelta_public_drop_added_tag: spawn_drop(d.change.public_drop_added, 0); return true;
     case kitty_game_v1_FieldDelta_public_drop_removed_tag:
-        stage.get_drops().remove(d.change.public_drop_removed.object_id, 0, nullptr);
+        remove_drop(d.change.public_drop_removed);
         return true;
     case kitty_game_v1_FieldDelta_owner_core_tag: {
         const auto& core = d.change.owner_core;
@@ -616,7 +640,7 @@ bool TypedField::delta(const kitty_game_v1_FieldDelta& d)
         const auto& change = d.change.owner_drop;
         if (!next(drop_revision_, change.revision)) return false;
         if (change.which_change == kitty_game_v1_OwnerDropChange_added_tag) spawn_drop(change.change.added, owner_);
-        else stage.get_drops().remove(change.change.removed.object_id, 0, nullptr);
+        else remove_drop(change.change.removed);
         return true;
     }
     case kitty_game_v1_FieldDelta_owner_profile_patch_tag: {
@@ -1086,6 +1110,36 @@ void TypedField::arrange(InventoryType::Id type, bool sort)
     cmd.which_body = kitty_game_v1_ClientEnvelope_arrange_inventory_tag;
     cmd.body.arrange_inventory = {inventory_kind(type), arrangement};
     send_inventory(cmd, arrangement);
+}
+
+void TypedField::pick_up(int32_t oid)
+{
+    if (!active_ || pickup_ || oid <= 0) return;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_pick_up_drop_tag;
+    cmd.body.pick_up_drop.object_id = oid;
+    pickup_ = send(cmd);
+}
+
+// Mirrors SpawnPetHandler for each slot whose summoned pet changed.
+void TypedField::apply_pets(const kitty_game_v1_FieldActor& actor)
+{
+    const auto id = actor.character.character_id;
+    auto character = Stage::get().get_character(id);
+    if (!character) return;
+    auto& known = pets_[id];
+    std::array<int32_t, 3> next{};
+    for (pb_size_t i = 0; i < actor.pets_count; ++i) {
+        const auto& pet = actor.pets[i];
+        if (pet.slot > 2) continue;
+        next[pet.slot] = pet.pet_id;
+        if (known[pet.slot] != pet.pet_id)
+            character->add_pet(static_cast<uint8_t>(pet.slot), pet.item_id, pet.name ? pet.name : "", pet.pet_id,
+                               point(actor.position), 0, 0);
+    }
+    for (uint8_t slot = 0; slot < 3; ++slot)
+        if (known[slot] && !next[slot]) character->remove_pet(slot, false);
+    known = next;
 }
 
 bool TypedField::flush()

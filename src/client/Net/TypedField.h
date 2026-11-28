@@ -6,6 +6,7 @@
 #include "../Character/Buff.h"
 #include "../Character/MapleStat.h"
 #include "../Gameplay/Physics/PhysicsObject.h"
+#include <array>
 #include <deque>
 #include <tuple>
 #include <unordered_map>
@@ -47,6 +48,8 @@ public:
     void drop_item(InventoryType::Id type, int16_t slot, int32_t quantity);
     void use_item(int16_t slot, int32_t item_id);
     void arrange(InventoryType::Id type, bool sort);
+    // Requests one drop pickup at a time; the removal delta and profile patches carry the result.
+    void pick_up(int32_t oid);
     // Queues a controlled mob's AI transition for the next batch.
     void report_mob(int32_t oid, const PhysicsObject& body, uint8_t pose, bool facing_right);
     bool active() const { return active_; }
@@ -70,6 +73,7 @@ private:
     void effect(const kitty_game_v1_ActorEffect& effect);
     void hit(const kitty_game_v1_PlayerHit& hit);
     void summon(const kitty_game_v1_SummonChanged& change);
+    void apply_pets(const kitty_game_v1_FieldActor& actor);
     void points(ClientEnvelope& cmd);
     void reply(ClientEnvelope& cmd);
     bool flush();
@@ -81,7 +85,7 @@ private:
     uint8_t channel_ = 0;
     uint64_t revision_ = 0, core_revision_ = 0, drop_revision_ = 0, profile_revision_ = 0, stats_revision_ = 0;
     uint64_t motion_revision_ = 0, next_report_ = 1, generation_ = 0, portal_ = 0, dialogue_ = 0, step_ = 0, melee_ = 0;
-    uint64_t skills_revision_ = 0, points_ = 0;
+    uint64_t skills_revision_ = 0, points_ = 0, pickup_ = 0;
     int32_t owner_ = 0;
     size_t idle_ = 0;
     bool active_ = false, loading_ = false, failed_ = false, entered_ = false;
@@ -99,6 +103,8 @@ private:
     std::vector<kitty_game_v1_MobMovementReport> mob_reports_;
     std::unordered_set<uint64_t> mob_batches_;
     std::unordered_map<uint64_t, kitty_game_v1_InventoryArrangement> inventory_;
+    // Pet IDs last shown per actor slot.
+    std::unordered_map<int32_t, std::array<int32_t, 3>> pets_;
 };
 }
 #endif
