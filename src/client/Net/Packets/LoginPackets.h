@@ -51,7 +51,7 @@ namespace jrc
         }
     };
 
-    // Requests the list of worlds and channels.
+    // Requests the server list with the channel loads.
     // Opcode: SERVERLIST_REQUEST(11)
     class ServerRequestPacket : public OutPacket
     {
@@ -59,15 +59,15 @@ namespace jrc
         ServerRequestPacket() : OutPacket(SERVERLIST_REQUEST) {}
     };
 
-    // Requests the list of characters on a world.
+    // Requests the list of characters on a channel.
     // Opcode: CHARLIST_REQUEST(5)
     class CharlistRequestPacket : public OutPacket
     {
     public:
-        CharlistRequestPacket(uint8_t world, uint8_t channel) : OutPacket(CHARLIST_REQUEST)
+        CharlistRequestPacket(uint8_t channel) : OutPacket(CHARLIST_REQUEST)
         {
             write_byte(0);
-            write_byte(world);
+            write_byte(0); // v83 server-list id, always 0
             write_byte(channel);
         }
     };

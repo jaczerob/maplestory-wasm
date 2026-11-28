@@ -102,7 +102,8 @@ namespace jrc
         is_key_down.clear();
 #ifdef MS_PLATFORM_WASM
         const bool shop_changed = Constants::fit_shop_ui(id == CASHSHOP);
-        if (Constants::zoom_game_ui(id == GAME) || shop_changed)
+        // The entry screens and the game share the 640 x 360 unit zoom; the Cash Shop fits its art instead.
+        if (Constants::zoom_game_ui(id != CASHSHOP) || shop_changed)
             GraphicsGL::get().set_screensize(Constants::viewwidth(), Constants::viewheight());
 #endif
         switch (id)

@@ -17,6 +17,8 @@
 //////////////////////////////////////////////////////////////////////////////
 #include "Textfield.h"
 
+#include "TextFit.h"
+
 #include "../UI.h"
 
 #include "../../Constants.h"
@@ -55,7 +57,7 @@ namespace jrc
             return;
         }
 
-        Point<int16_t> absp = bounds.getlt() + parent;
+        Point<int16_t> absp = bounds.getlt() + parent + text_offset();
         if (text.size() > 0)
         {
             visiblelabel.draw(absp);
@@ -120,6 +122,18 @@ namespace jrc
     {
         bounds = new_bounds;
         update_visible_text();
+    }
+
+    void Textfield::set_padding(int16_t value)
+    {
+        padding = value;
+        update_visible_text();
+    }
+
+    Point<int16_t> Textfield::text_offset() const
+    {
+        if (!padding) return {};
+        return {*padding, centred_top(textlabel.metrics(), 0, bounds.height())};
     }
 
     void Textfield::set_enter_callback(std::function<void(std::string)> on_return)
@@ -245,7 +259,7 @@ namespace jrc
     void Textfield::update_visible_text()
     {
         const std::string& label = textlabel.get_text();
-        int16_t width = std::max<int16_t>(0, bounds.get_horizontal().length());
+        int16_t width = std::max<int16_t>(0, bounds.get_horizontal().length() - 2 * padding.value_or(0));
         if (state == FOCUSED)
             width = std::max<int16_t>(0, width - marker.width());
 

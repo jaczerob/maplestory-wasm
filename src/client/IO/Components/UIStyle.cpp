@@ -165,6 +165,23 @@ namespace jrc
         draw(cached({CUSTOM, bounds.width(), bounds.height(), key, 0}, make), bounds, color);
     }
 
+    void UIStyle::draw_shadow(const Rectangle<int16_t>& bounds, const Color& color)
+    {
+        constexpr int SHADOW_KEY = 0x53484457;
+        const int16_t w = bounds.width(), h = bounds.height();
+        draw_generated(SHADOW_KEY, bounds, color, [w, h]() {
+            std::vector<uint8_t> rgba(static_cast<size_t>(w) * h * 4, 255);
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x)
+                {
+                    const double dx = (x + 0.5 - w / 2.0) / (w / 2.0), dy = (y + 0.5 - h / 2.0) / (h / 2.0);
+                    rgba[(static_cast<size_t>(y) * w + x) * 4 + 3] =
+                        static_cast<uint8_t>(255 * std::max(0.0, 1 - std::hypot(dx, dy)));
+                }
+            return rgba;
+        });
+    }
+
     std::vector<uint8_t> UIStyle::ring_mask(int16_t diameter, int16_t thickness)
     {
         const double radius = diameter / 2.0;

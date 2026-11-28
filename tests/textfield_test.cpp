@@ -20,6 +20,8 @@ namespace jrc
     uint16_t Text::advance(size_t pos) const { return static_cast<uint16_t>(pos * 8); }
     int16_t Text::width() const { return static_cast<int16_t>(text.size() * 8); }
     void Text::draw(const DrawArgument& args) const { text_draws.emplace_back(text, args.getpos()); }
+    // A 13 px glyph box whose first baseline sits 12 below the draw y.
+    Text::Metrics Text::metrics() const { return {10, 3, 12}; }
 
     UI::UI() {}
     void UI::quit() {}
@@ -54,6 +56,36 @@ TEST_CASE("Textfield inserts mapped characters on key press and repeat")
     CHECK(field.get_text() == "aA");
     field.send_key(KeyType::ACTION, KeyAction::BACK, false);
     CHECK(field.get_text() == "aA");
+}
+
+TEST_CASE("Padded textfield insets its text and centres it vertically")
+{
+    using namespace jrc;
+    Textfield field(Text::A11M, Text::LEFT, Text::LIGHTGREY, {{10, 5}, {90, 35}}, 0);
+    field.change_text("abcdefghij");
+
+    text_draws.clear();
+    field.draw({});
+    REQUIRE(text_draws.size() == 1);
+    CHECK(text_draws[0].second == Point<int16_t>(10, 5));
+
+    // 30 tall: (30 - 13) / 2 = 8 above the glyph box, which starts 2 above the draw y.
+    field.set_padding(7);
+    text_draws.clear();
+    field.draw({100, 0});
+    REQUIRE(text_draws.size() == 1);
+    CHECK(text_draws[0].second == Point<int16_t>(117, 11));
+    // 80 wide less 2 x 7 leaves room for eight 8 px glyphs, ending at the caret.
+    CHECK(text_draws[0].first == "cdefghij");
+    // The field still answers across its whole well.
+    CHECK(field.get_bounds().getlt() == Point<int16_t>(10, 5));
+
+    // Boundary: a well shorter than the glyph box rounds its spare space up.
+    field.set_bounds({{0, 0}, {80, 12}});
+    text_draws.clear();
+    field.draw({});
+    REQUIRE(text_draws.size() == 1);
+    CHECK(text_draws[0].second == Point<int16_t>(7, -3));
 }
 
 TEST_CASE("Textfield keeps content and focus and accepts edits after bounds shrink")

@@ -2,7 +2,7 @@
 
 One in-game UI for every screen size and input, styled after MapleStory M
 (MSM). It replaces the Classic, Modern, compact-mouse, and touch HUDs and
-restyles every in-game window. Login, world selection, character selection,
+restyles every in-game window. Login, character selection,
 character creation, Cash Shop, and MTS keep their original screens. This plan
 replaces the earlier touch HUD redesign and refines the
 [mobile UI rollout](README.md).
@@ -218,7 +218,7 @@ layout and drawing change.
 - **Reference captures** stay outside the repository (third-party art). Agents
   receive cropped captures by path.
 - **Zoom (Revision 2):** `UI::change_state` turns on `Constants::zoom_game_ui`
-  for the game state only (the Cash Shop keeps `fit_shop_ui`). The zoom is
+  for the login and game states (the Cash Shop keeps `fit_shop_ui`). The zoom is
   `Constants::ui_zoom_for`; `Constants::ui_per_css()` is the one UI-per-CSS
   ratio (1.25 in every zoomed game view) and `ui_pixels` uses it, so code never
   divides `viewwidth()` by `csswidth()` itself. World scale, pointer mapping,

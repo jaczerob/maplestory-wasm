@@ -16,8 +16,8 @@ public:
     void login(const std::string& account, const std::string& password);
     void ticket(unsigned generation, const char* value, const char* hash, const char* error);
     void update();
-    void select_channel(uint8_t world_index, uint8_t channel_index, const std::string& name);
-    const std::string& world_name() const { return world_name_; }
+    // Requests the character list on a 0-based channel.
+    void select_channel(uint8_t channel_index);
     void select_character(int32_t id, std::string code = {});
     void register_code(int32_t id, std::string code);
     void delete_character(int32_t id, std::string code);
@@ -37,16 +37,18 @@ private:
     void handoff(const kitty_game_v1_Handoff& h);
     void field(DirectSession& session);
     void challenge(kitty_game_v1_AdmissionRequirement requirement);
-    void worlds(const kitty_game_v1_Authenticated& auth);
+    // Hands the offered channels to LoginChannels, which requests the saved channel's roster.
+    void channels(const kitty_game_v1_Authenticated& auth);
+    // A refused selection request: a channel switch, a character creation or another notice.
+    void refused();
     void characters(Received event);
     void send(ClientEnvelope cmd, bool durable = false);
     BrowserConnection socket_;
     Phase phase_ = Phase::Idle;
     unsigned generation_ = 0;
-    std::string ticket_, error_, world_name_, deferred_failure_;
+    std::string ticket_, error_, deferred_failure_;
     std::array<uint8_t,32> hash_{};
-    int32_t world_ = 0, channel_ = 0;
-    std::vector<int32_t> world_ids_;
+    int32_t channel_ = 0;
     bool verify_delete_ = false, pin_prompted_ = false;
     double deadline_ = 0;
     Received roster_;

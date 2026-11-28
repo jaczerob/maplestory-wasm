@@ -1,12 +1,12 @@
 #ifdef KITTY_TYPED_GAME
 #include "TypedLogin.h"
 #include "TypedField.h"
+#include "LoginChannels.h"
 
 #include "../Configuration.h"
 #include "../IO/UI.h"
 #include "../IO/UITypes/UILogin.h"
 #include "../IO/UITypes/UILoginNotice.h"
-#include "../IO/UITypes/UIWorldSelect.h"
 #include "../IO/UITypes/UICharSelect.h"
 #include "../IO/UITypes/UICharCreation.h"
 #include "../IO/UITypes/UISoftKey.h"
@@ -122,8 +122,8 @@ void TypedLogin::fail(const std::string& message)
         UI::get().change_state(UI::LOGIN);
     }
     TypedField::get().clear();
-    world_ids_.clear();
-    for (const auto type : {UIElement::CHARSELECT, UIElement::CHARCREATION, UIElement::WORLDSELECT, UIElement::SOFTKEYBOARD})
+    LoginChannels::get().clear();
+    for (const auto type : {UIElement::CHARSELECT, UIElement::CHARCREATION, UIElement::SOFTKEYBOARD})
         UI::get().remove(type);
     if (!UI::get().get_element<UILogin>()) UI::get().emplace<UILogin>();
     show_error(message);
@@ -226,7 +226,7 @@ void TypedLogin::handle(Received event)
     case kitty_game_v1_ServerEnvelope_authenticated_tag:
         if (phase_ != Phase::Authenticating) break;
         phase_ = Phase::Selection;
-        worlds(event->body.authenticated);
+        channels(event->body.authenticated);
         return;
     case kitty_game_v1_ServerEnvelope_characters_listed_tag:
         if (phase_ != Phase::Selection) break;
@@ -234,10 +234,9 @@ void TypedLogin::handle(Received event)
         return;
     case kitty_game_v1_ServerEnvelope_name_checked_tag: {
         if (phase_ != Phase::Selection) break;
-        const bool used = !event->body.name_checked.available;
-        if (auto creation = UI::get().get_element<UICharcreation>()) creation->send_naming_result(used);
-        if (used) UI::get().emplace<UILoginNotice>(UILoginNotice::NAME_IN_USE);
         UI::get().enable();
+        if (auto creation = UI::get().get_element<UICharcreation>())
+            creation->send_naming_result(!event->body.name_checked.available);
         return;
     }
     case kitty_game_v1_ServerEnvelope_character_created_tag:
@@ -262,7 +261,7 @@ void TypedLogin::handle(Received event)
     case kitty_game_v1_ServerEnvelope_error_tag:
         error_ = value(event->body.error.safe_message);
         if (error_.empty()) error_ = "The game service rejected the request.";
-        if (phase_ == Phase::Selection) show_error(error_);
+        if (phase_ == Phase::Selection) refused();
         else fail(error_);
         return;
     }
@@ -298,8 +297,8 @@ void TypedLogin::challenge(kitty_game_v1_AdmissionRequirement requirement)
 
 void TypedLogin::handoff(const kitty_game_v1_Handoff& h)
 {
-    const auto path = "/game/channel/" + std::to_string(world_) + "/" + std::to_string(h.channel_id);
-    if (h.world_id != world_ || h.channel_id < 1 || h.channel_id > 20 || path != value(h.websocket_path) ||
+    const auto path = "/game/channel/0/" + std::to_string(h.channel_id);
+    if (h.world_id != 0 || h.channel_id < 1 || h.channel_id > 255 || path != value(h.websocket_path) ||
         !*value(h.channel_ticket) || h.expires_unix_ms <= emscripten_date_now()) {
         fail("Invalid or expired channel handoff.");
         return;
@@ -331,51 +330,51 @@ void TypedLogin::field(DirectSession& session)
         fail("The game connection closed. Sign in again.");
 }
 
-void TypedLogin::worlds(const kitty_game_v1_Authenticated& auth)
+void TypedLogin::channels(const kitty_game_v1_Authenticated& auth)
 {
-    std::vector<World> list;
-    if (auth.worlds_count > 16) { fail("Too many worlds for the world selector."); return; }
-    for (pb_size_t i = 0; i < auth.worlds_count; ++i) {
-        const auto& src = auth.worlds[i];
-        World w{};
-        w.name = value(src.name);
-        for (pb_size_t j = 0; j < src.channels_count; ++j) {
-            const auto& ch = src.channels[j];
-            if (ch.channel_id <= 0 || ch.channel_id > 20) {
-                fail("A channel number exceeds the browser selector range.");
-                return;
-            }
-            if (w.chloads.size() < static_cast<size_t>(ch.channel_id)) w.chloads.resize(ch.channel_id, -1);
-            w.chloads[ch.channel_id - 1] = ch.available ? std::max(0, ch.population) : -1;
+    if (auth.worlds_count != 1 || auth.worlds[0].world_id != 0) { fail("The game server must offer one world."); return; }
+    const auto& offered = auth.worlds[0];
+    ServerListEntry entry{};
+    for (pb_size_t i = 0; i < offered.channels_count; ++i) {
+        const auto& ch = offered.channels[i];
+        if (ch.channel_id != static_cast<int32_t>(i + 1) || ch.channel_id > 255) {
+            fail("The game server sent an invalid channel list.");
+            return;
         }
-        w.channelcount = w.chloads.size();
-        list.push_back(std::move(w));
-        world_ids_.push_back(src.world_id);
+        entry.chloads.push_back(ch.available ? std::max(0, ch.population) : UICharSelect::FULL_LOAD);
     }
-    if (list.empty()) { fail("No game worlds are available."); return; }
     if (Setting<SaveLogin>::get().load()) Setting<DefaultAccount>::get().save(value(auth.display_name));
     UI::get().remove(UIElement::LOGINWAIT);
-    UI::get().remove(UIElement::LOGIN);
-    UI::get().emplace<UIWorldSelect>(list, list.size());
-    UI::get().enable();
+    if (entry.chloads.empty() || !LoginChannels::get().list(entry)) fail("No game channels are available.");
 }
 
-void TypedLogin::select_channel(uint8_t world_index, uint8_t channel_index, const std::string& name)
+void TypedLogin::select_channel(uint8_t channel_index)
 {
-    if (world_index >= world_ids_.size()) { fail("Unknown game world."); return; }
-    world_ = world_ids_[world_index];
-    world_name_ = name;
     channel_ = channel_index + 1;
     ClientEnvelope cmd{};
     cmd.which_body = kitty_game_v1_ClientEnvelope_select_world_tag;
-    cmd.body.select_world = {world_, channel_};
+    cmd.body.select_world = {0, channel_};
     send(cmd);
+}
+
+void TypedLogin::refused()
+{
+    if (LoginChannels::get().rejected()) {
+        auto charselect = UI::get().get_element<UICharSelect>();
+        if (charselect && charselect->is_active()) return charselect->channel_rejected();
+        return fail(error_);
+    }
+    if (auto creation = UI::get().get_element<UICharcreation>(); creation && creation->creation_refused()) {
+        UI::get().enable();
+        return;
+    }
+    show_error(error_);
 }
 
 void TypedLogin::characters(Received event)
 {
     const auto& list = event->body.characters_listed;
-    if (list.world_id != world_ || list.channel_id != channel_ || list.characters_count > 255 ||
+    if (list.world_id != 0 || list.channel_id != channel_ || list.characters_count > 255 ||
         list.character_slots < static_cast<int32_t>(list.characters_count) || list.character_slots > 255) {
         fail("The character roster exceeds this browser's supported range.");
         return;
@@ -404,11 +403,21 @@ void TypedLogin::characters(Received event)
         s.jobrank = {d.job_rank, direction(d.job_rank_change)};
     }
     verify_delete_ = list.delete_requires_verification;
+    const auto slots = static_cast<uint8_t>(list.character_slots);
     roster_ = std::move(event);
-    UI::get().remove(UIElement::WORLDSELECT);
-    UI::get().remove(UIElement::CHARCREATION);
-    UI::get().emplace<UICharSelect>(entries, entries.size(), list.character_slots, channel_ - 1, policy);
-    UI::get().enable();
+    auto& channels = LoginChannels::get();
+    channels.received();
+    // A channel switch or a roster after create or delete updates the open screen in place.
+    if (auto charselect = UI::get().get_element<UICharSelect>()) {
+        charselect->clear_pending_pic_request();
+        charselect->replace_list(std::move(entries), slots, policy, channels.get_loads(), channels.get_selected());
+        charselect->makeactive();
+        UI::get().remove(UIElement::CHARCREATION);
+        UI::get().enable();
+        return;
+    }
+    // A new character select replaces the login screen and enables input once its first update has built it.
+    UI::get().emplace<UICharSelect>(entries, entries.size(), slots, policy, channels.get_loads(), channels.get_selected());
 }
 
 const kitty_game_v1_CharacterCreationOptions* TypedLogin::creation_options(bool female) const

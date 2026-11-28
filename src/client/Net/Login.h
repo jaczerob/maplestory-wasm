@@ -36,14 +36,11 @@ namespace jrc
         int8_t gmlevel;
     };
 
-    struct World
+    // One v83 server-list entry: Kitty sends one entry with its channel loads, then the end marker.
+    struct ServerListEntry
     {
-        std::string name;
-        std::string message;
         std::vector<int32_t> chloads;
-        uint8_t channelcount;
-        uint8_t flag;
-        int8_t wid;
+        bool end;
     };
 
     struct StatsEntry
