@@ -17,6 +17,7 @@
 #include "../IO/UI.h"
 #include "../IO/UITypes/UIItemInventory.h"
 #include "../IO/UITypes/UIMailbox.h"
+#include "../IO/UITypes/UIMerchantCollection.h"
 #include "../IO/UITypes/UIPlayerShop.h"
 #include "../IO/UITypes/UIShop.h"
 #include "../IO/UITypes/UIStorage.h"
@@ -363,6 +364,7 @@ bool TypedField::receive(Received event, DirectSession& session, uint8_t channel
         if (auto shop = UI::get().get_element<UIPlayerShop>(); shop && shop->is_active()) shop->hide(); // No room survives.
         mail_.clear();
         if (auto mail = UI::get().get_element<UIMailbox>()) mail->cancel();
+        if (auto fredrick = UI::get().get_element<UIMerchantCollection>(); fredrick && fredrick->is_active()) fredrick->hide();
         buffered_.clear();
         reports_.clear();
         samples_.clear();
@@ -775,6 +777,9 @@ bool TypedField::apply(const ServerEnvelope& event)
         return true;
     case kitty_game_v1_ServerEnvelope_player_shop_changed_tag:
         shop_changed(event.body.player_shop_changed);
+        return true;
+    case kitty_game_v1_ServerEnvelope_merchant_collection_opened_tag:
+        player_shop::collection_opened(event.body.merchant_collection_opened);
         return true;
     case kitty_game_v1_ServerEnvelope_mini_game_command_result_tag:
         visit_result(event.in_reply_to, mini_room::refusal_text(event.body.mini_game_command_result.status));

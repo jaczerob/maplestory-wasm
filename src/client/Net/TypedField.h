@@ -164,10 +164,11 @@ public:
     int32_t owner_id() const { return owner_; }
     // Monster book cover (Net/MonsterBook.cpp): the request sequence, zero when nothing was sent.
     uint64_t set_monster_book_cover(int32_t card_id);
-    // A player shop command (Net/PlayerShop.cpp): the request sequence, zero when nothing was sent.
+    // A player shop or hired merchant command (Net/PlayerShop.cpp): the request sequence, zero when nothing was sent.
     uint64_t player_shop(kitty_game_v1_PlayerShopCommand& command);
     // A mail command (Net/Mailbox.cpp): the request sequence, zero when nothing was sent.
     uint64_t mail(ClientEnvelope& cmd);
+    uint64_t merchant(kitty_game_v1_MerchantCommand& command);
     // Queues a controlled mob's AI transition for the next batch.
     void report_mob(int32_t oid, const PhysicsObject& body, uint8_t pose, bool facing_right);
     bool active() const { return active_; }
@@ -243,6 +244,8 @@ private:
     // Shows, replaces or removes an owner's balloon in Stage's mini-room layer.
     void shop_balloon(const kitty_game_v1_PlayerShopBalloonChanged& change);
     void game_balloon(const kitty_game_v1_MiniGameBalloonChanged& change);
+    // Sends a shop or merchant envelope and records it as pending.
+    uint64_t send_shop(ClientEnvelope& cmd, pb_size_t command);
     void shop_result(uint64_t request, kitty_game_v1_PlayerShopCommandStatus status);
     void shop_changed(const kitty_game_v1_PlayerShopChanged& change);
     void mini_game_result(uint64_t request, kitty_game_v1_MiniGameCommandStatus status);
@@ -294,7 +297,7 @@ private:
     std::unordered_set<uint64_t> quests_, reactor_hits_, buddy_;
     // Pending trade commands by sequence, with the TradeCommand tag their refusal text names.
     std::unordered_map<uint64_t, pb_size_t> trade_;
-    // Pending player shop commands by sequence, with the PlayerShopCommand tag their refusal text names.
+    // Pending player shop and merchant commands by sequence, with the command tag their refusal text names.
     std::unordered_map<uint64_t, pb_size_t> shop_;
     // Pending mail commands by sequence, with the ClientEnvelope tag their result text names.
     std::unordered_map<uint64_t, pb_size_t> mail_;

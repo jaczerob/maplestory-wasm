@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #ifdef KITTY_TYPED_GAME
@@ -16,7 +17,7 @@ namespace jrc
 
 namespace jrc::player_shop
 {
-    // Player shops exist on the typed wire only; the v83 build hides the permit's Set up action.
+    // Player shops and hired merchants exist on the typed wire only; the v83 build hides the permit's Set up action.
 #ifdef KITTY_TYPED_GAME
     inline constexpr bool SUPPORTED = true;
     inline constexpr size_t MAX_TITLE = 40;
@@ -24,8 +25,9 @@ namespace jrc::player_shop
     // Wire limit for bundles and items per bundle.
     inline constexpr int32_t MAX_COUNT = 32767;
 
-    // A store permit (514xxxx) sets up a player shop.
+    // A store permit (514xxxx) sets up a player shop, a merchant permit (503xxxx) a hired merchant.
     bool permit(int32_t item_id);
+    bool merchant_permit(int32_t item_id);
 
     struct Listing
     {
@@ -43,33 +45,51 @@ namespace jrc::player_shop
     {
         int32_t owner_id = 0;
         std::string owner_name, title;
-        bool open = false;
+        bool open = false, merchant = false;
         std::vector<Listing> listings;
         std::vector<Visitor> visitors;
     };
 
     Room room(const kitty_game_v1_PlayerShopRoom& wire);
 
-    // PlayerShopCommand senders: the request sequence, zero when nothing was sent. Results reach UIPlayerShop.
+    // Fredrick's copy of MerchantCollectionOpened: escrowed mesos and stacks (item ID, quantity).
+    struct Collection
+    {
+        int32_t meso = 0;
+        std::vector<std::pair<int32_t, int32_t>> items;
+    };
+
+    Collection collection(const kitty_game_v1_MerchantCollectionOpened& wire);
+
+    // PlayerShopCommand senders, or MerchantCommand ones when merchant is set (create picks by permit): the request
+    // sequence, zero when nothing was sent. Merchant create, open, buy, close and claim carry a fresh operation ID.
+    // Results reach UIPlayerShop and UIMerchantCollection.
     uint64_t create(const std::string& title, int32_t permit_item_id);
     uint64_t list_item(InventoryType::Id tab, int16_t slot, int32_t item_id, int32_t bundles, int32_t per_bundle,
-        int32_t price);
-    uint64_t open();
-    uint64_t buy(uint32_t index, int32_t item_id, int32_t bundles);
-    uint64_t leave();
-    uint64_t close();
+        int32_t price, bool merchant = false);
+    uint64_t open(bool merchant = false);
+    uint64_t buy(uint32_t index, int32_t item_id, int32_t bundles, bool merchant = false);
+    uint64_t leave(bool merchant = false);
+    uint64_t close(bool merchant = false);
+    uint64_t claim();
 
     // Asks for the shop's title, then sends create with the permit.
     void start(int32_t permit_item_id);
+    // Asks the owner to close the open hired merchant (its own balloon was clicked), then sends close.
+    void confirm_close_merchant();
     // Opens, refreshes or hides UIPlayerShop from PlayerShopChanged; own_id tells the owner from a visitor.
     void changed(const kitty_game_v1_PlayerShopChanged& change, const Inventory& inventory, int32_t own_id);
+    // Opens Fredrick's UIMerchantCollection.
+    void collection_opened(const kitty_game_v1_MerchantCollectionOpened& opened);
 
-    // Player-facing text for a refused command (which_command is a PlayerShopCommand tag).
+    // Player-facing text for a refused command (which_command is a PlayerShopCommand or MerchantCommand tag).
     std::string refusal_text(pb_size_t which_command, kitty_game_v1_PlayerShopCommandStatus status);
-    std::string exit_text(bool owner, kitty_game_v1_PlayerShopExit exit);
+    // opened: the merchant owner's last command opened the merchant, which then runs without its owner.
+    std::string exit_text(bool owner, kitty_game_v1_PlayerShopExit exit, bool merchant = false, bool opened = false);
 #else
     inline constexpr bool SUPPORTED = false;
     inline bool permit(int32_t) { return false; }
+    inline void confirm_close_merchant() {}
     inline void start(int32_t) {}
 #endif
 }

@@ -221,7 +221,7 @@ namespace jrc
         };
         if (auto* modal = active(focused)) return modal;
         for (auto type : {UIElement::NPCTALK, UIElement::SHOP, UIElement::STORAGE, UIElement::TRADE, UIElement::PLAYERSHOP,
-             UIElement::MINIGAME, UIElement::WORLDMAP, UIElement::SYSTEMMENU, UIElement::MAINMENU})
+             UIElement::MINIGAME, UIElement::MERCHANTCOLLECTION, UIElement::WORLDMAP, UIElement::SYSTEMMENU, UIElement::MAINMENU})
         {
             if (auto* modal = active(type)) return modal;
         }

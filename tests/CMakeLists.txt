@@ -531,7 +531,8 @@ target_sources(trade_window_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE}
 client_test(player_shop_room_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
 target_compile_definitions(player_shop_room_test PRIVATE KITTY_TYPED_GAME=1)
 target_sources(player_shop_room_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/PlayerShop.cpp"
-    "${CLIENT}/IO/UITypes/UIPlayerShop.cpp" "${CLIENT}/IO/Components/BagPane.cpp" "${CLIENT}/IO/Components/PanelList.cpp"
+    "${CLIENT}/IO/UITypes/UIPlayerShop.cpp" "${CLIENT}/IO/UITypes/UIMerchantCollection.cpp"
+    "${CLIENT}/IO/Components/BagPane.cpp" "${CLIENT}/IO/Components/PanelList.cpp"
     "${CLIENT}/IO/Components/PanelControls.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
     "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
 

@@ -1,5 +1,7 @@
 #include "MapMiniRooms.h"
 
+#include "nlnx/nx.hpp"
+
 namespace jrc
 {
     namespace
@@ -25,7 +27,14 @@ namespace jrc
     {
         const auto key = std::make_pair(game(room.kind), owner);
         MiniRoomBalloon balloon(room.title, detail(room), room.locked);
-        rooms.insert_or_assign(key, Shown{std::move(room), std::move(balloon)});
+        Shown shown{std::move(room), std::move(balloon)};
+        if (shown.room.kind == HIRED_MERCHANT)
+        {
+            const auto id = std::to_string(shown.room.permit);
+            shown.employee = nl::nx::item["Cash"]["0" + id.substr(0, 3) + ".img"]["0" + id]["employee"]["stand"];
+            shown.name = Text(Text::A13M, Text::CENTER, Text::WHITE, Text::NAMETAG, shown.room.owner_name);
+        }
+        rooms.insert_or_assign(key, std::move(shown));
     }
 
     void MapMiniRooms::remove(int32_t owner, bool game)
@@ -44,10 +53,24 @@ namespace jrc
         return found == rooms.end() ? nullptr : &found->second.room;
     }
 
-    void MapMiniRooms::draw(Point<int16_t> view, const Locate& locate) const
+    void MapMiniRooms::update()
+    {
+        for (auto& [key, shown] : rooms)
+            if (shown.room.kind == HIRED_MERCHANT) shown.employee.update();
+    }
+
+    void MapMiniRooms::draw(Point<int16_t> view, const Locate& locate, float alpha) const
     {
         for (const auto& [key, shown] : rooms)
+        {
+            if (shown.room.kind == HIRED_MERCHANT && shown.room.position)
+            {
+                const auto feet = *shown.room.position + view;
+                shown.employee.draw(DrawArgument(feet), alpha);
+                if (!shown.room.owner_name.empty()) shown.name.draw(feet);
+            }
             if (const auto at = anchor(key.second, shown.room, view, locate)) shown.balloon.draw(*at);
+        }
     }
 
     std::optional<MapMiniRooms::Target> MapMiniRooms::find(Point<int16_t> cursor, Point<int16_t> view,

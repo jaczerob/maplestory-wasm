@@ -45,6 +45,14 @@ namespace
     MapMiniRooms* stage_rooms = nullptr;
     // Owners whose password prompt opened (mini_game_test covers the prompt itself).
     std::vector<int32_t> password_prompts;
+    // Where the merchants' employee animations were drawn, and how often they were updated.
+    std::vector<Point<int16_t>> employee_draws;
+    int employee_updates = 0;
+}
+
+namespace nl::nx
+{
+    node item;
 }
 
 // The seam's real builders, results and balloon handlers run against a doubled socket, status line and stage.
@@ -75,6 +83,14 @@ namespace jrc
     }
 
     MapMiniRooms& Stage::get_minirooms() { return *stage_rooms; }
+
+    Animation::Animation(nl::node) {}
+    bool Animation::update()
+    {
+        ++employee_updates;
+        return false;
+    }
+    void Animation::draw(const DrawArgument& args, float) const { employee_draws.push_back(args.getpos()); }
 }
 
 namespace
@@ -92,6 +108,8 @@ namespace
             send_ok = true;
             stage_rooms = &rooms;
             password_prompts.clear();
+            employee_draws.clear();
+            employee_updates = 0;
             auto& field = TypedField::get();
             field.active_ = true;
             field.visit_ = 0;
@@ -297,6 +315,42 @@ TEST_CASE_FIXTURE(Fixture, "A hired merchant stays at its position whether or no
     }
 }
 
+TEST_CASE_FIXTURE(Fixture, "A hired merchant draws its employee at its position with the owner's name tag")
+{
+    auto merchant = room(MapMiniRooms::HIRED_MERCHANT, "Robot");
+    merchant.position = Point<int16_t>(-120, 35);
+    merchant.permit = 5030000;
+    merchant.owner_name = "Player";
+    rooms.set(AWAY, merchant);
+    rooms.set(OWNER, room(MapMiniRooms::PLAYER_SHOP));
+    rooms.set(OTHER, room(MapMiniRooms::OMOK));
+    const Point<int16_t> feet_on_screen = Point<int16_t>(-120, 35) + VIEW;
+    const auto drawn = drawn_rooms(rooms);
+    CHECK(employee_draws == std::vector<Point<int16_t>>{feet_on_screen});
+    CHECK(std::count(drawn.begin(), drawn.end(), "Player") == 1);
+    const auto tag = std::find(drawn.begin(), drawn.end(), "Player") - drawn.begin();
+    CHECK(test_support::text_positions[tag] == feet_on_screen);
+    // The name tag is not a click target; the balloon above it is.
+    CHECK_FALSE(rooms.find(feet_on_screen + Point<int16_t>(0, 4), VIEW, feet));
+
+    // Only merchants animate; a nameless merchant draws no tag, one without a position draws nothing.
+    rooms.update();
+    CHECK(employee_updates == 1);
+    merchant.owner_name.clear();
+    rooms.set(AWAY, merchant);
+    employee_draws.clear();
+    CHECK(drawn_rooms(rooms).size() == 6);
+    CHECK(employee_draws.size() == 1);
+    merchant.position.reset();
+    rooms.set(AWAY, merchant);
+    employee_draws.clear();
+    CHECK(drawn_rooms(rooms).size() == 4);
+    CHECK(employee_draws.empty());
+    rooms.clear();
+    rooms.update();
+    CHECK(employee_updates == 1);
+}
+
 TEST_CASE_FIXTURE(Fixture, "A new balloon for the same owner and family replaces the old one")
 {
     rooms.set(OWNER, room(MapMiniRooms::OMOK, "Omok room"));
@@ -360,6 +414,11 @@ TEST_CASE("Wire shop balloons become player shop and merchant rooms")
     CHECK(merchant->kind == MapMiniRooms::HIRED_MERCHANT);
     CHECK(*merchant->position == Point<int16_t>(-120, 35));
     CHECK(merchant->seated == 0);
+    CHECK(merchant->permit == 5030000);
+    CHECK(merchant->owner_name == "Player");
+    CHECK(shop->owner_name.empty()); // A player shop's owner draws its own name.
+    robot.owner_name = nullptr;
+    CHECK(mini_room::room(robot)->owner_name.empty());
 
     CHECK_FALSE(mini_room::room(shop_balloon(MERCHANT)));
     CHECK_FALSE(mini_room::room(shop_balloon(kitty_game_v1_PlayerShopKind_PLAYER_SHOP_KIND_UNSPECIFIED)));

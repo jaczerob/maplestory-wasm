@@ -100,6 +100,7 @@ namespace jrc
             PLAYERSHOP,
             MINIGAME,
             MAILBOX,
+            MERCHANTCOLLECTION,
             NUM_TYPES
         };
 

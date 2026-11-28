@@ -34,6 +34,8 @@ namespace jrc
         std::vector<std::string> labels() { return {ITEM_TAB_LABELS.begin(), ITEM_TAB_LABELS.end()}; }
 
         Optional<UIPlayerShop> window() { return UI::get().get_element<UIPlayerShop>(); }
+
+        std::string noun(bool merchant) { return merchant ? "merchant" : "shop"; }
     }
 
     UIPlayerShop::UIPlayerShop(const Inventory& in_inventory, player_shop::Room room, bool is_owner)
@@ -44,8 +46,8 @@ namespace jrc
         buttons[BT_LIST] = std::make_unique<PanelButton>(PanelButton::BUTTON, "List");
         buttons[BT_OPEN] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Open");
         buttons[BT_BUY] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Buy");
-        buttons[BT_EXIT] = std::make_unique<PanelButton>(PanelButton::BUTTON, owner ? "Close shop" : "Leave",
-            PanelButton::TERTIARY);
+        buttons[BT_EXIT] = std::make_unique<PanelButton>(PanelButton::BUTTON,
+            owner ? (shown.merchant ? "Cancel" : "Close shop") : "Leave", PanelButton::TERTIARY);
         buttons[BT_LIST]->set_active(owner);
         buttons[BT_BUY]->set_active(!owner);
         refresh();
@@ -96,8 +98,8 @@ namespace jrc
         button(BT_BUY).set_enabled(!owner && !pending && selected >= 0 && selected < static_cast<int>(shown.listings.size()) &&
             shown.listings[selected].bundles > 0);
 
-        auto title = owner ? std::string("Your shop") + (shown.open ? " - Open" : " - Setting up") :
-            shown.owner_name + "'s shop";
+        auto title = owner ? "Your " + noun(shown.merchant) + (shown.open ? " - Open" : " - Setting up") :
+            shown.owner_name + "'s " + noun(shown.merchant);
         std::string names;
         for (const auto& visitor : shown.visitors) names += (names.empty() ? "" : ", ") + visitor.name;
         auto seated = names.empty() ? "No visitors" : "Visitors: " + names;
@@ -124,8 +126,9 @@ namespace jrc
     std::string UIPlayerShop::state_text() const
     {
         if (!owner) return "Pick an item to buy.";
-        if (shown.open) return "Your shop is open.";
-        return shown.listings.empty() ? "List items from your bag, then open." : "Open the shop when you are ready.";
+        if (shown.open) return "Your " + noun(shown.merchant) + " is open.";
+        return shown.listings.empty() ? "List items from your bag, then open." :
+            "Open the " + noun(shown.merchant) + " when you are ready.";
     }
 
     void UIPlayerShop::layout_content()
@@ -220,7 +223,8 @@ namespace jrc
             start_listing();
             break;
         case BT_OPEN:
-            sent(player_shop::open());
+            sent(player_shop::open(shown.merchant));
+            opening = pending != 0;
             break;
         case BT_BUY:
             start_buy();
@@ -288,7 +292,8 @@ namespace jrc
             break;
         case Draft::PRICE:
             draft.step = Draft::DONE;
-            sent(player_shop::list_item(bag.tab(), draft.item.slot, draft.item.id, draft.bundles, draft.per_bundle, value));
+            sent(player_shop::list_item(bag.tab(), draft.item.slot, draft.item.id, draft.bundles, draft.per_bundle, value,
+                shown.merchant));
             break;
         default:
             break;
@@ -312,12 +317,12 @@ namespace jrc
         else
             UI::get().emplace<UIYesNo>("Buy this for " + price + "?", [at, item_id](bool yes) {
                 if (auto shop = window(); shop && yes) shop->buy(at, item_id, 1);
-            }, "Buy", "Cancel", "Player Shop");
+            }, "Buy", "Cancel", shown.merchant ? "Hired Merchant" : "Player Shop");
     }
 
     void UIPlayerShop::buy(size_t index, int32_t item_id, int32_t bundles)
     {
-        if (active && !owner && !pending) sent(player_shop::buy(static_cast<uint32_t>(index), item_id, bundles));
+        if (active && !owner && !pending) sent(player_shop::buy(static_cast<uint32_t>(index), item_id, bundles, shown.merchant));
         refresh();
     }
 
@@ -333,14 +338,22 @@ namespace jrc
         if (!pending || request != pending) return;
         pending = 0;
         refused = !text.empty();
+        opening = opening && !refused;
         message = text;
         refresh();
     }
 
+    std::string UIPlayerShop::exit_text(kitty_game_v1_PlayerShopExit exit) const
+    {
+        return player_shop::exit_text(owner, exit, shown.merchant, opening);
+    }
+
     void UIPlayerShop::close()
     {
-        if (active && !(owner ? player_shop::close() : player_shop::leave()))
-            messaging::show_status(Text::RED, owner ? "The shop could not be closed." : "You cannot leave the shop right now.");
+        const auto kind = noun(shown.merchant);
+        if (active && !(owner ? player_shop::close(shown.merchant) : player_shop::leave(shown.merchant)))
+            messaging::show_status(Text::RED, owner ? "The " + kind + " could not be closed." :
+                "You cannot leave the " + kind + " right now.");
         hide();
     }
 

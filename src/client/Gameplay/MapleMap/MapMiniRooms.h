@@ -1,4 +1,5 @@
 #pragma once
+#include "../../Graphics/Animation.h"
 #include "../../IO/Components/MiniRoomBalloon.h"
 
 #include <functional>
@@ -9,8 +10,8 @@
 
 namespace jrc
 {
-    // Mini-room balloons in the field: shops and games above their owners, hired merchants at a fixed spot.
-    // Each owner holds at most one shop balloon and one game balloon.
+    // Mini-room balloons in the field: shops and games above their owners, hired merchants at a fixed spot with
+    // their employee and the owner's name tag below. Each owner holds at most one shop balloon and one game balloon.
     class MapMiniRooms
     {
     public:
@@ -24,6 +25,9 @@ namespace jrc
             uint32_t seated = 0;
             // World position of a hired merchant; other rooms follow their owner.
             std::optional<Point<int16_t>> position;
+            // Hired merchants: the permit whose employee is drawn, and the name under it.
+            int32_t permit = 0;
+            std::string owner_name;
         };
 
         // A clicked balloon; a locked game asks for its password.
@@ -49,8 +53,10 @@ namespace jrc
         void remove(int32_t owner, bool game);
         void clear();
 
+        // Animates the merchants' employees.
+        void update();
         // view is the camera offset that turns world positions into screen positions.
-        void draw(Point<int16_t> view, const Locate& locate) const;
+        void draw(Point<int16_t> view, const Locate& locate, float alpha = 1.0f) const;
         // The balloon under cursor, a screen position.
         std::optional<Target> find(Point<int16_t> cursor, Point<int16_t> view, const Locate& locate) const;
         const Room* get(int32_t owner, bool game) const;
@@ -63,6 +69,9 @@ namespace jrc
         {
             Room room;
             MiniRoomBalloon balloon;
+            // Hired merchants only.
+            Animation employee;
+            Text name;
         };
 
         // Keyed by (game family, owner).
