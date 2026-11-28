@@ -11,6 +11,7 @@
 #include "field_loot.pb.h"
 #include "combat_attack.pb.h"
 #include "owner_social.pb.h"
+#include "field_seating.pb.h"
 
 #if PB_PROTO_HEADER_VERSION != 40
 #error Regenerate this file with the current version of nanopb generator.
@@ -109,6 +110,10 @@ typedef struct _kitty_game_v1_FieldActor {
     kitty_game_v1_MeleeAttackState melee_attack;
     pb_size_t pets_count;
     struct _kitty_game_v1_FieldPet *pets;
+    bool has_seat;
+    kitty_game_v1_ActorSeat seat;
+    bool has_mount;
+    kitty_game_v1_ActorMount mount;
 } kitty_game_v1_FieldActor;
 
 typedef struct _kitty_game_v1_FieldNpcSpeech {
@@ -525,7 +530,7 @@ extern "C" {
 #define kitty_game_v1_FieldMap_init_default      {0, 0, 0, 0, 0, false, kitty_game_v1_FieldBounds_init_default, 0, NULL}
 #define kitty_game_v1_FieldBounds_init_default   {0, 0, 0, 0}
 #define kitty_game_v1_FieldPortal_init_default   {0, 0, NULL, NULL, 0, false, kitty_game_v1_MotionPosition_init_default}
-#define kitty_game_v1_FieldActor_init_default    {false, kitty_game_v1_CharacterSummary_init_default, false, kitty_game_v1_MotionPosition_init_default, _kitty_game_v1_ActorPose_MIN, 0, false, kitty_game_v1_MeleeAttackState_init_default, 0, NULL}
+#define kitty_game_v1_FieldActor_init_default    {false, kitty_game_v1_CharacterSummary_init_default, false, kitty_game_v1_MotionPosition_init_default, _kitty_game_v1_ActorPose_MIN, 0, false, kitty_game_v1_MeleeAttackState_init_default, 0, NULL, false, kitty_game_v1_ActorSeat_init_default, false, kitty_game_v1_ActorMount_init_default}
 #define kitty_game_v1_FieldNpc_init_default      {0, 0, false, kitty_game_v1_MotionPosition_init_default, false, 0, 0, NULL, 0, false, kitty_game_v1_FieldNpcSpeech_init_default}
 #define kitty_game_v1_FieldNpcSpeech_init_default {0, 0, NULL, 0}
 #define kitty_game_v1_FieldMob_init_default      {0, 0, false, kitty_game_v1_MotionPosition_init_default, _kitty_game_v1_MobPose_MIN, 0, false, 0, 0, 0, 0, 0, NULL, false, 0, false, 0, 0, 0, 0, 0, NULL, 0}
@@ -561,7 +566,7 @@ extern "C" {
 #define kitty_game_v1_FieldMap_init_zero         {0, 0, 0, 0, 0, false, kitty_game_v1_FieldBounds_init_zero, 0, NULL}
 #define kitty_game_v1_FieldBounds_init_zero      {0, 0, 0, 0}
 #define kitty_game_v1_FieldPortal_init_zero      {0, 0, NULL, NULL, 0, false, kitty_game_v1_MotionPosition_init_zero}
-#define kitty_game_v1_FieldActor_init_zero       {false, kitty_game_v1_CharacterSummary_init_zero, false, kitty_game_v1_MotionPosition_init_zero, _kitty_game_v1_ActorPose_MIN, 0, false, kitty_game_v1_MeleeAttackState_init_zero, 0, NULL}
+#define kitty_game_v1_FieldActor_init_zero       {false, kitty_game_v1_CharacterSummary_init_zero, false, kitty_game_v1_MotionPosition_init_zero, _kitty_game_v1_ActorPose_MIN, 0, false, kitty_game_v1_MeleeAttackState_init_zero, 0, NULL, false, kitty_game_v1_ActorSeat_init_zero, false, kitty_game_v1_ActorMount_init_zero}
 #define kitty_game_v1_FieldNpc_init_zero         {0, 0, false, kitty_game_v1_MotionPosition_init_zero, false, 0, 0, NULL, 0, false, kitty_game_v1_FieldNpcSpeech_init_zero}
 #define kitty_game_v1_FieldNpcSpeech_init_zero   {0, 0, NULL, 0}
 #define kitty_game_v1_FieldMob_init_zero         {0, 0, false, kitty_game_v1_MotionPosition_init_zero, _kitty_game_v1_MobPose_MIN, 0, false, 0, 0, 0, 0, 0, NULL, false, 0, false, 0, 0, 0, 0, 0, NULL, 0}
@@ -618,6 +623,8 @@ extern "C" {
 #define kitty_game_v1_FieldActor_facing_right_tag 4
 #define kitty_game_v1_FieldActor_melee_attack_tag 5
 #define kitty_game_v1_FieldActor_pets_tag        6
+#define kitty_game_v1_FieldActor_seat_tag        7
+#define kitty_game_v1_FieldActor_mount_tag       8
 #define kitty_game_v1_FieldNpcSpeech_action_index_tag 1
 #define kitty_game_v1_FieldNpcSpeech_line_index_tag 2
 #define kitty_game_v1_FieldNpcSpeech_text_tag    3
@@ -883,13 +890,17 @@ X(a, STATIC,   OPTIONAL, MESSAGE,  position,          2) \
 X(a, STATIC,   SINGULAR, UENUM,    pose,              3) \
 X(a, STATIC,   SINGULAR, BOOL,     facing_right,      4) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  melee_attack,      5) \
-X(a, POINTER,  REPEATED, MESSAGE,  pets,              6)
+X(a, POINTER,  REPEATED, MESSAGE,  pets,              6) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  seat,              7) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  mount,             8)
 #define kitty_game_v1_FieldActor_CALLBACK NULL
 #define kitty_game_v1_FieldActor_DEFAULT NULL
 #define kitty_game_v1_FieldActor_character_MSGTYPE kitty_game_v1_CharacterSummary
 #define kitty_game_v1_FieldActor_position_MSGTYPE kitty_game_v1_MotionPosition
 #define kitty_game_v1_FieldActor_melee_attack_MSGTYPE kitty_game_v1_MeleeAttackState
 #define kitty_game_v1_FieldActor_pets_MSGTYPE kitty_game_v1_FieldPet
+#define kitty_game_v1_FieldActor_seat_MSGTYPE kitty_game_v1_ActorSeat
+#define kitty_game_v1_FieldActor_mount_MSGTYPE kitty_game_v1_ActorMount
 
 #define kitty_game_v1_FieldNpc_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, INT32,    object_id,         1) \
