@@ -10,7 +10,7 @@
 #include "../Components/UIStyle.h"
 
 #include "../../Constants.h"
-#include "../../Net/Packets/ExtendedQuickslotPackets.h"
+#include "../../Net/AccountSettings.h"
 #include "../../Net/Packets/PlayerPackets.h"
 #include "../../Net/KeyBindings.h"
 
@@ -528,7 +528,7 @@ namespace jrc
 
         if (staged_slots != keyboard->get_quickslots())
         {
-            SaveExtendedQuickslotsPacket(staged_slots).dispatch();
+            account_settings::save_quickslots(staged_slots);
             keyboard->set_quickslots(staged_slots);
         }
         dirty = false;

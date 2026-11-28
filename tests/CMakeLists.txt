@@ -248,9 +248,9 @@ if(TEST_ASSETS)
         "${CLIENT}/Gameplay/Physics/FootholdTree.cpp")
     client_test(icon_mapping_test assets test_texture_capture test_asset_client test_asset_support)
     client_test(quickslot_ui_test assets test_texture_capture test_asset_client test_asset_support)
-    target_sources(quickslot_ui_test PRIVATE "${CLIENT}/IO/UITypes/UIQuickSlot.cpp" "${CLIENT}/IO/Keyboard.cpp")
+    target_sources(quickslot_ui_test PRIVATE "${CLIENT}/IO/UITypes/UIQuickSlot.cpp" "${CLIENT}/Net/AccountSettings.cpp" "${CLIENT}/IO/Keyboard.cpp")
     client_test(quickslot_binding_test assets test_texture_capture test_asset_client test_asset_support)
-    target_sources(quickslot_binding_test PRIVATE "${CLIENT}/IO/UITypes/UIKeyConfig.cpp" "${CLIENT}/Net/KeyBindings.cpp" "${CLIENT}/IO/Keyboard.cpp" "${CLIENT}/Data/SkillData.cpp")
+    target_sources(quickslot_binding_test PRIVATE "${CLIENT}/IO/UITypes/UIKeyConfig.cpp" "${CLIENT}/Net/KeyBindings.cpp" "${CLIENT}/Net/AccountSettings.cpp" "${CLIENT}/IO/Keyboard.cpp" "${CLIENT}/Data/SkillData.cpp")
     client_test(mob_foothold_assets_test assets test_asset_client test_asset_support)
     client_test(autobattle_test assets test_texture_capture test_asset_client test_asset_support)
     file(GLOB AUTOBATTLE_COMBAT_SOURCES "${CLIENT}/Gameplay/Combat/*.cpp")
@@ -276,7 +276,7 @@ if(TEST_ASSETS)
     client_test(hud_menu_test assets test_texture_capture test_asset_client test_asset_support test_rgba_stub)
     target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/Components/UIStyle.cpp")
     target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/UITypes/UIHudMenus.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp")
-    target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/UITypes/UIGameOptions.cpp")
+    target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/UITypes/UIGameOptions.cpp" "${CLIENT}/Net/AccountSettings.cpp")
     target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/UITypes/UIMiniMap.cpp")
     target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/UITypes/UIQuestTracker.cpp")
     target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/Components/AreaButton.cpp"
@@ -374,6 +374,7 @@ if(TEST_ASSETS)
     client_test(skill_key_panels_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(skill_key_panels_test PRIVATE
         "${CLIENT}/IO/UITypes/UISkillBook.cpp" "${CLIENT}/IO/UITypes/UIKeyConfig.cpp" "${CLIENT}/Net/KeyBindings.cpp"
+        "${CLIENT}/Net/AccountSettings.cpp"
         "${CLIENT}/IO/UITypes/UIQuickSlot.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp"
         "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/UIStyle.cpp"
         "${CLIENT}/IO/Components/ActionButton.cpp"

@@ -5,7 +5,7 @@
 #include "../Components/UIStyle.h"
 
 #include "../../Constants.h"
-#include "../../Net/Packets/ExtendedQuickslotPackets.h"
+#include "../../Net/AccountSettings.h"
 
 #include <algorithm>
 #include <string>
@@ -178,7 +178,7 @@ namespace jrc
     {
         if (dirty)
         {
-            SaveExtendedQuickslotsPacket(staged_keys).dispatch();
+            account_settings::save_quickslots(staged_keys);
             keyboard.set_quickslots(staged_keys);
         }
         reset();

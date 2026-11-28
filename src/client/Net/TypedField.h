@@ -2,6 +2,7 @@
 #ifdef KITTY_TYPED_GAME
 #include "DirectSession.h"
 #include "FieldTransfer.h"
+#include "../Configuration.h"
 #include "../Character/Inventory/InventoryType.h"
 #include "../Character/Buff.h"
 #include "../Character/MapleStat.h"
@@ -37,6 +38,10 @@ public:
     void revive();
     // Sends key slot changes already applied by the key configuration UI.
     void change_keys(const std::vector<std::tuple<int32_t, uint8_t, int32_t>>& updates);
+    // Account settings commands; replies and refusals reach the v83 settings presenters.
+    void load_settings(kitty_game_v1_SettingsGroup group);
+    void save_options(const GameSettings& settings);
+    void save_quickslots(const std::vector<uint8_t>& keys);
     // Skill family commands; the server resolves skill levels, costs and outcomes.
     void use_skill(int32_t skill_id);
     // Point commands re-enable the UI the caller disabled once answered.
@@ -112,6 +117,7 @@ private:
     void reply(ClientEnvelope& cmd);
     void open_dialogue(ClientEnvelope& cmd);
     void send_quest(ClientEnvelope& cmd);
+    void send_settings(ClientEnvelope& cmd, kitty_game_v1_SettingsGroup group);
     bool flush();
     uint64_t send(ClientEnvelope& cmd);
 
@@ -140,6 +146,8 @@ private:
     std::unordered_set<uint64_t> mob_batches_;
     std::unordered_map<uint64_t, kitty_game_v1_InventoryArrangement> inventory_;
     std::unordered_set<uint64_t> quests_, reactor_hits_;
+    // Pending settings requests by sequence; kept across snapshots so late replies still present.
+    std::unordered_map<uint64_t, kitty_game_v1_SettingsGroup> settings_;
     // Pet IDs last shown per actor slot.
     std::unordered_map<int32_t, std::array<int32_t, 3>> pets_;
 };
