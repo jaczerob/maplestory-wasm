@@ -20,8 +20,10 @@
 #include "client/IO/UITypes/UICharInfo.h"
 #include "client/IO/UITypes/UIStatusBar.h"
 #include "client/Net/Handlers/MessagingHandlers.h"
+#include "client/Net/Guild.h"
 #include "client/Net/Party.h"
 #include "client/Net/PlayerInfo.h"
+#include "client/Net/Trade.h"
 
 using namespace jrc;
 using game::ClientEnvelope;
@@ -56,6 +58,8 @@ namespace jrc::game
 namespace jrc
 {
     void party::invite(const std::string&) {}
+    uint64_t guild::invite(const std::string&) { return 0; }
+    uint64_t trade::invite(const std::string&) { return 0; }
     void messaging::compose_chat(const std::string&) {}
     void UIStatusbar::send_chatline(const std::string&, UIChatbar::LineType) {}
     void UI::focus_textfield(Textfield*) {}

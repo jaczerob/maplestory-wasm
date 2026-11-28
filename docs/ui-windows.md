@@ -135,8 +135,11 @@ default key; a Pick Up binding in a saved keymap is kept and does nothing.
 
 NPC Shop pairs merchant `PanelList` cards, each with its own Buy, with the Bag's tabs and a
 `SlotGrid` (`IO/Components/SlotGrid.h`) with Sell and Recharge (stars and bullets on the Use
-tab). Storage uses the shell tabs for a storage grid with Retrieve and Sort and a Bag grid
-with Store, with mesos chips and Withdraw and Deposit above each grid. Packets only store
+tab). Storage uses the shell tabs for a storage grid with Retrieve and Sort and the shared Bag
+pane with Store, with mesos chips and Withdraw and Deposit above each grid. The Bag pane
+(`IO/Components/BagPane.h`) is the "Bag" title with a mesos chip, the shown tab's `SlotGrid`, and
+header and footer rows for its owner's buttons; it polls the inventory on `update()`, so it needs no
+change hook, and a changed tab clears its selection. Packets only store
 ids; names and icons load in the next `update()`. A tap selects; on desktop a second click
 or a right click acts as before. Closing either panel sends its leave packet.
 
@@ -160,8 +163,20 @@ another character in the field. `Stage::send_cursor` gives NPCs the cursor first
 Entries sit two to a row: Info sends `RequestCharacterInfo` and closes; Fame Up and Fame Down send
 `GiveFame` and disable both until `FameResult`, whose text replaces the menu's status line and
 prints as a status line, red for a refusal; Whisper opens the chat composer on `/w <name> `;
-Party Invite calls `party::invite`. Trade, Add Buddy and Report entries exist hidden
-(`ENTRIES` in `UIPlayerMenu.cpp`). Escape and Close dismiss it. The v83 build has no click target.
+Party Invite calls `party::invite`; Trade sends `InviteToTrade` through `Net/Trade.h` and closes.
+Add Buddy and Report entries exist hidden (`ENTRIES` in `UIPlayerMenu.cpp`). Escape and Close
+dismiss it. The v83 build has no click target.
+
+`trade::sync` follows `OwnerSocial.trade` whenever `TypedField` applies a trade section: a new
+invitation opens a `UIYesNo` (Accept, Decline, titled Trade) that answers it, a room opens
+`UITrade`, and a closed room hides it without a command. `UITrade` shows the partner's offer above
+the owner's (a label row with the name, "- Confirmed" once locked, and the offered mesos, over a
+`SlotGrid` of the stacks), Confirm and Cancel below, the state or the last reply in the header
+strip, and the Bag pane beside them with Mesos (a `UIEnterNumber` up to the carried mesos) and
+Offer (the selected whole stack; a second click offers on desktop). One command is pending at a
+time. Offers stop once either side confirms or the owner has nine stacks; Confirm needs a partner
+and carries a fresh operation ID. Cancel, Close and Escape send `CancelTrade` and hide.
+Refusals and `TradeNotice` outcomes are status messages, red for a refusal or a failed settlement.
 
 A found `CharacterInfoResult` opens `UICharInfo`, a shell panel titled with the name (Character
 Stats' Info header button requests the owner's own). `TypedField` copies the profile
@@ -258,7 +273,9 @@ resizing. Compile-time assertions verify that floating windows inherit `UIWindow
 while docked HUD elements do not.
 
 `-R channel_selector` covers the Channel panel's layout, pending and refusal states, sends, and
-refusal texts without assets. `-R buddy_list` covers the social model, the buddy envelopes, the
+refusal texts without assets. `-R trade_window` covers the trade envelopes and their bounds, result
+correlation, refusal and notice texts, the invitation prompt, the window's states, sends and layout,
+and the Bag pane. `-R buddy_list` covers the social model, the buddy envelopes, the
 Buddies panel's order, actions, replies, refreshes and layout, and the chat bar's typed Buddy tab.
 `-R guild_roster` covers the guild section of the model, the rank rules, the guild envelopes, results
 and invitation dialog, the Guild panel's states by rank, actions, refreshes and layout, and the chat

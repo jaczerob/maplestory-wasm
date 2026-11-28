@@ -1,8 +1,10 @@
 #ifdef KITTY_TYPED_GAME
 #include "TypedField.h"
 #include "TypedLogin.h"
+#include "InventoryWire.h"
 #include "PlayerCombat.h"
 #include "SocialState.h"
+#include "Trade.h"
 
 #include "../Audio/Audio.h"
 #include "../Gameplay/CashShop.h"
@@ -102,28 +104,10 @@ InventoryType::Id inventory_type(kitty_game_v1_InventoryKind kind)
     }
 }
 
-kitty_game_v1_InventoryKind inventory_kind(InventoryType::Id type)
-{
-    switch (type) {
-    case InventoryType::EQUIPPED: return kitty_game_v1_InventoryKind_INVENTORY_KIND_EQUIPPED;
-    case InventoryType::EQUIP: return kitty_game_v1_InventoryKind_INVENTORY_KIND_EQUIPMENT;
-    case InventoryType::USE: return kitty_game_v1_InventoryKind_INVENTORY_KIND_CONSUMABLE;
-    case InventoryType::SETUP: return kitty_game_v1_InventoryKind_INVENTORY_KIND_SETUP;
-    case InventoryType::ETC: return kitty_game_v1_InventoryKind_INVENTORY_KIND_ETC;
-    case InventoryType::CASH: return kitty_game_v1_InventoryKind_INVENTORY_KIND_CASH;
-    default: return kitty_game_v1_InventoryKind_INVENTORY_KIND_UNSPECIFIED;
-    }
-}
-
 // Equipped slots are negative on the wire and positive in the client inventory.
 int16_t inventory_slot(const kitty_game_v1_InventoryEntry& entry)
 {
     return static_cast<int16_t>(entry.inventory_kind == kitty_game_v1_InventoryKind_INVENTORY_KIND_EQUIPPED ? -entry.slot : entry.slot);
-}
-
-kitty_game_v1_InventorySlot wire_slot(InventoryType::Id type, int16_t slot)
-{
-    return {inventory_kind(type), type == InventoryType::EQUIPPED ? -slot : slot};
 }
 
 Keyboard::Quickslots quickslot_keys(const kitty_game_v1_Quickslots& quickslots)
@@ -159,7 +143,6 @@ void settings_failed(kitty_game_v1_SettingsGroup group)
 void slot_changed(InventoryType::Id type, int16_t slot)
 {
     if (auto shop = UI::get().get_element<UIShop>()) shop->modify(type);
-    if (auto storage = UI::get().get_element<UIStorage>()) storage->modify(type);
     auto items = UI::get().get_element<UIItemInventory>();
     if (!items) return;
     if (type == InventoryType::EQUIPPED) items->get_equips().modify(slot, Inventory::ADD, 0);
@@ -462,7 +445,7 @@ void TypedField::populate(const kitty_game_v1_FieldSnapshot& field)
     for (pb_size_t i = 0; i < field.owner_profile.items_count; ++i) add_item(inventory, field.owner_profile.items[i]);
     for (pb_size_t i = 0; i < field.owner_profile.quests_count; ++i) add_quest(player.get_quests(), field.owner_profile.quests[i]);
     if (field.has_owner_controls) apply_controls(field.owner_controls);
-    if (field.has_owner_social && !SocialState::get().apply(field.owner_social)) failed_ = true;
+    if (field.has_owner_social && !social_changed(field.owner_social)) failed_ = true;
     guild_invited(false);
     skill_ids_.clear();
     cooldown_ids_.clear();
@@ -734,8 +717,14 @@ bool TypedField::apply(const ServerEnvelope& event)
         party_result(event.body.party_command_result.outcome);
         return true;
     case kitty_game_v1_ServerEnvelope_owner_social_changed_tag:
-        if (!SocialState::get().apply(event.body.owner_social_changed)) return false;
+        if (!social_changed(event.body.owner_social_changed)) return false;
         guild_invited(true);
+        return true;
+    case kitty_game_v1_ServerEnvelope_trade_command_result_tag:
+        trade_result(event.in_reply_to, event.body.trade_command_result.status);
+        return true;
+    case kitty_game_v1_ServerEnvelope_trade_notice_tag:
+        trade_notice(event.body.trade_notice.kind);
         return true;
     case kitty_game_v1_ServerEnvelope_buddy_command_result_tag:
         buddy_result(event.in_reply_to, event.body.buddy_command_result.outcome);
@@ -760,6 +749,7 @@ bool TypedField::apply(const ServerEnvelope& event)
         reactor_hits_.erase(event.in_reply_to);
         buddy_result(event.in_reply_to, kitty_game_v1_BuddyOutcome_BUDDY_OUTCOME_REJECTED);
         guild_result(event.in_reply_to, kitty_game_v1_GuildOutcome_GUILD_OUTCOME_REJECTED);
+        trade_result(event.in_reply_to, kitty_game_v1_TradeCommandStatus_TRADE_COMMAND_STATUS_REJECTED);
         if (quests_.erase(event.in_reply_to)) UI::get().enable();
         if (const auto pending = settings_.find(event.in_reply_to); pending != settings_.end()) {
             settings_failed(pending->second);
@@ -774,6 +764,14 @@ bool TypedField::apply(const ServerEnvelope& event)
     default:
         return true; // Families without a typed presenter yet.
     }
+}
+
+// Stores the present sections; a trade section also prompts its invitation and opens or hides the window.
+bool TypedField::social_changed(const kitty_game_v1_OwnerSocial& social)
+{
+    const bool applied = SocialState::get().apply(social);
+    if (social.has_trade) trade::sync(Stage::get().get_player().get_inventory());
+    return applied;
 }
 
 bool TypedField::reset(const kitty_game_v1_MovementReset& reset)

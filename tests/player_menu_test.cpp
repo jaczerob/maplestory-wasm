@@ -27,6 +27,7 @@
 #include "client/Net/Handlers/MessagingHandlers.h"
 #include "client/Net/Party.h"
 #include "client/Net/PlayerInfo.h"
+#include "client/Net/Trade.h"
 
 using namespace jrc;
 using game::ClientEnvelope;
@@ -40,9 +41,11 @@ namespace
     std::vector<ClientEnvelope> commands;
     uint64_t next_sequence = 0;
     bool send_ok = true;
-    std::vector<std::string> invites, drafts, guild_invites;
+    std::vector<std::string> invites, drafts, guild_invites, trades;
     // The sequence the guild seam double returns; zero is an unsent invitation.
     uint64_t guild_sequence = 1;
+    // False makes the trade seam report an unsent invite.
+    bool trade_ok = true;
 }
 
 namespace jrc::game
@@ -67,6 +70,11 @@ namespace jrc
     {
         guild_invites.push_back(name);
         return guild_sequence;
+    }
+    uint64_t trade::invite(const std::string& name)
+    {
+        trades.push_back(name);
+        return trade_ok ? 1 : 0;
     }
     void messaging::compose_chat(const std::string& draft) { drafts.push_back(draft); }
     void UIStatusbar::send_chatline(const std::string&, UIChatbar::LineType) {}
@@ -133,8 +141,8 @@ namespace
     };
 
     constexpr UIPlayerMenu::Entry SHOWN[] = {UIPlayerMenu::INFO, UIPlayerMenu::FAME_UP, UIPlayerMenu::FAME_DOWN,
-        UIPlayerMenu::WHISPER, UIPlayerMenu::PARTY, UIPlayerMenu::GUILD};
-    constexpr UIPlayerMenu::Entry HIDDEN[] = {UIPlayerMenu::TRADE, UIPlayerMenu::BUDDY, UIPlayerMenu::REPORT};
+        UIPlayerMenu::WHISPER, UIPlayerMenu::PARTY, UIPlayerMenu::TRADE, UIPlayerMenu::GUILD};
+    constexpr UIPlayerMenu::Entry HIDDEN[] = {UIPlayerMenu::BUDDY, UIPlayerMenu::REPORT};
 
     struct Fixture
     {
@@ -143,6 +151,8 @@ namespace
         {
             commands.clear();
             invites.clear();
+            trades.clear();
+            trade_ok = true;
             drafts.clear();
             guild_invites.clear();
             guild_sequence = 1;
@@ -225,7 +235,7 @@ TEST_CASE("Each character is found at its own body, a gap, a departed character 
     CHECK(chars.find({300, 180}, {}) == 0);
 }
 
-TEST_CASE("The menu is titled with the name and shows six entries, Trade, Add Buddy and Report stay hidden")
+TEST_CASE("The menu is titled with the name and shows seven entries, Add Buddy and Report stay hidden")
 {
     Fixture fixture;
     ProbeMenu menu(TARGET, "Friend");
@@ -237,7 +247,7 @@ TEST_CASE("The menu is titled with the name and shows six entries, Trade, Add Bu
         CHECK(menu.shown(entry));
         CHECK(menu.enabled(entry));
     }
-    for (const auto label : {"Info", "Fame Up", "Fame Down", "Whisper", "Party Invite", "Guild Invite"})
+    for (const auto label : {"Info", "Fame Up", "Fame Down", "Whisper", "Party Invite", "Trade", "Guild Invite"})
         CHECK(menu.drew(label));
     for (const auto entry : HIDDEN)
     {
@@ -245,9 +255,10 @@ TEST_CASE("The menu is titled with the name and shows six entries, Trade, Add Bu
         CHECK_FALSE(menu.shown(entry));
         menu.tap(entry);
     }
-    for (const auto label : {"Trade", "Add Buddy", "Report"}) CHECK_FALSE(menu.drew(label));
+    for (const auto label : {"Add Buddy", "Report"}) CHECK_FALSE(menu.drew(label));
     CHECK(commands.empty());
     CHECK(invites.empty());
+    CHECK(trades.empty());
     CHECK(drafts.empty());
     CHECK(guild_invites.empty());
     CHECK(menu.is_active());
@@ -280,9 +291,11 @@ TEST_CASE("Entries fill two columns inside the card at desktop and phone sizes, 
         CHECK(menu.area(UIPlayerMenu::FAME_DOWN).l() == menu.area(UIPlayerMenu::INFO).l());
         CHECK(menu.area(UIPlayerMenu::FAME_DOWN).t() > menu.area(UIPlayerMenu::INFO).b());
         CHECK(menu.area(UIPlayerMenu::PARTY).t() > menu.area(UIPlayerMenu::WHISPER).t());
-        // Guild Invite follows Party Invite on its row.
-        CHECK(menu.area(UIPlayerMenu::GUILD).t() == menu.area(UIPlayerMenu::PARTY).t());
-        CHECK(menu.area(UIPlayerMenu::GUILD).l() > menu.area(UIPlayerMenu::PARTY).r());
+        // Trade follows Party Invite on its row; Guild Invite starts the next.
+        CHECK(menu.area(UIPlayerMenu::TRADE).t() == menu.area(UIPlayerMenu::PARTY).t());
+        CHECK(menu.area(UIPlayerMenu::TRADE).l() > menu.area(UIPlayerMenu::PARTY).r());
+        CHECK(menu.area(UIPlayerMenu::GUILD).l() == menu.area(UIPlayerMenu::PARTY).l());
+        CHECK(menu.area(UIPlayerMenu::GUILD).t() > menu.area(UIPlayerMenu::PARTY).b());
 
         menu.tap(UIPlayerMenu::FAME_UP);
         REQUIRE(menu.drew("Giving fame..."));
@@ -415,6 +428,25 @@ TEST_CASE("Guild Invite invites by name and closes; an unsent invitation stays o
     CHECK_FALSE(unsent.is_active());
     CHECK(invites.empty());
     CHECK(commands.empty());
+}
+
+TEST_CASE("Trade invites by name and closes, an unsent invite keeps the menu open with a refusal")
+{
+    Fixture fixture;
+    ProbeMenu menu(TARGET, "Friend");
+    menu.tap(UIPlayerMenu::TRADE);
+    CHECK(trades == std::vector<std::string>{"Friend"});
+    CHECK_FALSE(menu.is_active());
+    CHECK(commands.empty());
+
+    trade_ok = false;
+    ProbeMenu unsent(TARGET, "Friend");
+    unsent.tap(UIPlayerMenu::TRADE);
+    CHECK(trades.size() == 2);
+    CHECK(unsent.is_active());
+    CHECK(unsent.status() == "The trade invitation could not be sent.");
+    CHECK(unsent.drew("The trade invitation could not be sent."));
+    CHECK(unsent.enabled(UIPlayerMenu::TRADE));
 }
 
 TEST_CASE("Close and Escape dismiss the menu without sending, other keys and releases do nothing")

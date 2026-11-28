@@ -328,6 +328,7 @@ if(TEST_ASSETS)
         "${CLIENT}/IO/UITypes/UINotice.cpp"
         "${CLIENT}/IO/UITypes/UIShop.cpp"
         "${CLIENT}/IO/UITypes/UIStorage.cpp"
+        "${CLIENT}/IO/Components/BagPane.cpp"
         "${CLIENT}/Net/ShopStorage.cpp")
     target_sources(shop_layout_test PRIVATE
         "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Textfield.cpp"
@@ -456,6 +457,16 @@ target_sources(guild_roster_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE}
 client_test(char_info_test unit test_hud_doubles test_inventory_stub test_char_info_data kitty_game_protocol)
 target_compile_definitions(char_info_test PRIVATE KITTY_TYPED_GAME=1)
 target_sources(char_info_test PRIVATE ${PLAYER_INFO_SOURCES})
+
+# Trade window (typed only): the trade seam's envelopes against a TypedField send double, the invitation prompt,
+# the window, and the shared Bag pane over a real inventory.
+client_test(trade_window_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
+target_compile_definitions(trade_window_test PRIVATE KITTY_TYPED_GAME=1)
+target_sources(trade_window_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/SocialState.cpp"
+    "${CLIENT}/Net/Trade.cpp" "${CLIENT}/IO/UITypes/UITrade.cpp" "${CLIENT}/IO/Components/BagPane.cpp"
+    "${CLIENT}/IO/Components/PanelList.cpp" "${CLIENT}/IO/Components/PanelControls.cpp"
+    "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/Textfield.cpp"
+    "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
 if(TEST_ASSETS)
     foreach(name quickslot_ui_test character_stats_test item_inventory_test skill_key_panels_test)
         target_sources(${name} PRIVATE ${UI_ICONS_SOURCE})

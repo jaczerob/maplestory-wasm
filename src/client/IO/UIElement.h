@@ -94,6 +94,7 @@ namespace jrc
             PLAYERMENU,
             GUILD,
             CHARINFO,
+            TRADE,
             NUM_TYPES
         };
 
