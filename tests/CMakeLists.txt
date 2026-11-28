@@ -457,10 +457,22 @@ target_sources(player_menu_test PRIVATE ${PLAYER_INFO_SOURCES} "${CLIENT}/Gamepl
 
 # Guild roster (typed only): the guild section of the social model, the rank rules, the guild seam's envelopes and
 # results against a TypedField send double, the invitation dialog, the panel, and the chat bar's Guild tab.
+set(GUILD_PANEL_SOURCES "${CLIENT}/IO/UITypes/UIGuild.cpp" "${CLIENT}/IO/UITypes/UIGuildMembers.cpp"
+    "${CLIENT}/IO/UITypes/UIGuildBoard.cpp" "${CLIENT}/IO/UITypes/UIGuildSettings.cpp")
 client_test(guild_roster_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
 target_compile_definitions(guild_roster_test PRIVATE KITTY_TYPED_GAME=1)
 target_sources(guild_roster_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/SocialState.cpp"
-    "${CLIENT}/Net/Guild.cpp" "${CLIENT}/Net/Chat.cpp" "${CLIENT}/Net/Party.cpp" "${CLIENT}/IO/UITypes/UIGuild.cpp"
+    "${CLIENT}/Net/Guild.cpp" "${CLIENT}/Net/Chat.cpp" "${CLIENT}/Net/Party.cpp" ${GUILD_PANEL_SOURCES}
+    "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/IO/UITypes/UIChatBar.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
+    "${CLIENT}/IO/Components/PanelControls.cpp" "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp"
+    "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Button.cpp")
+
+# Guild settings and board (typed only): the settings and board envelopes against a TypedField send double, their
+# results, the stored board, the emblem steps, and the panel's Board and Settings tabs by rank.
+client_test(guild_board_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
+target_compile_definitions(guild_board_test PRIVATE KITTY_TYPED_GAME=1)
+target_sources(guild_board_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/SocialState.cpp"
+    "${CLIENT}/Net/Guild.cpp" "${CLIENT}/Net/Chat.cpp" "${CLIENT}/Net/Party.cpp" ${GUILD_PANEL_SOURCES}
     "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/IO/UITypes/UIChatBar.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
     "${CLIENT}/IO/Components/PanelControls.cpp" "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp"
     "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Button.cpp")

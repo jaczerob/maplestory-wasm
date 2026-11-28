@@ -429,12 +429,12 @@ TEST_CASE("Guild commands send the F22 envelopes and return their sequence")
     CHECK(commands == expected);
     const auto& pending = TypedField::get().guild_;
     REQUIRE(pending.size() == 7);
-    CHECK(pending.at(1) == "Founded the guild Kitties.");
-    CHECK(pending.at(2) == "Invited Friend to the guild.");
-    CHECK(pending.at(4) == "Declined the guild invitation.");
-    CHECK(pending.at(5) == "You left the guild.");
-    CHECK(pending.at(6) == "Expelled Away from the guild.");
-    CHECK(pending.at(7) == "Friend is now Member.");
+    CHECK(pending.at(1).accepted == "Founded the guild Kitties.");
+    CHECK(pending.at(2).accepted == "Invited Friend to the guild.");
+    CHECK(pending.at(4).accepted == "Declined the guild invitation.");
+    CHECK(pending.at(5).accepted == "You left the guild.");
+    CHECK(pending.at(6).accepted == "Expelled Away from the guild.");
+    CHECK(pending.at(7).accepted == "Friend is now Member.");
 }
 
 TEST_CASE("Accepting names the invited guild; unknown members and guilds read generically")
@@ -446,10 +446,10 @@ TEST_CASE("Accepting names the invited guild; unknown members and guilds read ge
     guild::expel(99);
     guild::set_rank(99, 4);
     const auto& pending = TypedField::get().guild_;
-    CHECK(pending.at(1) == "You joined Dogs.");
-    CHECK(pending.at(2) == "You joined the guild.");
-    CHECK(pending.at(3) == "Expelled That member from the guild.");
-    CHECK(pending.at(4) == "That member is now Rank 4.");
+    CHECK(pending.at(1).accepted == "You joined Dogs.");
+    CHECK(pending.at(2).accepted == "You joined the guild.");
+    CHECK(pending.at(3).accepted == "Expelled That member from the guild.");
+    CHECK(pending.at(4).accepted == "That member is now Rank 4.");
 }
 
 TEST_CASE("Guild commands outside the wire shape or the field send nothing")
@@ -535,7 +535,7 @@ TEST_CASE("A new invitation asks once: Join accepts, Decline and Escape decline"
     dialog->send_key(KeyAction::RETURN, true, false);
     REQUIRE(commands.size() == 1);
     CHECK(commands[0] == Command{ANSWER, {}, 4, 0, true});
-    CHECK(field.guild_.at(1) == "You joined Kitties.");
+    CHECK(field.guild_.at(1).accepted == "You joined Kitties.");
 
     // The same invitation again does not ask; another inviter does.
     ui_state().elements[UIElement::NOTICE].reset();
@@ -693,7 +693,7 @@ TEST_CASE("The leader invites, cannot leave, and promotes, demotes and expels ev
     const std::vector<Command> expected{{RANK, {}, MEMBER, 2}, {RANK, {}, MEMBER, 4}, {EXPEL, {}, MEMBER},
         {INVITE, "Recruit"}};
     CHECK(commands == expected);
-    CHECK(TypedField::get().guild_.at(1) == "Away is now Jr. Master.");
+    CHECK(TypedField::get().guild_.at(1).accepted == "Away is now Jr. Master.");
 }
 
 TEST_CASE("A jr. master invites, leaves, and acts only on ranks 3-5 within ranks 3-5")

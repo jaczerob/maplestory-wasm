@@ -130,6 +130,10 @@ public:
     uint64_t leave_guild();
     uint64_t expel_guild(int32_t cid);
     uint64_t rank_guild(int32_t cid, int32_t rank);
+    uint64_t edit_guild(kitty_game_v1_EditGuild& edit, std::string success);
+    uint64_t disband_guild();
+    // A board action; refusal is its text for a refused GuildBbsResult. Empty texts present nothing on success.
+    uint64_t guild_bbs(kitty_game_v1_GuildBbsCommand& command, std::string success, std::string refusal);
     // Messenger commands (Net/Messenger.cpp): the request sequence, zero when nothing was sent.
     uint64_t create_messenger();
     uint64_t invite_messenger(const std::string& name);
@@ -148,6 +152,8 @@ public:
     // Queues a controlled mob's AI transition for the next batch.
     void report_mob(int32_t oid, const PhysicsObject& body, uint8_t pose, bool facing_right);
     bool active() const { return active_; }
+    // The owner's character ID in the active field.
+    int32_t owner() const { return owner_; }
 
 private:
     bool apply(const ServerEnvelope& event);
@@ -197,8 +203,11 @@ private:
     void channel_rejected(kitty_game_v1_ChannelChangeRefusal reason);
     uint64_t send_buddy(ClientEnvelope& cmd);
     void buddy_result(uint64_t request, kitty_game_v1_BuddyOutcome outcome);
-    uint64_t send_guild(ClientEnvelope& cmd, std::string success);
+    struct GuildCommand { std::string accepted, refused; };
+    // An empty refused text presents the outcome's refusal text.
+    uint64_t send_guild(ClientEnvelope& cmd, std::string success, std::string refusal = {});
     void guild_result(uint64_t request, kitty_game_v1_GuildOutcome outcome);
+    void guild_board(uint64_t request, const kitty_game_v1_GuildBbsResult& result);
     void guild_invited(bool prompt);
     struct MessengerCommand { std::string accepted, refused; };
     uint64_t send_messenger(ClientEnvelope& cmd, MessengerCommand texts);
@@ -263,8 +272,8 @@ private:
     std::unordered_map<std::string, int64_t> cash_ids_;
     std::unordered_map<int64_t, std::string> cash_instances_;
     bool cash_shop_ = false;
-    // Success text of each pending guild command; the guild and inviter last prompted.
-    std::unordered_map<uint64_t, std::string> guild_;
+    // Result texts of each pending guild or board command; the guild and inviter last prompted.
+    std::unordered_map<uint64_t, GuildCommand> guild_;
     std::pair<int32_t, int32_t> guild_invite_{};
     // Result texts of each pending messenger command; the room and inviter last prompted; the room's chat lines.
     std::unordered_map<uint64_t, MessengerCommand> messenger_;
