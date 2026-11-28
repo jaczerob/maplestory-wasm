@@ -7,7 +7,7 @@
 #include "../IO/UI.h"
 #include "../IO/Components/QuestText.h"
 #include "../IO/UITypes/UINpcTalk.h"
-#include "../Net/Packets/QuestPackets.h"
+#include "../Net/QuestActions.h"
 #include "../Net/NpcTalk.h"
 
 #include "nlnx/node.hpp"
@@ -106,10 +106,8 @@ namespace jrc
             const QuestData& data = QuestData::get(option.qid);
             const bool start = option.action == QuestConversation::Action::START;
             UI::get().enable();
-            if (start && data.is_start_scripted())
-                ScriptedStartQuestPacket(option.qid, npcid).dispatch();
-            else if (!start && data.is_end_scripted())
-                ScriptedCompleteQuestPacket(option.qid, npcid).dispatch();
+            if (start ? data.is_start_scripted() : data.is_end_scripted())
+                quest_actions::script(option.qid, npcid, start);
             else
                 open_dialog(npcid, option.qid, start, Stage::get().get_player());
         }

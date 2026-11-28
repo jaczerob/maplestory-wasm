@@ -14,6 +14,7 @@
 #include "combat.pb.h"
 #include "owner_inventory.pb.h"
 #include "skills.pb.h"
+#include "owner_quest.pb.h"
 
 #if PB_PROTO_HEADER_VERSION != 40
 #error Regenerate this file with the current version of nanopb generator.
@@ -60,6 +61,10 @@ typedef struct _kitty_game_v1_ClientEnvelope {
         kitty_game_v1_DropMeso drop_meso;
         kitty_game_v1_UseInventoryItem use_inventory_item;
         kitty_game_v1_ArrangeInventory arrange_inventory;
+        kitty_game_v1_StartQuest start_quest;
+        kitty_game_v1_CompleteQuest complete_quest;
+        kitty_game_v1_ForfeitQuest forfeit_quest;
+        kitty_game_v1_OpenQuestDialogue open_quest_dialogue;
     } body;
 } kitty_game_v1_ClientEnvelope;
 
@@ -112,6 +117,7 @@ typedef struct _kitty_game_v1_ServerEnvelope {
         kitty_game_v1_PlayerAreaChanged player_area_changed;
         kitty_game_v1_InventoryCommandAccepted inventory_command_accepted;
         kitty_game_v1_InventoryCommandRejected inventory_command_rejected;
+        kitty_game_v1_QuestCommandResult quest_command_result;
     } body;
 } kitty_game_v1_ServerEnvelope;
 
@@ -164,6 +170,10 @@ extern "C" {
 #define kitty_game_v1_ClientEnvelope_drop_meso_tag 62
 #define kitty_game_v1_ClientEnvelope_use_inventory_item_tag 63
 #define kitty_game_v1_ClientEnvelope_arrange_inventory_tag 64
+#define kitty_game_v1_ClientEnvelope_start_quest_tag 140
+#define kitty_game_v1_ClientEnvelope_complete_quest_tag 141
+#define kitty_game_v1_ClientEnvelope_forfeit_quest_tag 142
+#define kitty_game_v1_ClientEnvelope_open_quest_dialogue_tag 143
 #define kitty_game_v1_ServerEnvelope_sequence_tag 1
 #define kitty_game_v1_ServerEnvelope_in_reply_to_tag 2
 #define kitty_game_v1_ServerEnvelope_field_epoch_tag 3
@@ -210,6 +220,7 @@ extern "C" {
 #define kitty_game_v1_ServerEnvelope_player_area_changed_tag 57
 #define kitty_game_v1_ServerEnvelope_inventory_command_accepted_tag 70
 #define kitty_game_v1_ServerEnvelope_inventory_command_rejected_tag 71
+#define kitty_game_v1_ServerEnvelope_quest_command_result_tag 150
 
 /* Struct field encoding specification for nanopb */
 #define kitty_game_v1_ClientEnvelope_FIELDLIST(X, a) \
@@ -249,7 +260,11 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,move_inventory_item,body.move_inventory
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,drop_inventory_item,body.drop_inventory_item),  61) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,drop_meso,body.drop_meso),  62) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,use_inventory_item,body.use_inventory_item),  63) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (body,arrange_inventory,body.arrange_inventory),  64)
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,arrange_inventory,body.arrange_inventory),  64) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,start_quest,body.start_quest), 140) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,complete_quest,body.complete_quest), 141) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,forfeit_quest,body.forfeit_quest), 142) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,open_quest_dialogue,body.open_quest_dialogue), 143)
 #define kitty_game_v1_ClientEnvelope_CALLBACK NULL
 #define kitty_game_v1_ClientEnvelope_DEFAULT NULL
 #define kitty_game_v1_ClientEnvelope_body_hello_MSGTYPE kitty_game_v1_Hello
@@ -286,6 +301,10 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,arrange_inventory,body.arrange_inventor
 #define kitty_game_v1_ClientEnvelope_body_drop_meso_MSGTYPE kitty_game_v1_DropMeso
 #define kitty_game_v1_ClientEnvelope_body_use_inventory_item_MSGTYPE kitty_game_v1_UseInventoryItem
 #define kitty_game_v1_ClientEnvelope_body_arrange_inventory_MSGTYPE kitty_game_v1_ArrangeInventory
+#define kitty_game_v1_ClientEnvelope_body_start_quest_MSGTYPE kitty_game_v1_StartQuest
+#define kitty_game_v1_ClientEnvelope_body_complete_quest_MSGTYPE kitty_game_v1_CompleteQuest
+#define kitty_game_v1_ClientEnvelope_body_forfeit_quest_MSGTYPE kitty_game_v1_ForfeitQuest
+#define kitty_game_v1_ClientEnvelope_body_open_quest_dialogue_MSGTYPE kitty_game_v1_OpenQuestDialogue
 
 #define kitty_game_v1_ServerEnvelope_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UINT64,   sequence,          1) \
@@ -333,7 +352,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,player_hit,body.player_hit),  55) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,summon_changed,body.summon_changed),  56) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,player_area_changed,body.player_area_changed),  57) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,inventory_command_accepted,body.inventory_command_accepted),  70) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (body,inventory_command_rejected,body.inventory_command_rejected),  71)
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,inventory_command_rejected,body.inventory_command_rejected),  71) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,quest_command_result,body.quest_command_result), 150)
 #define kitty_game_v1_ServerEnvelope_CALLBACK NULL
 #define kitty_game_v1_ServerEnvelope_DEFAULT NULL
 #define kitty_game_v1_ServerEnvelope_body_welcome_MSGTYPE kitty_game_v1_Welcome
@@ -378,6 +398,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,inventory_command_rejected,body.invento
 #define kitty_game_v1_ServerEnvelope_body_player_area_changed_MSGTYPE kitty_game_v1_PlayerAreaChanged
 #define kitty_game_v1_ServerEnvelope_body_inventory_command_accepted_MSGTYPE kitty_game_v1_InventoryCommandAccepted
 #define kitty_game_v1_ServerEnvelope_body_inventory_command_rejected_MSGTYPE kitty_game_v1_InventoryCommandRejected
+#define kitty_game_v1_ServerEnvelope_body_quest_command_result_MSGTYPE kitty_game_v1_QuestCommandResult
 
 extern const pb_msgdesc_t kitty_game_v1_ClientEnvelope_msg;
 extern const pb_msgdesc_t kitty_game_v1_ServerEnvelope_msg;

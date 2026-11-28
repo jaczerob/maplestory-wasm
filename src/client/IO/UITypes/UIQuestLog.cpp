@@ -12,7 +12,7 @@
 #include "../../Constants.h"
 #include "../../Data/ItemData.h"
 #include "../../Data/QuestData.h"
-#include "../../Net/Packets/QuestPackets.h"
+#include "../../Net/QuestActions.h"
 #include "../../Util/Misc.h"
 #include "nlnx/nx.hpp"
 #include "nlnx/node.hpp"
@@ -492,7 +492,7 @@ namespace jrc
             const int16_t qid = selected;
             UI::get().emplace<UIYesNo>("Forfeit this quest? Your progress will be lost.", [qid](bool yes) {
                 if (yes)
-                    ForfeitQuestPacket(qid).dispatch();
+                    quest_actions::forfeit(qid);
             });
         }
         return Button::NORMAL;

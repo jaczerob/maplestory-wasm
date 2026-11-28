@@ -18,8 +18,14 @@
 #pragma once
 #include "../PacketHandler.h"
 
+#include <string>
+
 namespace jrc
 {
+    // Applies one quest record from SHOW_STATUS_INFO mode 1; the typed client shares it.
+    // Status 1 carries the progress string, status 2 the completion FILETIME, others remove it.
+    void quest_record_changed(int16_t qid, int8_t status, const std::string& progress, int64_t completed);
+
     // Handler for a packet which plays the quest-clear animation and marks a
     // quest as completed.
     // Opcode: QUEST_CLEAR(49)

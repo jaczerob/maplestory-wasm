@@ -288,7 +288,7 @@ if(TEST_ASSETS)
     target_sources(hud_menu_test PRIVATE "${CLIENT}/Configuration.cpp" "${CLIENT}/IO/Components/Textfield.cpp")
     client_test(npc_chat_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(npc_chat_test PRIVATE "${CLIENT}/IO/Components/Textfield.cpp")
-    target_sources(npc_chat_test PRIVATE "${CLIENT}/IO/UITypes/UINpcTalk.cpp" "${CLIENT}/Net/NpcTalk.cpp"
+    target_sources(npc_chat_test PRIVATE "${CLIENT}/IO/UITypes/UINpcTalk.cpp" "${CLIENT}/Net/NpcTalk.cpp" "${CLIENT}/Net/QuestActions.cpp"
         "${CLIENT}/Gameplay/MapleMap/MapNpcs.cpp" "${CLIENT}/Gameplay/MapleMap/MapObjects.cpp")
     client_test(login_layout_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(login_layout_test PRIVATE
@@ -406,7 +406,7 @@ if(TEST_ASSETS)
         "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/UIStyle.cpp"
         "${CLIENT}/IO/Components/UIIcons.cpp" "${CLIENT}/IO/Components/ActionButton.cpp"
         "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Textfield.cpp"
-        "${CLIENT}/IO/Keyboard.cpp")
+        "${CLIENT}/IO/Keyboard.cpp" "${CLIENT}/Net/QuestActions.cpp")
 endif()
 
 # Unified UI foundation: text centring, window frame, and the small window controls.
