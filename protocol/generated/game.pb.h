@@ -24,6 +24,7 @@
 #include "owner_social.pb.h"
 #include "npc_shop_storage.pb.h"
 #include "field_minigame.pb.h"
+#include "field_channel_change.pb.h"
 
 #if PB_PROTO_HEADER_VERSION != 40
 #error Regenerate this file with the current version of nanopb generator.
@@ -115,6 +116,7 @@ typedef struct _kitty_game_v1_ClientEnvelope {
         kitty_game_v1_DeclineMessengerInvite decline_messenger_invite;
         kitty_game_v1_LeaveMessengerRoom leave_messenger_room;
         kitty_game_v1_MiniGameCommand mini_game_command;
+        kitty_game_v1_ChangeChannel change_channel;
     } body;
 } kitty_game_v1_ClientEnvelope;
 
@@ -205,6 +207,7 @@ typedef struct _kitty_game_v1_ServerEnvelope {
         kitty_game_v1_MiniGameCommandResult mini_game_command_result;
         kitty_game_v1_MiniGameRoomChanged mini_game_room_changed;
         kitty_game_v1_MiniGameBalloonChanged mini_game_balloon_changed;
+        kitty_game_v1_ChannelChangeRejected channel_change_rejected;
     } body;
 } kitty_game_v1_ServerEnvelope;
 
@@ -302,6 +305,7 @@ extern "C" {
 #define kitty_game_v1_ClientEnvelope_decline_messenger_invite_tag 247
 #define kitty_game_v1_ClientEnvelope_leave_messenger_room_tag 248
 #define kitty_game_v1_ClientEnvelope_mini_game_command_tag 260
+#define kitty_game_v1_ClientEnvelope_change_channel_tag 400
 #define kitty_game_v1_ServerEnvelope_sequence_tag 1
 #define kitty_game_v1_ServerEnvelope_in_reply_to_tag 2
 #define kitty_game_v1_ServerEnvelope_field_epoch_tag 3
@@ -386,6 +390,7 @@ extern "C" {
 #define kitty_game_v1_ServerEnvelope_mini_game_command_result_tag 270
 #define kitty_game_v1_ServerEnvelope_mini_game_room_changed_tag 271
 #define kitty_game_v1_ServerEnvelope_mini_game_balloon_changed_tag 272
+#define kitty_game_v1_ServerEnvelope_channel_change_rejected_tag 410
 
 /* Struct field encoding specification for nanopb */
 #define kitty_game_v1_ClientEnvelope_FIELDLIST(X, a) \
@@ -470,7 +475,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,invite_to_messenger,body.invite_to_mess
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,join_messenger_room,body.join_messenger_room), 246) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,decline_messenger_invite,body.decline_messenger_invite), 247) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,leave_messenger_room,body.leave_messenger_room), 248) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (body,mini_game_command,body.mini_game_command), 260)
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,mini_game_command,body.mini_game_command), 260) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,change_channel,body.change_channel), 400)
 #define kitty_game_v1_ClientEnvelope_CALLBACK NULL
 #define kitty_game_v1_ClientEnvelope_DEFAULT NULL
 #define kitty_game_v1_ClientEnvelope_body_hello_MSGTYPE kitty_game_v1_Hello
@@ -552,6 +558,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,mini_game_command,body.mini_game_comman
 #define kitty_game_v1_ClientEnvelope_body_decline_messenger_invite_MSGTYPE kitty_game_v1_DeclineMessengerInvite
 #define kitty_game_v1_ClientEnvelope_body_leave_messenger_room_MSGTYPE kitty_game_v1_LeaveMessengerRoom
 #define kitty_game_v1_ClientEnvelope_body_mini_game_command_MSGTYPE kitty_game_v1_MiniGameCommand
+#define kitty_game_v1_ClientEnvelope_body_change_channel_MSGTYPE kitty_game_v1_ChangeChannel
 
 #define kitty_game_v1_ServerEnvelope_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UINT64,   sequence,          1) \
@@ -637,7 +644,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,messenger_command_result,body.messenger
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,owner_social_changed,body.owner_social_changed), 252) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,mini_game_command_result,body.mini_game_command_result), 270) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,mini_game_room_changed,body.mini_game_room_changed), 271) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (body,mini_game_balloon_changed,body.mini_game_balloon_changed), 272)
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,mini_game_balloon_changed,body.mini_game_balloon_changed), 272) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,channel_change_rejected,body.channel_change_rejected), 410)
 #define kitty_game_v1_ServerEnvelope_CALLBACK NULL
 #define kitty_game_v1_ServerEnvelope_DEFAULT NULL
 #define kitty_game_v1_ServerEnvelope_body_welcome_MSGTYPE kitty_game_v1_Welcome
@@ -720,6 +728,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,mini_game_balloon_changed,body.mini_gam
 #define kitty_game_v1_ServerEnvelope_body_mini_game_command_result_MSGTYPE kitty_game_v1_MiniGameCommandResult
 #define kitty_game_v1_ServerEnvelope_body_mini_game_room_changed_MSGTYPE kitty_game_v1_MiniGameRoomChanged
 #define kitty_game_v1_ServerEnvelope_body_mini_game_balloon_changed_MSGTYPE kitty_game_v1_MiniGameBalloonChanged
+#define kitty_game_v1_ServerEnvelope_body_channel_change_rejected_MSGTYPE kitty_game_v1_ChannelChangeRejected
 
 extern const pb_msgdesc_t kitty_game_v1_ClientEnvelope_msg;
 extern const pb_msgdesc_t kitty_game_v1_ServerEnvelope_msg;

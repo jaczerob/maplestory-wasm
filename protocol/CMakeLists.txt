@@ -16,7 +16,8 @@ add_library(kitty_game_protocol STATIC
     generated/owner_settings.pb.c
     generated/owner_social.pb.c
     generated/npc_shop_storage.pb.c
-    generated/field_minigame.pb.c)
+    generated/field_minigame.pb.c
+    generated/field_channel_change.pb.c)
 target_compile_features(kitty_game_protocol PUBLIC cxx_std_17)
 target_include_directories(kitty_game_protocol PUBLIC . generated nanopb)
 target_compile_definitions(kitty_game_protocol PUBLIC PB_ENABLE_MALLOC PB_FIELD_32BIT PB_VALIDATE_UTF8)
