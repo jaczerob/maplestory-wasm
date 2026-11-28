@@ -805,9 +805,14 @@ namespace jrc
 
     void UIChatbar::send_party_message(const std::string& message)
     {
-        chat::party(message);
-        if (!chat::party_echoed)
-            send_targeted_message("Party", message);
+        send_group_message(chat::party, "Party", message);
+    }
+
+    void UIChatbar::send_group_message(void (*send)(const std::string&), const std::string& target, const std::string& message)
+    {
+        send(message);
+        if (!chat::group_echoed)
+            send_targeted_message(target, message);
     }
 
     void UIChatbar::send_chat_message(const std::string& message)
@@ -824,12 +829,10 @@ namespace jrc
             send_targeted_message("Buddy", message);
             break;
         case CHT_GUILD:
-            MultiChatPacket(MultiChatPacket::GUILD, recipients, message).dispatch();
-            send_targeted_message("Guild", message);
+            send_group_message(chat::guild, "Guild", message);
             break;
         case CHT_ALLIANCE:
-            MultiChatPacket(MultiChatPacket::ALLIANCE, recipients, message).dispatch();
-            send_targeted_message("Alliance", message);
+            send_group_message(chat::alliance, "Alliance", message);
             break;
         case CHT_SQUAD:
             // Most v83 servers route squad chat through party chat.

@@ -14,11 +14,15 @@ namespace jrc::chat
     void say(const std::string& text) { TypedField::get().say(text); }
     void whisper(const std::string& target, const std::string& text) { TypedField::get().whisper(target, text); }
     void party(const std::string& text) { TypedField::get().say(text, kitty_game_v1_ChatChannel_CHAT_CHANNEL_PARTY); }
+    void guild(const std::string& text) { TypedField::get().say(text, kitty_game_v1_ChatChannel_CHAT_CHANNEL_GUILD); }
+    void alliance(const std::string& text) { TypedField::get().say(text, kitty_game_v1_ChatChannel_CHAT_CHANNEL_ALLIANCE); }
     void express(int32_t expression) { TypedField::get().express(expression); }
 #else
     void say(const std::string& text) { GeneralChatPacket(text, true).dispatch(); }
     void whisper(const std::string& target, const std::string& text) { WhisperPacket(target, text).dispatch(); }
     void party(const std::string& text) { MultiChatPacket(MultiChatPacket::PARTY, {}, text).dispatch(); }
+    void guild(const std::string& text) { MultiChatPacket(MultiChatPacket::GUILD, {}, text).dispatch(); }
+    void alliance(const std::string& text) { MultiChatPacket(MultiChatPacket::ALLIANCE, {}, text).dispatch(); }
     void express(int32_t) {}
 #endif
 }
