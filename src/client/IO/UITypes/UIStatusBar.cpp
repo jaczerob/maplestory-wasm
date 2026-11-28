@@ -85,6 +85,11 @@ namespace jrc
         chatbar.focus_chatfield();
     }
 
+    void UIStatusbar::compose(const std::string& draft)
+    {
+        chatbar.compose(draft);
+    }
+
     bool UIStatusbar::is_chat_open() const
     {
         return chatbar.is_tray_open();

@@ -24,11 +24,13 @@
 #include "../IO/KeyAction.h"
 #include "../IO/Messages.h"
 #include "../IO/UI.h"
+#include "../IO/UITypes/UIPlayerMenu.h"
 #include "../Configuration.h"
 #include "../Net/Chat.h"
 #include "../Net/Loot.h"
 #include "../Net/Packets/AttackAndSkillPackets.h"
 #include "../Net/PlayerCombat.h"
+#include "../Net/PlayerInfo.h"
 #include "../Net/Seating.h"
 #include "../Net/Warp.h"
 #include "../Util/Misc.h"
@@ -495,10 +497,18 @@ namespace jrc
         }
     }
 
+    // NPCs take the cursor first; another character under it opens the player menu (typed build).
     Cursor::State Stage::send_cursor(bool pressed, Point<int16_t> position)
     {
         auto world_position = Constants::world_pointer(position.x(), position.y());
-        return npcs.send_cursor(pressed, {world_position.first, world_position.second}, camera.position());
+        const Point<int16_t> cursor(world_position.first, world_position.second), view = camera.position();
+        if (!player_info::SUPPORTED || npcs.send_cursor(false, cursor, view) != Cursor::IDLE)
+            return npcs.send_cursor(pressed, cursor, view);
+        const int32_t cid = chars.find(cursor, view);
+        if (!cid) return Cursor::IDLE;
+        if (!pressed) return Cursor::CANCLICK;
+        if (auto other = chars.get_char(cid)) UI::get().emplace<UIPlayerMenu>(cid, other->get_name());
+        return Cursor::IDLE;
     }
 
     bool Stage::toggle_autobattle()

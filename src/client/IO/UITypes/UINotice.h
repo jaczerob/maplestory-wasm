@@ -87,7 +87,7 @@ namespace jrc
     class UIOk : public UINotice
     {
     public:
-        UIOk(std::string question, std::function<void()> okhandler);
+        UIOk(std::string question, std::function<void()> okhandler, std::string title = "Notice");
 
         void send_key(int32_t keycode, bool pressed, bool escape) override;
 

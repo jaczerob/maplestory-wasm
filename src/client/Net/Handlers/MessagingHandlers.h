@@ -49,6 +49,8 @@ namespace jrc
         void show_party_invite(int32_t party_id, const std::string& inviter);
         void show_party_member_hp(int32_t cid, int32_t hp, int32_t max_hp);
         void show_party_line(const std::string& message);
+        // Opens the status bar's chat composer with draft typed in.
+        void compose_chat(const std::string& draft);
         // The v83 PARTY_OPERATION status line for mode, or empty when the client shows none.
         std::string party_status_message(int8_t mode, const std::string& name);
     }

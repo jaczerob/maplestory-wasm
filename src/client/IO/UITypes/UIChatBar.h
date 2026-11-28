@@ -81,6 +81,8 @@ namespace jrc
 
         void send_line(const std::string& line, LineType type);
         void focus_chatfield();
+        // Opens the tray with the composer focused on draft, such as a "/w <name> " whisper.
+        void compose(const std::string& draft);
         void set_chat_target(ChatTarget target);
         void cycle_chat_target();
         void set_pending_party_invite(int32_t party_id, const std::string& inviter);

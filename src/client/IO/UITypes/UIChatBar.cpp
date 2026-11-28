@@ -179,6 +179,12 @@ namespace jrc
         chatfield.set_state(Textfield::FOCUSED);
     }
 
+    void UIChatbar::compose(const std::string& draft)
+    {
+        focus_chatfield();
+        chatfield.change_text(draft);
+    }
+
     void UIChatbar::draw(float) const
     {
         if (chatopen) draw_tray();

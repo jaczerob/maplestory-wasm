@@ -412,6 +412,15 @@ client_test(channel_selector_test unit test_hud_doubles test_inventory_stub kitt
 target_compile_definitions(channel_selector_test PRIVATE KITTY_TYPED_GAME=1)
 target_sources(channel_selector_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/IO/UITypes/UIChannel.cpp"
     "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
+
+# Player menu (typed only): other-character hit tests, the menu, and its field commands through a doubled send.
+client_test(player_menu_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
+target_compile_definitions(player_menu_test PRIVATE KITTY_TYPED_GAME=1)
+target_sources(player_menu_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/IO/UITypes/UIPlayerMenu.cpp"
+    "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/Net/PlayerInfo.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
+    "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp" "${CLIENT}/IO/Components/PanelControls.cpp"
+    "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/Gameplay/MapleMap/MapObjects.cpp"
+    "${CLIENT}/Gameplay/MapleMap/MapObject.cpp")
 if(TEST_ASSETS)
     foreach(name quickslot_ui_test character_stats_test item_inventory_test skill_key_panels_test)
         target_sources(${name} PRIVATE ${UI_ICONS_SOURCE})

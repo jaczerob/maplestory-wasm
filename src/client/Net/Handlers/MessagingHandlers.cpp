@@ -566,6 +566,11 @@ namespace jrc
                 statusbar->send_chatline(message, UIChatbar::YELLOW);
         }
 
+        void compose_chat(const std::string& draft)
+        {
+            if (auto statusbar = UI::get().get_element<UIStatusbar>()) statusbar->compose(draft);
+        }
+
         std::string party_status_message(int8_t mode, const std::string& name)
         {
             switch (mode)
