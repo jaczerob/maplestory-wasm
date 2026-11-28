@@ -370,6 +370,26 @@ TEST_CASE("Party commands send v83 party operations through the party seam")
     CHECK(chat.bar.lines.back().text == "[To Party] hello");
 }
 
+TEST_CASE("Guild and alliance tabs send v83 multi chat through the chat seam")
+{
+    using Bytes = std::vector<int8_t>;
+    Fixture fixture;
+    Chat chat(1280, 720, false, true);
+    const auto lines = chat.bar.lines.size();
+    CHECK(tap(chat.bar, center(chat.bar.tabs[3])));
+    chat.bar.chatfield.set_state(Textfield::FOCUSED);
+    chat.submit("hi");
+    CHECK(tap(chat.bar, center(chat.bar.tabs[4])));
+    chat.bar.chatfield.set_state(Textfield::FOCUSED);
+    chat.submit("yo");
+    REQUIRE(packets.size() == 2);
+    CHECK(packets[0] == Bytes{MULTI_CHAT_OPCODE, 0, 2, 0, 2, 0, 'h', 'i'});
+    CHECK(packets[1] == Bytes{MULTI_CHAT_OPCODE, 0, 3, 0, 2, 0, 'y', 'o'});
+    REQUIRE(chat.bar.lines.size() == lines + 2);
+    CHECK(chat.bar.lines[lines].text == "[To Guild] hi");
+    CHECK(chat.bar.lines.back().text == "[To Alliance] yo");
+}
+
 TEST_CASE("Party state accessors round-trip")
 {
     Fixture fixture;
