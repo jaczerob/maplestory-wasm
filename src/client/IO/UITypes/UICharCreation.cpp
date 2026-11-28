@@ -18,544 +18,538 @@
 #include "UICharCreation.h"
 #include "../../Net/TypedLogin.h"
 
-#include "../Components/MapleButton.h"
+#include "UICharSelect.h"
+
 #include "../UI.h"
-#include "../UITypes/UILoginNotice.h"
-#include "../UITypes/UICharSelect.h"
+#include "../KeyAction.h"
+#include "../Components/AreaButton.h"
+#include "../Components/PanelShell.h"
+#include "../Components/TextFit.h"
+#include "../Components/UIIcons.h"
+#include "../Components/UIStyle.h"
 
 #include "../../Constants.h"
 #include "../../Data/ItemData.h"
 #include "../../Net/Packets/CharCreationPackets.h"
+#include "../../Util/Randomizer.h"
 
 #include "nlnx/nx.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace jrc
 {
     namespace
     {
-        constexpr int16_t APPEARANCE_WIDTH = 434;
-        constexpr int16_t APPEARANCE_HEADER = 57;
-        constexpr int16_t APPEARANCE_FOOTER = 62;
+        using Rect = Rectangle<int16_t>;
+        using Options = CharCreateOptions;
+
+        // Colours from the approved mockup beyond the UIStyle tokens.
+        constexpr Color LABEL{0x9FB0C6FFu};
+        constexpr Color NOTE{0xFFB08AFFu};
+        constexpr Color CAROUSEL{0xFFFFFF12u};
+        constexpr Color ARROW{0xFFFFFF1Fu};
+        constexpr Color ARROW_HOVER{0xFFFFFF40u};
+        constexpr Color SWATCH_EDGE{0xFFFFFF33u};
+        constexpr Color TOGGLE_OFF{0x181D25BFu};
+        constexpr Color SHADOW{0x00000073u};
+        // Swatch fills by skin id and by hair colour id; ids past the tables draw grey.
+        constexpr Color SKINS[] = {0xF6DCC4FFu, 0xC9A27CFFu, 0x8A5A33FFu, 0xFBE9D9FFu, 0xB9C7B1FFu, 0xB7CCE6FFu};
+        constexpr Color HAIRS[] = {0x2B2E36FFu, 0xE84545FFu, 0xF08A2CFFu, 0xF5C518FFu, 0x36B34AFFu, 0x3C7BE0FFu,
+            0x8E5BD0FFu, 0x7A4A2AFFu};
+        constexpr Color UNKNOWN{0x8A8F98FFu};
+
+        // The preview stands 1.5 times character select's characters, which stand 1.5 times the town's scale.
+        constexpr float PREVIEW_SCALE = 2.25f;
+        constexpr uint16_t SWATCH_STRIDE = 32;
+
+        constexpr const char* LABELS[] = {"SKIN", "HAIR", "FACE", "HAIR", "TOP", "BOTTOM", "SHOES", "WEAPON"};
+
+        Rect inset(const Rect& rect, int16_t amount)
+        {
+            return {static_cast<int16_t>(rect.l() + amount), static_cast<int16_t>(rect.r() - amount),
+                static_cast<int16_t>(rect.t() + amount), static_cast<int16_t>(rect.b() - amount)};
+        }
+
+        // rect widened by x on both sides and stretched to row's height.
+        Rect hit(const Rect& rect, const Rect& row, int16_t x)
+        {
+            return {static_cast<int16_t>(rect.l() - x), static_cast<int16_t>(rect.r() + x), row.t(), row.b()};
+        }
+
+        Color swatch_color(size_t row, int32_t id)
+        {
+            const auto pick = [id](const auto& table) {
+                return id >= 0 && static_cast<size_t>(id) < std::size(table) ? table[id] : UNKNOWN;
+            };
+            return row == Options::SKIN ? pick(SKINS) : pick(HAIRS);
+        }
+
+        std::string name_message(Options::NameError error)
+        {
+            switch (error)
+            {
+            case Options::NameError::EMPTY: return "Enter a name.";
+            case Options::NameError::SHORT: return "Names need at least 4 characters.";
+            case Options::NameError::LONG: return "Names can have at most 12 characters.";
+            case Options::NameError::CHARACTERS: return "Use only letters and numbers.";
+            case Options::NameError::NONE: break;
+            }
+            return {};
+        }
     }
 
     UICharcreation::UICharcreation()
+        : title(Text::A13B, Text::LEFT, Text::WHITE, "Create Character"),
+          heading(Text::A13B, Text::LEFT, Text::WHITE, "Appearance"),
+          hint(Text::A12M, Text::LEFT, Text::MUTED, "Enter name"),
+          error_label(Text::A11B, Text::LEFT, Text::WHITE)
     {
-        nl::node src = nl::nx::ui["Login.img"];
-        nl::node bgsrc = nl::nx::map["Back"]["login.img"]["back"];
-        nl::node crsrc = src["NewChar"];
+        for (size_t row = 0; row < CharCreateLayout::ROWS; ++row)
+        {
+            labels[row] = Text(Text::A11B, Text::LEFT, Text::WHITE, LABELS[row]);
+            items[row] = Text(Text::A11B, Text::LEFT, Text::WHITE);
+        }
 
-        sky = bgsrc["2"];
-        cloud = bgsrc["27"];
+        buttons[BT_CREATE] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Create character", PanelButton::PRIMARY);
+        buttons[BT_BACK] = std::make_unique<GlyphButton>(UIIcons::Glyph::CHEVRON_LEFT);
+        buttons[BT_RANDOM] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Random", PanelButton::TERTIARY);
+        buttons[BT_RESET] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Reset", PanelButton::TERTIARY);
+        buttons[BT_MALE] = std::make_unique<AreaButton>(Point<int16_t>(), Point<int16_t>());
+        buttons[BT_FEMALE] = std::make_unique<AreaButton>(Point<int16_t>(), Point<int16_t>());
 
-        sprites.emplace_back(bgsrc["15"], Point<int16_t>(153, 685));
-        sprites.emplace_back(bgsrc["16"], Point<int16_t>(200, 400));
-        sprites.emplace_back(bgsrc["17"], Point<int16_t>(160, 263));
-        sprites.emplace_back(bgsrc["18"], Point<int16_t>(349, 1220));
-        sprites.emplace_back(src["Common"]["frame"], Point<int16_t>(400, 290));
-
-        nameboard = crsrc["charName"];
-
-        appearance_board = crsrc["charSet"];
-        for (size_t row = 0; row < appearance_rows.size(); ++row)
-            appearance_rows[row] = crsrc["avatarSel"][row]["normal"];
-
-        buttons[BT_CHARC_OK] = std::make_unique<MapleButton>(crsrc["BtYes"]);
-        buttons[BT_CHARC_CANCEL] = std::make_unique<MapleButton>(crsrc["BtNo"]);
-        for (uint16_t id = BT_CHARC_FACEL; id <= BT_CHARC_GEMDERR; ++id)
-            buttons[id] = std::make_unique<MapleButton>(crsrc[(id - BT_CHARC_FACEL) % 2 ? "BtRight" : "BtLeft"]);
-
-        namechar = { Text::A13M, Text::LEFT, Text::WHITE, { { 490, 219 }, { 630, 243 } }, 12 };
+        namechar = {Text::A12M, Text::LEFT, Text::SLATE, {}, Options::MAX_NAME_LENGTH};
         namechar.set_browser_input(Textfield::BrowserInput::Text);
-        namechar.set_key_callback(KeyAction::RETURN, [this] { button_pressed(BT_CHARC_OK); });
+        namechar.set_key_callback(KeyAction::RETURN, [this] { submit(); });
+        // Up and Down leave the field for the card rows.
+        for (auto key : {KeyAction::UP, KeyAction::DOWN})
+            namechar.set_key_callback(key, [this, key] {
+                namechar.set_state(Textfield::NORMAL);
+                send_key(key, true, false);
+            });
         namechar.set_state(Textfield::FOCUSED);
-
-        facename = { Text::A11M, Text::CENTER, Text::BLACK };
-        hairname = { Text::A11M, Text::CENTER, Text::BLACK };
-        haircname = { Text::A11M, Text::CENTER, Text::BLACK };
-        bodyname = { Text::A11M, Text::CENTER, Text::BLACK };
-        topname = { Text::A11M, Text::CENTER, Text::BLACK };
-        botname = { Text::A11M, Text::CENTER, Text::BLACK };
-        shoename = { Text::A11M, Text::CENTER, Text::BLACK };
-        wepname = { Text::A11M, Text::CENTER, Text::BLACK };
-        gendername = { Text::A11M, Text::CENTER, Text::BLACK };
-
-#ifdef KITTY_TYPED_GAME
-        for (bool f : {false, true})
-        {
-            auto options = game::TypedLogin::get().creation_options(f);
-            if (!options) continue;
-            faces[f].assign(options->face_ids, options->face_ids + options->face_ids_count);
-            hairs[f].assign(options->hair_ids, options->hair_ids + options->hair_ids_count);
-            haircolors[f].assign(options->hair_colors, options->hair_colors + options->hair_colors_count);
-            skins[f].assign(options->skin_colors, options->skin_colors + options->skin_colors_count);
-            tops[f].assign(options->top_item_ids, options->top_item_ids + options->top_item_ids_count);
-            bots[f].assign(options->bottom_item_ids, options->bottom_item_ids + options->bottom_item_ids_count);
-            shoes[f].assign(options->shoes_item_ids, options->shoes_item_ids + options->shoes_item_ids_count);
-            weapons[f].assign(options->weapon_item_ids, options->weapon_item_ids + options->weapon_item_ids_count);
-        }
-        female = faces[false].empty();
-#else
-        nl::node mkinfo = nl::nx::etc["MakeCharInfo.img"]["Info"];
-        for (int32_t i = 0; i < 2; i++)
-        {
-            bool f;
-            nl::node mk_n;
-            if (i == 0)
-            {
-                f = true;
-                mk_n = mkinfo["CharFemale"];
-            }
-            else
-            {
-                f = false;
-                mk_n = mkinfo["CharMale"];
-            }
-
-            for (auto subnode : mk_n)
-            {
-                int num = stoi(subnode.name());
-                for (auto idnode : subnode)
-                {
-                    int value = idnode;
-                    switch (num)
-                    {
-                    case 0:
-                        faces[f].push_back(value);
-                        break;
-                    case 1:
-                        hairs[f].push_back(value);
-                        break;
-                    case 2:
-                        haircolors[f].push_back(static_cast<uint8_t>(value));
-                        break;
-                    case 3:
-                        skins[f].push_back(static_cast<uint8_t>(value));
-                        break;
-                    case 4:
-                        tops[f].push_back(value);
-                        break;
-                    case 5:
-                        bots[f].push_back(value);
-                        break;
-                    case 6:
-                        shoes[f].push_back(value);
-                        break;
-                    case 7:
-                        weapons[f].push_back(value);
-                        break;
-                    }
-                }
-            }
-        }
-
-        female = false;
-#endif
-        randomize_look();
-
-        newchar.set_direction(true);
 
         update_screen(Constants::viewwidth(), Constants::viewheight());
         active = true;
-        cloudfx = 200.0f;
     }
 
-    void UICharcreation::randomize_look()
+    void UICharcreation::load()
     {
-        hair = randomizer.next_int(hairs[female].size());
-        face = randomizer.next_int(faces[female].size());
-        skin = randomizer.next_int(skins[female].size());
-        haircolor = randomizer.next_int(haircolors[female].size());
-        top = randomizer.next_int(tops[female].size());
-        bot = randomizer.next_int(bots[female].size());
-        shoe = randomizer.next_int(shoes[female].size());
-        weapon = randomizer.next_int(weapons[female].size());
-
-        newchar.set_body(skins[female][skin]);
-        newchar.set_face(faces[female][face]);
-        newchar.set_hair(hairs[female][hair] + haircolors[female][haircolor]);
-        newchar.add_equip(tops[female][top]);
-        newchar.add_equip(bots[female][bot]);
-        newchar.add_equip(shoes[female][shoe]);
-        newchar.add_equip(weapons[female][weapon]);
-
-        bodyname.change_text(newchar.get_body()->get_name());
-        facename.change_text(newchar.get_face()->get_name());
-        hairname.change_text(newchar.get_hair()->get_name());
-        haircname.change_text(newchar.get_hair()->getcolor());
-
-        topname.change_text(get_equipname(Equipslot::TOP));
-        botname.change_text(get_equipname(Equipslot::PANTS));
-        shoename.change_text(get_equipname(Equipslot::SHOES));
-        wepname.change_text(get_equipname(Equipslot::WEAPON));
-        gendername.change_text(female ? "Female" : "Male");
-    }
-
-    Button::State UICharcreation::button_pressed(uint16_t id)
-    {
-        switch (id)
-        {
-        case BT_CHARC_OK:
-            if (named)
-            {
-                std::string cname = namechar.get_text();
-                uint16_t cjob = 1;
-                int32_t cface = faces[female][face];
-                int32_t chair = hairs[female][hair];
-                uint8_t chairc = haircolors[female][haircolor];
-                uint8_t cskin = skins[female][skin];
-                int32_t ctop = tops[female][top];
-                int32_t cbot = bots[female][bot];
-                int32_t cshoe = shoes[female][shoe];
-                int32_t cwep = weapons[female][weapon];
+        loaded = true;
 #ifdef KITTY_TYPED_GAME
-                game::TypedLogin::get().create_character({cname.data(), cjob, female, cskin,
-                    cface, chair, chairc, ctop, cbot, cshoe, cwep});
+        for (bool female : {false, true})
+            if (const auto* offered = game::TypedLogin::get().creation_options(female))
+            {
+                const auto add = [&](Options::Category category, const int32_t* ids, pb_size_t count) {
+                    for (pb_size_t i = 0; i < count; ++i) options.add(female, category, ids[i]);
+                };
+                add(Options::SKIN, offered->skin_colors, offered->skin_colors_count);
+                add(Options::HAIR_COLOR, offered->hair_colors, offered->hair_colors_count);
+                add(Options::FACE, offered->face_ids, offered->face_ids_count);
+                add(Options::HAIR, offered->hair_ids, offered->hair_ids_count);
+                add(Options::TOP, offered->top_item_ids, offered->top_item_ids_count);
+                add(Options::BOTTOM, offered->bottom_item_ids, offered->bottom_item_ids_count);
+                add(Options::SHOES, offered->shoes_item_ids, offered->shoes_item_ids_count);
+                add(Options::WEAPON, offered->weapon_item_ids, offered->weapon_item_ids_count);
+            }
+        if (!game::TypedLogin::get().creation_options(false)) options.set_female(true);
 #else
-                CreateCharPacket(cname, cjob, cface, chair, chairc, cskin, ctop, cbot, cshoe, cwep, female).dispatch();
+        nl::node info = nl::nx::etc["MakeCharInfo.img"]["Info"];
+        for (bool female : {false, true})
+            for (auto list : info[female ? "CharFemale" : "CharMale"])
+            {
+                const auto category = Options::from_info(std::stoi(list.name()));
+                for (auto id : list)
+                    options.add(female, category, static_cast<int32_t>(id.get_integer()));
+            }
 #endif
-                return Button::PRESSED;
-            }
-            else
-            {
-                std::string name = namechar.get_text();
-                if (name.size() >= 4)
-                {
-                    namechar.set_state(Textfield::NORMAL);
-
-                    UI::get().disable();
-                    UI::get().focus_textfield(nullptr);
-#ifdef KITTY_TYPED_GAME
-                    game::TypedLogin::get().check_name(name);
-#else
-                    NameCharPacket(name).dispatch();
-#endif
-                    return Button::PRESSED;
-                }
-                else
-                {
-                    UI::get().emplace<UILoginNotice>(UILoginNotice::ILLEGAL_NAME);
-                    return Button::NORMAL;
-                }
-            }
-        case BT_CHARC_CANCEL:
-            if (named)
-            {
-                buttons[BT_CHARC_CANCEL]->set_state(Button::NORMAL);
-                namechar.set_state(Textfield::NORMAL);
-                named = false;
-                update_screen(Constants::viewwidth(), Constants::viewheight());
-                return Button::NORMAL;
-            }
-            else
-            {
-                active = false;
-                namechar.set_state(Textfield::DISABLED);
-                if (auto charselect = UI::get().get_element<UICharSelect>())
-                    charselect->makeactive();
-                return Button::PRESSED;
-            }
-        }
-
-        if (id >= BT_CHARC_FACEL && id <= BT_CHARC_GEMDERR)
-        {
-            switch (id)
-            {
-            case BT_CHARC_FACEL:
-                face = (face > 0) ? face - 1 : faces[female].size() - 1;
-                newchar.set_face(faces[female][face]);
-                facename.change_text(newchar.get_face()->get_name());
-                break;
-            case BT_CHARC_FACER:
-                face = (face < faces[female].size() - 1) ? face + 1 : 0;
-                newchar.set_face(faces[female][face]);
-                facename.change_text(newchar.get_face()->get_name());
-                break;
-            case BT_CHARC_HAIRL:
-                hair = (hair > 0) ? hair - 1 : hairs[female].size() - 1;
-                newchar.set_hair(hairs[female][hair] + haircolors[female][haircolor]);
-                hairname.change_text(newchar.get_hair()->get_name());
-                break;
-            case BT_CHARC_HAIRR:
-                hair = (hair < hairs[female].size() - 1) ? hair + 1 : 0;
-                newchar.set_hair(hairs[female][hair] + haircolors[female][haircolor]);
-                hairname.change_text(newchar.get_hair()->get_name());
-                break;
-            case BT_CHARC_HAIRCL:
-                haircolor = (haircolor > 0) ? haircolor - 1 : haircolors[female].size() - 1;
-                newchar.set_hair(hairs[female][hair] + haircolors[female][haircolor]);
-                haircname.change_text(newchar.get_hair()->getcolor());
-                break;
-            case BT_CHARC_HAIRCR:
-                haircolor = (haircolor < haircolors[female].size() - 1) ? haircolor + 1 : 0;
-                newchar.set_hair(hairs[female][hair] + haircolors[female][haircolor]);
-                haircname.change_text(newchar.get_hair()->getcolor());
-                break;
-            case BT_CHARC_SKINL:
-                skin = (skin > 0) ? skin - 1 : skins[female].size() - 1;
-                newchar.set_body(skins[female][skin]);
-                bodyname.change_text(newchar.get_body()->get_name());
-                break;
-            case BT_CHARC_SKINR:
-                skin = (skin < skins[female].size() - 1) ? skin + 1 : 0;
-                newchar.set_body(skins[female][skin]);
-                bodyname.change_text(newchar.get_body()->get_name());
-                break;
-            case BT_CHARC_TOPL:
-                top = (top > 0) ? top - 1 : tops[female].size() - 1;
-                newchar.add_equip(tops[female][top]);
-                topname.change_text(get_equipname(Equipslot::TOP));
-                break;
-            case BT_CHARC_TOPR:
-                top = (top < tops[female].size() - 1) ? top + 1 : 0;
-                newchar.add_equip(tops[female][top]);
-                topname.change_text(get_equipname(Equipslot::TOP));
-                break;
-            case BT_CHARC_BOTL:
-                bot = (bot > 0) ? bot - 1 : bots[female].size() - 1;
-                newchar.add_equip(bots[female][bot]);
-                botname.change_text(get_equipname(Equipslot::PANTS));
-                break;
-            case BT_CHARC_BOTR:
-                bot = (bot < bots[female].size() - 1) ? bot + 1 : 0;
-                newchar.add_equip(bots[female][bot]);
-                botname.change_text(get_equipname(Equipslot::PANTS));
-                break;
-            case BT_CHARC_SHOESL:
-                shoe = (shoe > 0) ? shoe - 1 : shoes[female].size() - 1;
-                newchar.add_equip(shoes[female][shoe]);
-                shoename.change_text(get_equipname(Equipslot::SHOES));
-                break;
-            case BT_CHARC_SHOESR:
-                shoe = (shoe < shoes[female].size() - 1) ? shoe + 1 : 0;
-                newchar.add_equip(shoes[female][shoe]);
-                shoename.change_text(get_equipname(Equipslot::SHOES));
-                break;
-            case BT_CHARC_WEPL:
-                weapon = (weapon > 0) ? weapon - 1 : weapons[female].size() - 1;
-                newchar.add_equip(weapons[female][weapon]);
-                wepname.change_text(get_equipname(Equipslot::WEAPON));
-                break;
-            case BT_CHARC_WEPR:
-                weapon = (weapon < weapons[female].size() - 1) ? weapon + 1 : 0;
-                newchar.add_equip(weapons[female][weapon]);
-                wepname.change_text(get_equipname(Equipslot::WEAPON));
-                break;
-            case BT_CHARC_GENDERL:
-            case BT_CHARC_GEMDERR:
-                if (faces[!female].empty()) break;
-                female = !female;
-                randomize_look();
-                break;
-            }
-            return Button::MOUSEOVER;
-        }
-        return Button::PRESSED;
-    }
-
-    UIElement::CursorResult UICharcreation::send_cursor(bool clicked, Point<int16_t> cursorpos)
-    {
-        if (Cursor::State new_state = namechar.send_cursor(cursorpos, clicked))
-            return { new_state, true };
-
-        if (named && compact && Constants::touch_first())
-        {
-            const int16_t target_height = std::min(appearance_row_height, Constants::ui_pixels(44));
-            const int16_t target_width = Constants::ui_pixels(44);
-            for (uint16_t id = BT_CHARC_FACEL; id <= BT_CHARC_GEMDERR; ++id)
-            {
-                const auto hit = buttons[id]->bounds(position);
-                const Point<int16_t> center((hit.l() + hit.r()) / 2, (hit.t() + hit.b()) / 2);
-                const Point<int16_t> padding(target_width / 2, target_height / 2);
-                if (Rectangle<int16_t>(center - padding, center + padding).contains(cursorpos))
-                    return UIElement::send_cursor(clicked, center);
-            }
-        }
-        return UIElement::send_cursor(clicked, cursorpos);
-    }
-
-    void UICharcreation::send_naming_result(bool nameused)
-    {
-        if (named) return;
-        buttons[BT_CHARC_OK]->set_state(Button::NORMAL);
-        if (nameused) return;
-        named = true;
-        namechar.set_state(Textfield::DISABLED);
-        update_screen(Constants::viewwidth(), Constants::viewheight());
-    }
-
-    void UICharcreation::draw(float alpha) const
-    {
-        if (sky.width() > 0 && sky.height() > 0)
-        {
-            for (int32_t y = -100; y < Constants::viewheight(); y += sky.height())
-            {
-                for (int32_t x = 0; x < Constants::viewwidth(); x += sky.width())
-                    sky.draw(Point<int16_t>(static_cast<int16_t>(x), static_cast<int16_t>(y)));
-            }
-        }
-
-        if (cloud.width() > 0)
-        {
-            int32_t cloudx = static_cast<int16_t>(cloudfx) % cloud.width();
-            for (int32_t x = cloudx - cloud.width(); x < Constants::viewwidth(); x += cloud.width())
-                cloud.draw(Point<int16_t>(static_cast<int16_t>(x), 300));
-        }
-
-        if (!named)
-        {
-            nameboard.draw(position + board_position);
-            namechar.draw(position);
-        }
-        else
-        {
-            draw_appearance_board();
-            for (size_t row = 0; row < appearance_rows.size(); ++row)
-                appearance_rows[row].draw(position + appearance_row_position(row));
-        }
-
-        for (const auto& sprite : sprites) sprite.draw(background_position, alpha);
-        draw_buttons(alpha);
-
-        if (named || !compact || dimension.y() >= nameboard.height())
-            newchar.draw(DrawArgument(position + preview_position), alpha);
-
-        if (named)
-        {
-            const std::array<const Text*, APPEARANCE_ROWS> labels = {
-                &facename, &hairname, &haircname, &bodyname, &topname, &botname, &shoename, &wepname, &gendername};
-            for (size_t row = 0; row < labels.size(); ++row)
-                labels[row]->draw(position + appearance_row_position(row) + Point<int16_t>(130, -3));
-        }
-    }
-
-    void UICharcreation::draw_appearance_board() const
-    {
-        const auto anchor = position + board_position;
-        if (!compact)
-        {
-            appearance_board.draw(anchor);
-            return;
-        }
-
-        // Widen the quiet strip between the original title and the corner ornaments.
-        const auto strip = [&](int16_t top, int16_t bottom, int16_t y, int16_t height)
-        {
-            const auto draw_part = [&](int16_t left, int16_t right, int16_t x, int16_t width)
-            {
-                const Rectangle<int16_t> source(left, right, top, bottom);
-                const auto target = anchor + Point<int16_t>(x, y) + appearance_board.get_origin() - source.getlt();
-                appearance_board.draw_region({target, Point<int16_t>(width, height)}, source);
-            };
-            const int16_t end = appearance_board.width();
-            const int16_t middle_width = APPEARANCE_WIDTH - end + 1;
-            draw_part(0, 146, 0, 146);
-            draw_part(146, 147, 146, middle_width);
-            draw_part(147, end, 146 + middle_width, end - 147);
-        };
-        const int16_t rows_height = appearance_row_height * 5;
-        strip(42, 99, 0, APPEARANCE_HEADER);
-        strip(99, 275, APPEARANCE_HEADER, rows_height);
-        strip(275, appearance_board.height(), APPEARANCE_HEADER + rows_height, APPEARANCE_FOOTER);
-    }
-
-    Point<int16_t> UICharcreation::appearance_row_position(size_t row) const
-    {
-        if (!compact) return board_position + Point<int16_t>(11, 102 + row * 19);
-        return board_position + Point<int16_t>(12 + (row / 5) * 212,
-            APPEARANCE_HEADER + (row % 5) * appearance_row_height + (appearance_row_height - 17) / 2);
-    }
-
-    void UICharcreation::update_screen(int16_t width, int16_t height)
-    {
-        const auto& usable = Constants::usable_ui();
-        background_position = Point<int16_t>((width - 800) / 2, (height - 600) / 2);
-        compact = width < 800 || height < 600 ||
-            (Constants::touch_first() && (usable.width() < 800 || usable.height() < 580));
-
-        if (!compact)
-        {
-            position = background_position;
-            dimension = {800, 600};
-            board_position = named ? Point<int16_t>(450, 115) : Point<int16_t>(455, 115);
-            preview_position = {360, 348};
-            buttons[BT_CHARC_OK]->set_position(named ? Point<int16_t>(486, 445) : Point<int16_t>(482, 292));
-            buttons[BT_CHARC_CANCEL]->set_position(named ? Point<int16_t>(560, 445) : Point<int16_t>(555, 292));
-        }
-        else
-        {
-            position = usable.getlt();
-            dimension = {usable.width(), usable.height()};
-            if (named)
-            {
-                appearance_row_height = std::clamp<int>((dimension.y() - APPEARANCE_HEADER - APPEARANCE_FOOTER) / 5, 20, 56);
-                const int16_t pane_height = APPEARANCE_HEADER + 5 * appearance_row_height + APPEARANCE_FOOTER;
-                board_position = Point<int16_t>(std::clamp((dimension.x() - APPEARANCE_WIDTH + 92) / 2,
-                    0, std::max(0, dimension.x() - APPEARANCE_WIDTH)), std::max(0, (dimension.y() - pane_height) / 2));
-                const int16_t actions_y = pane_height - 49;
-                buttons[BT_CHARC_OK]->set_position(board_position + Point<int16_t>(132, actions_y));
-                buttons[BT_CHARC_CANCEL]->set_position(board_position + Point<int16_t>(222, actions_y));
-            }
-            else if (dimension.y() < 130)
-            {
-                board_position = Point<int16_t>(std::max(0, (dimension.x() - nameboard.width() - 180) / 2),
-                    dimension.y() / 2 - 116);
-                buttons[BT_CHARC_OK]->set_position(Point<int16_t>(board_position.x() + nameboard.width() + 8,
-                    std::max(0, dimension.y() / 2 - 20)));
-                buttons[BT_CHARC_CANCEL]->set_position(Point<int16_t>(board_position.x() + nameboard.width() + 98,
-                    std::max(0, dimension.y() / 2 - 20)));
-            }
-            else
-            {
-                const int16_t spare_height = dimension.y() - nameboard.height();
-                board_position = Point<int16_t>((dimension.x() - nameboard.width() + 94) / 2,
-                    spare_height < 0 ? spare_height : spare_height / 2);
-                buttons[BT_CHARC_OK]->set_position(board_position + Point<int16_t>(15, 177));
-                buttons[BT_CHARC_CANCEL]->set_position(board_position + Point<int16_t>(101, 177));
-            }
-            preview_position = Point<int16_t>(std::max(25, board_position.x() / 2), dimension.y() / 2 + 44);
-        }
-
-        namechar.set_bounds({board_position + Point<int16_t>(35, 104), board_position + Point<int16_t>(175, 128)});
-        for (size_t row = 0; row < appearance_rows.size(); ++row)
-        {
-            const auto start = appearance_row_position(row);
-            const auto id = BT_CHARC_FACEL + row * 2;
-            auto* left = static_cast<MapleButton*>(buttons[id].get());
-            auto* right = static_cast<MapleButton*>(buttons[id + 1].get());
-            left->set_active(named);
-            right->set_active(named);
-            left->set_position(start + (compact ? Point<int16_t>(58, -4) : Point<int16_t>(60, -1)));
-            right->set_position(start + (compact ? Point<int16_t>(173, -4) : Point<int16_t>(184, row == 7 ? -2 : -1)));
-            const auto size = compact ? Point<int16_t>(24, 26) : Point<int16_t>();
-            left->set_size(size);
-            right->set_size(size);
-        }
-        namechar.update(position);
+        refresh_look();
+        layout_controls();
     }
 
     void UICharcreation::update()
     {
+        if (!loaded) load();
         UIElement::update();
 
+        town.update();
         newchar.update(Constants::TIMESTEP);
         namechar.update(position);
-
-        cloudfx += 0.25f;
     }
 
-    const std::string& UICharcreation::get_equipname(Equipslot::Id slot) const
+    void UICharcreation::update_screen(int16_t width, int16_t height)
     {
-        if (int32_t item_id = newchar.get_equips().get_equip(slot))
+        position = {};
+        dimension = {width, height};
+        layout_controls();
+    }
+
+    bool UICharcreation::is_in_range(Point<int16_t>) const
+    {
+        return true;
+    }
+
+    void UICharcreation::layout_controls()
+    {
+        layout = CharCreateLayout::compute(Constants::screen_ui(), Constants::layout_ui(), town.placement().ground);
+        const double u = layout.unit;
+        const auto U = [u](double units) { return static_cast<int16_t>(std::lround(units * u)); };
+        const auto area = [this](uint16_t id, const Rect& rect) {
+            auto& button = static_cast<AreaButton&>(*buttons[id]);
+            button.set_position(rect.getlt());
+            button.set_size({rect.width(), rect.height()});
+            button.set_active(!rect.empty());
+        };
+
+        static_cast<GlyphButton&>(*buttons[BT_BACK]).place(layout.back, U(14));
+        for (auto id : {BT_RANDOM, BT_RESET})
         {
-            return ItemData::get(item_id)
-                .get_name();
+            auto& button = static_cast<PanelButton&>(*buttons[id]);
+            button.set_area(id == BT_RANDOM ? layout.random : layout.reset);
+            button.set_label_box(static_cast<float>(1.2 * 7.5 * u));
         }
-        else
+        area(BT_MALE, layout.male);
+        area(BT_FEMALE, layout.female);
+
+        // Arrows and swatches of the rows.
+        buttons.erase(buttons.lower_bound(BT_ARROW0), buttons.end());
+        for (size_t row = 0; row < CharCreateLayout::ROWS; ++row)
         {
-            static const std::string& nullstr = "Missing name.";
-            return nullstr;
+            const Rect& bounds = layout.rows[row];
+            const auto add = [&](uint16_t id, const Rect& rect) {
+                buttons[id] = std::make_unique<AreaButton>(rect.getlt(), Point<int16_t>(rect.width(), rect.height()));
+            };
+            if (row < CharCreateLayout::SWATCH_ROWS)
+            {
+                const size_t count = options.options(static_cast<Options::Category>(row)).size();
+                for (size_t i = 0; i < count && i < SWATCH_STRIDE; ++i)
+                    add(static_cast<uint16_t>(BT_SWATCH0 + row * SWATCH_STRIDE + i), hit(layout.swatch(row, i), bounds, U(2)));
+            }
+            else
+                for (bool next : {false, true})
+                    add(static_cast<uint16_t>(BT_ARROW0 + 2 * row + next), hit(layout.arrow(row, next), bounds, U(2)));
+        }
+
+        namechar.set_padding(U(7));
+        dock();
+    }
+
+    void UICharcreation::dock()
+    {
+        const double u = layout.unit;
+        keyboard = Constants::keyboard_open() ? KeyboardBar::compute(Constants::screen_ui(), Constants::usable_ui(), u,
+            120, !error.empty()) : KeyboardBar{};
+        auto& create = static_cast<PanelButton&>(*buttons[BT_CREATE]);
+        create.set_area(keyboard.shown() ? keyboard.button : layout.create);
+        create.set_label_box(static_cast<float>((keyboard.shown() ? KeyboardBar::LABEL : 17) * u));
+        namechar.set_bounds(keyboard.shown() ? keyboard.field : layout.name);
+    }
+
+    void UICharcreation::refresh_look()
+    {
+        if (!loaded) return;
+        newchar.set_body(options.id(Options::SKIN));
+        newchar.set_face(options.id(Options::FACE));
+        newchar.set_hair(options.id(Options::HAIR) + options.id(Options::HAIR_COLOR));
+        for (auto category : {Options::TOP, Options::BOTTOM, Options::SHOES, Options::WEAPON})
+        {
+            const int32_t id = options.id(category);
+            newchar.add_equip(id);
+            items[category].change_text(id ? ItemData::get(id).get_name() : std::string());
+        }
+        items[Options::FACE].change_text(newchar.get_face() ? newchar.get_face()->get_name() : std::string());
+        items[Options::HAIR].change_text(newchar.get_hair() ? newchar.get_hair()->get_name() : std::string());
+    }
+
+    void UICharcreation::cycle(size_t row, int step)
+    {
+        if (row >= CharCreateLayout::ROWS) return;
+        focus_row = row;
+        options.cycle(static_cast<Options::Category>(row), step);
+        refresh_look();
+    }
+
+    Button::State UICharcreation::button_pressed(uint16_t id)
+    {
+        if (id >= BT_SWATCH0)
+        {
+            const size_t row = (id - BT_SWATCH0) / SWATCH_STRIDE, index = (id - BT_SWATCH0) % SWATCH_STRIDE;
+            const auto category = static_cast<Options::Category>(row);
+            cycle(row, static_cast<int>(index) - static_cast<int>(options.selected(category)));
+            return Button::MOUSEOVER;
+        }
+        if (id >= BT_ARROW0)
+        {
+            cycle((id - BT_ARROW0) / 2, (id - BT_ARROW0) % 2 ? 1 : -1);
+            return Button::MOUSEOVER;
+        }
+
+        switch (id)
+        {
+        case BT_CREATE:
+            submit();
+            break;
+        case BT_BACK:
+            go_back();
+            break;
+        case BT_RANDOM:
+            options.randomize([](size_t count) { return Randomizer().next_int<size_t>(count); });
+            refresh_look();
+            break;
+        case BT_RESET:
+            options.reset();
+            refresh_look();
+            break;
+        case BT_MALE:
+        case BT_FEMALE:
+#ifdef KITTY_TYPED_GAME
+            if (!game::TypedLogin::get().creation_options(id == BT_FEMALE)) break;
+#endif
+            options.set_female(id == BT_FEMALE);
+            refresh_look();
+            layout_controls();
+            break;
+        default:
+            break;
+        }
+        return Button::NORMAL;
+    }
+
+    UIElement::CursorResult UICharcreation::send_cursor(bool clicked, Point<int16_t> cursorpos)
+    {
+        if (Cursor::State state = namechar.send_cursor(cursorpos, clicked))
+            return {state, true};
+        // Under the keyboard bar the dimmed screen takes no presses.
+        if (keyboard.shown() && !keyboard.button.contains(cursorpos))
+            return {Cursor::IDLE, true};
+        return UIElement::send_cursor(clicked, cursorpos);
+    }
+
+    void UICharcreation::send_key(int32_t keycode, bool pressed, bool escape)
+    {
+        if (!pressed) return;
+        if (escape)
+        {
+            go_back();
+            return;
+        }
+        switch (keycode)
+        {
+        case KeyAction::RETURN:
+            submit();
+            return;
+        case KeyAction::UP:
+        case KeyAction::DOWN:
+            focus_row = keycode == KeyAction::UP ? (focus_row > 0 ? focus_row - 1 : 0) :
+                std::min(focus_row + 1, CharCreateLayout::ROWS - 1);
+            break;
+        case KeyAction::LEFT:
+        case KeyAction::RIGHT:
+            cycle(focus_row, keycode == KeyAction::LEFT ? -1 : 1);
+            break;
+        default:
+            return;
+        }
+        keyboard_used = true;
+    }
+
+    void UICharcreation::submit()
+    {
+        if (!pending_name.empty()) return;
+        const std::string name = namechar.get_text();
+        if (const auto problem = Options::check_name(name); problem != Options::NameError::NONE)
+            return show_error(name_message(problem));
+        if (auto charselect = UI::get().get_element<UICharSelect>(); charselect && !charselect->has_free_slot())
+            return show_error("All character slots are full.");
+
+        show_error({});
+        pending_name = name;
+        namechar.set_state(Textfield::NORMAL);
+        UI::get().disable();
+#ifdef KITTY_TYPED_GAME
+        game::TypedLogin::get().check_name(name);
+#else
+        NameCharPacket(name).dispatch();
+#endif
+    }
+
+    void UICharcreation::send_naming_result(bool used)
+    {
+        if (pending_name.empty() || creating) return;
+        if (used)
+        {
+            pending_name.clear();
+            namechar.set_state(Textfield::FOCUSED);
+            return show_error("That name is already taken.");
+        }
+
+        creating = true;
+        UI::get().disable();
+#ifdef KITTY_TYPED_GAME
+        game::TypedLogin::get().create_character({pending_name.data(), 1, options.is_female(), options.id(Options::SKIN),
+            options.id(Options::FACE), options.id(Options::HAIR), options.id(Options::HAIR_COLOR), options.id(Options::TOP),
+            options.id(Options::BOTTOM), options.id(Options::SHOES), options.id(Options::WEAPON)});
+#else
+        CreateCharPacket(pending_name, 1, options.id(Options::FACE), options.id(Options::HAIR),
+            static_cast<uint8_t>(options.id(Options::HAIR_COLOR)), static_cast<uint8_t>(options.id(Options::SKIN)),
+            options.id(Options::TOP), options.id(Options::BOTTOM), options.id(Options::SHOES),
+            options.id(Options::WEAPON), options.is_female()).dispatch();
+#endif
+    }
+
+    bool UICharcreation::creation_refused()
+    {
+        if (!creating) return false;
+        creating = false;
+        pending_name.clear();
+        show_error("The server could not create this character.");
+        return true;
+    }
+
+    void UICharcreation::go_back()
+    {
+        active = false;
+        namechar.set_state(Textfield::DISABLED);
+        if (auto charselect = UI::get().get_element<UICharSelect>())
+            charselect->makeactive();
+    }
+
+    void UICharcreation::show_error(const std::string& text)
+    {
+        error = text;
+        error_label.change_text(text);
+        dock();
+    }
+
+    void UICharcreation::draw(float alpha) const
+    {
+        town.draw(alpha);
+        draw_preview(alpha);
+
+        const double u = layout.unit;
+        const auto box = [u](double size) { return static_cast<float>(1.2 * size * u); };
+        const int16_t shadow = static_cast<int16_t>(std::max(1.0, u));
+        const Rect& t = layout.title;
+        TypeRole::draw_box(title, {t.l(), t.r(), static_cast<int16_t>(t.t() + shadow), static_cast<int16_t>(t.b() + shadow)},
+            box(13), Text::LEFT, UIStyle::SHADOW);
+        TypeRole::draw_box(title, t, box(13), Text::LEFT);
+
+        draw_card();
+        // Create joins the keyboard bar, over the dimmed screen.
+        for (const auto& [id, button] : buttons)
+            if (!keyboard.shown() || id != BT_CREATE) button->draw(position);
+        if (!keyboard.shown()) return;
+        keyboard.draw(Constants::screen_ui(), u, namechar, hint, error_label);
+        buttons.at(BT_CREATE)->draw(position);
+    }
+
+    void UICharcreation::draw_preview(float alpha) const
+    {
+        const double u = layout.unit;
+        const auto U = [u](double units) { return static_cast<int16_t>(std::lround(units * u)); };
+        const auto box = [u](double size) { return static_cast<float>(1.2 * size * u); };
+
+        UIStyle::draw_shadow(layout.shadow, SHADOW);
+        set_draw_transform({PREVIEW_SCALE * town.placement().transform.scale, static_cast<float>(layout.preview_x),
+            static_cast<float>(layout.ground)});
+        newchar.draw(DrawArgument(), alpha);
+        set_draw_transform();
+
+        for (bool female : {false, true})
+        {
+            const Rect& toggle = female ? layout.female : layout.male;
+            const bool chosen = options.is_female() == female;
+            const auto state = buttons.at(female ? BT_FEMALE : BT_MALE)->get_state();
+            Color fill = chosen ? UIStyle::STEEL : TOGGLE_OFF;
+            if (!chosen && state == Button::MOUSEOVER) fill = UIStyle::shade(UIStyle::SLATE, -0.2f);
+            if (chosen)
+            {
+                UIStyle::draw_rounded(toggle, U(6), UIStyle::STEEL_EDGE);
+                UIStyle::draw_rounded({toggle.l(), toggle.r(), toggle.t(), static_cast<int16_t>(toggle.b() - U(2))},
+                    U(6), fill);
+            }
+            else
+                UIStyle::draw_rounded(toggle, U(6), fill);
+            UIIcons::draw_glyph_in(female ? UIIcons::Glyph::FEMALE : UIIcons::Glyph::MALE,
+                UIIcons::centered_square(toggle, U(12)), Color::WHITE);
+        }
+
+        const Rect& field = layout.name;
+        UIStyle::draw_rounded(field, U(5), UIStyle::CARD);
+        if (namechar.get_state() == Textfield::FOCUSED)
+            UIStyle::draw_outline(field, U(5), std::max<int16_t>(1, U(1)), UIStyle::STEEL);
+        else if (namechar.empty())
+            draw_text_in(hint, {static_cast<int16_t>(field.l() + U(7)), field.r(), field.t(), field.b()}, Text::LEFT);
+        // A field docked in the keyboard bar also draws here, so the dimmed screen keeps its text.
+        namechar.draw(position + field.getlt() - namechar.get_bounds().getlt());
+
+        if (error.empty()) return;
+        // The error on a dark pill under the field, as wide as its text.
+        const float scale = error_label.metrics().ascent + error_label.metrics().descent > 0 ?
+            box(8) / (error_label.metrics().ascent + error_label.metrics().descent) : 1.0f;
+        const int16_t width = static_cast<int16_t>(std::min<double>(layout.error.width(),
+            error_label.width() * scale + 12 * u));
+        const int16_t left = static_cast<int16_t>(layout.preview_x - width / 2);
+        const Rect pill(left, static_cast<int16_t>(left + width), layout.error.t(), layout.error.b());
+        UIStyle::draw_rounded(pill, U(4), UIStyle::HUD_STRONG);
+        TypeRole::draw_box(error_label, inset(pill, U(1)), box(8), Text::CENTER, NOTE);
+    }
+
+    void UICharcreation::draw_card() const
+    {
+        const double u = layout.unit;
+        const auto U = [u](double units) { return static_cast<int16_t>(std::lround(units * u)); };
+        const auto box = [u](double size) { return static_cast<float>(1.2 * size * u); };
+        UIStyle::draw_rounded(layout.card, U(9), UIStyle::HUD_STRONG);
+        TypeRole::draw_box(heading, layout.heading, box(11), Text::LEFT);
+        if (!loaded) return;
+
+        for (size_t row = 0; row < CharCreateLayout::ROWS; ++row)
+        {
+            const Rect& bounds = layout.rows[row];
+            const bool focused = keyboard_used && row == focus_row;
+            if (row < CharCreateLayout::SWATCH_ROWS)
+            {
+                TypeRole::draw_box(labels[row], {bounds.l(), static_cast<int16_t>(bounds.l() + U(36)), bounds.t(),
+                    bounds.b()}, box(7), Text::LEFT, LABEL);
+                const auto category = static_cast<Options::Category>(row);
+                const auto& ids = options.options(category);
+                for (size_t i = 0; i < ids.size() && i < SWATCH_STRIDE; ++i)
+                {
+                    const Rect swatch = layout.swatch(row, i);
+                    const int16_t edge = std::max<int16_t>(1, static_cast<int16_t>(std::lround(1.4 * u)));
+                    if (i == options.selected(category))
+                    {
+                        UIStyle::draw_circle(inset(swatch, static_cast<int16_t>(-std::max<int16_t>(1, U(1.2)))),
+                            UIStyle::STEEL);
+                        UIStyle::draw_circle(swatch, Color::WHITE);
+                    }
+                    else
+                        UIStyle::draw_circle(swatch, SWATCH_EDGE);
+                    UIStyle::draw_circle(inset(swatch, edge), swatch_color(row, ids[i]));
+                }
+                if (focused)
+                    UIStyle::draw_outline(inset(bounds, static_cast<int16_t>(-U(1))), U(4), std::max<int16_t>(1, U(1)),
+                        UIStyle::STEEL);
+                continue;
+            }
+
+            UIStyle::draw_rounded(bounds, U(4), CAROUSEL);
+            if (focused)
+                UIStyle::draw_outline(bounds, U(4), std::max<int16_t>(1, U(1)), UIStyle::STEEL);
+            TypeRole::draw_box(labels[row], {static_cast<int16_t>(bounds.l() + U(5)),
+                static_cast<int16_t>(bounds.l() + U(41)), bounds.t(), bounds.b()}, box(7), Text::LEFT, LABEL);
+            TypeRole::draw_box(items[row], layout.item(row), box(8), Text::LEFT);
+            for (bool next : {false, true})
+            {
+                const Rect arrow = layout.arrow(row, next);
+                const auto found = buttons.find(static_cast<uint16_t>(BT_ARROW0 + 2 * row + next));
+                const bool hovered = found != buttons.end() && found->second->get_state() == Button::MOUSEOVER;
+                UIStyle::draw_rounded(arrow, U(3), hovered ? ARROW_HOVER : ARROW);
+                UIIcons::draw_glyph_in(next ? UIIcons::Glyph::CHEVRON_RIGHT : UIIcons::Glyph::CHEVRON_LEFT,
+                    UIIcons::centered_square(arrow, U(9)), Color::WHITE);
+            }
         }
     }
 }

@@ -20,19 +20,28 @@
 
 namespace jrc
 {
+    // Closes the login connection, which logs the account out, and shows the login screen on a new one.
+    void return_to_login();
+
     // Handler for a packet that contains the response to an attempt at logging in.
     class LoginResultHandler : public PacketHandler
     {
         void handle(InPacket& recv) const override;
     };
 
-    // Handles the packet that contains information on worlds and channels.
+    // Handles the server status, which this server sends to refuse a character list request on a channel.
+    class ServerStatusHandler : public PacketHandler
+    {
+        void handle(InPacket& recv) const override;
+    };
+
+    // Handles the server list, which carries the channel loads.
     class ServerlistHandler : public PacketHandler
     {
         void handle(InPacket& recv) const override;
     };
 
-    // Handler for a packet that contains information on all chars on this world.
+    // Handler for a packet that contains information on all chars of the account.
     class CharlistHandler : public PacketHandler
     {
         void handle(InPacket& recv) const override;

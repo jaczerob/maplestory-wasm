@@ -20,6 +20,7 @@
 #include "Helpers/LoginParser.h"
 
 
+#include "../LoginChannels.h"
 #include "../Session.h"
 #include "../Packets/LoginPackets.h"
 
@@ -27,12 +28,20 @@
 #include "../../IO/UI.h"
 #include "../../IO/UITypes/UILogin.h"
 #include "../../IO/UITypes/UILoginNotice.h"
-#include "../../IO/UITypes/UIWorldSelect.h"
 #include "../../IO/UITypes/UICharSelect.h"
 #include "../../IO/UITypes/UICharCreation.h"
 
 namespace jrc
 {
+    void return_to_login()
+    {
+        LoginChannels::get().clear();
+        const std::string host = Setting<MapleStoryServerIp>::get().load();
+        const std::string port = Setting<MapleStoryServerPort>::get().load();
+        Session::get().reconnect(host.c_str(), port.c_str());
+        UI::get().emplace<UILogin>();
+    }
+
     void LoginResultHandler::handle(InPacket& recv) const
     {
         // Remove previous UIs.
@@ -57,6 +66,16 @@ namespace jrc
 
                     charselect->clear_pending_pic_request();
                 }
+            }
+
+            // Failures the login screen explains under its fields instead of a notice.
+            const auto login = UI::get().get_element<UILogin>();
+            const std::string inline_error = UILogin::failure_text(reason);
+            if (login && login->is_active() && !inline_error.empty())
+            {
+                login->show_error(inline_error);
+                UI::get().enable();
+                return;
             }
 
             // Login unsuccessful. The LoginNotice displayed will contain the specific information.
@@ -95,43 +114,48 @@ namespace jrc
                 Setting<DefaultAccount>::get().save(account.name);
             }
 
-            // Request the list of worlds and channels online.
+            // Request the server list with the channels online.
             ServerRequestPacket().dispatch();
         }
     }
 
 
+    void ServerStatusHandler::handle(InPacket& recv) const
+    {
+        // The v83 status short (2: full); only a pending character list request is answered.
+        recv.read_short();
+        if (!LoginChannels::get().rejected()) return;
+
+        auto charselect = UI::get().get_element<UICharSelect>();
+        if (charselect && charselect->is_active())
+            return charselect->channel_rejected();
+        if (auto login = UI::get().get_element<UILogin>())
+            login->show_error(UILogin::SERVER_UNAVAILABLE);
+        UI::get().enable();
+    }
+
+
     void ServerlistHandler::handle(InPacket& recv) const
     {
-        // Parse all worlds.
-        std::vector<World> worlds;
+        // The entry requests the character list, and the end of the list reports
+        // a server without channels on the login screen.
         while (recv.available())
         {
-            World world = LoginParser::parse_world(recv);
-            if (world.wid != -1)
-            {
-                worlds.emplace_back(std::move(world));
-            }
-            else
-            {
-                // "End of serverlist" packet.
-                return;
-            }
+            const ServerListEntry entry = LoginParser::parse_server_entry(recv);
+            if (LoginChannels::get().list(entry))
+                continue;
+
+            if (auto login = UI::get().get_element<UILogin>())
+                login->show_error(UILogin::SERVER_UNAVAILABLE);
+            UI::get().enable();
         }
-
-        // Remove previous UIs.
-        UI::get().remove(UIElement::LOGIN);
-        UI::get().remove(UIElement::CHARSELECT);
-
-        // Add the world selection screen to the ui.
-        UI::get().emplace<UIWorldSelect>(worlds, static_cast<uint8_t>(worlds.size()));
-        UI::get().enable();
     }
 
 
     void CharlistHandler::handle(InPacket& recv) const
     {
-        [[maybe_unused]] uint8_t channel_id = recv.read_byte();
+        // The v83 status byte; the channel is the one requested.
+        recv.skip(1);
 
         // Parse all characters.
         std::vector<CharEntry> characters;
@@ -143,15 +167,22 @@ namespace jrc
             );
         }
         int8_t pic = recv.read_byte();
-        [[maybe_unused]] uint8_t slots = (uint8_t)recv.read_int();
+        uint8_t slots = (uint8_t)recv.read_int();
 
-        // Remove previous UIs.
-        UI::get().remove(UIElement::WORLDSELECT);
-        UI::get().remove(UIElement::CHARCREATION);
+        auto& channels = LoginChannels::get();
+        channels.received();
 
-        // Add the character selection screen.
-        UI::get().emplace<UICharSelect>(characters, charcount, slots, channel_id, pic);
-        UI::get().enable();
+        // A channel switch updates the open screen in place, keeping its town and looks animating.
+        auto charselect = UI::get().get_element<UICharSelect>();
+        if (charselect && charselect->is_active())
+        {
+            charselect->replace_list(std::move(characters), slots, pic, channels.get_loads(), channels.get_selected());
+            UI::get().enable();
+            return;
+        }
+
+        // A new character select replaces the login screen and enables input once its first update has built it.
+        UI::get().emplace<UICharSelect>(characters, charcount, slots, pic, channels.get_loads(), channels.get_selected());
     }
 
 
@@ -161,16 +192,10 @@ namespace jrc
         std::string name = recv.read_string();
         bool used = recv.read_bool();
 
-        if (used)
-        {
-            UI::get().emplace<UILoginNotice>(UILoginNotice::NAME_IN_USE);
-        }
-
-        // Notify the character creation screen.
+        // Character creation shows a used name inline or goes on to create, disabling the UI again.
+        UI::get().enable();
         if (auto charcreation = UI::get().get_element<UICharcreation>())
             charcreation->send_naming_result(used);
-
-        UI::get().enable();
     }
 
 
@@ -181,16 +206,15 @@ namespace jrc
         // Parse info on the new character.
         CharEntry character = LoginParser::parse_charentry(recv);
 
-        // Remove the character creation ui.
-        UI::get().remove(UIElement::CHARCREATION);
-
-        // Readd the updated character selection.
+        // Character select replaces character creation and enables input once the new look is built.
         if (auto charselect = UI::get().get_element<UICharSelect>())
         {
             charselect->add_character(std::move(character));
             charselect->makeactive();
+            return;
         }
 
+        UI::get().remove(UIElement::CHARCREATION);
         UI::get().enable();
     }
 
@@ -200,6 +224,14 @@ namespace jrc
         // Read the character id and if deletion was successfull (pic was correct).
         int32_t cid = recv.read_int();
         uint8_t state = recv.read_byte();
+
+        // The server answers a refused creation request here, shown inline by character creation.
+        if (auto charcreation = UI::get().get_element<UICharcreation>(); state && charcreation &&
+            charcreation->creation_refused())
+        {
+            UI::get().enable();
+            return;
+        }
 
         // Extract information from the state byte.
         if (state)

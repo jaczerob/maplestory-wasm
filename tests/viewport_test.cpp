@@ -227,3 +227,50 @@ TEST_CASE("The zoom follows resizes and keeps insets, touch, and the shop fit")
     CHECK(Constants::ui_zoom() == 1.0);
     CHECK(Constants::ui_pixels(44) == 44);
 }
+
+TEST_CASE("The on-screen keyboard shortens usable_ui while layout_ui keeps the resting area")
+{
+    // 844 x 390 CSS px with 47 px side insets and a 21 px home indicator.
+    Constants::set_viewport_metrics(844, 390, 3);
+    Constants::set_usable_ui(47, 0, 797, 369, true, false);
+    const auto resting = Constants::usable_ui();
+    CHECK(Constants::layout_ui() == resting);
+    CHECK_FALSE(Constants::keyboard_open());
+
+    // An editor without a keyboard over the page, such as a hardware keyboard.
+    Constants::set_usable_ui(47, 0, 797, 369, true, false, true);
+    CHECK_FALSE(Constants::keyboard_open());
+
+    // The keyboard covers 60 % of the height.
+    Constants::set_usable_ui(47, 0, 797, 156, true, false, true);
+    CHECK(Constants::keyboard_open());
+    CHECK(Constants::layout_ui() == resting);
+    CHECK(Constants::usable_ui().b() < resting.b());
+    CHECK(Constants::usable_ui().l() == resting.l());
+
+    // Closing it restores the resting area; a short area without an editor is no keyboard.
+    Constants::set_usable_ui(47, 0, 797, 369, true, false);
+    CHECK_FALSE(Constants::keyboard_open());
+    CHECK(Constants::usable_ui() == resting);
+    Constants::set_usable_ui(47, 0, 797, 156, true, false);
+    CHECK_FALSE(Constants::keyboard_open());
+    CHECK(Constants::layout_ui() == Constants::usable_ui());
+}
+
+TEST_CASE("A resize under an open keyboard resets layout_ui to the whole view")
+{
+    Constants::set_viewport_metrics(844, 390, 3);
+    Constants::set_usable_ui(47, 0, 797, 369, true, false);
+    Constants::set_viewport_metrics(932, 430, 3);
+    Constants::set_usable_ui(47, 0, 885, 172, true, false, true);
+    CHECK(Constants::layout_ui() == Constants::screen_ui());
+    CHECK(Constants::keyboard_open());
+
+    // Boundary: a usable bottom one UI pixel above layout_ui's counts; the same bottom does not.
+    Constants::set_viewport_metrics(800, 600, 1);
+    Constants::set_usable_ui(0, 0, 800, 600, true, false);
+    Constants::set_usable_ui(0, 0, 800, 599, true, false, true);
+    CHECK(Constants::keyboard_open());
+    Constants::set_usable_ui(0, 0, 800, 600, true, false, true);
+    CHECK_FALSE(Constants::keyboard_open());
+}

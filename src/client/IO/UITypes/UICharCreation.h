@@ -18,19 +18,21 @@
 #pragma once
 #include "../UIElement.h"
 
+#include "../Components/CharCreateLayout.h"
+#include "../Components/CharCreateOptions.h"
+#include "../Components/KeyboardBar.h"
 #include "../Components/Textfield.h"
+#include "../Components/TownBackdrop.h"
 
 #include "../../Character/Look/CharLook.h"
-#include "../../Graphics/Texture.h"
 #include "../../Graphics/Text.h"
-#include "../../Template/BoolPair.h"
-#include "../../Util/Randomizer.h"
 
 #include <array>
 
 namespace jrc
 {
-    // Character creation screen.
+    // Character creation on one screen: the live preview on character select's town with the gender toggle and
+    // name field under it, an appearance card on the right, and Create character. Explorers only (job 1).
     class UICharcreation : public UIElement
     {
     public:
@@ -40,90 +42,71 @@ namespace jrc
 
         UICharcreation();
 
-        void draw(float) const override;
+        void draw(float alpha) const override;
         void update() override;
         void update_screen(int16_t width, int16_t height) override;
+        bool is_in_range(Point<int16_t> cursorpos) const override;
+        CursorResult send_cursor(bool clicked, Point<int16_t> cursorpos) override;
+        // Enter creates, Escape goes back; Up and Down pick a card row, Left and Right change it.
+        void send_key(int32_t keycode, bool pressed, bool escape) override;
 
-        CursorResult send_cursor(bool, Point<int16_t>) override;
+        // The server's name check: a free name goes on to creation, a used one shows inline.
+        void send_naming_result(bool used);
+        // The server refused the creation request: true when one was pending here.
+        bool creation_refused();
 
-        void send_naming_result(bool success);
+        const CharCreateOptions& get_options() const { return options; }
+        const CharCreateLayout& get_layout() const { return layout; }
+        const KeyboardBar& get_keyboard() const { return keyboard; }
+        const std::string& get_error() const { return error; }
+        size_t get_focus_row() const { return focus_row; }
 
     protected:
-        Button::State button_pressed(uint16_t button_id) override;
+        Button::State button_pressed(uint16_t id) override;
 
     private:
-        void randomize_look();
-        void draw_appearance_board() const;
-        Point<int16_t> appearance_row_position(size_t row) const;
-        const std::string& get_equipname(Equipslot::Id slot) const;
-
-        enum Buttons
+        enum Buttons : uint16_t
         {
-            BT_CHARC_OK,
-            BT_CHARC_CANCEL,
-            BT_CHARC_FACEL,
-            BT_CHARC_FACER,
-            BT_CHARC_HAIRL,
-            BT_CHARC_HAIRR,
-            BT_CHARC_HAIRCL,
-            BT_CHARC_HAIRCR,
-            BT_CHARC_SKINL,
-            BT_CHARC_SKINR,
-            BT_CHARC_TOPL,
-            BT_CHARC_TOPR,
-            BT_CHARC_BOTL,
-            BT_CHARC_BOTR,
-            BT_CHARC_SHOESL,
-            BT_CHARC_SHOESR,
-            BT_CHARC_WEPL,
-            BT_CHARC_WEPR,
-            BT_CHARC_GENDERL,
-            BT_CHARC_GEMDERR,
+            BT_CREATE,
+            BT_BACK,
+            BT_RANDOM,
+            BT_RESET,
+            BT_MALE,
+            BT_FEMALE,
+            // Previous and next per carousel row, then one per swatch.
+            BT_ARROW0 = 8,
+            BT_SWATCH0 = BT_ARROW0 + 2 * CharCreateLayout::ROWS
         };
 
-        static constexpr size_t APPEARANCE_ROWS = 9;
-        std::array<Texture, APPEARANCE_ROWS> appearance_rows;
-        Texture appearance_board;
-        Point<int16_t> background_position;
-        Point<int16_t> board_position;
-        Point<int16_t> preview_position;
-        int16_t appearance_row_height = 19;
-        bool compact = false;
-        Texture sky;
-        Texture cloud;
-        float cloudfx;
-        Texture nameboard;
-        Textfield namechar;
+        void load();
+        void layout_controls();
+        // Docks the name field and Create in the keyboard bar while the on-screen keyboard is open.
+        void dock();
+        // Applies the options to the preview and the item names.
+        void refresh_look();
+        void cycle(size_t row, int step);
+        void submit();
+        void go_back();
+        void show_error(const std::string& text);
+
+        void draw_card() const;
+        void draw_preview(float alpha) const;
+
+        TownBackdrop town;
+        CharCreateLayout layout;
+        KeyboardBar keyboard;
+        CharCreateOptions options;
         CharLook newchar;
-        Randomizer randomizer;
+        Textfield namechar;
+        bool loaded = false;
+        // The name sent for checking, then for creation; empty while nothing is pending.
+        std::string pending_name;
+        bool creating = false;
+        std::string error;
+        size_t focus_row = 0;
+        bool keyboard_used = false;
 
-        BoolPair<std::vector<uint8_t>> skins;
-        BoolPair<std::vector<uint8_t>> haircolors;
-        BoolPair<std::vector<int32_t>> faces;
-        BoolPair<std::vector<int32_t>> hairs;
-        BoolPair<std::vector<int32_t>> tops;
-        BoolPair<std::vector<int32_t>> bots;
-        BoolPair<std::vector<int32_t>> shoes;
-        BoolPair<std::vector<int32_t>> weapons;
-
-        bool named = false;
-        bool female;
-        size_t skin;
-        size_t haircolor;
-        size_t face;
-        size_t hair;
-        size_t top;
-        size_t bot;
-        size_t shoe;
-        size_t weapon;
-        Text facename;
-        Text hairname;
-        Text haircname;
-        Text bodyname;
-        Text topname;
-        Text botname;
-        Text shoename;
-        Text wepname;
-        Text gendername;
+        Text title, heading, hint, error_label;
+        std::array<Text, CharCreateLayout::ROWS> labels, items;
     };
 }

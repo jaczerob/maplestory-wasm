@@ -40,6 +40,7 @@ namespace jrc
     {
         // Login 1
         LOGIN_RESULT      = 0,
+        SERVER_STATUS     = 3,
         SERVERLIST        = 10,
         CHARLIST          = 11,
         SERVER_IP         = 12,
@@ -187,6 +188,7 @@ namespace jrc
 
         // Login handlers
         emplace<LOGIN_RESULT, LoginResultHandler>();
+        emplace<SERVER_STATUS, ServerStatusHandler>();
         emplace<SERVERLIST, ServerlistHandler>();
         emplace<CHARLIST, CharlistHandler>();
         emplace<CHARNAME_RESPONSE, CharnameResponseHandler>();

@@ -87,7 +87,14 @@ namespace jrc
         return element && element->is_active() ? element : nullptr;
     }
 
-    void UIStateLogin::doubleclick(Point<int16_t>) {}
+    void UIStateLogin::doubleclick(Point<int16_t> pos)
+    {
+        // A focused element is modal.
+        if (UIElement* element = active_modal())
+            element->doubleclick(pos);
+        else if (UIElement* front = get_front(pos))
+            front->doubleclick(pos);
+    }
 
     void UIStateLogin::rightclick(Point<int16_t>) {}
 
@@ -103,6 +110,10 @@ namespace jrc
 
             focused = UIElement::NONE;
         }
+
+        // Without a modal element the frontmost screen takes keys, such as character select's arrows and Enter.
+        if (UIElement* front = get_front({UIElement::LOGIN, UIElement::CHARSELECT, UIElement::CHARCREATION}))
+            front->send_key(action, pressed, escape);
     }
 
     Cursor::State UIStateLogin::send_cursor(Cursor::State mst, Point<int16_t> pos)
@@ -188,8 +199,10 @@ namespace jrc
         }
     }
 
-    void UIStateLogin::send_scroll(Point<int16_t>, double)
+    void UIStateLogin::send_scroll(Point<int16_t> pos, double yoffset)
     {
+        if (UIElement* front = get_front(pos))
+            front->send_scroll(yoffset);
     }
 
     void UIStateLogin::send_close()

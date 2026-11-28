@@ -63,6 +63,190 @@
             padding: 0.6rem 1rem;
             cursor: pointer;
         }
+
+        /* Boot scene: sized in the HUD's UI unit u = min(W / 640, H / 360). */
+        #boot {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+            overflow: hidden;
+            container-type: size;
+            background: #3d6cf0;
+            font-family: "Nunito Sans", "Segoe UI", system-ui, sans-serif;
+            --u: min(calc(100cqw / 640), calc(100cqh / 360));
+            --p: 0;
+            --shadow: 0 1px 3px rgba(0, 40, 120, 0.6);
+            transition: opacity 0.3s;
+        }
+
+        #boot.done {
+            opacity: 0;
+        }
+
+        #boot > * {
+            position: absolute;
+            margin: 0;
+        }
+
+        #boot-sky {
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            object-position: 50% 70%;
+        }
+
+        #boot-logo {
+            left: 50%;
+            top: calc(16% + env(safe-area-inset-top, 0px));
+            width: calc(210 * var(--u));
+            transform: translateX(-50%);
+        }
+
+        #boot-load,
+        #boot-error {
+            left: 50%;
+            top: 66%;
+            width: calc(320 * var(--u));
+            transform: translateX(-50%);
+            font-size: calc(9 * var(--u));
+            font-weight: 800;
+            line-height: 1.3;
+            text-shadow: var(--shadow);
+        }
+
+        #boot-bar {
+            position: relative;
+            height: calc(8 * var(--u));
+            border-radius: 9px;
+            background: rgba(10, 20, 40, 0.45);
+            box-shadow: inset 0 0 0 calc(1 * var(--u)) rgba(255, 255, 255, 0.55);
+        }
+
+        #boot-bar i {
+            position: absolute;
+            left: calc(1.5 * var(--u));
+            top: calc(1.5 * var(--u));
+            bottom: calc(1.5 * var(--u));
+            width: calc((100% - 3 * var(--u)) * var(--p));
+            border-radius: 9px;
+            background: linear-gradient(90deg, #ffd36b, #ff9a4d);
+            transition: width 0.2s linear;
+        }
+
+        /* Unknown download size: a segment sweeps the track instead. */
+        #boot.indeterminate #boot-bar i {
+            width: 25%;
+            animation: boot-sweep 1.2s ease-in-out infinite alternate;
+        }
+
+        #boot-hop {
+            position: absolute;
+            bottom: calc(3 * var(--u));
+            left: calc(1.5 * var(--u) + (100% - 3 * var(--u)) * var(--p));
+            width: calc(28 * var(--u));
+            height: calc(28 * var(--u));
+            transform: translateX(-50%);
+            transition: left 0.2s linear;
+            animation: boot-hop 0.6s ease-in-out infinite;
+        }
+
+        #boot-hop img {
+            position: absolute;
+            bottom: 0;
+            left: 50%;
+            width: calc(var(--w) * 0.44 * var(--u));
+            transform: translateX(-50%);
+            image-rendering: pixelated;
+            opacity: 0;
+            animation: boot-frame 0.6s steps(1) infinite;
+        }
+
+        #boot-hop img:nth-child(2) {
+            animation-delay: -0.4s;
+        }
+
+        #boot-hop img:nth-child(3) {
+            animation-delay: -0.2s;
+        }
+
+        #boot-text {
+            display: flex;
+            justify-content: space-between;
+            margin-top: calc(7 * var(--u));
+        }
+
+        #boot-error {
+            display: grid;
+            justify-items: center;
+            gap: calc(6 * var(--u));
+            text-align: center;
+        }
+
+        #boot-error[hidden],
+        #boot.failed #boot-load,
+        #boot.failed #boot-tip {
+            display: none;
+        }
+
+        #boot-error p {
+            margin: 0;
+        }
+
+        #boot-error button {
+            height: max(44px, calc(26 * var(--u)));
+            padding: 0 calc(16 * var(--u));
+            border: 0;
+            border-radius: calc(6 * var(--u));
+            background: linear-gradient(#f4875c, #ee7546);
+            box-shadow: inset 0 calc(-2.5 * var(--u)) 0 #c95a33;
+            color: #fff;
+            font: inherit;
+            font-size: calc(10 * var(--u));
+            cursor: pointer;
+        }
+
+        #boot-tip {
+            left: max(16px, env(safe-area-inset-left, 0px));
+            right: max(16px, env(safe-area-inset-right, 0px));
+            bottom: calc(6% + env(safe-area-inset-bottom, 0px));
+            text-align: center;
+            font-size: calc(8 * var(--u));
+            font-weight: 700;
+            line-height: 1.3;
+            text-shadow: var(--shadow);
+        }
+
+        @keyframes boot-frame {
+            0% { opacity: 1; }
+            33.3% { opacity: 0; }
+        }
+
+        @keyframes boot-hop {
+            50% { transform: translate(-50%, calc(-4 * var(--u))); }
+        }
+
+        @keyframes boot-sweep {
+            to { transform: translateX(300%); }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            #boot,
+            #boot-bar i,
+            #boot-hop {
+                transition: none;
+            }
+
+            #boot-hop,
+            #boot-hop img,
+            #boot.indeterminate #boot-bar i {
+                animation: none;
+            }
+
+            #boot-hop img:first-child {
+                opacity: 1;
+            }
+        }
     </style>
 </head>
 
@@ -70,6 +254,26 @@
     <div id="container">
         <canvas id="canvas" tabindex="-1"></canvas>
         <input id="game-editor" tabindex="-1" hidden>
+    </div>
+    <div id="boot">
+        <img id="boot-sky" src="/web/boot/sky.jpg" alt="">
+        <img id="boot-logo" src="/web/boot/logo.png" alt="MapleStory">
+        <div id="boot-load" role="progressbar" aria-labelledby="boot-phase" aria-valuemin="0" aria-valuemax="100">
+            <div id="boot-bar">
+                <i></i>
+                <div id="boot-hop" aria-hidden="true">
+                    <img src="/web/boot/om0.png" alt="" style="--w: 64">
+                    <img src="/web/boot/om1.png" alt="" style="--w: 62">
+                    <img src="/web/boot/om2.png" alt="" style="--w: 63">
+                </div>
+            </div>
+            <div id="boot-text"><span id="boot-phase">Downloading client</span><span id="boot-percent">0%</span></div>
+        </div>
+        <div id="boot-error" role="alert" hidden>
+            <p>The game couldn't start. Check your connection, then reload.</p>
+            <button id="boot-reload" type="button">Reload</button>
+        </div>
+        <p id="boot-tip">Tip: Auto-Battle sits beside the chat bar.</p>
     </div>
     <div id="disconnect-recovery" role="alert" hidden>
         <div>
@@ -189,6 +393,95 @@
             };
         })();
 
+        // Boot scene: one bar for the client download, then LazyFS chunks until the login screen draws.
+        const boot = (function () {
+            // Share of the bar for the client download (6.3 MB of about 78 MB on a first visit).
+            const CLIENT_SHARE = 0.1;
+            // Chunks a first visit reads before the login screen draws (measured: 36 x 2 MB);
+            // the denominator until more are requested.
+            const EXPECTED_CHUNKS = 36;
+            const TIPS = [
+                'Auto-Battle sits beside the chat bar.',
+                'Type /ab in chat to switch Auto-Battle on or off.',
+                'Invite a friend with /party invite <name>.',
+                'Talk to your party with /pt <message>.',
+                'Change your key bindings under Menu → Keys.',
+                'The round buttons beside the map name open the minimap and the world map.',
+                'Game data is saved in your browser, so your next visit loads faster.',
+                'On a phone, turn it sideways to play.'
+            ];
+            const scene = document.getElementById('boot');
+            const load = document.getElementById('boot-load');
+            const phase = document.getElementById('boot-phase');
+            const percent = document.getElementById('boot-percent');
+            const tip = document.getElementById('boot-tip');
+            const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+            let shown = 0;
+            let tipIndex = 0;
+            let finished = false;
+
+            const tipTimer = setInterval(function () {
+                tipIndex = (tipIndex + 1) % TIPS.length;
+                tip.textContent = 'Tip: ' + TIPS[tipIndex];
+                if (!reducedMotion.matches) tip.animate([{ opacity: 0 }, { opacity: 1 }], 400);
+            }, 6000);
+            document.getElementById('boot-reload').addEventListener('click', function () {
+                window.location.reload();
+            });
+
+            // Moves the bar to fraction (0..1); it never goes backwards.
+            function show(fraction) {
+                shown = Math.max(shown, Math.min(fraction, 1));
+                const value = Math.floor(shown * 100);
+                scene.style.setProperty('--p', shown);
+                percent.textContent = value + '%';
+                load.setAttribute('aria-valuenow', value);
+            }
+
+            function finish() {
+                if (finished) return false;
+                finished = true;
+                clearInterval(tipTimer);
+                return true;
+            }
+
+            return {
+                download(loaded, total) {
+                    scene.classList.toggle('indeterminate', !total);
+                    percent.hidden = !total;
+                    if (total) show(CLIENT_SHARE * loaded / total);
+                },
+                downloaded() {
+                    scene.classList.remove('indeterminate');
+                    percent.hidden = false;
+                    phase.textContent = 'Loading game data';
+                    show(CLIENT_SHARE);
+                },
+                // LazyFS progress; held below 100 % until the first frame draws.
+                data(progress) {
+                    if (finished) return;
+                    show(CLIENT_SHARE + (1 - CLIENT_SHARE) * 0.99 *
+                        progress.received / Math.max(progress.requested, EXPECTED_CHUNKS));
+                },
+                login() {
+                    if (!finished) phase.textContent = 'Preparing login';
+                },
+                done() {
+                    if (!finish()) return;
+                    show(1);
+                    scene.classList.add('done');
+                    setTimeout(function () { scene.remove(); }, reducedMotion.matches ? 0 : 300);
+                },
+                fail() {
+                    if (!finish()) return;
+                    scene.classList.add('failed');
+                    document.getElementById('boot-error').hidden = false;
+                    document.getElementById('boot-reload').focus();
+                }
+            };
+        })();
+        Object.assign(window.MapleWasmUI, { bootLogin: boot.login, bootDone: boot.done, bootFailed: boot.fail });
+
         Module = {
             canvas: (function () {
                 let canvas = document.getElementById('canvas');
@@ -235,6 +528,10 @@
                 }
             },
 
+            LazyFS: { onProgress: boot.data },
+
+            onAbort: boot.fail,
+
             // Function to add C++ logs - now just console
             addCppLog: function (level, message) {
                 let timestamp = new Date().toLocaleTimeString('en-US', { hour12: false });
@@ -263,7 +560,7 @@
                     const lazyConfigKeys = [
                         'AssetsServerIP', 'AssetsServerPort',
                         'MapleStoryServerIp', 'MapleStoryServerPort',
-                        'ProxyIP', 'ProxyPort', 'AssetsServerProtocol'
+                        'ProxyIP', 'ProxyPort', 'AssetsServerProtocol', 'WebsiteUrl'
                     ];
 
                     lazyConfigKeys.forEach(key => {
@@ -290,11 +587,38 @@
                 loadWasmClient();
             });
 
+        // Streams the client binary so the boot scene can show real download progress.
+        async function downloadClient() {
+            const response = await fetch('/build/JourneyClient.wasm');
+            if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+            // Content-Length counts encoded bytes, so a compressed response gets the indeterminate bar.
+            const total = response.headers.get('Content-Encoding') ? 0 :
+                Number(response.headers.get('Content-Length')) || 0;
+            const reader = response.body.getReader();
+            const chunks = [];
+            let loaded = 0;
+            boot.download(0, total);
+            for (let read = await reader.read(); !read.done; read = await reader.read()) {
+                chunks.push(read.value);
+                loaded += read.value.length;
+                boot.download(loaded, total);
+            }
+            return new Uint8Array(await new Blob(chunks).arrayBuffer());
+        }
+
         function loadWasmClient() {
-            const script = document.createElement('script');
-            script.src = '/build/JourneyClient.js';
-            script.async = true;
-            document.body.appendChild(script);
+            downloadClient().then(binary => {
+                Module.wasmBinary = binary;
+                boot.downloaded();
+                const script = document.createElement('script');
+                script.src = '/build/JourneyClient.js';
+                script.async = true;
+                script.onerror = boot.fail;
+                document.body.appendChild(script);
+            }, err => {
+                console.error('[boot] Could not download the client:', err.message);
+                boot.fail();
+            });
         }
     </script>
     <script>

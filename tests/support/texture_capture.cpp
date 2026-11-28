@@ -32,7 +32,7 @@ namespace jrc
                     clipped.source.t(), clipped.source.b(), clipped.source.l(), clipped.source.r()});
             return;
         }
-        test_support::draws.push_back({bitmap, bounds, args.get_color().a()});
+        test_support::draws.push_back({bitmap, test_support::transformed(bounds), args.get_color().a()});
     }
     void Texture::shift(Point<int16_t> amount) { origin -= amount; }
     void Texture::draw_clipped(const DrawArgument& args, Range<int16_t> vertical) const

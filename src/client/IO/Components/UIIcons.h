@@ -37,6 +37,10 @@ namespace jrc
             CAP, GLASSES, EARRING, PANTS, SHOES, GLOVE, CAPE, SHIELD, RING, PENDANT, MEDAL, BELT, POTION, BOX,
             // The touch page button.
             SWAP,
+            // Checkbox mark.
+            CHECK,
+            // Character creation's gender toggle.
+            MALE, FEMALE,
             COUNT
         };
 

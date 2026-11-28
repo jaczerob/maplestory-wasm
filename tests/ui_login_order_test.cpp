@@ -1,6 +1,8 @@
 #include <doctest/doctest.h>
 #include "client/IO/UIStateLogin.h"
 #include "client/IO/UI.h"
+#include "client/IO/KeyAction.h"
+#include "client/IO/KeyType.h"
 #include "client/IO/UITypes/UILogin.h"
 #include "client/IO/Components/ScrollingNotice.h"
 #include "client/Graphics/Animation.h"
@@ -29,8 +31,13 @@ namespace
             ++resizes;
             screen_size = {width, height};
         }
+        void send_key(int32_t keycode, bool pressed, bool) override { if (pressed) keys.push_back(keycode); }
+        void doubleclick(jrc::Point<int16_t>) override { ++doubleclicks; }
+        bool is_in_range(jrc::Point<int16_t>) const override { return true; }
         int updates = 0;
         int resizes = 0;
+        int doubleclicks = 0;
+        std::vector<int32_t> keys;
         jrc::Point<int16_t> screen_size;
 
     private:
@@ -59,6 +66,7 @@ namespace jrc
     void Text::change_text(const std::string& value) { text = value; }
     uint16_t Text::advance(size_t pos) const { return static_cast<uint16_t>(pos * 8); }
     void Text::draw(const DrawArgument&) const {}
+    Text::Metrics Text::metrics() const { return {}; }
 
     UI::UI() {}
     void UI::quit() {}
@@ -141,4 +149,32 @@ TEST_CASE("Login resize reaches inactive retained elements without updating them
     state.update();
     CHECK(creation->updates == 1);
     Constants::set_viewsize(800, 600);
+}
+
+TEST_CASE("Character select takes keys and double-clicks unless a dialog is open")
+{
+    using namespace jrc;
+    UIStateLogin state;
+    Probe* select = add(state, UIElement::CHARSELECT, "select");
+
+    state.send_key(KeyType::ACTION, KeyAction::RIGHT, true, false);
+    state.send_key(KeyType::ACTION, KeyAction::RETURN, true, false);
+    state.doubleclick({10, 10});
+    CHECK((select->keys == std::vector<int32_t>{KeyAction::RIGHT, KeyAction::RETURN}));
+    CHECK(select->doubleclicks == 1);
+
+    // A focused notice is modal: it takes both and character select gets neither.
+    Probe* notice = add(state, UIElement::LOGINNOTICE, "notice", true);
+    state.send_key(KeyType::ACTION, KeyAction::LEFT, true, false);
+    state.doubleclick({10, 10});
+    CHECK((notice->keys == std::vector<int32_t>{KeyAction::LEFT}));
+    CHECK(notice->doubleclicks == 1);
+    CHECK(select->keys.size() == 2);
+    CHECK(select->doubleclicks == 1);
+
+    // Inactive screens take nothing.
+    notice->deactivate();
+    select->deactivate();
+    state.send_key(KeyType::ACTION, KeyAction::LEFT, true, false);
+    CHECK(select->keys.size() == 2);
 }

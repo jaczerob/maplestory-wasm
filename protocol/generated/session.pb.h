@@ -113,6 +113,8 @@ typedef struct _kitty_game_v1_Authenticated {
     char *display_name;
     pb_size_t worlds_count;
     struct _kitty_game_v1_WorldSummary *worlds;
+    pb_size_t channels_count;
+    struct _kitty_game_v1_ChannelSummary *channels;
 } kitty_game_v1_Authenticated;
 
 typedef struct _kitty_game_v1_WorldSummary {
@@ -306,7 +308,7 @@ extern "C" {
 #define kitty_game_v1_DeleteCharacter_init_default {0, NULL}
 #define kitty_game_v1_CheckName_init_default     {NULL}
 #define kitty_game_v1_Logout_init_default        {0}
-#define kitty_game_v1_Authenticated_init_default {NULL, 0, NULL}
+#define kitty_game_v1_Authenticated_init_default {NULL, 0, NULL, 0, NULL}
 #define kitty_game_v1_WorldSummary_init_default  {0, NULL, 0, NULL}
 #define kitty_game_v1_ChannelSummary_init_default {0, NULL, 0, 0}
 #define kitty_game_v1_CharactersListed_init_default {0, 0, 0, NULL, 0, NULL, 0, 0, NULL, 0, _kitty_game_v1_CharacterSelectionCodePolicy_MIN}
@@ -335,7 +337,7 @@ extern "C" {
 #define kitty_game_v1_DeleteCharacter_init_zero  {0, NULL}
 #define kitty_game_v1_CheckName_init_zero        {NULL}
 #define kitty_game_v1_Logout_init_zero           {0}
-#define kitty_game_v1_Authenticated_init_zero    {NULL, 0, NULL}
+#define kitty_game_v1_Authenticated_init_zero    {NULL, 0, NULL, 0, NULL}
 #define kitty_game_v1_WorldSummary_init_zero     {0, NULL, 0, NULL}
 #define kitty_game_v1_ChannelSummary_init_zero   {0, NULL, 0, 0}
 #define kitty_game_v1_CharactersListed_init_zero {0, 0, 0, NULL, 0, NULL, 0, 0, NULL, 0, _kitty_game_v1_CharacterSelectionCodePolicy_MIN}
@@ -391,6 +393,7 @@ extern "C" {
 #define kitty_game_v1_CheckName_name_tag         1
 #define kitty_game_v1_Authenticated_display_name_tag 1
 #define kitty_game_v1_Authenticated_worlds_tag   2
+#define kitty_game_v1_Authenticated_channels_tag 3
 #define kitty_game_v1_WorldSummary_world_id_tag  1
 #define kitty_game_v1_WorldSummary_name_tag      2
 #define kitty_game_v1_WorldSummary_channels_tag  3
@@ -534,10 +537,12 @@ X(a, POINTER,  SINGULAR, STRING,   name,              1)
 
 #define kitty_game_v1_Authenticated_FIELDLIST(X, a) \
 X(a, POINTER,  SINGULAR, STRING,   display_name,      1) \
-X(a, POINTER,  REPEATED, MESSAGE,  worlds,            2)
+X(a, POINTER,  REPEATED, MESSAGE,  worlds,            2) \
+X(a, POINTER,  REPEATED, MESSAGE,  channels,          3)
 #define kitty_game_v1_Authenticated_CALLBACK NULL
 #define kitty_game_v1_Authenticated_DEFAULT NULL
 #define kitty_game_v1_Authenticated_worlds_MSGTYPE kitty_game_v1_WorldSummary
+#define kitty_game_v1_Authenticated_channels_MSGTYPE kitty_game_v1_ChannelSummary
 
 #define kitty_game_v1_WorldSummary_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, INT32,    world_id,          1) \

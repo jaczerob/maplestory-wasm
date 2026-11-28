@@ -90,11 +90,17 @@ namespace jrc
 
     void TypeRole::draw(const Text& text, const Rect& rect, double role, Text::Alignment align, const Color& tint)
     {
+        draw_box(text, rect, px(role), align, tint);
+    }
+
+    void TypeRole::draw_box(const Text& text, const Rect& rect, float box, Text::Alignment align, const Color& tint)
+    {
         if (text.empty()) return;
         const auto font = text.metrics();
+        const int glyphs = font.ascent + font.descent;
         // Unmeasured glyphs (fonts not loaded) draw at the font's own size.
-        if (font.ascent + font.descent <= 0 || text.width() <= 0) return draw_text_in(text, rect, align, tint);
-        draw_text_scaled_in(text, rect, tint, std::min(scale(text, role), text_fit_scale(text, rect)), align);
+        if (glyphs <= 0 || text.width() <= 0) return draw_text_in(text, rect, align, tint);
+        draw_text_scaled_in(text, rect, tint, std::min(box / glyphs, text_fit_scale(text, rect)), align);
     }
 
     PanelButton::PanelButton(Shape button_shape, const std::string& text, Variant button_variant)
@@ -152,7 +158,7 @@ namespace jrc
             UIStyle::draw_rounded(face, UIStyle::CARD_RADIUS, edge);
             UIStyle::draw_rounded(upper, UIStyle::CARD_RADIUS, state_fill(fill));
         }
-        TypeRole::draw(label, upper, TypeRole::BUTTON, Text::CENTER,
+        TypeRole::draw_box(label, upper, label_box > 0 ? label_box : px(TypeRole::BUTTON), Text::CENTER,
             disabled ? UIStyle::DISABLED_TEXT : Color(Color::WHITE));
     }
 

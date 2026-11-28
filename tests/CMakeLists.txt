@@ -111,6 +111,9 @@ client_test(textfield_test unit)
 target_sources(textfield_test PRIVATE "${CLIENT}/IO/Components/Textfield.cpp")
 client_test(ui_login_order_test unit)
 target_sources(ui_login_order_test PRIVATE "${CLIENT}/IO/UIStateLogin.cpp" "${CLIENT}/IO/Components/Textfield.cpp")
+client_test(login_flow_test unit)
+target_sources(login_flow_test PRIVATE "${CLIENT}/Net/LoginChannels.cpp"
+    "${CLIENT}/Net/Handlers/Helpers/LoginParser.cpp" "${CLIENT}/Configuration.cpp")
 client_test(job_requirements_test unit)
 client_test(npc_menu_test unit)
 client_test(recovery_packet_test unit)
@@ -163,6 +166,12 @@ add_library(test_nx STATIC
     "${REPO_DIR}/src/nlnx/bitmap.cpp" "${CLIENT}/includes/lz4.c")
 target_link_libraries(test_nx PUBLIC test_options)
 client_test(nx_split_test unit test_nx)
+# Entry screens: character select and creation layouts, creation options, town rotation and placement,
+# map prefetch chunks, and Settings.
+client_test(entry_screens_test unit test_nx)
+target_sources(entry_screens_test PRIVATE "${CLIENT}/IO/Components/TownBackdrop.cpp"
+    "${CLIENT}/IO/Components/MapPrefetch.cpp" "${CLIENT}/IO/Components/CharCreateOptions.cpp"
+    "${CLIENT}/Configuration.cpp" "${CLIENT}/Util/Misc.cpp")
 client_test(game_settings_packet_test unit)
 target_sources(game_settings_packet_test PRIVATE "${CLIENT}/Net/Handlers/Helpers/GameSettingsParser.cpp")
 client_test(navigation_test unit test_nx)
@@ -290,13 +299,16 @@ if(TEST_ASSETS)
     target_sources(npc_chat_test PRIVATE "${CLIENT}/IO/Components/Textfield.cpp")
     target_sources(npc_chat_test PRIVATE "${CLIENT}/IO/UITypes/UINpcTalk.cpp" "${CLIENT}/Net/NpcTalk.cpp" "${CLIENT}/Net/QuestActions.cpp"
         "${CLIENT}/Gameplay/MapleMap/MapNpcs.cpp" "${CLIENT}/Gameplay/MapleMap/MapObjects.cpp")
-    client_test(login_layout_test assets test_texture_capture test_asset_client test_asset_support)
+    client_test(login_layout_test assets test_texture_capture test_asset_client test_asset_support test_rgba_stub)
     target_sources(login_layout_test PRIVATE
         "${CLIENT}/Configuration.cpp" "${CLIENT}/Graphics/Geometry.cpp"
         "${CLIENT}/IO/Components/Textfield.cpp"
         "${CLIENT}/IO/UITypes/UILogin.cpp" "${CLIENT}/IO/UITypes/UILoginWait.cpp"
+        "${CLIENT}/IO/Components/TownBackdrop.cpp" "${CLIENT}/IO/Components/MapPrefetch.cpp"
         "${CLIENT}/IO/UITypes/UILoginNotice.cpp" "${CLIENT}/IO/UITypes/UISoftKey.cpp"
-        "${CLIENT}/IO/UITypes/UIWorldSelect.cpp")
+        "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
+        "${CLIENT}/IO/Components/UIStyle.cpp" "${CLIENT}/IO/Components/UIIcons.cpp"
+        "${CLIENT}/IO/Components/KeyboardBar.cpp")
     client_test(edge_hud_test assets test_texture_capture test_asset_client test_asset_support test_rgba_stub)
     target_sources(edge_hud_test PRIVATE
         "${CLIENT}/IO/UITypes/UIBuffList.cpp" "${CLIENT}/IO/Components/UIStyle.cpp"
@@ -320,13 +332,20 @@ if(TEST_ASSETS)
     target_sources(shop_layout_test PRIVATE
         "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Textfield.cpp"
         "${CLIENT}/Graphics/Geometry.cpp" "${CLIENT}/IO/UITypes/UICashShopDialog.cpp")
-    client_test(character_layout_test assets test_texture_capture test_asset_client test_asset_support)
+    client_test(character_layout_test assets test_texture_capture test_asset_client test_asset_support test_rgba_stub)
     target_sources(character_layout_test PRIVATE
         "${CLIENT}/Configuration.cpp" "${CLIENT}/Graphics/Geometry.cpp"
         "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Nametag.cpp"
         "${CLIENT}/IO/Components/Textfield.cpp"
         "${CLIENT}/IO/UITypes/UICharSelect.cpp" "${CLIENT}/IO/UITypes/UICharCreation.cpp"
-        "${CLIENT}/IO/UITypes/UISoftKey.cpp" "${CLIENT}/IO/UITypes/UILoginNotice.cpp")
+        "${CLIENT}/IO/Components/CharCreateOptions.cpp" "${CLIENT}/IO/Components/KeyboardBar.cpp"
+        "${CLIENT}/IO/UITypes/UISoftKey.cpp" "${CLIENT}/IO/UITypes/UILoginNotice.cpp"
+        "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/Net/LoginChannels.cpp"
+        "${CLIENT}/IO/Components/TownBackdrop.cpp" "${CLIENT}/IO/Components/MapPrefetch.cpp"
+        "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/PanelControls.cpp"
+        "${CLIENT}/IO/Components/UIStyle.cpp" "${CLIENT}/IO/Components/UIIcons.cpp"
+        "${CLIENT}/Gameplay/MapleMap/MapBackgrounds.cpp" "${CLIENT}/Gameplay/MapleMap/MapTilesObjs.cpp"
+        "${CLIENT}/Gameplay/MapleMap/Tile.cpp" "${CLIENT}/Gameplay/MapleMap/Obj.cpp")
 endif()
 
 # Slice 6a: panel shell, Menu grid, and the first shell adopters.

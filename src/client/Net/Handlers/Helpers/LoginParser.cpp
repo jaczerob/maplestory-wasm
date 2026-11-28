@@ -40,25 +40,13 @@ namespace jrc
         return account;
     }
 
-    World LoginParser::parse_world(InPacket& recv)
+    ServerListEntry LoginParser::parse_server_entry(InPacket& recv)
     {
-        int8_t wid = recv.read_byte();
-        if (wid == -1)
-        {
-            return {
-                {},
-                {},
-                {},
-                0,
-                0,
-                wid
-            };
-        }
+        if (recv.read_byte() == -1) return { {}, true };
 
-        std::string name    = recv.read_string();
-        uint8_t     flag    = recv.read_byte();
-        std::string message = recv.read_string();
-
+        recv.read_string(); // server name
+        recv.skip(1);       // flag
+        recv.read_string(); // event message
         recv.skip(5);
 
         std::vector<int32_t> chloads;
@@ -74,7 +62,7 @@ namespace jrc
 
         recv.skip(2);
 
-        return { name, message, chloads, channelcount, flag, wid };
+        return { chloads, false };
     }
 
     CharEntry LoginParser::parse_charentry(InPacket& recv)
