@@ -91,6 +91,10 @@ public:
     void transfer_meso(int32_t amount);
     void arrange_storage();
     void close_storage();
+    // Maple Trading System commands (Net/Market.cpp); leaving answers with the field snapshot.
+    void enter_market();
+    void search_market(int32_t category, int32_t page);
+    void leave_market();
     // Queues a controlled mob's AI transition for the next batch.
     void report_mob(int32_t oid, const PhysicsObject& body, uint8_t pose, bool facing_right);
     bool active() const { return active_; }
@@ -129,6 +133,7 @@ private:
     void send_storage(ClientEnvelope& cmd);
     void show_storage(const kitty_game_v1_OwnerStorage& storage);
     void storage_result(const kitty_game_v1_StorageCommandResult& result);
+    void market_result(const kitty_game_v1_MarketCommandResult& result);
     void reply(ClientEnvelope& cmd);
     void open_dialogue(ClientEnvelope& cmd);
     void send_quest(ClientEnvelope& cmd);

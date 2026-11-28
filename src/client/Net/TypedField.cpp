@@ -464,7 +464,7 @@ void TypedField::populate(const kitty_game_v1_FieldSnapshot& field)
     for (pb_size_t i = 0; i < field.public_drops_count; ++i) spawn_drop(field.public_drops[i], 0);
     for (pb_size_t i = 0; i < field.owner_drops.drops_count; ++i) spawn_drop(field.owner_drops.drops[i], owner_);
 
-    if (!entered_) {
+    if (!entered_ || CashShop::get().trading) { // First entry, or the return from the market.
         entered_ = true;
         Sound(Sound::GAMESTART).play();
         CashShop::get().closed();
@@ -561,6 +561,9 @@ bool TypedField::apply(const ServerEnvelope& event)
         return true;
     case kitty_game_v1_ServerEnvelope_storage_command_result_tag:
         storage_result(event.body.storage_command_result);
+        return true;
+    case kitty_game_v1_ServerEnvelope_market_command_result_tag:
+        market_result(event.body.market_command_result);
         return true;
     case kitty_game_v1_ServerEnvelope_drop_picked_up_tag:
     case kitty_game_v1_ServerEnvelope_pickup_rejected_tag:
