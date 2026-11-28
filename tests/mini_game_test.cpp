@@ -15,6 +15,7 @@
 #include "client/Data/ItemData.h"
 #include "client/Gameplay/Stage.h"
 #include "client/IO/UI.h"
+#include "client/IO/Components/MatchCardBoard.h"
 #include "client/IO/Components/OmokBoard.h"
 #include "client/IO/Components/UIStyle.h"
 #include "client/IO/UITypes/UIMiniGame.h"
@@ -80,6 +81,7 @@ namespace
     constexpr pb_size_t READY = kitty_game_v1_MiniGameCommand_set_ready_tag;
     constexpr pb_size_t START = kitty_game_v1_MiniGameCommand_start_tag;
     constexpr pb_size_t PLACE = kitty_game_v1_MiniGameCommand_place_stone_tag;
+    constexpr pb_size_t FLIP = kitty_game_v1_MiniGameCommand_flip_card_tag;
     constexpr pb_size_t PROPOSE = kitty_game_v1_MiniGameCommand_propose_tag;
     constexpr pb_size_t ANSWER = kitty_game_v1_MiniGameCommand_answer_tag;
     constexpr pb_size_t FORFEIT = kitty_game_v1_MiniGameCommand_forfeit_tag;
@@ -157,7 +159,7 @@ namespace
         int32_t proposer = 0;
         Cells cells = Cells(mini_game::OMOK_CELLS);
         kitty_game_v1_MiniGameRecord owner_record{2, 1, 0}, guest_record{0, 0, 1};
-        uint32_t piece = 3;
+        uint32_t piece = 3, owner_score = 0, guest_score = 0;
 
         WireCells bytes{};
         kitty_game_v1_MiniGameRoom wire()
@@ -168,9 +170,9 @@ namespace
             room.password_protected = locked;
             room.piece = piece;
             room.has_owner = true;
-            room.owner = {owner, const_cast<char*>(owner_name.c_str()), true, owner_record, 0};
+            room.owner = {owner, const_cast<char*>(owner_name.c_str()), true, owner_record, owner_score};
             room.has_guest = guest != 0;
-            if (guest) room.guest = {guest, const_cast<char*>(guest_name.c_str()), true, guest_record, 0};
+            if (guest) room.guest = {guest, const_cast<char*>(guest_name.c_str()), true, guest_record, guest_score};
             room.guest_ready = ready;
             room.turn_id = turn;
             room.proposal = proposal;
@@ -262,6 +264,7 @@ namespace
 
         using UIMiniGame::banner_line;
         using UIMiniGame::button_rows;
+        using UIMiniGame::cards;
         using UIMiniGame::content;
         using UIMiniGame::note_line;
         using UIMiniGame::note_refused;
@@ -533,7 +536,7 @@ TEST_CASE("Each refusal has its own text; an accepted reply has none")
         {START, "Your opponent is not ready yet."}, {PLACE, "You cannot place a stone there."},
         {PROPOSE, "You cannot ask for that now."}, {ANSWER, "That request is no longer open."},
         {FORFEIT, "You cannot give up now."}, {SKIP, "The turn could not be passed."},
-        {kitty_game_v1_MiniGameCommand_flip_card_tag, "You cannot do that right now."}};
+        {FLIP, "You cannot turn that card over."}, {0, "You cannot do that right now."}};
     for (const auto& [tag, text] : rejected)
     {
         CAPTURE(tag);
@@ -1243,4 +1246,528 @@ TEST_CASE("Board, plates, lines and buttons fit the content without overlapping 
             }
         CHECK(game.drew("Your turn - 30s"));
     }
+}
+
+namespace
+{
+    // A Match Cards room of 6 pairs, all face down, the owner to move.
+    RoomSpec card_room(size_t slots = 12)
+    {
+        RoomSpec spec;
+        spec.kind = MATCH_CARDS;
+        spec.title = "Cards";
+        spec.locked = false;
+        spec.piece = 0;
+        spec.turn = OWNER;
+        spec.cells = Cells(slots);
+        return spec;
+    }
+
+    Cells faces(size_t slots, std::initializer_list<std::pair<uint32_t, uint8_t>> shown)
+    {
+        Cells cells(slots);
+        for (const auto& [slot, face] : shown) cells[slot] = face;
+        return cells;
+    }
+
+    void tap_card(ProbeGame& game, uint32_t slot) { game.tap(center(game.cards().card_bounds(slot))); }
+}
+
+TEST_CASE("The Bag plays Omok sets and the Match Cards set; other items play nothing")
+{
+    Fixture fixture;
+    CHECK(mini_game::playable(4080000));
+    CHECK(mini_game::playable(4080011));
+    CHECK(mini_game::playable(mini_game::MATCH_CARDS_SET));
+    CHECK_FALSE(mini_game::playable(4080012));
+    CHECK_FALSE(mini_game::playable(4080099));
+    CHECK_FALSE(mini_game::playable(4080101));
+    CHECK_FALSE(mini_game::playable(0));
+
+    mini_game::play(mini_game::MATCH_CARDS_SET);
+    REQUIRE(prompt());
+    CHECK(prompt()->title.get_text() == "Match Cards");
+    CHECK(prompt()->choice);
+    prompt()->send_key(0, true, true);
+
+    mini_game::play(4080004);
+    REQUIRE(prompt());
+    CHECK(prompt()->title.get_text() == "Omok");
+    CHECK_FALSE(prompt()->choice); // Omok has no deck size.
+    prompt()->send_key(0, true, true);
+
+    mini_game::play(4080101);
+    mini_game::play(0);
+    CHECK_FALSE(prompt());
+    CHECK(commands.empty());
+}
+
+TEST_CASE("The Match Cards prompt asks for a title, an optional password and the deck size")
+{
+    Fixture fixture;
+    mini_game::prompt_match_cards();
+    auto* dialog = prompt();
+    REQUIRE(dialog);
+    CHECK(dialog->message_text == "Name your room and pick the deck. A password keeps it private.");
+    CHECK(dialog->entry.get_limit() == mini_game::TITLE_LIMIT);
+    REQUIRE(dialog->secret);
+    CHECK(dialog->secret->input.get_limit() == mini_game::PASSWORD_LIMIT);
+    REQUIRE(dialog->choice);
+    CHECK(dialog->choice->selected() == 0);
+    test_support::drawn_text.clear();
+    dialog->draw(1.0f);
+    for (const auto* label : {"6 pairs", "10 pairs", "15 pairs"})
+        CHECK(std::count(test_support::drawn_text.begin(), test_support::drawn_text.end(), label) == 1);
+
+    // The title is still required.
+    dialog->press(ProbeText::OK_BUTTON);
+    CHECK(commands.empty());
+
+    // The default deck is 6 pairs (piece 0).
+    dialog->entry.change_text(" Cards ");
+    dialog->press(ProbeText::OK_BUTTON);
+    REQUIRE(commands.size() == 1);
+    CHECK(commands[0].command.which_command == CREATE);
+    CHECK(commands[0].command.command.create.kind == MATCH_CARDS);
+    CHECK(commands[0].title == "Cards");
+    CHECK_FALSE(commands[0].has_password);
+    CHECK(commands[0].command.command.create.piece == 0);
+
+    // A press on a segment picks it; the last press wins.
+    for (const auto& [segment, piece] : std::vector<std::pair<size_t, uint32_t>>{{2, 2}, {1, 1}})
+    {
+        CAPTURE(segment);
+        mini_game::prompt_match_cards();
+        dialog = prompt();
+        REQUIRE(dialog);
+        for (const size_t pick : {size_t{0}, segment})
+        {
+            ++test_support::cursor_press_id;
+            dialog->send_cursor(true, center(dialog->choice->segment_bounds(pick)));
+            dialog->send_cursor(false, center(dialog->choice->segment_bounds(pick)));
+        }
+        CHECK(dialog->choice->selected() == segment);
+        dialog->entry.change_text("Deck");
+        dialog->secret->set_text("pw");
+        dialog->send_key(KeyAction::RETURN, true, false);
+        REQUIRE(commands.size() == (piece == 2 ? 2u : 3u));
+        CHECK(commands.back().command.command.create.piece == piece);
+        CHECK(commands.back().password == "pw");
+    }
+
+    // Hovering a segment changes nothing.
+    mini_game::prompt_match_cards();
+    dialog = prompt();
+    dialog->send_cursor(false, center(dialog->choice->segment_bounds(2)));
+    CHECK(dialog->choice->selected() == 0);
+
+    // Cancel and Escape send nothing.
+    dialog->entry.change_text("Deck");
+    dialog->press(ProbeText::CANCEL_BUTTON);
+    CHECK_FALSE(prompt());
+    mini_game::prompt_match_cards();
+    prompt()->entry.change_text("Deck");
+    prompt()->send_key(0, true, true);
+    CHECK_FALSE(prompt());
+    CHECK(commands.size() == 3);
+
+    // An unsent create is a red status line.
+    connected = false;
+    mini_game::prompt_match_cards();
+    prompt()->entry.change_text("Deck");
+    prompt()->send_key(KeyAction::RETURN, true, false);
+    REQUIRE_FALSE(statuses.empty());
+    CHECK(statuses.back() == std::make_pair(Text::RED, std::string("The room could not be opened.")));
+}
+
+TEST_CASE("The deck row sits below the password, inside the dialog, at desktop and phone sizes")
+{
+    for (const auto& view : VIEWS)
+    {
+        CAPTURE(view.width);
+        Fixture fixture;
+        viewport(view.width, view.height, view.touch);
+        mini_game::prompt_match_cards();
+        auto* dialog = prompt();
+        REQUIRE(dialog);
+        REQUIRE(dialog->choice);
+        const auto body = dialog->frame().body, password = dialog->secret->box;
+        const auto first = dialog->choice->segment_bounds(0), last = dialog->choice->segment_bounds(2);
+        const Rectangle<int16_t> row(first.l(), last.r(), first.t(), first.b());
+        CHECK(inside(body, row));
+        CHECK(row.t() > password.b());
+        CHECK(row.height() == password.height());
+        CHECK(row.height() >= Constants::ui_pixels(view.touch ? 44 : 36));
+        CHECK(inside(Rectangle<int16_t>(0, Constants::viewwidth(), 0, Constants::viewheight()), body));
+        CHECK_FALSE(overlap(row, dialog->area(ProbeText::OK_BUTTON)));
+        CHECK_FALSE(overlap(row, dialog->area(ProbeText::CANCEL_BUTTON)));
+        for (size_t i = 0; i < 2; ++i)
+            CHECK(dialog->choice->segment_bounds(i).r() <= dialog->choice->segment_bounds(i + 1).l());
+    }
+}
+
+TEST_CASE("FlipMatchCard sends its slot below 30 without an operation ID")
+{
+    Fixture fixture;
+    CHECK(mini_game::flip_card(0) == 1);
+    CHECK(mini_game::flip_card(mini_game::MATCH_CARD_SLOTS - 1) == 2);
+    CHECK(mini_game::flip_card(mini_game::MATCH_CARD_SLOTS) == 0);
+    CHECK(mini_game::flip_card(1000) == 0);
+    REQUIRE(commands.size() == 2);
+    for (const auto& sent : commands)
+    {
+        CHECK(sent.body == kitty_game_v1_ClientEnvelope_mini_game_command_tag);
+        CHECK(sent.command.which_command == FLIP);
+        CHECK_FALSE(sent.has_operation);
+    }
+    CHECK(commands[0].command.command.flip_card.slot == 0);
+    CHECK(commands[1].command.command.flip_card.slot == 29);
+    CHECK(field().mini_game_.at(2) == FLIP);
+
+    field().active_ = false;
+    CHECK(mini_game::flip_card(3) == 0);
+    field().active_ = true;
+    connected = false;
+    CHECK(mini_game::flip_card(3) == 0);
+    CHECK(field().mini_game_.size() == 2);
+}
+
+TEST_CASE("Card grids size to the deck and keep 3:4 cards inside their area")
+{
+    CHECK(MatchCardBoard::grid(0) == std::pair{0, 0});
+    CHECK(MatchCardBoard::grid(12) == std::pair{4, 3});
+    CHECK(MatchCardBoard::grid(20) == std::pair{5, 4});
+    CHECK(MatchCardBoard::grid(30) == std::pair{6, 5});
+    CHECK(MatchCardBoard::grid(2) == std::pair{2, 1});
+
+    MatchCardBoard board;
+    // 7 px units: 42x56 cards, 7 px gaps, centred in 300x200.
+    board.set_area({0, 300, 0, 200}, 12);
+    CHECK(board.bounds() == Rectangle<int16_t>(55, 244, 9, 191));
+    CHECK(board.card_bounds(0) == Rectangle<int16_t>(55, 97, 9, 65));
+    CHECK(board.card_bounds(5) == Rectangle<int16_t>(104, 146, 72, 128));
+    CHECK(board.card_bounds(11) == Rectangle<int16_t>(202, 244, 135, 191));
+    CHECK(board.card_bounds(12).empty());
+    CHECK(board.slot_at(center(board.card_bounds(5))) == 5u);
+    CHECK(board.slot_at({55, 9}) == 0u);
+    CHECK_FALSE(board.slot_at({100, 20})); // The gap between cards 0 and 1.
+    CHECK_FALSE(board.slot_at({54, 20}));
+    CHECK_FALSE(board.slot_at({250, 190}));
+
+    for (const size_t slots : {size_t{12}, size_t{20}, size_t{30}})
+    {
+        CAPTURE(slots);
+        board.set_area({10, 410, 20, 320}, slots);
+        CHECK(inside({10, 410, 20, 320}, board.bounds()));
+        for (uint32_t slot = 0; slot < slots; ++slot)
+        {
+            const auto card = board.card_bounds(slot);
+            CHECK(inside(board.bounds(), card));
+            CHECK(card.width() * 4 == card.height() * 3);
+            if (slot) CHECK_FALSE(overlap(card, board.card_bounds(slot - 1)));
+        }
+        CHECK(board.card_bounds(static_cast<uint32_t>(slots)).empty());
+    }
+
+    // Too small for 6 px cards, or no deck: no board.
+    board.set_area({0, 40, 0, 40}, 30);
+    CHECK(board.bounds().empty());
+    CHECK_FALSE(board.slot_at({5, 5}));
+    board.set_area({0, 300, 0, 200}, 0);
+    CHECK(board.bounds().empty());
+}
+
+TEST_CASE("Face-down cards and the last unmatched pair may be turned; turned and matched cards may not")
+{
+    CHECK(MatchCardBoard::flippable(Cells(12), 0));
+    CHECK(MatchCardBoard::flippable(Cells(12), 11));
+    CHECK_FALSE(MatchCardBoard::flippable(Cells(12), 12));
+    CHECK_FALSE(MatchCardBoard::flippable({}, 0));
+
+    // A first card this turn stays up.
+    const auto first = faces(12, {{3, 5}});
+    CHECK_FALSE(MatchCardBoard::flippable(first, 3));
+    CHECK(MatchCardBoard::flippable(first, 4));
+
+    // The last turn's mismatch turns back on the next flip, so either card may be picked.
+    const auto mismatch = faces(12, {{3, 5}, {7, 2}, {1, 4}, {9, 4}});
+    CHECK(MatchCardBoard::flippable(mismatch, 3));
+    CHECK(MatchCardBoard::flippable(mismatch, 7));
+    CHECK_FALSE(MatchCardBoard::flippable(mismatch, 1)); // Matched.
+    CHECK_FALSE(MatchCardBoard::flippable(mismatch, 9));
+    CHECK(MatchCardBoard::flippable(mismatch, 0));
+
+    // A matched pair beside a first card: only face-down cards.
+    const auto matched = faces(12, {{1, 4}, {9, 4}, {3, 5}});
+    CHECK_FALSE(MatchCardBoard::flippable(matched, 1));
+    CHECK_FALSE(MatchCardBoard::flippable(matched, 3));
+    CHECK(MatchCardBoard::flippable(matched, 2));
+}
+
+TEST_CASE("Cards draw backs face down, numbers face up, and an outline on the hovered card")
+{
+    test_support::HudFixture hud;
+    MatchCardBoard board;
+    board.set_area({0, 300, 0, 200}, 12);
+
+    test_support::drawn_text.clear();
+    board.draw(Cells(12));
+    CHECK(test_support::drawn_text.empty());
+    CHECK_FALSE(test_support::rgba_draws.empty());
+
+    // A face up, a matched pair muted, and an invalid face drawn blank.
+    test_support::drawn_text.clear();
+    board.draw(faces(12, {{0, 15}, {1, 4}, {2, 4}, {3, 16}}));
+    CHECK(test_support::drawn_text == std::vector<std::string>{"15", "4", "4"});
+
+    test_support::rgba_draws.clear();
+    board.draw(Cells(12));
+    const auto plain = test_support::rgba_draws.size();
+    test_support::rgba_draws.clear();
+    board.draw(Cells(12), 5u);
+    CHECK(test_support::rgba_draws.size() > plain);
+
+    // Fewer cells than the grid draws only those; an unplaced board draws nothing.
+    test_support::drawn_text.clear();
+    board.draw(faces(2, {{0, 1}, {1, 2}}));
+    CHECK(test_support::drawn_text == std::vector<std::string>{"1", "2"});
+    MatchCardBoard none;
+    test_support::rgba_draws.clear();
+    none.draw(Cells(12));
+    CHECK(test_support::rgba_draws.empty());
+}
+
+TEST_CASE("A Match Cards room shows the card grid; the mover turns playable cards, once per press")
+{
+    Fixture fixture;
+    auto spec = card_room();
+    show(spec);
+    auto& game = open_window();
+    CHECK(game.full_title == "Match Cards - Cards");
+    CHECK(game.omok().bounds().empty());
+    CHECK(inside(game.content(), game.cards().bounds()));
+    CHECK_FALSE(game.cards().card_bounds(11).empty());
+    CHECK(game.state_line() == "Your turn - 30s");
+    CHECK(game.button_rows() == ProbeGame::Rows{{ProbeGame::DRAW}, {ProbeGame::GIVE_UP, ProbeGame::LEAVE_BUTTON}});
+    CHECK_FALSE(game.shown(ProbeGame::UNDO_BUTTON));
+
+    // A tap off the grid sends nothing; a card sends its slot once per press.
+    game.tap({static_cast<int16_t>(game.cards().bounds().r() + 2), center(game.cards().bounds()).y()});
+    CHECK(commands.empty());
+    tap_card(game, 4);
+    REQUIRE(commands.size() == 1);
+    CHECK(commands[0].command.which_command == FLIP);
+    CHECK(commands[0].command.command.flip_card.slot == 4);
+    game.send_cursor(true, center(game.cards().card_bounds(5)));
+    CHECK(commands.size() == 1); // Pending.
+    field().mini_game_result(1, REJECTED);
+    CHECK(game.note_line() == "You cannot turn that card over.");
+    CHECK(game.note_refused());
+    CHECK(statuses.back() == std::make_pair(Text::RED, std::string("You cannot turn that card over.")));
+    ++test_support::cursor_press_id;
+    game.send_cursor(true, center(game.cards().card_bounds(4)));
+    game.send_cursor(true, center(game.cards().card_bounds(4)));
+    REQUIRE(commands.size() == 2);
+    field().mini_game_result(2, ACCEPTED);
+    CHECK(game.note_line().empty());
+
+    // The first card is up: it cannot be turned again; another can.
+    spec.cells = faces(12, {{4, 3}});
+    show(spec);
+    game.update();
+    tap_card(game, 4);
+    CHECK(commands.size() == 2);
+    CHECK(game.drew("3"));
+    tap_card(game, 6);
+    REQUIRE(commands.size() == 3);
+    CHECK(commands[2].command.command.flip_card.slot == 6);
+    field().mini_game_result(3, ACCEPTED);
+
+    // A mismatch passes the turn: the opponent's turn turns nothing.
+    spec.cells = faces(12, {{4, 3}, {6, 5}});
+    spec.turn = FRIEND;
+    show(spec);
+    game.update();
+    CHECK(game.state_line() == "Friend's turn - 30s");
+    tap_card(game, 0);
+    CHECK(commands.size() == 3);
+
+    // Back on the player's turn the shown mismatch may be picked; a matched card may not.
+    spec.cells = faces(12, {{4, 3}, {6, 5}, {0, 2}, {1, 2}});
+    spec.guest_score = 1;
+    spec.turn = OWNER;
+    show(spec);
+    game.update();
+    tap_card(game, 0);
+    CHECK(commands.size() == 3);
+    tap_card(game, 6);
+    REQUIRE(commands.size() == 4);
+    CHECK(commands[3].command.command.flip_card.slot == 6);
+
+    // Outside a round nothing is turned.
+    field().mini_game_result(4, ACCEPTED);
+    spec.turn = 0;
+    show(spec);
+    game.update();
+    tap_card(game, 8);
+    CHECK(commands.size() == 4);
+}
+
+TEST_CASE("Match Cards plates show each seat's matched pairs on a card")
+{
+    Fixture fixture;
+    auto spec = card_room();
+    spec.owner_score = 4;
+    spec.guest_score = 7;
+    show(spec);
+    auto& game = open_window();
+    CHECK(game.drew("4"));
+    CHECK(game.drew("7"));
+    CHECK(game.drew("Player"));
+    CHECK(game.drew("Wins 2  Draws 1  Losses 0"));
+
+    // No guest: an open seat with no count.
+    spec.guest = 0;
+    spec.turn = 0;
+    show(spec);
+    game.update();
+    CHECK(game.drew("Open seat"));
+    CHECK_FALSE(game.drew("7"));
+
+    // Omok plates draw no counts.
+    RoomSpec omok;
+    omok.owner_score = 4;
+    show(omok);
+    game.update();
+    CHECK_FALSE(game.drew("4"));
+}
+
+TEST_CASE("The Match Cards timer runs per attempt: a match or a new mover restarts it, a first card does not")
+{
+    Fixture fixture;
+    auto spec = card_room();
+    show(spec);
+    auto& game = open_window();
+    game.tick(10000);
+    CHECK(game.seconds_left() == 20);
+
+    // The first card of the attempt keeps the count.
+    spec.cells = faces(12, {{0, 1}});
+    show(spec);
+    game.update();
+    CHECK(game.seconds_left() == 20);
+
+    // A match keeps the turn and restarts it.
+    spec.cells = faces(12, {{0, 1}, {5, 1}});
+    spec.owner_score = 1;
+    show(spec);
+    game.update();
+    CHECK(game.seconds_left() == 30);
+
+    // At zero the mover passes once.
+    game.tick(30000);
+    REQUIRE(commands.size() == 1);
+    CHECK(commands[0].command.which_command == SKIP);
+    game.tick(5000);
+    CHECK(commands.size() == 1);
+    field().mini_game_result(1, ACCEPTED);
+
+    // The opponent's turn restarts the count and is never passed here.
+    spec.turn = FRIEND;
+    show(spec);
+    game.update();
+    CHECK(game.seconds_left() == 30);
+    game.tick(40000);
+    CHECK(commands.size() == 1);
+}
+
+TEST_CASE("Match Cards results and refusals read from the player's seat")
+{
+    Fixture fixture;
+    auto spec = card_room();
+    spec.cells = faces(12, {{0, 1}, {1, 1}, {2, 2}, {3, 2}, {4, 3}, {5, 3}, {6, 4}, {7, 4}, {8, 5}, {9, 5}, {10, 6},
+        {11, 6}});
+    spec.owner_score = 4;
+    spec.guest_score = 2;
+    spec.turn = 0;
+    show(spec);
+    auto& game = open_window();
+    const auto OWNER_WON = kitty_game_v1_MiniGameRoundOutcome_MINI_GAME_ROUND_OUTCOME_OWNER_WON;
+    const auto GUEST_WON = kitty_game_v1_MiniGameRoundOutcome_MINI_GAME_ROUND_OUTCOME_GUEST_WON;
+    const auto DRAW_OUTCOME = kitty_game_v1_MiniGameRoundOutcome_MINI_GAME_ROUND_OUTCOME_DRAW;
+
+    ended(spec, OWNER_WON);
+    CHECK(game.banner_line() == "You win!");
+    CHECK(game.drew("You win!"));
+    CHECK(game.drew("6")); // The final grid stays under the banner.
+    field().owner_ = FRIEND;
+    ended(spec, OWNER_WON);
+    CHECK(game.banner_line() == "You lose.");
+    ended(spec, GUEST_WON, true);
+    CHECK(game.banner_line() == "Player gave up. You win!");
+    field().owner_ = OWNER;
+    ended(spec, DRAW_OUTCOME);
+    CHECK(game.banner_line() == "The game is a draw.");
+    CHECK(statuses.back() == std::make_pair(Text::WHITE, std::string("The game is a draw.")));
+
+    // The next round deals a face-down deck and clears the banner.
+    auto next = card_room();
+    show(next);
+    game.update();
+    CHECK(game.banner_line().empty());
+    CHECK_FALSE(game.drew("6"));
+
+    // Each refusal of a flip is the window's red note and a red status line.
+    const std::vector<std::pair<kitty_game_v1_MiniGameCommandStatus, std::string>> refusals{
+        {REJECTED, "You cannot turn that card over."}, {DEAD, "You cannot play while dead."},
+        {NOT_ALLOWED, "That is not allowed here."}, {UNAVAILABLE, "That room is no longer open."},
+        {WRONG_PASSWORD, "The password is incorrect."}, {UNSPECIFIED, "You cannot turn that card over."}};
+    for (const auto& [status, text] : refusals)
+    {
+        CAPTURE(text);
+        tap_card(game, 2);
+        REQUIRE(game.pending_request() == next_sequence);
+        field().mini_game_result(next_sequence, status);
+        CHECK(game.pending_request() == 0);
+        CHECK(game.note_line() == text);
+        CHECK(game.note_refused());
+        CHECK(statuses.back() == std::make_pair(Text::RED, text));
+    }
+
+    // A Match Cards create without the set is refused like Omok's.
+    CHECK(mini_game::refusal_text(CREATE, NOT_ALLOWED) == "You cannot open a game room here.");
+}
+
+TEST_CASE("Card grids, plates and buttons fit the content at desktop and phone sizes")
+{
+    for (const auto& view : VIEWS)
+        for (const size_t slots : {size_t{12}, size_t{20}, size_t{30}})
+        {
+            CAPTURE(view.width);
+            CAPTURE(slots);
+            Fixture fixture;
+            viewport(view.width, view.height, view.touch);
+            show(card_room(slots));
+            auto& game = open_window();
+            const auto content = game.content(), grid = game.cards().bounds();
+            CHECK(inside(content, grid));
+            for (uint32_t slot = 0; slot < slots; ++slot)
+            {
+                const auto card = game.cards().card_bounds(slot);
+                CHECK(inside(grid, card));
+                CHECK(card.width() >= Constants::ui_pixels(16));
+            }
+            CHECK(game.cards().card_bounds(static_cast<uint32_t>(slots)).empty());
+            for (const bool guest : {false, true})
+            {
+                CHECK(inside(content, game.seat_rect(guest)));
+                CHECK_FALSE(overlap(grid, game.seat_rect(guest)));
+            }
+            for (const auto& row : game.button_rows())
+                for (const auto id : row)
+                {
+                    CHECK(inside(content, game.area(id)));
+                    CHECK_FALSE(overlap(grid, game.area(id)));
+                }
+        }
 }

@@ -14,6 +14,9 @@ namespace jrc::mini_game
     // Omok sets 4080000-4080011 open rooms with stone sets (pieces) 0-11.
     inline constexpr int32_t OMOK_SET = 4080000;
     inline constexpr uint32_t OMOK_SETS = 12;
+    // The Match Cards set opens rooms of 6, 10 or 15 pairs (pieces 0-2), up to 30 card slots.
+    inline constexpr int32_t MATCH_CARDS_SET = 4080100;
+    inline constexpr size_t MATCH_CARD_SLOTS = 30;
     // The Omok board is 15x15, row-major: cell = y * 15 + x.
     inline constexpr int OMOK_SIZE = 15;
     inline constexpr size_t OMOK_CELLS = OMOK_SIZE * OMOK_SIZE;
@@ -33,6 +36,11 @@ namespace jrc::mini_game
         if (item_id < OMOK_SET || item_id >= OMOK_SET + static_cast<int32_t>(OMOK_SETS)) return std::nullopt;
         return static_cast<uint32_t>(item_id - OMOK_SET);
     }
+
+    // An Omok set or the Match Cards set: the Bag's Play action.
+    constexpr bool playable(int32_t item_id) { return omok_piece(item_id).has_value() || item_id == MATCH_CARDS_SET; }
+    // Opens the create prompt for a playable item; another item does nothing.
+    void play(int32_t item_id);
 
     struct Seat
     {
@@ -56,7 +64,7 @@ namespace jrc::mini_game
         int32_t turn = 0;
         kitty_game_v1_MiniGameProposal proposal = kitty_game_v1_MiniGameProposal_MINI_GAME_PROPOSAL_UNSPECIFIED;
         int32_t proposer = 0;
-        // Omok: 0 empty, 1 owner stone, 2 guest stone.
+        // Omok: 0 empty, 1 owner stone, 2 guest stone. Match Cards: 0 face down, else the face 1-15.
         std::vector<uint8_t> cells;
     };
 
@@ -69,6 +77,8 @@ namespace jrc::mini_game
 
     // Asks for a title and an optional password, then opens an Omok room with that stone set.
     void prompt_create(uint32_t piece);
+    // Asks for a title, an optional password and the deck size, then opens a Match Cards room.
+    void prompt_match_cards();
     // Asks for a locked room's password, then visits it.
     void prompt_password(int32_t owner_id);
 
@@ -81,6 +91,7 @@ namespace jrc::mini_game
     uint64_t set_ready(bool ready);
     uint64_t start();
     uint64_t place_stone(uint32_t cell);
+    uint64_t flip_card(uint32_t slot);
     uint64_t propose(kitty_game_v1_MiniGameProposal proposal);
     uint64_t answer(kitty_game_v1_MiniGameProposal proposal, bool accepted);
     uint64_t forfeit();
@@ -93,7 +104,7 @@ namespace jrc::mini_game
     std::string declined_text(kitty_game_v1_MiniGameProposal proposal);
 #else
     inline constexpr bool SUPPORTED = false;
-    constexpr std::optional<uint32_t> omok_piece(int32_t) { return std::nullopt; }
-    inline void prompt_create(uint32_t) {}
+    constexpr bool playable(int32_t) { return false; }
+    inline void play(int32_t) {}
 #endif
 }

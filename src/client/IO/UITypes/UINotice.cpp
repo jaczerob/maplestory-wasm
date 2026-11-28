@@ -331,6 +331,13 @@ namespace jrc
     UIEnterText::UIEnterText(std::string title, std::string question,
         std::function<void(const std::string&, const std::string&)> th, size_t limit, Secret hidden,
         const std::string& action)
+        : UIEnterText(std::move(title), std::move(question),
+            [th = std::move(th)](const std::string& text, const std::string& secret, size_t) { th(text, secret); },
+            limit, std::move(hidden), {}, action) {}
+
+    UIEnterText::UIEnterText(std::string title, std::string question,
+        std::function<void(const std::string&, const std::string&, size_t)> th, size_t limit, Secret hidden,
+        const std::vector<std::string>& choices, const std::string& action)
         : UINotice(std::move(title), std::move(question)), texthandler(std::move(th)),
           entry(Text::A12M, Text::LEFT, Text::SLATE, {}, limit)
     {
@@ -342,7 +349,9 @@ namespace jrc
             secret->input.set_cryptchar('*');
             secret->input.set_enter_callback([this](std::string) { submit(); });
         }
-        set_content_height(static_cast<int16_t>(secret ? 2 * stepper_row() + GAP : stepper_row()));
+        if (!choices.empty()) choice.emplace(choices);
+        const int rows = 1 + secret.has_value() + choice.has_value();
+        set_content_height(static_cast<int16_t>(rows * stepper_row() + (rows - 1) * GAP));
         update_screen(Constants::viewwidth(), Constants::viewheight());
         entry.set_browser_input(Textfield::BrowserInput::Text);
         entry.set_state(Textfield::FOCUSED);
@@ -359,7 +368,13 @@ namespace jrc
         entry.set_bounds(make_rect(box.l() + px(FIELD_INSET) - position.x(), box.r() - px(FIELD_INSET) - position.x(),
             top - position.y(), top + px(FIELD_TEXT) - position.y()));
         entry.update(position);
-        if (secret) secret->place(make_rect(area.l(), area.r(), box.b() + px(GAP), box.b() + px(GAP) + row), position);
+        int below = box.b();
+        if (secret)
+        {
+            secret->place(make_rect(area.l(), area.r(), below + px(GAP), below + px(GAP) + row), position);
+            below += px(GAP) + row;
+        }
+        if (choice) choice->set_area(make_rect(area.l(), area.r(), below + px(GAP), below + px(GAP) + row));
     }
 
     void UIEnterText::update()
@@ -376,6 +391,7 @@ namespace jrc
         if (entry.get_state() == Textfield::FOCUSED) UIStyle::draw_outline(box, UIStyle::SLOT_RADIUS, 2, UIStyle::STEEL);
         entry.draw(position);
         if (secret) secret->draw(position);
+        if (choice) choice->draw();
     }
 
     UIElement::CursorResult UIEnterText::send_window_cursor(bool clicked, Point<int16_t> cursorpos)
@@ -387,6 +403,11 @@ namespace jrc
         if (const Cursor::State state = entry.send_cursor(target, clicked); state != Cursor::IDLE) return {state, true};
         if (secret)
             if (const Cursor::State state = secret->cursor(clicked, cursorpos); state != Cursor::IDLE) return {state, true};
+        if (const int segment = choice ? choice->segment_at(cursorpos) : -1; segment >= 0)
+        {
+            if (clicked) choice->select(static_cast<size_t>(segment));
+            return {clicked ? Cursor::CLICKING : Cursor::CANCLICK, true};
+        }
         return UIWindow::send_window_cursor(clicked, cursorpos);
     }
 
@@ -421,8 +442,9 @@ namespace jrc
     {
         if (!active || entry.get_text().empty()) return;
         const std::string text = entry.get_text(), hidden = secret ? secret->text() : std::string();
+        const size_t chosen = choice ? choice->selected() : 0;
         cancel();
-        texthandler(text, hidden);
+        texthandler(text, hidden, chosen);
     }
 
     void UIEnterText::cancel()

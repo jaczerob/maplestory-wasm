@@ -546,7 +546,7 @@ namespace jrc
         case InventoryType::CASH:
             return player_shop::permit(inventory.get_item_id(slot.tab, slot.slot)) ? Action::SET_UP_SHOP : Action::NONE;
         case InventoryType::ETC:
-            return mini_game::omok_piece(inventory.get_item_id(slot.tab, slot.slot)) ? Action::PLAY : Action::NONE;
+            return mini_game::playable(inventory.get_item_id(slot.tab, slot.slot)) ? Action::PLAY : Action::NONE;
         default:
             return Action::NONE;
         }
@@ -572,7 +572,7 @@ namespace jrc
             player_shop::start(item_id);
             break;
         case Action::PLAY:
-            if (const auto piece = mini_game::omok_piece(item_id)) mini_game::prompt_create(*piece);
+            mini_game::play(item_id);
             break;
         case Action::UNEQUIP:
             if (int16_t freeslot = inventory.find_free_slot(InventoryType::EQUIP))

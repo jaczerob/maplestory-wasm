@@ -428,13 +428,14 @@ target_compile_definitions(mini_room_balloon_test PRIVATE KITTY_TYPED_GAME=1)
 target_sources(mini_room_balloon_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/MiniRoom.cpp"
     "${CLIENT}/Gameplay/MapleMap/MapMiniRooms.cpp" "${CLIENT}/IO/Components/MiniRoomBalloon.cpp")
 
-# Omok (typed only): the game room model, the seam's envelopes and results against a TypedField send double, the
-# room events, the create and password prompts (UIEnterText), the board and the room window.
+# Omok and Match Cards (typed only): the game room model, the seam's envelopes and results against a TypedField send
+# double, the room events, the create and password prompts (UIEnterText), both boards and the room window.
 client_test(mini_game_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
 target_compile_definitions(mini_game_test PRIVATE KITTY_TYPED_GAME=1)
 target_sources(mini_game_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/MiniGame.cpp"
     "${CLIENT}/Net/MiniRoom.cpp" "${CLIENT}/Gameplay/MapleMap/MapMiniRooms.cpp" "${CLIENT}/IO/Components/MiniRoomBalloon.cpp"
-    "${CLIENT}/IO/UITypes/UIMiniGame.cpp" "${CLIENT}/IO/Components/OmokBoard.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp"
+    "${CLIENT}/IO/UITypes/UIMiniGame.cpp" "${CLIENT}/IO/Components/OmokBoard.cpp"
+    "${CLIENT}/IO/Components/MatchCardBoard.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp"
     "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/PanelControls.cpp"
     "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
 

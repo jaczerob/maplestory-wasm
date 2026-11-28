@@ -154,7 +154,8 @@ namespace jrc
 
 
     // Text dialog: one field of at most limit bytes, Cancel, and action, which answers nonempty text; a PASSWORD
-    // field is masked. The second form adds a masked field below it that may stay empty, such as a room password.
+    // field is masked. The second form adds a masked field below it that may stay empty, such as a room password;
+    // the third adds a choice row below that, answered by the chosen index (the first by default).
     class UIEnterText : public UINotice
     {
     public:
@@ -167,6 +168,9 @@ namespace jrc
         UIEnterText(std::string title, std::string question,
             std::function<void(const std::string& text, const std::string& secret)> texthandler, size_t limit,
             Secret secret, const std::string& action = "OK");
+        UIEnterText(std::string title, std::string question,
+            std::function<void(const std::string& text, const std::string& secret, size_t choice)> texthandler,
+            size_t limit, Secret secret, const std::vector<std::string>& choices, const std::string& action = "OK");
 
         void draw(float alpha) const override;
         void update() override;
@@ -188,9 +192,10 @@ namespace jrc
         void submit();
         void cancel();
 
-        std::function<void(const std::string& text, const std::string& secret)> texthandler;
+        std::function<void(const std::string& text, const std::string& secret, size_t choice)> texthandler;
         Textfield entry;
         Rectangle<int16_t> box;
         std::optional<PanelField> secret;
+        std::optional<SegmentedControl> choice;
     };
 }

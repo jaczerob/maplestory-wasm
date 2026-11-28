@@ -229,6 +229,15 @@ request; Leave throughout. One command is pending at a time. The mover's client 
 `SkipMiniGameTurn` once when its timer runs out. Results stay over the board until the next
 round. Leave, Close and Escape send `LeaveMiniGame` and hide; a new field snapshot drops the room.
 
+Play on the Match Cards set (4080100) opens the same prompt with a "6 pairs | 10 pairs | 15 pairs"
+`SegmentedControl` below the password (piece 0-2, default 6 pairs). The same window (titled
+"Match Cards - <room title>") shows `MatchCardBoard` in the board slot: the room's cells sized as
+4x3, 5x4 or 6x5 code-drawn 3:4 cards, STEEL backs face down, numbers 1-15 face up, matched pairs
+muted, and an ORANGE outline on a card the mover may turn. A press sends `FlipMatchCard` for a
+face-down card or one of the last unmatched pair (the server turns that pair back on the next
+flip). The plates show each seat's matched pairs on a card back; the round's actions are Draw,
+Give Up and Leave. The timer restarts on a new mover or a match, not on a first card.
+
 A found `CharacterInfoResult` opens `UICharInfo`, a shell panel titled with the name (Character
 Stats' Info header button requests the owner's own). `TypedField` copies the profile
 (`player_info::Profile`) and the character's live field look for the preview
@@ -358,7 +367,7 @@ right over a footer with the used-slot chip, Sort (enabled by Gather's response)
 and Gather; equipped-inventory packets reach the member
 through `get_equips()`. A click or tap on a slot opens the item popup
 (`ItemCard`, `IO/Components/ItemCard.h`) with Drop and Use, Equip, Unequip, Sit (portable
-chairs) or Play (Omok sets; both typed only);
+chairs) or Play (Omok and Match Cards sets; both typed only);
 stacks drop through `UIEnterNumber`. Desktop double-click and drag still work.
 `UIStatsinfo` is the Character Stats window (an AP chip in the header; Abilities,
 Attack, Defense, and Other category buttons; the selected category's striped table,

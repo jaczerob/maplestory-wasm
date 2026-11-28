@@ -39,6 +39,16 @@ namespace jrc::mini_game
         }
 
         bool proposal(kitty_game_v1_MiniGameProposal value) { return value == TIE || value == UNDO; }
+
+        // The create prompts' answer: a trimmed title, the optional password and the kind's piece.
+        void open_room(kitty_game_v1_MiniGameKind kind, const std::string& title, const std::string& password,
+            uint32_t piece)
+        {
+            if (!create(kind, string_format::trim(title), password, piece))
+                messaging::show_status(Text::RED, "The room could not be opened.");
+        }
+
+        UIEnterText::Secret room_password() { return {"Password (optional)", PASSWORD_LIMIT}; }
     }
 
     Room copy(const kitty_game_v1_MiniGameRoom& wire)
@@ -62,13 +72,25 @@ namespace jrc::mini_game
     int32_t self() { return TypedField::get().owner_id(); }
     uint64_t revision() { return TypedField::get().mini_game_revision(); }
 
+    void play(int32_t item_id)
+    {
+        if (const auto piece = omok_piece(item_id)) prompt_create(*piece);
+        else if (item_id == MATCH_CARDS_SET) prompt_match_cards();
+    }
+
     void prompt_create(uint32_t piece)
     {
         UI::get().emplace<UIEnterText>("Omok", "Name your room. A password keeps it private.",
-            [piece](const std::string& title, const std::string& password) {
-                if (!create(OMOK, string_format::trim(title), password, piece))
-                    messaging::show_status(Text::RED, "The room could not be opened.");
-            }, TITLE_LIMIT, UIEnterText::Secret{"Password (optional)", PASSWORD_LIMIT}, "Open");
+            [piece](const std::string& title, const std::string& password) { open_room(OMOK, title, password, piece); },
+            TITLE_LIMIT, room_password(), "Open");
+    }
+
+    void prompt_match_cards()
+    {
+        UI::get().emplace<UIEnterText>("Match Cards", "Name your room and pick the deck. A password keeps it private.",
+            [](const std::string& title, const std::string& password, size_t size) {
+                open_room(MATCH_CARDS, title, password, static_cast<uint32_t>(size));
+            }, TITLE_LIMIT, room_password(), std::vector<std::string>{"6 pairs", "10 pairs", "15 pairs"}, "Open");
     }
 
     void prompt_password(int32_t owner_id)
@@ -132,6 +154,15 @@ namespace jrc::mini_game
         return send(command);
     }
 
+    uint64_t flip_card(uint32_t slot)
+    {
+        if (slot >= MATCH_CARD_SLOTS) return 0;
+        kitty_game_v1_MiniGameCommand command{};
+        command.which_command = kitty_game_v1_MiniGameCommand_flip_card_tag;
+        command.command.flip_card.slot = slot;
+        return send(command);
+    }
+
     std::string refusal_text(pb_size_t which_command, kitty_game_v1_MiniGameCommandStatus status)
     {
         switch (status) {
@@ -154,6 +185,7 @@ namespace jrc::mini_game
         case kitty_game_v1_MiniGameCommand_set_ready_tag: return "You cannot change ready now.";
         case kitty_game_v1_MiniGameCommand_start_tag: return "Your opponent is not ready yet.";
         case kitty_game_v1_MiniGameCommand_place_stone_tag: return "You cannot place a stone there.";
+        case kitty_game_v1_MiniGameCommand_flip_card_tag: return "You cannot turn that card over.";
         case kitty_game_v1_MiniGameCommand_propose_tag: return "You cannot ask for that now.";
         case kitty_game_v1_MiniGameCommand_answer_tag: return "That request is no longer open.";
         case kitty_game_v1_MiniGameCommand_forfeit_tag: return "You cannot give up now.";
