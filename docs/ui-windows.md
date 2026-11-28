@@ -144,6 +144,16 @@ cards over a backdrop with a primary button (and a secondary on its left) and a 
 action) and `UIYesNo` takes button labels and a title (party invites use Accept and Decline).
 Item data loads in `update()`.
 
+The typed build opens `UIPlayerMenu` (`DialogFrame`, titled with the name) on a click or tap on
+another character in the field. `Stage::send_cursor` gives NPCs the cursor first, then
+`MapChars::find` tests `OtherChar::click_area` (the body above the feet and the name tag below).
+Entries sit two to a row: Info sends `RequestCharacterInfo` and closes (`CharacterInfoResult`
+opens a `UIOk` summary of level, job, fame, guild and alliance); Fame Up and Fame Down send
+`GiveFame` and disable both until `FameResult`, whose text replaces the menu's status line and
+prints as a status line, red for a refusal; Whisper opens the chat composer on `/w <name> `;
+Party Invite calls `party::invite`. Trade, Add Buddy and Report entries exist hidden
+(`ENTRIES` in `UIPlayerMenu.cpp`). Escape and Close dismiss it. The v83 build has no click target.
+
 Quests (`UIQuestLog`), World map (`UIWorldMap`), and Party (`UIParty`) use the shell.
 Quests has In Progress, Available, and Completed navigation, quest cards (an "[Area]" tag over
 the bold title, progress at the right, `SELECTED` fill when chosen), and a 35% detail pane: the
@@ -226,6 +236,8 @@ while docked HUD elements do not.
 `-R channel_selector` covers the Channel panel's layout, pending and refusal states, sends, and
 refusal texts without assets. `-R buddy_list` covers the social model, the buddy envelopes, the
 Buddies panel's order, actions, replies, refreshes and layout, and the chat bar's typed Buddy tab.
+refusal texts without assets. `-R player_menu` covers the other-character click area, the player
+menu's entries, layout, fame states and sends, and the fame and summary texts without assets.
 
 `./scripts/run_tests.sh -- -R panel_shell` covers the shell's sizing, close,
 tab, and one-panel rules without assets. `-R cursor_router` covers game pointer

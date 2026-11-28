@@ -321,6 +321,32 @@ TEST_CASE("Whisper commands send the target and message and explain a missing ar
     CHECK(packets.back()[0] == GENERAL_CHAT_OPCODE);
 }
 
+TEST_CASE("Compose opens the tray with the draft focused, a typed message completes the whisper")
+{
+    Fixture fixture;
+    Chat chat(1280, 720, false);
+    REQUIRE_FALSE(chat.bar.is_tray_open());
+
+    chat.bar.compose("/w Friend ");
+    CHECK(chat.bar.is_tray_open());
+    CHECK(chat.bar.chatfield.get_state() == Textfield::FOCUSED);
+    CHECK(chat.bar.chatfield.get_text() == "/w Friend ");
+    CHECK(packets.empty());
+
+    chat.submit("hi");
+    REQUIRE(packets.size() == 1);
+    const std::vector<int8_t> expected{WHISPER_OPCODE, 0, 6, 6, 0, 'F', 'r', 'i', 'e', 'n', 'd', 2, 0, 'h', 'i'};
+    CHECK(packets[0] == expected);
+
+    // A new draft replaces an unsent one; submitting the bare prefix only explains the usage.
+    chat.bar.compose("/w Other ");
+    chat.bar.compose("/w Friend ");
+    CHECK(chat.bar.chatfield.get_text() == "/w Friend ");
+    chat.bar.chatfield.send_key(KeyType::ACTION, KeyAction::RETURN, true);
+    CHECK(packets.size() == 1);
+    CHECK(chat.bar.lines.back().text == "[Whisper] Usage: /w <name> <message>");
+}
+
 TEST_CASE("Party commands send v83 party operations through the party seam")
 {
     using Bytes = std::vector<int8_t>;

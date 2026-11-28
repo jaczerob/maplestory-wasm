@@ -91,6 +91,7 @@ namespace jrc
             AUTOBATTLE,
             CHANNEL,
             BUDDYLIST,
+            PLAYERMENU,
             NUM_TYPES
         };
 

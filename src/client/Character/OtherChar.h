@@ -52,6 +52,13 @@ namespace jrc
         // Return the character's level of a skill.
         int32_t get_skilllevel(int32_t skillid) const override;
 
+        // Player menu click target around the feet, in map pixels: the body above them and the name tag below.
+        static Rectangle<int16_t> click_area(Point<int16_t> feet)
+        {
+            return {static_cast<int16_t>(feet.x() - 22), static_cast<int16_t>(feet.x() + 22),
+                static_cast<int16_t>(feet.y() - 70), static_cast<int16_t>(feet.y() + 18)};
+        }
+
     private:
         uint16_t level;
         int16_t job;

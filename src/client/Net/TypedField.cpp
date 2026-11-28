@@ -670,6 +670,13 @@ bool TypedField::apply(const ServerEnvelope& event)
         if (event.in_reply_to != channel_change_) return false;
         channel_rejected(event.body.channel_change_rejected.reason);
         return true;
+    case kitty_game_v1_ServerEnvelope_character_info_result_tag:
+        // Presentation only: a reply to a replaced request is ignored.
+        if (event.in_reply_to && event.in_reply_to == info_) character_info(event.body.character_info_result);
+        return true;
+    case kitty_game_v1_ServerEnvelope_fame_result_tag:
+        if (event.in_reply_to && event.in_reply_to == fame_) fame_result(event.body.fame_result);
+        return true;
     case kitty_game_v1_ServerEnvelope_dialogue_opened_tag:
         show(event.body.dialogue_opened.prompt);
         return true;
@@ -741,6 +748,8 @@ bool TypedField::apply(const ServerEnvelope& event)
         if (event.in_reply_to && event.in_reply_to == revive_) revive_refused();
         if (event.in_reply_to && event.in_reply_to == channel_change_)
             channel_rejected(kitty_game_v1_ChannelChangeRefusal_CHANNEL_CHANGE_REFUSAL_UNAVAILABLE);
+        if (event.in_reply_to && event.in_reply_to == info_) character_info({});
+        if (event.in_reply_to && event.in_reply_to == fame_) fame_result({});
         inventory_.erase(event.in_reply_to);
         reactor_hits_.erase(event.in_reply_to);
         buddy_result(event.in_reply_to, kitty_game_v1_BuddyOutcome_BUDDY_OUTCOME_REJECTED);

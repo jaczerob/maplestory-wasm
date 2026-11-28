@@ -120,6 +120,10 @@ public:
     uint64_t add_buddy(const std::string& name, const std::string& group);
     uint64_t answer_buddy(int32_t cid, bool accept);
     uint64_t delete_buddy(int32_t cid);
+    // Character inspection and fame (Net/PlayerInfo.cpp); false when nothing was sent.
+    bool request_character_info(int32_t character_id);
+    // One fame command at a time; never to the owner.
+    bool give_fame(int32_t character_id, bool raise);
     // Queues a controlled mob's AI transition for the next batch.
     void report_mob(int32_t oid, const PhysicsObject& body, uint8_t pose, bool facing_right);
     bool active() const { return active_; }
@@ -172,6 +176,8 @@ private:
     void channel_rejected(kitty_game_v1_ChannelChangeRefusal reason);
     uint64_t send_buddy(ClientEnvelope& cmd);
     void buddy_result(uint64_t request, kitty_game_v1_BuddyOutcome outcome);
+    void character_info(const kitty_game_v1_CharacterInfoResult& result);
+    void fame_result(const kitty_game_v1_FameResult& result);
     void reply(ClientEnvelope& cmd);
     void open_dialogue(ClientEnvelope& cmd);
     void send_quest(ClientEnvelope& cmd);
@@ -187,6 +193,7 @@ private:
     uint64_t revision_ = 0, core_revision_ = 0, drop_revision_ = 0, profile_revision_ = 0, stats_revision_ = 0;
     uint64_t motion_revision_ = 0, next_report_ = 1, generation_ = 0, portal_ = 0, dialogue_ = 0, step_ = 0, melee_ = 0;
     uint64_t skills_revision_ = 0, points_ = 0, pickup_ = 0, attack_ = 0, revive_ = 0, channel_change_ = 0;
+    uint64_t info_ = 0, fame_ = 0;
     int32_t owner_ = 0;
     size_t idle_ = 0;
     bool active_ = false, loading_ = false, failed_ = false, entered_ = false;

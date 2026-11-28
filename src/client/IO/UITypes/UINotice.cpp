@@ -141,8 +141,8 @@ namespace jrc
     }
 
 
-    UIOk::UIOk(std::string q, std::function<void()> oh)
-        : UINotice("Notice", std::move(q)), okhandler(std::move(oh))
+    UIOk::UIOk(std::string q, std::function<void()> oh, std::string title)
+        : UINotice(std::move(title), std::move(q)), okhandler(std::move(oh))
     {
         set_buttons(OK, "OK");
         update_screen(Constants::viewwidth(), Constants::viewheight());

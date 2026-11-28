@@ -49,6 +49,7 @@ namespace jrc
 
         void send_chatline(const std::string& line, UIChatbar::LineType type);
         void focus_chatfield();
+        void compose(const std::string& draft);
         bool is_chat_open() const;
         void dismiss_chat();
         void display_message(Messages::Type line, UIChatbar::LineType type);

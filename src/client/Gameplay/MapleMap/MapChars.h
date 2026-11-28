@@ -36,6 +36,15 @@ namespace jrc
         void clear_party_member_hp();
 
         Optional<OtherChar> get_char(int32_t cid);
+        // ID of an active character whose click area holds the cursor, or zero; viewpos is the camera offset.
+        int32_t find(Point<int16_t> cursorpos, Point<int16_t> viewpos) const
+        {
+            for (const auto& [cid, object] : chars)
+                if (object && object->is_active() &&
+                    OtherChar::click_area(object->get_position() + viewpos).contains(cursorpos))
+                    return cid;
+            return 0;
+        }
 
         MapObjects* get_chars()
         {
