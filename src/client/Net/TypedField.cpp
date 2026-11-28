@@ -463,6 +463,7 @@ void TypedField::populate(const kitty_game_v1_FieldSnapshot& field)
     for (pb_size_t i = 0; i < field.owner_profile.quests_count; ++i) add_quest(player.get_quests(), field.owner_profile.quests[i]);
     if (field.has_owner_controls) apply_controls(field.owner_controls);
     if (field.has_owner_social && !SocialState::get().apply(field.owner_social)) failed_ = true;
+    guild_invited(false);
     skill_ids_.clear();
     cooldown_ids_.clear();
     buff_sources_.clear();
@@ -733,9 +734,14 @@ bool TypedField::apply(const ServerEnvelope& event)
         party_result(event.body.party_command_result.outcome);
         return true;
     case kitty_game_v1_ServerEnvelope_owner_social_changed_tag:
-        return SocialState::get().apply(event.body.owner_social_changed);
+        if (!SocialState::get().apply(event.body.owner_social_changed)) return false;
+        guild_invited(true);
+        return true;
     case kitty_game_v1_ServerEnvelope_buddy_command_result_tag:
         buddy_result(event.in_reply_to, event.body.buddy_command_result.outcome);
+        return true;
+    case kitty_game_v1_ServerEnvelope_guild_command_result_tag:
+        guild_result(event.in_reply_to, event.body.guild_command_result.outcome);
         return true;
     case kitty_game_v1_ServerEnvelope_movement_reset_tag:
         if (event.in_reply_to && event.in_reply_to == portal_) portal_ = 0; // An in-map portal moved the owner.
@@ -753,6 +759,7 @@ bool TypedField::apply(const ServerEnvelope& event)
         inventory_.erase(event.in_reply_to);
         reactor_hits_.erase(event.in_reply_to);
         buddy_result(event.in_reply_to, kitty_game_v1_BuddyOutcome_BUDDY_OUTCOME_REJECTED);
+        guild_result(event.in_reply_to, kitty_game_v1_GuildOutcome_GUILD_OUTCOME_REJECTED);
         if (quests_.erase(event.in_reply_to)) UI::get().enable();
         if (const auto pending = settings_.find(event.in_reply_to); pending != settings_.end()) {
             settings_failed(pending->second);

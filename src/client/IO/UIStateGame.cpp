@@ -44,6 +44,7 @@
 #include "UITypes/UIPartyButton.h"
 #ifdef KITTY_TYPED_GAME
 #include "UITypes/UIBuddyList.h"
+#include "UITypes/UIGuild.h"
 #endif
 #include "Components/UnifiedHudLayout.h"
 
@@ -504,6 +505,9 @@ namespace jrc
 #ifdef KITTY_TYPED_GAME
                 case KeyAction::BUDDYLIST:
                     emplace<UIBuddyList>();
+                    break;
+                case KeyAction::GUILD:
+                    emplace<UIGuild>();
                     break;
 #endif
                 default:

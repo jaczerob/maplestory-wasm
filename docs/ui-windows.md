@@ -111,7 +111,17 @@ capacity in the header, a status line, and name and group fields with Add (an em
 "Default Group"; a listed name moves that buddy). It reads `game::SocialState`, the owner's
 `OwnerSocial` sections that `TypedField` applies from the snapshot and `owner_social_changed`,
 and refreshes when its revision changes. Commands go through `Net/Buddy.h`; `BuddyCommandResult`
-replaces the status line with the success text or the refusal reason. The v83 build hides both tiles. Options (`UIGameOptions`) and Key Config (`UIKeyConfig`) share the
+replaces the status line with the success text or the refusal reason. An eleventh typed tile, Guild
+(also the `GUILD` key, G by default), opens `UIGuild`. Outside a guild it lists the pending invitation
+(Accept, Decline) and a guild-name field with Create. In a guild it shows the name and notice, member
+cards with "Title - Lv. N - Channel N" or "Offline", the member count over the capacity in the header,
+Promote, Demote and Expel on the selected member as the viewer's rank allows (the leader on anyone
+else within ranks 2-5, a jr. master on ranks 3-5 within ranks 3-5), and a footer with the invite field
+and Invite (leader and jr. master) and Leave (everyone but the leader). It reads the guild section of
+`game::SocialState`. Commands go through `Net/Guild.h`; `GuildCommandResult` sets the panel's status
+line and prints a status line, red for a refusal. A newly arrived invitation also opens a `UIYesNo`
+(Join, Decline). The player menu's Guild Invite entry invites that character. The v83 build hides
+the three tiles and the entry. Options (`UIGameOptions`) and Key Config (`UIKeyConfig`) share the
 navigation Game, Keys, Quick Slots, Hotkeys, Chat Keys, and Sound (`options_sections()`).
 Game and Sound are section bands with full-width slider and toggle rows. The four key groups
 are Key Config: two columns of action rows with key buttons. Select a key button, then press
@@ -236,6 +246,9 @@ while docked HUD elements do not.
 `-R channel_selector` covers the Channel panel's layout, pending and refusal states, sends, and
 refusal texts without assets. `-R buddy_list` covers the social model, the buddy envelopes, the
 Buddies panel's order, actions, replies, refreshes and layout, and the chat bar's typed Buddy tab.
+`-R guild_roster` covers the guild section of the model, the rank rules, the guild envelopes, results
+and invitation dialog, the Guild panel's states by rank, actions, refreshes and layout, and the chat
+bar's typed Guild tab.
 refusal texts without assets. `-R player_menu` covers the other-character click area, the player
 menu's entries, layout, fame states and sends, and the fame and summary texts without assets.
 
