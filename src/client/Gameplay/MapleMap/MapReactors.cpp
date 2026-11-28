@@ -19,7 +19,7 @@
 
 #include "Reactor.h"
 
-#include "../../Net/Packets/AttackAndSkillPackets.h"
+#include "../../Net/Reactors.h"
 
 namespace jrc
 {
@@ -65,6 +65,12 @@ namespace jrc
         }
     }
 
+    bool MapReactors::is_active(int32_t oid) const
+    {
+        Optional<const MapObject> reactor = reactors.get(oid);
+        return reactor && reactor->is_active();
+    }
+
     void MapReactors::send_attack(const Attack& attack)
     {
         for (const auto& object : reactors)
@@ -72,7 +78,7 @@ namespace jrc
             const Reactor* reactor = static_cast<const Reactor*>(object.second.get());
             if (reactor && reactor->is_attackable() && attack.hits_reactor(reactor->get_bounds()))
             {
-                DamageReactorPacket(object.first, attack.origin.x(), attack.stance, attack.skill).dispatch();
+                reactors::hit(object.first, attack.origin.x(), attack.stance, attack.skill);
             }
         }
     }

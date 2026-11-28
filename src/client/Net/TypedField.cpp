@@ -298,6 +298,7 @@ bool TypedField::receive(Received event, DirectSession& session, uint8_t channel
         mob_batches_.clear();
         inventory_.clear();
         quests_.clear();
+        reactor_hits_.clear();
         buffered_.clear();
         reports_.clear();
         samples_.clear();
@@ -511,6 +512,17 @@ bool TypedField::apply(const ServerEnvelope& event)
         if (event.in_reply_to != pickup_) return false;
         pickup_ = 0;
         return true;
+    case kitty_game_v1_ServerEnvelope_reactor_command_accepted_tag:
+    case kitty_game_v1_ServerEnvelope_reactor_command_rejected_tag:
+        // v83 sends no reply; the reactor_updated delta animates an accepted hit.
+        return reactor_hits_.erase(event.in_reply_to) == 1;
+    case kitty_game_v1_ServerEnvelope_field_effect_shown_tag: {
+        // Mirrors FieldEffectHandler, which presents only screen effects.
+        const auto& effect = event.body.field_effect_shown;
+        if (effect.kind == kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_SCREEN && effect.path)
+            Stage::get().add_effect(effect.path);
+        return true;
+    }
     case kitty_game_v1_ServerEnvelope_key_bindings_changed_tag:
         apply_controls(event.body.key_bindings_changed.controls);
         return true;
@@ -582,6 +594,7 @@ bool TypedField::apply(const ServerEnvelope& event)
         if (event.in_reply_to && event.in_reply_to == attack_) attack_ = 0;
         if (event.in_reply_to && event.in_reply_to == revive_) revive_refused();
         inventory_.erase(event.in_reply_to);
+        reactor_hits_.erase(event.in_reply_to);
         if (quests_.erase(event.in_reply_to)) UI::get().enable();
         if (event.in_reply_to && event.in_reply_to == points_) {
             points_ = 0;
@@ -678,6 +691,16 @@ bool TypedField::delta(const kitty_game_v1_FieldDelta& d)
         stage.get_reactors().spawn({r.object_id, r.template_id, static_cast<int8_t>(r.state), point(r.position)});
         return true;
     }
+    case kitty_game_v1_FieldDelta_reactor_updated_tag: {
+        // TriggerReactorHandler animates the change; a destroyed reactor needs SpawnReactorHandler to reappear on reset.
+        const auto& r = d.change.reactor_updated;
+        auto& reactors = stage.get_reactors();
+        if (r.broken || reactors.is_active(r.object_id))
+            reactors.hit(r.object_id, static_cast<int8_t>(r.state), point(r.position));
+        else
+            reactors.spawn({r.object_id, r.template_id, static_cast<int8_t>(r.state), point(r.position)});
+        return true;
+    }
     case kitty_game_v1_FieldDelta_public_drop_added_tag: spawn_drop(d.change.public_drop_added, 0); return true;
     case kitty_game_v1_FieldDelta_public_drop_removed_tag:
         remove_drop(d.change.public_drop_removed);
@@ -746,7 +769,7 @@ bool TypedField::delta(const kitty_game_v1_FieldDelta& d)
         return true;
     }
     default:
-        return true; // NPC and reactor updates belong to their family presenters.
+        return true; // NPC updates belong to their family presenter.
     }
 }
 
@@ -1369,6 +1392,15 @@ void TypedField::pick_up(int32_t oid)
     cmd.which_body = kitty_game_v1_ClientEnvelope_pick_up_drop_tag;
     cmd.body.pick_up_drop.object_id = oid;
     pickup_ = send(cmd);
+}
+
+void TypedField::hit_reactor(int32_t oid, int16_t stance, int32_t skill)
+{
+    if (!active_ || oid <= 0 || stance < 0 || stance > 255 || skill < 0) return;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_hit_reactor_tag;
+    cmd.body.hit_reactor = {oid, skill, static_cast<uint32_t>(stance)};
+    if (const auto sequence = send(cmd)) reactor_hits_.insert(sequence);
 }
 
 // Mirrors SpawnPetHandler for each slot whose summoned pet changed.
