@@ -245,20 +245,13 @@ void TypedLogin::handle(Received event)
     case kitty_game_v1_ServerEnvelope_selection_code_registered_tag:
         if (phase_ == Phase::Selection && !event->response_end) return; // The roster follows.
         break;
-    case kitty_game_v1_ServerEnvelope_handoff_tag: {
-        const auto& h = event->body.handoff;
-        const auto path = "/game/channel/" + std::to_string(world_) + "/" + std::to_string(channel_);
-        if (phase_ != Phase::Selection || h.world_id != world_ || h.channel_id != channel_ ||
-            path != value(h.websocket_path) || !*value(h.channel_ticket) || h.expires_unix_ms <= emscripten_date_now()) {
+    case kitty_game_v1_ServerEnvelope_handoff_tag:
+        if (phase_ != Phase::Selection || event->body.handoff.channel_id != channel_) {
             fail("Invalid or expired channel handoff.");
             return;
         }
-        ticket_ = h.channel_ticket;
-        phase_ = Phase::ConnectingChannel;
-        deadline_ = emscripten_get_now() + timeout_ms;
-        socket_.connect(path);
+        handoff(event->body.handoff);
         return;
-    }
     case kitty_game_v1_ServerEnvelope_snapshot_begin_tag:
         if (phase_ != Phase::Entering) break;
         phase_ = Phase::Field;
@@ -303,11 +296,29 @@ void TypedLogin::challenge(kitty_game_v1_AdmissionRequirement requirement)
     UI::get().enable();
 }
 
+void TypedLogin::handoff(const kitty_game_v1_Handoff& h)
+{
+    const auto path = "/game/channel/" + std::to_string(world_) + "/" + std::to_string(h.channel_id);
+    if (h.world_id != world_ || h.channel_id < 1 || h.channel_id > 20 || path != value(h.websocket_path) ||
+        !*value(h.channel_ticket) || h.expires_unix_ms <= emscripten_date_now()) {
+        fail("Invalid or expired channel handoff.");
+        return;
+    }
+    TypedField::get().clear(); // The destination channel starts its own field epochs.
+    ticket_ = h.channel_ticket;
+    channel_ = h.channel_id;
+    phase_ = Phase::ConnectingChannel;
+    deadline_ = emscripten_get_now() + timeout_ms;
+    socket_.connect(path);
+}
+
 void TypedLogin::field(DirectSession& session)
 {
     auto& field = TypedField::get();
     while (auto event = session.poll()) {
         if (event->which_body == kitty_game_v1_ServerEnvelope_logged_out_tag) { fail("Signed out."); return; }
+        // A server-started channel change, such as an event on another channel, moves the field.
+        if (event->which_body == kitty_game_v1_ServerEnvelope_handoff_tag) { handoff(event->body.handoff); return; }
         const auto body = event->which_body;
         if (!field.receive(std::move(event), session, static_cast<uint8_t>(channel_ - 1))) {
             std::printf("Typed field rejected server body %u\n", static_cast<unsigned>(body));
