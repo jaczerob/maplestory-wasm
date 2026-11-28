@@ -63,6 +63,13 @@ namespace jrc::game
         // Grows on every apply that carries a section and on clear.
         uint64_t revision() const { return changes; }
 
+        // The guild board page of the last accepted GuildBbsResult; a guild section without a guild drops it.
+        bool apply_board(const kitty_game_v1_GuildBoard& board);
+        const kitty_game_v1_GuildBoard& board() const { return board_state.get(); }
+        bool has_board() const { return board_loaded; }
+        // Grows on every board apply and drop.
+        uint64_t board_revision() const { return board_changes; }
+
     private:
         OwnedMessage<kitty_game_v1_BuddyList> buddies{kitty_game_v1_BuddyList_fields};
         OwnedMessage<kitty_game_v1_MessengerState> messenger_state{kitty_game_v1_MessengerState_fields};
@@ -70,7 +77,11 @@ namespace jrc::game
         OwnedMessage<kitty_game_v1_OwnerTrade> trade_state{kitty_game_v1_OwnerTrade_fields};
         OwnedMessage<kitty_game_v1_OwnerFamily> family_state{kitty_game_v1_OwnerFamily_fields};
         OwnedMessage<kitty_game_v1_OwnerMarriage> marriage_state{kitty_game_v1_OwnerMarriage_fields};
-        uint64_t changes = 0;
+        OwnedMessage<kitty_game_v1_GuildBoard> board_state{kitty_game_v1_GuildBoard_fields};
+        bool board_loaded = false;
+        uint64_t changes = 0, board_changes = 0;
+
+        void drop_board();
     };
 }
 #endif

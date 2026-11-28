@@ -29,6 +29,7 @@ namespace jrc::game
     {
         if (s.has_buddy_list || s.has_messenger || s.has_guild || s.has_trade || s.has_family || s.has_marriage)
             ++changes;
+        if (s.has_guild && !s.guild.has_guild) drop_board();
         return (!s.has_buddy_list || buddies.assign(s.buddy_list)) &&
             (!s.has_messenger || messenger_state.assign(s.messenger)) &&
             (!s.has_guild || guild_state.assign(s.guild)) &&
@@ -45,7 +46,24 @@ namespace jrc::game
         trade_state.reset();
         family_state.reset();
         marriage_state.reset();
+        drop_board();
         ++changes;
+    }
+
+    bool SocialState::apply_board(const kitty_game_v1_GuildBoard& board)
+    {
+        if (!board_state.assign(board)) return false;
+        board_loaded = true;
+        ++board_changes;
+        return true;
+    }
+
+    void SocialState::drop_board()
+    {
+        if (!board_loaded) return;
+        board_state.reset();
+        board_loaded = false;
+        ++board_changes;
     }
 }
 #endif

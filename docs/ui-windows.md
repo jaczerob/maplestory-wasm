@@ -120,7 +120,17 @@ else within ranks 2-5, a jr. master on ranks 3-5 within ranks 3-5), and a footer
 and Invite (leader and jr. master) and Leave (everyone but the leader). It reads the guild section of
 `game::SocialState`. Commands go through `Net/Guild.h`; `GuildCommandResult` sets the panel's status
 line and prints a status line, red for a refusal. A newly arrived invitation also opens a `UIYesNo`
-(Join, Decline). The player menu's Guild Invite entry invites that character. A twelfth typed tile,
+(Join, Decline). The player menu's Guild Invite entry invites that character. In a guild the panel has
+Members, Board and Settings tabs (none outside one). Opening Board lists page 1: the notice thread first, then up to
+ten thread cards ("Author - date - N replies") with Prev, "Page N / M", Next and New Post. A tapped card opens the
+thread: title, author and date over the wrapped body, reply cards, a reply field with Reply, Back, and reply pages when
+there are more than 64. Edit and Delete (confirmed) show on a thread, and Delete on a selected reply, for its author,
+the leader and jr. masters. New Post and Edit open the editor: title, a one-line message, the three Basic icons and,
+for a new post by the leader or a jr. master, a notice toggle; Cancel returns. Settings (leader and jr. master) shows
+the notice field with Save; the leader also gets a segmented control with Titles (five 4-12 character fields), Emblem
+(a `GuildMark.img` preview with background, background color, mark and mark color steppers, and Save) and Guild (Add 5
+Slots up to 200, and Disband after a `UIYesNo`). Board results replace `SocialState::board()`; refusals set the status
+line with the action's text. A twelfth typed tile,
 Messenger (the speech-bubble glyph; also the `MESSAGE` key, unbound by default), opens `UIMessenger`.
 Outside a room it lists the pending invitation (Join, Decline) and Open. In a room it shows three seat
 plates (name and "Channel N", or "Open seat"), the room's chat lines newest last, a status line with the
@@ -293,6 +303,8 @@ refusal texts without assets. `-R trade_window` covers the trade envelopes and t
 correlation, refusal and notice texts, the invitation prompt, the window's states, sends and layout,
 and the Bag pane. `-R buddy_list` covers the social model, the buddy envelopes, the
 Buddies panel's order, actions, replies, refreshes and layout, and the chat bar's typed Buddy tab.
+`-R guild_board` covers the settings and board envelopes, their bounds and texts, results and the stored board,
+the emblem steps, and the Board and Settings tabs by rank with their layout at desktop and phone sizes.
 `-R guild_roster` covers the guild section of the model, the rank rules, the guild envelopes, results
 and invitation dialog, the Guild panel's states by rank, actions, refreshes and layout, and the chat
 bar's typed Guild tab. `-R player_menu` covers the other-character click area, the player menu's entries, layout, fame

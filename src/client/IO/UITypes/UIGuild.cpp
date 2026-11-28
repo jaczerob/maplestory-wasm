@@ -1,81 +1,118 @@
 #ifdef KITTY_TYPED_GAME
 #include "UIGuild.h"
+#include "UIGuildParts.h"
+#include "UINotice.h"
 
 #include "../UI.h"
 #include "../Components/TextFit.h"
-#include "../../Constants.h"
 #include "../../Net/Guild.h"
 #include "../../Net/SocialState.h"
 #include "../../Util/Misc.h"
+
+#include "nlnx/nx.hpp"
 
 #include <algorithm>
 
 namespace jrc
 {
+    using namespace guild_ui;
+
     namespace
     {
-        using Rect = Rectangle<int16_t>;
-
-        // CSS pixel metrics; Constants::ui_pixels scales them with the UI.
-        constexpr double TARGET = 44;
-        constexpr double GAP = 8;
-        constexpr double CARD = 56;
-        constexpr double CARD_GAP = 6;
-        constexpr double PAD = 10;
-        constexpr double LINE = 16;
-        constexpr double BAR = 12;
-        constexpr double NOTE = 20;
-        constexpr double FIELD_WIDTH = 200;
-        constexpr double FIELD_TEXT = 16;
-
-        int16_t px(double css) { return Constants::ui_pixels(css); }
-
-        Rect make_rect(int l, int r, int t, int b)
+        // A command sent from a confirmation dialog, noted in the Guild panel if it is still there.
+        void confirmed(uint64_t request)
         {
-            if (r <= l || b <= t) return {};
-            return {static_cast<int16_t>(l), static_cast<int16_t>(r), static_cast<int16_t>(t), static_cast<int16_t>(b)};
+            if (auto window = UI::get().get_element<UIGuild>()) window->sent(request);
         }
-
-        std::string str(const char* text) { return text ? text : ""; }
-
-        PanelButton& panel_button(const std::unique_ptr<Button>& button) { return static_cast<PanelButton&>(*button); }
     }
 
     UIGuild::UIGuild()
-        : UIPanel("Guild"), guild_name(Text::A12B, Text::LEFT, Text::WHITE), notice(Text::A11M, Text::LEFT, Text::WHITE),
-          create_hint(Text::A12M, Text::LEFT, Text::WHITE, "Guild name"),
-          invite_hint(Text::A12M, Text::LEFT, Text::WHITE, "Character name"),
+        : UIPanel("Guild", {"Members", "Board", "Settings"}), name_field(13, "Guild name"),
+          guild_name(Text::A12B, Text::LEFT, Text::WHITE), notice(Text::A11M, Text::LEFT, Text::WHITE),
           empty_text(Text::A12M, Text::LEFT, Text::WHITE, "You are not in a guild."),
-          note(Text::A12M, Text::LEFT, Text::WHITE), header_note(Text::A12M, Text::LEFT, Text::WHITE)
+          note(Text::A12M, Text::LEFT, Text::WHITE), header_note(Text::A12M, Text::LEFT, Text::WHITE),
+          opened_title(Text::A12B, Text::LEFT, Text::WHITE), opened_detail(Text::A11M, Text::LEFT, Text::WHITE),
+          opened_body(Text::A12M, Text::LEFT, Text::WHITE), page_label(Text::A12M, Text::LEFT, Text::WHITE),
+          board_empty(Text::A12M, Text::LEFT, Text::WHITE), icon_label(Text::A12M, Text::LEFT, Text::WHITE, "Icon"),
+          notice_label(Text::A12M, Text::LEFT, Text::WHITE, "Post as the guild notice"), post_title(guild::POST_TITLE_LIMIT, "Title"),
+          post_body(guild::POST_BODY_LIMIT, "Message"), reply_field(guild::REPLY_LIMIT, "Reply"),
+          sections({"Notice", "Titles", "Emblem", "Guild"}), notice_field(guild::NOTICE_LIMIT, "Guild notice"),
+          capacity_line(Text::A12M, Text::LEFT, Text::WHITE), disband_line(Text::A12M, Text::LEFT, Text::WHITE,
+              "Disbanding deletes the guild and its board.")
     {
-        buttons[BT_CREATE] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Create");
-        buttons[BT_INVITE] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Invite");
-        buttons[BT_LEAVE] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Leave", PanelButton::SECONDARY);
-        buttons[BT_ACCEPT] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Accept");
-        buttons[BT_DECLINE] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Decline", PanelButton::SECONDARY);
-        buttons[BT_PROMOTE] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Promote", PanelButton::SECONDARY);
-        buttons[BT_DEMOTE] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Demote", PanelButton::SECONDARY);
-        buttons[BT_EXPEL] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Expel", PanelButton::TERTIARY);
+        const auto add = [this](uint16_t id, const std::string& label, PanelButton::Variant variant = PanelButton::PRIMARY,
+            PanelButton::Shape shape = PanelButton::BUTTON) {
+            buttons[id] = std::make_unique<PanelButton>(shape, label, variant);
+        };
+        add(BT_CREATE, "Create");
+        add(BT_INVITE, "Invite");
+        add(BT_LEAVE, "Leave", PanelButton::SECONDARY);
+        add(BT_ACCEPT, "Accept");
+        add(BT_DECLINE, "Decline", PanelButton::SECONDARY);
+        add(BT_PROMOTE, "Promote", PanelButton::SECONDARY);
+        add(BT_DEMOTE, "Demote", PanelButton::SECONDARY);
+        add(BT_EXPEL, "Expel", PanelButton::TERTIARY);
+        add(BT_NEW_POST, "New Post");
+        add(BT_PREV, "Prev", PanelButton::SECONDARY);
+        add(BT_NEXT, "Next", PanelButton::SECONDARY);
+        add(BT_BACK, "Back", PanelButton::SECONDARY);
+        add(BT_EDIT_POST, "Edit", PanelButton::SECONDARY);
+        add(BT_DELETE_POST, "Delete", PanelButton::TERTIARY);
+        add(BT_REPLY, "Reply");
+        add(BT_DELETE_REPLY, "Delete", PanelButton::TERTIARY);
+        add(BT_SUBMIT_POST, "Post");
+        add(BT_CANCEL_POST, "Cancel", PanelButton::SECONDARY);
+        add(BT_POST_NOTICE, "", PanelButton::PRIMARY, PanelButton::TOGGLE);
+        for (size_t i = 0; i < guild::BBS_ICONS.size(); ++i)
+            add(static_cast<uint16_t>(BT_ICON + i), "", PanelButton::SECONDARY, PanelButton::ROUND);
+        add(BT_SAVE_NOTICE, "Save");
+        add(BT_SAVE_TITLES, "Save");
+        add(BT_SAVE_EMBLEM, "Save");
+        add(BT_GROW, "Add 5 Slots");
+        add(BT_DISBAND, "Disband", PanelButton::TERTIARY);
+        for (uint16_t i = 0; i < 8; ++i)
+        {
+            add(static_cast<uint16_t>(BT_EMBLEM + i), "", PanelButton::SECONDARY, PanelButton::ROUND);
+            panel_button(buttons.at(BT_EMBLEM + i)).set_glyph(i % 2 ? UIIcons::Glyph::CHEVRON_RIGHT :
+                UIIcons::Glyph::CHEVRON_LEFT);
+        }
+        for (auto& label : emblem_labels) label = Text(Text::A12M, Text::LEFT, Text::WHITE);
+        for (size_t i = 0; i < titles.size(); ++i)
+            titles[i] = PanelField(guild::TITLE_LIMIT, "Rank " + std::to_string(i + 1) + " title");
 
-        name_field = Textfield(Text::A12M, Text::LEFT, Text::SLATE, {}, 13);
-        name_field.set_browser_input(Textfield::BrowserInput::Text);
-        name_field.set_state(Textfield::NORMAL);
-        name_field.set_enter_callback([this](std::string) { submit(); });
+        name_field.input.set_enter_callback([this](std::string) { submit(); });
+        reply_field.input.set_enter_callback([this](std::string) { reply(); });
+        notice_field.input.set_enter_callback([this](std::string) { sent(guild::set_notice(notice_field.text())); });
+        for (auto& field : titles) field.input.set_enter_callback([this](std::string) { save_titles(); });
 
         sync();
         update_screen(Constants::viewwidth(), Constants::viewheight());
     }
 
+    void UIGuild::load_art()
+    {
+        const auto emoticons = nl::nx::ui["GuildBBS.img"]["GuildBBS"]["Emoticon"];
+        for (size_t i = 0; i < basic_icons.size(); ++i)
+        {
+            basic_icons[i] = Texture(emoticons["Basic"][std::to_string(i)]);
+            panel_button(buttons.at(BT_ICON + i)).set_icon(basic_icons[i]);
+        }
+        for (size_t i = 0; i < cash_icons.size(); ++i) cash_icons[i] = Texture(emoticons["Cash"][std::to_string(i)]);
+    }
+
     void UIGuild::update()
     {
         UIPanel::update();
-        name_field.update(position);
+        for (auto* field : shown_fields()) field->update(position);
         if (seen != game::SocialState::get().revision()) sync();
+        if (board_seen != game::SocialState::get().board_revision()) sync_board();
+        reload_emblem();
     }
 
     void UIGuild::send_key(int32_t keycode, bool pressed, bool escape)
     {
-        if (pressed && !escape && keycode == KeyAction::RETURN && shows_field() && !name_field.get_text().empty())
+        if (pressed && !escape && keycode == KeyAction::RETURN && selected_tab() == MEMBERS && shows_field() &&
+            !name_field.text().empty())
             submit();
         else
             UIPanel::send_key(keycode, pressed, escape);
@@ -83,13 +120,39 @@ namespace jrc
 
     void UIGuild::send_scroll(double yoffset)
     {
+        if (selected_tab() == BOARD)
+        {
+            board_scroll.scroll_wheel(yoffset);
+            layout_board();
+            return;
+        }
         scroll.scroll_wheel(yoffset);
         arrange();
     }
 
+    std::vector<PanelField*> UIGuild::shown_fields()
+    {
+        switch (selected_tab())
+        {
+        case BOARD:
+            if (view == BoardView::THREAD) return {&reply_field};
+            if (view == BoardView::COMPOSE) return {&post_title, &post_body};
+            return {};
+        case SETTINGS:
+            if (section() == NOTICE) return {&notice_field};
+            if (section() == TITLES) return {&titles[0], &titles[1], &titles[2], &titles[3], &titles[4]};
+            return {};
+        default:
+            if (shows_field()) return {&name_field};
+            return {};
+        }
+    }
+
     void UIGuild::release_focus()
     {
-        if (name_field.get_state() == Textfield::FOCUSED) name_field.set_state(Textfield::NORMAL);
+        for (auto* field : {&name_field, &post_title, &post_body, &reply_field, &notice_field, &titles[0], &titles[1],
+                 &titles[2], &titles[3], &titles[4]})
+            field->release();
     }
 
     void UIGuild::toggle_active()
@@ -105,6 +168,8 @@ namespace jrc
         UIPanel::close();
     }
 
+    const kitty_game_v1_GuildState& UIGuild::guild_state() const { return game::SocialState::get().guild().guild; }
+
     std::optional<size_t> UIGuild::find(int32_t id, bool invite) const
     {
         for (size_t i = 0; i < entries.size(); ++i)
@@ -112,7 +177,7 @@ namespace jrc
         return std::nullopt;
     }
 
-    // Members in the server's order (rank, then id); outside a guild, the pending invitation.
+    // Members in the server's order (rank, then id); outside a guild, the pending invitation. Tabs follow the rank.
     void UIGuild::sync()
     {
         const auto& owner = game::SocialState::get().guild();
@@ -153,166 +218,72 @@ namespace jrc
         name_text = str(guild.name);
         notice_text = str(guild.notice);
         if (notice_text.empty()) notice_text = "No notice.";
-        if (message.empty()) note.change_text(member ? std::to_string(online) + " online" : "");
-        if (was_member != member) name_field.change_text("");
+        online_text = member ? std::to_string(online) + " online" : "";
+        if (message.empty()) note.change_text(online_text);
+        if (was_member != member) name_field.set_text("");
+        name_field.hint.change_text(member ? "Character name" : "Guild name");
+
+        const bool settings = member && guild::may_edit_notice(guild);
+        if ((selected_tab() == BOARD && !member) || (selected_tab() == SETTINGS && !settings)) select_tab(MEMBERS);
+        set_tab_visible(MEMBERS, member);
+        set_tab_visible(BOARD, member);
+        set_tab_visible(SETTINGS, settings);
         layout_content();
     }
 
-    void UIGuild::build_views()
+    void UIGuild::tab_changed(size_t tab)
     {
-        const auto card = row_rect(0);
-        int actions = 0;
-        for (const uint16_t id : {BT_PROMOTE, BT_DEMOTE, BT_EXPEL})
-            actions += panel_button(buttons.at(id)).natural_width() + px(GAP);
-        // Every card leaves room for the widest actions, so text does not change width with the selection.
-        const int16_t width = static_cast<int16_t>(card.width() - 3 * px(PAD) - actions);
-        views.clear();
-        for (const auto& row : entries)
+        release_focus();
+        picked = -1;
+        if (tab == BOARD)
         {
-            RowView view{Text(Text::A12B, Text::LEFT, Text::WHITE, row.name), Text(Text::A11M, Text::LEFT, Text::WHITE, row.detail)};
-            fit_text(view.name, width);
-            fit_text(view.detail, width);
-            views.push_back(std::move(view));
+            view = BoardView::LIST;
+            board_scroll.reset();
+            sent(guild::bbs_list(list_page));
         }
-        const int16_t band_width = static_cast<int16_t>(band.width() - 2 * px(PAD));
-        guild_name.change_text(name_text);
-        notice.change_text(notice_text);
-        fit_text(guild_name, band_width);
-        fit_text(notice, band_width);
-    }
-
-    void UIGuild::select_row(int index)
-    {
-        selected = index >= 0 && index < static_cast<int>(entries.size()) ? index : -1;
-        arrange();
+        if (tab == SETTINGS) prefill();
+        layout_content();
     }
 
     void UIGuild::layout_content()
     {
+        for (auto& [id, button] : buttons) button->set_active(false);
         const auto area = content();
-        const int target = px(TARGET), gap = px(GAP);
-        const auto rel = [this](const Rect& screen) { return Rect(screen.getlt() - position, screen.getrb() - position); };
-
-        // Footer: the name field with Create or Invite at the left, Leave at the right.
-        const int footer = area.b() - target;
-        auto& create = panel_button(buttons.at(BT_CREATE));
-        auto& invite = panel_button(buttons.at(BT_INVITE));
-        const int widest = std::max(create.natural_width(), invite.natural_width());
-        const int leave = panel_button(buttons.at(BT_LEAVE)).natural_width();
-        const int field = std::max(0, std::min<int>(px(FIELD_WIDTH), area.width() - widest - leave - 2 * gap));
-        field_box = make_rect(area.l(), area.l() + field, footer, area.b());
-        for (auto* button : {&create, &invite})
-            button->set_area(rel(make_rect(field_box.r() + gap, field_box.r() + gap + button->natural_width(), footer,
-                area.b())));
-        PanelButton::place_row({&panel_button(buttons.at(BT_LEAVE))}, rel(make_rect(area.l(), area.r(), footer, area.b())));
-        const int text_top = field_box.t() + (field_box.height() - px(FIELD_TEXT)) / 2;
-        name_field.set_bounds(rel(make_rect(field_box.l() + px(PAD), field_box.r() - px(PAD), text_top,
-            text_top + px(FIELD_TEXT))));
-        name_field.update(position);
-
-        // A member sees the guild name and notice above the cards.
-        note_area = make_rect(area.l(), area.r(), footer - gap - px(NOTE), footer - gap);
-        band = member ? make_rect(area.l(), area.r(), area.t(), area.t() + 2 * px(LINE) + px(PAD)) : Rect();
-        list = make_rect(area.l(), area.r(), member ? band.b() + gap : area.t(), note_area.t() - gap);
-        visible = static_cast<size_t>(std::max(1, (list.height() + px(CARD_GAP)) / (px(CARD) + px(CARD_GAP))));
-        scroll.set_area(make_rect(list.r() - px(BAR), list.r(), list.t(),
-            list.t() + static_cast<int>(visible) * (px(CARD) + px(CARD_GAP)) - px(CARD_GAP)));
-        scroll.set_extent(entries.size(), visible);
-        build_views();
-        arrange();
-    }
-
-    // Footer actions follow the viewer's state; card actions sit on the selected card while it is visible.
-    void UIGuild::arrange()
-    {
-        buttons.at(BT_CREATE)->set_active(!member);
-        buttons.at(BT_INVITE)->set_active(can_invite);
-        buttons.at(BT_LEAVE)->set_active(can_leave);
-        if (!shows_field()) release_focus();
-
-        const int slot = selected - static_cast<int>(first_row());
-        const auto card = selected >= 0 && slot >= 0 && slot < static_cast<int>(visible) ? row_rect(static_cast<size_t>(slot)) : Rect();
-        const Row* row = card.empty() ? nullptr : &entries[selected];
-        const std::pair<uint16_t, bool> actions[] = {{BT_ACCEPT, row && row->invite}, {BT_DECLINE, row && row->invite},
-            {BT_PROMOTE, row && row->promote}, {BT_DEMOTE, row && row->demote}, {BT_EXPEL, row && row->expel}};
-        std::vector<PanelButton*> shown;
-        for (const auto& [id, active] : actions)
+        note_area = make_rect(area.l(), area.r(), area.b() - px(TARGET) - px(GAP) - px(NOTE), area.b() - px(TARGET) - px(GAP));
+        switch (selected_tab())
         {
-            buttons.at(id)->set_active(active);
-            if (active) shown.push_back(&panel_button(buttons.at(id)));
+        case BOARD: return layout_board();
+        case SETTINGS: return layout_settings();
+        default: return layout_members();
         }
-        if (shown.empty()) return;
-        const int inset = (px(CARD) - px(TARGET)) / 2;
-        const auto area = make_rect(card.l() + px(PAD), card.r() - px(PAD), card.t() + inset, card.b() - inset);
-        PanelButton::place_row(shown, Rect(area.getlt() - position, area.getrb() - position));
-    }
-
-    Rectangle<int16_t> UIGuild::row_rect(size_t slot) const
-    {
-        const int top = list.t() + static_cast<int>(slot) * (px(CARD) + px(CARD_GAP));
-        return make_rect(list.l(), list.r() - px(BAR) - px(CARD_GAP), top, top + px(CARD));
     }
 
     void UIGuild::draw_content(float) const
     {
-        const int line = px(LINE);
-        if (member)
+        switch (selected_tab())
         {
-            UIStyle::draw_rounded(band, UIStyle::CARD_RADIUS, UIStyle::CARD);
-            const int y = band.t() + (band.height() - 2 * line) / 2;
-            draw_text_in(guild_name, make_rect(band.l() + px(PAD), band.r() - px(PAD), y, y + line), Text::LEFT, UIStyle::TEXT);
-            draw_text_in(notice, make_rect(band.l() + px(PAD), band.r() - px(PAD), y + line, y + 2 * line), Text::LEFT,
-                UIStyle::TEXT_MUTED);
+        case BOARD: draw_board(); break;
+        case SETTINGS: draw_settings(); break;
+        default: draw_members(); break;
         }
-
-        for (size_t slot = 0; slot < visible && first_row() + slot < entries.size(); ++slot)
-        {
-            const size_t index = first_row() + slot;
-            const auto& row = entries[index];
-            const auto card = row_rect(slot);
-            UIStyle::draw_rounded(make_rect(card.l(), card.r(), card.t() + 1, card.b() + 1), UIStyle::CARD_RADIUS,
-                UIStyle::DIVIDER);
-            UIStyle::draw_rounded(card, UIStyle::CARD_RADIUS, UIStyle::CARD);
-
-            // Name over the rank, level and channel, or over the inviter; offline members are muted.
-            const int y = card.t() + (card.height() - 2 * line) / 2;
-            const auto text = make_rect(card.l() + px(PAD), card.r() - px(PAD), y, y + 2 * line);
-            const Color name = row.invite || row.online ? UIStyle::TEXT : UIStyle::TEXT_MUTED;
-            const Color detail = row.invite ? UIStyle::ORANGE : row.online ? UIStyle::PARTY : UIStyle::TEXT_MUTED;
-            draw_text_in(views[index].name, make_rect(text.l(), text.r(), y, y + line), Text::LEFT, name);
-            draw_text_in(views[index].detail, make_rect(text.l(), text.r(), y + line, y + 2 * line), Text::LEFT, detail);
-            if (static_cast<int>(index) == selected)
-                UIStyle::draw_outline(card, UIStyle::CARD_RADIUS, px(2), UIStyle::ORANGE);
-        }
-        scroll.draw();
-        if (entries.empty()) draw_text_in(empty_text, list, Text::CENTER, UIStyle::TEXT_MUTED);
-
         draw_text_in(header_note, header_actions(), Text::RIGHT, UIStyle::NAV_TEXT);
         draw_text_in(note, note_area, Text::LEFT, refused ? UIStyle::HP : waiting ? UIStyle::TEXT_MUTED : UIStyle::TEXT);
-
-        if (!shows_field()) return;
-        UIStyle::draw_rounded(field_box, UIStyle::SLOT_RADIUS, UIStyle::CARD);
-        if (name_field.get_state() == Textfield::FOCUSED) UIStyle::draw_outline(field_box, UIStyle::SLOT_RADIUS, 2, UIStyle::STEEL);
-        name_field.draw(position);
-        if (name_field.get_text().empty() && name_field.get_state() != Textfield::FOCUSED)
-            draw_text_in(member ? invite_hint : create_hint, make_rect(field_box.l() + px(PAD), field_box.r(), field_box.t(),
-                field_box.b()), Text::LEFT, UIStyle::TEXT_MUTED);
     }
 
     UIElement::CursorResult UIGuild::send_window_cursor(bool down, Point<int16_t> cursorpos)
     {
+        for (auto* field : shown_fields())
+            if (const auto state = field->cursor(down, cursorpos); state != Cursor::IDLE) return {state, true};
+        switch (selected_tab())
+        {
+        case BOARD: return board_cursor(down, cursorpos);
+        case SETTINGS: return settings_cursor(down, cursorpos);
+        default: break;
+        }
         if (scroll.cursor(cursorpos, down))
         {
             arrange();
             return {down ? Cursor::CLICKING : Cursor::CANCLICK, true};
-        }
-        // The whole 44 px box focuses the field, whose own bounds are one text line.
-        if (shows_field())
-        {
-            const auto text = name_field.get_bounds();
-            const Point<int16_t> probe = field_box.contains(cursorpos) ?
-                Point<int16_t>(text.get_horizontal().center(), text.get_vertical().center()) : cursorpos;
-            if (const auto state = name_field.send_cursor(probe, down); state != Cursor::IDLE) return {state, true};
         }
         // Buttons on the selected card take the press before the card does.
         for (const uint16_t id : {BT_ACCEPT, BT_DECLINE, BT_PROMOTE, BT_DEMOTE, BT_EXPEL})
@@ -334,14 +305,28 @@ namespace jrc
 
     bool UIGuild::remove_window_cursor(bool down, Point<int16_t> cursorpos)
     {
-        if (scroll.cursor(cursorpos, down)) return down;
+        if (scroll.cursor(cursorpos, down) || board_scroll.cursor(cursorpos, down)) return down;
         return UIPanel::remove_window_cursor(down, cursorpos);
     }
 
     Button::State UIGuild::button_pressed(uint16_t id)
     {
-        if (!active) return Button::NORMAL;
-        const Row* row = selected >= 0 ? &entries[selected] : nullptr;
+        if (!active || !buttons.at(id)->is_active()) return Button::NORMAL;
+        const Row* row = selected >= 0 && selected < static_cast<int>(entries.size()) ? &entries[selected] : nullptr;
+        const Post* card = picked >= 0 && picked < static_cast<int>(board_posts.size()) ? &board_posts[picked] : nullptr;
+        if (id >= BT_EMBLEM && id < BT_EMBLEM + 8)
+        {
+            const auto part = static_cast<guild::EmblemPart>((id - BT_EMBLEM) / 2);
+            emblem_draft = guild::step_emblem(emblem_draft, part, (id - BT_EMBLEM) % 2 ? 1 : -1);
+            layout_settings();
+            return Button::NORMAL;
+        }
+        if (id >= BT_ICON && id < BT_ICON + guild::BBS_ICONS.size())
+        {
+            compose_icon = guild::BBS_ICONS[id - BT_ICON];
+            layout_board();
+            return Button::NORMAL;
+        }
         switch (id)
         {
         case BT_CREATE:
@@ -364,6 +349,64 @@ namespace jrc
         case BT_EXPEL:
             if (row && row->expel) sent(guild::expel(row->id));
             break;
+        case BT_NEW_POST:
+            compose(false);
+            break;
+        case BT_EDIT_POST:
+            compose(true);
+            break;
+        case BT_PREV:
+        case BT_NEXT:
+        {
+            const int step = id == BT_NEXT ? 1 : -1;
+            sent(view == BoardView::THREAD ? guild::bbs_read(opened_post.id, reply_page + step) :
+                guild::bbs_list(list_page + step));
+            break;
+        }
+        case BT_BACK:
+            sent(guild::bbs_list(list_page));
+            break;
+        case BT_CANCEL_POST:
+            view = editing >= 0 ? BoardView::THREAD : BoardView::LIST;
+            release_focus();
+            layout_content();
+            break;
+        case BT_SUBMIT_POST:
+            post();
+            break;
+        case BT_POST_NOTICE:
+            compose_notice = !compose_notice;
+            layout_board();
+            break;
+        case BT_REPLY:
+            reply();
+            break;
+        case BT_DELETE_REPLY:
+            if (card && guild::may_moderate(guild_state(), card->author)) sent(guild::bbs_delete_reply(card->id, reply_page));
+            break;
+        case BT_DELETE_POST:
+        {
+            const int32_t thread = opened_post.id;
+            UI::get().emplace<UIYesNo>("Delete the thread \"" + opened_post.title + "\"?",
+                [thread](bool yes) { if (yes) confirmed(guild::bbs_delete(thread)); }, "Delete", "Keep", "Guild Board");
+            break;
+        }
+        case BT_SAVE_NOTICE:
+            sent(guild::set_notice(string_format::trim(notice_field.text())));
+            break;
+        case BT_SAVE_TITLES:
+            save_titles();
+            break;
+        case BT_SAVE_EMBLEM:
+            sent(guild::set_emblem(emblem_draft));
+            break;
+        case BT_GROW:
+            if (guild::may_grow(guild_state())) sent(guild::increase_capacity());
+            break;
+        case BT_DISBAND:
+            UI::get().emplace<UIYesNo>("Disband " + name_text + "? This deletes the guild and its board.",
+                [](bool yes) { if (yes) confirmed(guild::disband()); }, "Disband", "Keep", "Disband Guild");
+            break;
         default:
             break;
         }
@@ -373,10 +416,10 @@ namespace jrc
     void UIGuild::submit()
     {
         if (!shows_field()) return;
-        const auto name = string_format::trim(name_field.get_text());
+        const auto name = string_format::trim(name_field.text());
         if (name.empty()) return refuse(member ? "Enter a character name to invite." : "Enter a guild name.");
         sent(member ? guild::invite(name) : guild::create(name));
-        name_field.change_text("");
+        name_field.set_text("");
     }
 
     void UIGuild::sent(uint64_t request)
@@ -401,7 +444,7 @@ namespace jrc
         waiting = false;
         refused = refusal;
         message = text;
-        note.change_text(message);
+        note.change_text(message.empty() ? online_text : message);
     }
 }
 #endif
