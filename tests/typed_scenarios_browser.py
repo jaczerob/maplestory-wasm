@@ -84,6 +84,9 @@ def run(args):
         enter(mover, args, mover_account, None)
         shot = lambda name: [d.save_screenshot(str(args.out / f"{name}-{who}.png")) for d, who in ((mover, "mover"), (observer, "observer"))]
 
+        say(mover, "/party leave")  # Start party steps from no party; a refusal here is fine.
+        say(observer, "/party leave")
+        hold(mover, Keys.ARROW_RIGHT, 1.2)  # Walk to the mobs like field_entry_browser.
         for _ in range(args.attack):  # Kill nearby mobs, then sweep the drops with the pickup key.
             hold(mover, Keys.CONTROL, 0.1)
             time.sleep(0.45)
@@ -122,6 +125,10 @@ def run(args):
     except Exception:
         for index, d in enumerate(drivers):
             d.save_screenshot(str(args.out / f"scenario-failure-{index}.png"))
+            frames = d.execute_script("return window.channelFrames")
+            tail = [b for b in bodies(d, max(0, len(frames) - 60)) if "mob_" not in b and "actor_moved" not in b]
+            (args.out / f"scenario-failure-{index}.log").write_text(
+                "\n".join(tail + [row["message"] for row in d.get_log("browser")]), encoding="utf-8")
         raise
     finally:
         for d in drivers:
