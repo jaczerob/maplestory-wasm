@@ -32,7 +32,6 @@
 #include "../../Data/ItemData.h"
 #include "../../Gameplay/Stage.h"
 #include "../../Net/InventoryCommands.h"
-#include "../../Net/Packets/InventoryPackets.h"
 #include "../../Util/Misc.h"
 
 #include "nlnx/nx.hpp"
@@ -840,7 +839,7 @@ namespace jrc
             }
             break;
         case InventoryType::USE:
-            ScrollEquipPacket(source, eqslot).dispatch();
+            inventory_commands::scroll(source, eqslot);
             break;
         default:
             break;

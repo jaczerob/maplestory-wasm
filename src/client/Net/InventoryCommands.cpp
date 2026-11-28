@@ -21,6 +21,7 @@ namespace jrc::inventory_commands
 
     void unequip(int16_t worn, int16_t destination) { TypedField::get().move_item(InventoryType::EQUIPPED, worn, InventoryType::EQUIP, destination); }
     void use(int16_t slot, int32_t item_id) { TypedField::get().use_item(slot, item_id); }
+    void scroll(int16_t source, Equipslot::Id slot) { TypedField::get().enhance_equipment(source, slot); }
     void gather(InventoryType::Id tab) { TypedField::get().arrange(tab, false); }
     void sort(InventoryType::Id tab) { TypedField::get().arrange(tab, true); }
 #else
@@ -29,6 +30,7 @@ namespace jrc::inventory_commands
     void equip(int16_t source, Equipslot::Id slot, bool cash) { EquipItemPacket(source, slot, cash).dispatch(); }
     void unequip(int16_t worn, int16_t destination) { UnequipItemPacket(worn, destination).dispatch(); }
     void use(int16_t slot, int32_t item_id) { UseItemPacket(slot, item_id).dispatch(); }
+    void scroll(int16_t source, Equipslot::Id slot) { ScrollEquipPacket(source, slot).dispatch(); }
     void gather(InventoryType::Id tab) { GatherItemsPacket(tab).dispatch(); }
     void sort(InventoryType::Id tab) { SortItemsPacket(tab).dispatch(); }
 #endif

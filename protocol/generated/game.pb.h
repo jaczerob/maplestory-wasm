@@ -34,6 +34,7 @@
 #include "field_player_info.pb.h"
 #include "field_seating.pb.h"
 #include "field_carnival.pb.h"
+#include "owner_special_item.pb.h"
 
 #if PB_PROTO_HEADER_VERSION != 40
 #error Regenerate this file with the current version of nanopb generator.
@@ -172,6 +173,9 @@ typedef struct _kitty_game_v1_ClientEnvelope {
         kitty_game_v1_Stand stand;
         kitty_game_v1_Dismount dismount;
         kitty_game_v1_FeedMount feed_mount;
+        kitty_game_v1_EnhanceEquipment enhance_equipment;
+        kitty_game_v1_UseCatchItem use_catch_item;
+        kitty_game_v1_RedeemGachaExp redeem_gacha_exp;
     } body;
 } kitty_game_v1_ClientEnvelope;
 
@@ -284,6 +288,7 @@ typedef struct _kitty_game_v1_ServerEnvelope {
         kitty_game_v1_SeatResult seat_result;
         kitty_game_v1_MountCommandResult mount_command_result;
         kitty_game_v1_ActorMountStats actor_mount_stats;
+        kitty_game_v1_SpecialItemResult special_item_result;
     } body;
 } kitty_game_v1_ServerEnvelope;
 
@@ -428,6 +433,9 @@ extern "C" {
 #define kitty_game_v1_ClientEnvelope_stand_tag   501
 #define kitty_game_v1_ClientEnvelope_dismount_tag 502
 #define kitty_game_v1_ClientEnvelope_feed_mount_tag 503
+#define kitty_game_v1_ClientEnvelope_enhance_equipment_tag 520
+#define kitty_game_v1_ClientEnvelope_use_catch_item_tag 521
+#define kitty_game_v1_ClientEnvelope_redeem_gacha_exp_tag 522
 #define kitty_game_v1_ServerEnvelope_sequence_tag 1
 #define kitty_game_v1_ServerEnvelope_in_reply_to_tag 2
 #define kitty_game_v1_ServerEnvelope_field_epoch_tag 3
@@ -534,6 +542,7 @@ extern "C" {
 #define kitty_game_v1_ServerEnvelope_seat_result_tag 510
 #define kitty_game_v1_ServerEnvelope_mount_command_result_tag 511
 #define kitty_game_v1_ServerEnvelope_actor_mount_stats_tag 512
+#define kitty_game_v1_ServerEnvelope_special_item_result_tag 530
 
 /* Struct field encoding specification for nanopb */
 #define kitty_game_v1_ClientEnvelope_FIELDLIST(X, a) \
@@ -665,7 +674,10 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,give_fame,body.give_fame), 461) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,sit,body.sit), 500) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,stand,body.stand), 501) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,dismount,body.dismount), 502) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (body,feed_mount,body.feed_mount), 503)
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,feed_mount,body.feed_mount), 503) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,enhance_equipment,body.enhance_equipment), 520) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,use_catch_item,body.use_catch_item), 521) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,redeem_gacha_exp,body.redeem_gacha_exp), 522)
 #define kitty_game_v1_ClientEnvelope_CALLBACK NULL
 #define kitty_game_v1_ClientEnvelope_DEFAULT NULL
 #define kitty_game_v1_ClientEnvelope_body_hello_MSGTYPE kitty_game_v1_Hello
@@ -794,6 +806,9 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,feed_mount,body.feed_mount), 503)
 #define kitty_game_v1_ClientEnvelope_body_stand_MSGTYPE kitty_game_v1_Stand
 #define kitty_game_v1_ClientEnvelope_body_dismount_MSGTYPE kitty_game_v1_Dismount
 #define kitty_game_v1_ClientEnvelope_body_feed_mount_MSGTYPE kitty_game_v1_FeedMount
+#define kitty_game_v1_ClientEnvelope_body_enhance_equipment_MSGTYPE kitty_game_v1_EnhanceEquipment
+#define kitty_game_v1_ClientEnvelope_body_use_catch_item_MSGTYPE kitty_game_v1_UseCatchItem
+#define kitty_game_v1_ClientEnvelope_body_redeem_gacha_exp_MSGTYPE kitty_game_v1_RedeemGachaExp
 
 #define kitty_game_v1_ServerEnvelope_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UINT64,   sequence,          1) \
@@ -901,7 +916,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,character_info_result,body.character_in
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,fame_result,body.fame_result), 471) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,seat_result,body.seat_result), 510) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,mount_command_result,body.mount_command_result), 511) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (body,actor_mount_stats,body.actor_mount_stats), 512)
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,actor_mount_stats,body.actor_mount_stats), 512) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,special_item_result,body.special_item_result), 530)
 #define kitty_game_v1_ServerEnvelope_CALLBACK NULL
 #define kitty_game_v1_ServerEnvelope_DEFAULT NULL
 #define kitty_game_v1_ServerEnvelope_body_welcome_MSGTYPE kitty_game_v1_Welcome
@@ -1006,6 +1022,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,actor_mount_stats,body.actor_mount_stat
 #define kitty_game_v1_ServerEnvelope_body_seat_result_MSGTYPE kitty_game_v1_SeatResult
 #define kitty_game_v1_ServerEnvelope_body_mount_command_result_MSGTYPE kitty_game_v1_MountCommandResult
 #define kitty_game_v1_ServerEnvelope_body_actor_mount_stats_MSGTYPE kitty_game_v1_ActorMountStats
+#define kitty_game_v1_ServerEnvelope_body_special_item_result_MSGTYPE kitty_game_v1_SpecialItemResult
 
 extern const pb_msgdesc_t kitty_game_v1_ClientEnvelope_msg;
 extern const pb_msgdesc_t kitty_game_v1_ServerEnvelope_msg;
