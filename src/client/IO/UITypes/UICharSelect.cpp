@@ -25,6 +25,7 @@
 #include "../UI.h"
 #include "../KeyAction.h"
 #include "../Components/AreaButton.h"
+#include "../Components/CharList.h"
 #include "../Components/PanelShell.h"
 #include "../Components/TextFit.h"
 #include "../Components/UIIcons.h"
@@ -92,6 +93,20 @@ namespace jrc
             return font.ascent + font.descent > 0 ? box / (font.ascent + font.descent) : 1.0f;
         }
 
+        // The name tag under a character.
+        Text tag(const CharEntry& entry)
+        {
+            return Text(Text::A12B, Text::LEFT, Text::WHITE,
+                "Lv. " + std::to_string(entry.stats.stats[Maplestat::LEVEL]) + " " + entry.stats.name);
+        }
+
+        std::vector<int32_t> ids(const std::vector<CharEntry>& characters)
+        {
+            std::vector<int32_t> result;
+            for (const auto& entry : characters) result.push_back(entry.cid);
+            return result;
+        }
+
         // A rounded tag with a 1 px edge.
         void draw_tag(const Rect& rect, int16_t radius, const Color& fill, const Color& edge)
         {
@@ -145,8 +160,7 @@ namespace jrc
                                int8_t p,
                                std::vector<int32_t> loads,
                                uint8_t ch)
-        : characters(std::move(cs)), channel_loads(std::move(loads)), channel(ch), require_pic(p),
-          pending_pic_action(PicAction::NONE), pending_pic_cid(-1),
+        : pending_pic_action(PicAction::NONE), pending_pic_cid(-1),
           title(Text::A13B, Text::LEFT, Text::WHITE, "Select Character"),
           create(Text::A12B, Text::LEFT, Text::WHITE, "Create"),
           level(Text::A13B, Text::LEFT, Text::WHITE), name(Text::A13B, Text::LEFT, Text::WHITE),
@@ -156,20 +170,11 @@ namespace jrc
           rank(Text::A11B, Text::LEFT, Text::WHITE, "", 0, false), remove(Text::A11B, Text::LEFT, Text::WHITE, "Delete..."),
           pill(Text::A11B, Text::LEFT, Text::WHITE)
     {
-        slots = static_cast<uint8_t>(std::max<size_t>(s, characters.size()));
-        selected = std::min<size_t>(Setting<DefaultCharacter>::get().load(), characters.size());
-        if (selected == characters.size() && !characters.empty()) selected = 0;
-
-        for (const auto& entry : characters)
-            tags.emplace_back(Text::A12B, Text::LEFT, Text::WHITE,
-                "Lv. " + std::to_string(entry.stats.stats[Maplestat::LEVEL]) + " " + entry.stats.name);
         for (const char* stat : {"STR", "INT", "DEX", "LUK"})
         {
             stat_names.emplace_back(Text::A11B, Text::LEFT, Text::WHITE, stat);
             stat_values.emplace_back(Text::A11B, Text::LEFT, Text::WHITE);
         }
-        for (size_t i = 0; i < channel_loads.size(); ++i)
-            chips.emplace_back(Text::A11B, Text::LEFT, Text::WHITE, std::to_string(i + 1));
 
         buttons[BT_START] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Start", PanelButton::PRIMARY);
         buttons[BT_BACK] = std::make_unique<GlyphButton>(UIIcons::Glyph::CHEVRON_LEFT);
@@ -177,26 +182,58 @@ namespace jrc
         buttons[BT_PAGELEFT] = std::make_unique<GlyphButton>(UIIcons::Glyph::CHEVRON_LEFT);
         buttons[BT_PAGERIGHT] = std::make_unique<GlyphButton>(UIIcons::Glyph::CHEVRON_RIGHT);
 
-        refresh_card();
+        selected = Setting<DefaultCharacter>::get().load();
+        replace_list(std::move(cs), s, p, std::move(loads), ch);
         update_screen(Constants::viewwidth(), Constants::viewheight());
-        page = selected / layout.per_page;
-        layout_controls();
         active = true;
+    }
+
+    void UICharSelect::replace_list(std::vector<CharEntry> list, uint8_t s, int8_t p,
+                                    std::vector<int32_t> loads, uint8_t ch)
+    {
+        const auto before = ids(characters), after = ids(list);
+        charlooks.erase(charlooks.begin() + std::min(charlooks.size(), CharList::kept(before, after)), charlooks.end());
+        selected = CharList::reselect(before, selected, after);
+        characters = std::move(list);
+        tags.clear();
+        for (const auto& entry : characters)
+            tags.push_back(tag(entry));
+        chips.clear();
+        for (size_t i = 0; i < loads.size(); ++i)
+            chips.emplace_back(Text::A11B, Text::LEFT, Text::WHITE, std::to_string(i + 1));
+        channel_loads = std::move(loads);
+        channel = ch;
+        pending_channel.reset();
+        channel_refused = false;
+        require_pic = p;
+        slots = static_cast<uint8_t>(std::max<size_t>(s, characters.size()));
+        layout_controls();
+        refresh_card();
+        select(selected);
     }
 
     void UICharSelect::load_art()
     {
         art_loaded = true;
         beam = nl::nx::ui["Login.img"]["CharSelect"]["effect"]["1"];
+        // After the town is built, as this replaces the login screen's prefetch of it.
         if (selected < characters.size())
             prefetch.start(characters[selected].stats.mapid);
     }
 
+    void UICharSelect::reveal()
+    {
+        revealed = true;
+        UI::get().remove(UIElement::LOGIN);
+        UI::get().remove(UIElement::CHARCREATION);
+        UI::get().enable();
+    }
+
     void UICharSelect::update()
     {
-        if (!art_loaded) load_art();
         UIElement::update();
 
+        // Builds what is missing (all of it on the first update) before the next draw; NX reads block meanwhile.
         town.update();
         while (charlooks.size() < characters.size())
             charlooks.emplace_back(characters[charlooks.size()].look);
@@ -205,8 +242,10 @@ namespace jrc
             charlooks[i].set_stance(i == selected ? Stance::WALK1 : Stance::STAND1);
             charlooks[i].update(Constants::TIMESTEP);
         }
+        if (!art_loaded) load_art();
         beam.update();
         prefetch.update();
+        if (!revealed) reveal();
     }
 
     void UICharSelect::update_screen(int16_t width, int16_t height)
@@ -299,6 +338,7 @@ namespace jrc
 
     void UICharSelect::draw(float alpha) const
     {
+        if (!art_loaded) return;
         town.draw(alpha);
 
         for (size_t i = 0; i < layout.slots.size(); ++i)
@@ -647,9 +687,8 @@ namespace jrc
     void UICharSelect::add_character(CharEntry&& character)
     {
         characters.emplace_back(std::move(character));
-        const auto& added = characters.back();
-        tags.emplace_back(Text::A12B, Text::LEFT, Text::WHITE,
-            "Lv. " + std::to_string(added.stats.stats[Maplestat::LEVEL]) + " " + added.stats.name);
+        tags.push_back(tag(characters.back()));
+        revealed = false;
         slots = static_cast<uint8_t>(std::max<size_t>(slots, characters.size()));
         layout_controls();
         select(characters.size() - 1);

@@ -45,12 +45,18 @@ namespace jrc
         static constexpr int32_t FULL_LOAD = 800;
 
         // channel_loads: the channel loads from the server list; channel: the selected (0-based) one.
+        // Draws nothing until its first update has built the town and looks, then replaces the login screen.
         UICharSelect(std::vector<CharEntry> characters,
                      uint8_t count,
                      uint8_t slots,
                      int8_t pic,
                      std::vector<int32_t> channel_loads,
                      uint8_t channel);
+
+        // Shows a character list received again (a channel switch), keeping the town, the looks of characters
+        // that kept their place, the selected character and its page.
+        void replace_list(std::vector<CharEntry> characters, uint8_t slots, int8_t pic,
+                          std::vector<int32_t> channel_loads, uint8_t channel);
 
         void draw(float alpha) const override;
         void update() override;
@@ -61,6 +67,7 @@ namespace jrc
         void send_key(int32_t keycode, bool pressed, bool escape) override;
         Button::State button_pressed(uint16_t id) override;
 
+        // Adds a created character; character creation stays on screen until its look is built.
         void add_character(CharEntry&& character);
         void remove_char(int32_t cid);
         bool handle_pic_failure(int8_t message, int32_t cid = -1);
@@ -107,6 +114,8 @@ namespace jrc
         void send_deletion();
         void confirm_deletion();
         void load_art();
+        // Removes the screens shown while this one built (login, character creation) and enables input.
+        void reveal();
         void layout_controls();
         // Selects a character (clamped), showing its page and prefetching its map.
         void select(size_t index);
@@ -126,16 +135,17 @@ namespace jrc
         std::vector<CharLook> charlooks;
         std::vector<Text> tags;
         std::vector<int32_t> channel_loads;
-        uint8_t channel;
+        uint8_t channel = 0;
         std::optional<uint8_t> pending_channel;
         bool channel_refused = false;
-        int8_t require_pic;
+        int8_t require_pic = 0;
         PicAction pending_pic_action;
         int32_t pending_pic_cid;
-        uint8_t slots;
-        size_t selected;
+        uint8_t slots = 0;
+        size_t selected = 0;
         size_t page = 0;
         bool art_loaded = false;
+        bool revealed = false;
 
         Text title, create, level, name, job, channel_label, note, rank, remove, pill;
         std::vector<Text> stat_names, stat_values, chips;

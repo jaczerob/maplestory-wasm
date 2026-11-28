@@ -30,7 +30,6 @@
 #include "../../IO/UITypes/UILoginNotice.h"
 #include "../../IO/UITypes/UICharSelect.h"
 #include "../../IO/UITypes/UICharCreation.h"
-#include "../../IO/Components/TownBackdrop.h"
 
 namespace jrc
 {
@@ -143,9 +142,6 @@ namespace jrc
         while (recv.available())
         {
             const ServerListEntry entry = LoginParser::parse_server_entry(recv);
-            // Each login visits character select anew, in a town other than the last one.
-            if (!entry.end)
-                TownBackdrop::new_visit();
             if (LoginChannels::get().list(entry))
                 continue;
 
@@ -176,13 +172,17 @@ namespace jrc
         auto& channels = LoginChannels::get();
         channels.received();
 
-        // Remove previous UIs.
-        UI::get().remove(UIElement::LOGIN);
-        UI::get().remove(UIElement::CHARCREATION);
+        // A channel switch updates the open screen in place, keeping its town and looks animating.
+        auto charselect = UI::get().get_element<UICharSelect>();
+        if (charselect && charselect->is_active())
+        {
+            charselect->replace_list(std::move(characters), slots, pic, channels.get_loads(), channels.get_selected());
+            UI::get().enable();
+            return;
+        }
 
-        // Add the character selection screen.
+        // A new character select replaces the login screen and enables input once its first update has built it.
         UI::get().emplace<UICharSelect>(characters, charcount, slots, pic, channels.get_loads(), channels.get_selected());
-        UI::get().enable();
     }
 
 
@@ -206,16 +206,15 @@ namespace jrc
         // Parse info on the new character.
         CharEntry character = LoginParser::parse_charentry(recv);
 
-        // Remove the character creation ui.
-        UI::get().remove(UIElement::CHARCREATION);
-
-        // Readd the updated character selection.
+        // Character select replaces character creation and enables input once the new look is built.
         if (auto charselect = UI::get().get_element<UICharSelect>())
         {
             charselect->add_character(std::move(character));
             charselect->makeactive();
+            return;
         }
 
+        UI::get().remove(UIElement::CHARCREATION);
         UI::get().enable();
     }
 

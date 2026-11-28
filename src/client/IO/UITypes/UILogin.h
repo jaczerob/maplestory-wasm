@@ -20,6 +20,7 @@
 
 #include "../Components/KeyboardBar.h"
 #include "../Components/LoginLayout.h"
+#include "../Components/MapPrefetch.h"
 #include "../Components/Textfield.h"
 
 #include "../../Graphics/Texture.h"
@@ -31,6 +32,7 @@ namespace jrc
     // Login screen: sky, art and logo around a "Log in" window with the ID and password fields,
     // Remember ID, an inline failure line and an optional "Create account" link. While the on-screen keyboard
     // is open, the focused field and Log in dock in a KeyboardBar above it.
+    // Each one picks the next character select town and streams its art meanwhile.
     class UILogin : public UIElement
     {
     public:
@@ -85,6 +87,7 @@ namespace jrc
         Text error_label;
         LoginLayout layout;
         KeyboardBar keyboard;
+        MapPrefetch town;
         std::string error_text;
         std::string website;
         bool saveid = false;

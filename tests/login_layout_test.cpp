@@ -7,6 +7,7 @@
 #include "client/Constants.h"
 #include "client/Graphics/GraphicsGL.h"
 #include "client/IO/UI.h"
+#include "client/IO/Components/TownBackdrop.h"
 #include "client/IO/UITypes/UILogin.h"
 #include "client/IO/UITypes/UILoginNotice.h"
 #include "client/IO/UITypes/UILoginWait.h"
@@ -150,6 +151,25 @@ TEST_CASE("Login draws its art into the unit layout")
         CHECK(layout.link.empty());
     }
     Constants::set_viewsize(800, 600);
+}
+
+TEST_CASE("Each login screen picks a character select town other than the last one")
+{
+    using namespace jrc;
+    Setting<LastTown>::get().save(255);
+    size_t previous = TownBackdrop::TOWNS.size();
+    for (int i = 0; i < 20; ++i)
+    {
+        LoginView login;
+        const size_t town = TownBackdrop::visit_town();
+        CHECK(town < TownBackdrop::TOWNS.size());
+        CHECK(town != previous);
+        CHECK(Setting<LastTown>::get().load() == town);
+        // Updates stream the town without picking another.
+        login.update();
+        CHECK(TownBackdrop::visit_town() == town);
+        previous = town;
+    }
 }
 
 TEST_CASE("Login fields take presses anywhere in their wells")
