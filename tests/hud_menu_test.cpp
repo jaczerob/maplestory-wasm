@@ -13,6 +13,7 @@
 #include "client/IO/UITypes/UIQuickSlot.h"
 #include "client/IO/UITypes/UIStatusBar.h"
 #include "client/Graphics/RgbaTexture.h"
+#include "client/Net/Channel.h"
 #include "client/Net/Handlers/PlayerHandlers.h"
 #include "client/Net/Packets/GameSettingsPackets.h"
 #include "client/Net/OutPacket.h"
@@ -343,10 +344,13 @@ TEST_CASE("Menu drawer holds every action as a 44 px target at the right of the 
         CHECK(drawer.t() == usable.t());
         CHECK(drawer.b() == usable.b());
 
+        // The Channel tile shows only in the typed build.
+        CHECK(menu.button_active(UIMainMenu::CHANNEL) == channel::SUPPORTED);
         const int16_t target = Constants::ui_pixels(44);
         for (uint16_t id = 0; id < UIMainMenu::ENTRY_COUNT; ++id)
         {
             CAPTURE(id);
+            if (id == UIMainMenu::CHANNEL && !channel::SUPPORTED) continue;
             REQUIRE(menu.button_active(id));
             const auto bounds = menu.button_bounds(id);
             CHECK(bounds.width() >= target);
@@ -385,11 +389,13 @@ TEST_CASE("Menu drawer holds every action as a 44 px target at the right of the 
         const UIIcons::Glyph glyphs[] = {UIIcons::Glyph::CHARACTER, UIIcons::Glyph::INVENTORY,
             UIIcons::Glyph::EQUIPMENT, UIIcons::Glyph::SKILLS, UIIcons::Glyph::QUESTS, UIIcons::Glyph::WORLD_MAP,
             UIIcons::Glyph::PARTY, UIIcons::Glyph::KEY_CONFIG, UIIcons::Glyph::QUICK_SLOTS,
-            UIIcons::Glyph::OPTIONS, UIIcons::Glyph::CASH_SHOP, UIIcons::Glyph::TRADE, UIIcons::Glyph::QUIT};
+            UIIcons::Glyph::OPTIONS, UIIcons::Glyph::CASH_SHOP, UIIcons::Glyph::TRADE, UIIcons::Glyph::QUIT,
+            UIIcons::Glyph::CHANNEL};
         static_assert(std::size(glyphs) == UIMainMenu::ENTRY_COUNT);
         for (uint16_t id = 0; id < UIMainMenu::ENTRY_COUNT; ++id)
         {
             CAPTURE(id);
+            if (!menu.button_active(id)) continue;
             const auto bounds = menu.button_bounds(id);
             const bool tile = std::find(tiles.begin(), tiles.end(), id) != tiles.end();
             const Rectangle<int16_t> face(bounds.l(), bounds.r(), bounds.t(),
@@ -431,6 +437,7 @@ TEST_CASE("Menu entries dispatch their action exactly once and close the menu")
     for (uint16_t id = 0; id < UIMainMenu::ENTRY_COUNT; ++id)
     {
         CAPTURE(id);
+        if (id == UIMainMenu::CHANNEL && !channel::SUPPORTED) continue;
         menu.makeactive();
         const auto before = actions.size() + opened_panels.size();
         ++press_id;

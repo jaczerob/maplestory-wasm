@@ -100,7 +100,11 @@ Menu is a right drawer, not a full-screen frame: `UIMainMenu` overrides `draw_fr
 and lays a `HUD_STRONG` drawer (`clamp(40% of W, 300, 520)` CSS px) over the right of the
 usable rect, with Cash Shop and Trade glyphs beside Close, a four-column tile grid with key
 chips (desktop), and Options, Keys, and Quit glyphs along the bottom. A tap outside the
-drawer closes it. Options (`UIGameOptions`) and Key Config (`UIKeyConfig`) share the
+drawer closes it. The typed build adds a ninth tile, Channel, which opens `UIChannel`: one
+button per channel in the sign-in list (rows of four, more columns when rows run out), the current
+channel disabled, and a status line. A press sends `ChangeChannel` through `Net/Channel.h` and
+disables every button until the Handoff replaces the field or `ChannelChangeRejected` re-enables them
+with its reason, which is also printed as a red status line. The v83 build hides the tile. Options (`UIGameOptions`) and Key Config (`UIKeyConfig`) share the
 navigation Game, Keys, Quick Slots, Hotkeys, Chat Keys, and Sound (`options_sections()`).
 Game and Sound are section bands with full-width slider and toggle rows. The four key groups
 are Key Config: two columns of action rows with key buttons. Select a key button, then press
@@ -211,6 +215,9 @@ surrounding UI. Checks cover pointer capture, grab offsets, child-control routin
 release outside the window, saved-position callbacks, and screen clamping after
 resizing. Compile-time assertions verify that floating windows inherit `UIWindow`
 while docked HUD elements do not.
+
+`-R channel_selector` covers the Channel panel's layout, pending and refusal states, sends, and
+refusal texts without assets.
 
 `./scripts/run_tests.sh -- -R panel_shell` covers the shell's sizing, close,
 tab, and one-panel rules without assets. `-R cursor_router` covers game pointer

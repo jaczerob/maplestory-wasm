@@ -265,6 +265,10 @@ namespace jrc
             case Glyph::FEMALE:
                 return ring(p, {0.5, 0.36}, 0.26, 0.09) || capsule(p, {0.5, 0.60}, {0.5, 0.92}, 0.045) ||
                     capsule(p, {0.34, 0.78}, {0.66, 0.78}, 0.045);
+            case Glyph::CHANNEL:
+                // Three bars rising to the right, like signal strength.
+                return box(p, 0.14, 0.58, 0.32, 0.86, 0.04) || box(p, 0.41, 0.37, 0.59, 0.86, 0.04) ||
+                    box(p, 0.68, 0.14, 0.86, 0.86, 0.04);
             case Glyph::COUNT:
                 break;
             }

@@ -9,6 +9,12 @@
 #include "../Components/TextFit.h"
 #include "../Components/UIIcons.h"
 #include "../../Constants.h"
+#include "../../Net/Channel.h"
+#ifdef KITTY_TYPED_GAME
+#include "UIChannel.h"
+#include "../../Gameplay/Stage.h"
+#include "../../Net/LoginChannels.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -53,8 +59,15 @@ namespace jrc
             {"Options", KeyAction::NOACTION, UIIcons::Glyph::OPTIONS, SYSTEM},
             {"Cash Shop", KeyAction::CASHSHOP, UIIcons::Glyph::CASH_SHOP, TOP},
             {"Trade", KeyAction::MTS, UIIcons::Glyph::TRADE, TOP},
-            {"Quit", KeyAction::NOACTION, UIIcons::Glyph::QUIT, SYSTEM}
+            {"Quit", KeyAction::NOACTION, UIIcons::Glyph::QUIT, SYSTEM},
+            {"Channel", KeyAction::NOACTION, UIIcons::Glyph::CHANNEL, GRID}
         }};
+
+        // Grid tiles this build offers; Channel needs the typed wire.
+        bool offered(uint16_t id)
+        {
+            return ENTRIES[id].place == GRID && (id != UIMainMenu::CHANNEL || channel::SUPPORTED);
+        }
 
         int16_t px(double css) { return Constants::ui_pixels(css); }
 
@@ -122,6 +135,7 @@ namespace jrc
             if (ENTRIES[id].place == GRID) buttons[id] = std::make_unique<MenuTile>(ENTRIES[id].glyph, ENTRIES[id].label);
             else buttons[id] = std::make_unique<GlyphButton>(ENTRIES[id].glyph);
         }
+        buttons.at(CHANNEL)->set_active(offered(CHANNEL));
         refresh_keys();
         update_screen(Constants::viewwidth(), Constants::viewheight());
     }
@@ -179,7 +193,7 @@ namespace jrc
         const int grid_top = top_row.b() + pad, grid_bottom = system_top - pad;
         const int tile_width = std::max(0, (drawer_area.width() - 2 * pad - (COLUMNS - 1) * gap) / COLUMNS);
         int tiles = 0;
-        for (const auto& entry : ENTRIES) tiles += entry.place == GRID;
+        for (uint16_t id = 0; id < ENTRY_COUNT; ++id) tiles += offered(id);
         const int rows = (tiles + COLUMNS - 1) / COLUMNS;
         const int fitting = (grid_bottom - grid_top + gap) / rows - gap;
         const int tile_height = std::max<int>(px(TILE_MIN), std::min(fitting, tile_width * 4 / 5));
@@ -187,7 +201,7 @@ namespace jrc
         int index = 0;
         for (uint16_t id = 0; id < ENTRY_COUNT; ++id)
         {
-            if (ENTRIES[id].place != GRID) continue;
+            if (!offered(id)) continue;
             const int row = index / COLUMNS, column = index++ % COLUMNS;
             const int left = drawer_area.l() + pad + column * (tile_width + gap), top = grid_top + row * (tile_height + gap);
             auto& tile = static_cast<MenuTile&>(*buttons.at(id));
@@ -222,6 +236,12 @@ namespace jrc
         case OPTIONS:
             UI::get().emplace<UIGameOptions>();
             break;
+#ifdef KITTY_TYPED_GAME
+        case CHANNEL:
+            UI::get().emplace<UIChannel>(LoginChannels::get().get_loads().size(),
+                Stage::get().get_player().get_stats().get_channel());
+            break;
+#endif
         case QUIT:
             UI::get().emplace<UIYesNo>("Quit game?", [](bool yes)
             {
