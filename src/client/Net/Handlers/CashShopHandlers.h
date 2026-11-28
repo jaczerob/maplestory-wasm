@@ -1,8 +1,14 @@
 #pragma once
 #include "../PacketHandler.h"
 
+#include <cstdint>
+#include <string>
+
 namespace jrc
 {
+    // The v83 Cash Shop failure text for an operation error code.
+    std::string cash_shop_error(uint8_t code);
+
     class SetCashShopHandler : public PacketHandler
     {
         void handle(InPacket& recv) const override;

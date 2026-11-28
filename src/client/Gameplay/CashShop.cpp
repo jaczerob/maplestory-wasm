@@ -4,7 +4,8 @@
 #include "../Data/CashShopCatalog.h"
 #include "../IO/UI.h"
 #include "../IO/UITypes/UINotice.h"
-#include "../Net/Packets/CashShopPackets.h"
+#include "../Net/CashShopCommands.h"
+#include "../Net/OutPacket.h"
 #include "../Net/Packets/LoginPackets.h"
 #include "../Net/Session.h"
 #ifdef MS_PLATFORM_WASM
@@ -58,7 +59,10 @@ namespace jrc
         uncertain = false;
         UI::get().cancel_drag();
         UI::get().disable();
-        OutPacket(trade ? 0x9C : 0x28).dispatch();
+        if (trade)
+            OutPacket(0x9C).dispatch();
+        else
+            cash_shop::enter();
     }
 
     void CashShop::opened()
@@ -106,7 +110,7 @@ namespace jrc
         state = State::EXITING;
         started = std::chrono::steady_clock::now();
         notify("Returning to the game...");
-        OutPacket(0x26).dispatch();
+        cash_shop::leave();
     }
 
     void CashShop::update()
@@ -197,7 +201,7 @@ namespace jrc
         if (!begin(Operation::BUY))
             return false;
         uint8_t action = meso ? 0x20 : CashShopCatalog::get().package(offer->item_id).empty() ? 0x03 : 0x1E;
-        CashPurchasePacket(sn, currency, action).dispatch();
+        cash_shop::buy(sn, currency, action, offer->price);
         return true;
     }
 
@@ -238,7 +242,7 @@ namespace jrc
         }
         if (!begin(Operation::GIFT))
             return false;
-        CashGiftPacket(sn, birthday, recipient, text).dispatch();
+        cash_shop::gift(sn, birthday, recipient, text, offer->price);
         return true;
     }
 
@@ -266,7 +270,7 @@ namespace jrc
         pending_id = id;
         pending_type = type;
         pending_slot = slot;
-        CashMovePacket(id, type, to_locker).dispatch();
+        cash_shop::move(id, type, to_locker);
     }
 
     void CashShop::reserve(int32_t sn, bool remove)
@@ -287,13 +291,13 @@ namespace jrc
             *it = sn;
         }
         if (begin(Operation::WISH))
-            CashWishlistPacket(entries).dispatch();
+            cash_shop::save_wishlist(entries);
     }
 
     void CashShop::coupon(const std::string& code)
     {
         if (!code.empty() && code.size() <= 64 && begin(Operation::COUPON))
-            CashCouponPacket(code).dispatch();
+            cash_shop::coupon(code);
     }
 
     void CashShop::expand(int32_t currency, uint8_t type)
@@ -302,13 +306,13 @@ namespace jrc
             return;
         if (balance(currency) < 4000) { notify("You need 4,000 currency to add four slots."); return; }
         if (begin(Operation::EXPAND))
-            CashExpandPacket(currency, type).dispatch();
+            cash_shop::expand(currency, type);
     }
 
     void CashShop::refresh_balance()
     {
         if (begin(Operation::REFRESH))
-            OutPacket(0xE4).dispatch();
+            cash_shop::refresh_balance();
     }
 
     void CashShop::receive_balance(const std::array<int32_t, 3>& values)
