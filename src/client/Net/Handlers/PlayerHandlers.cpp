@@ -30,8 +30,8 @@
 #include "../../Gameplay/CashShop.h"
 #include "Helpers/QuickslotParser.h"
 #include "Helpers/ExtendedQuickslotParser.h"
-#include "../Packets/ExtendedQuickslotPackets.h"
 #include "Helpers/GameSettingsParser.h"
+#include "../AccountSettings.h"
 #include "../../IO/UITypes/UIGameOptions.h"
 
 namespace jrc
@@ -43,11 +43,51 @@ namespace jrc
         bool quickslot_load_received = false;
     }
 
+    void reload_account_settings()
+    {
+        GameSettings::ready = false;
+        GameSettings::loading = true;
+        GameSettings{}.store();
+        account_settings::load_options();
+        request_extended_quickslots_load();
+    }
+
     void request_extended_quickslots_load()
     {
         quickslot_load_revision = UI::get().get_keyboard().get_quickslots_revision();
         quickslot_load_received = false;
-        LoadExtendedQuickslotsPacket().dispatch();
+        account_settings::load_quickslots();
+    }
+
+    void game_settings_loaded(const GameSettings& settings)
+    {
+        GameSettings::loading = false;
+        settings.store();
+        GameSettings::ready = true;
+        UI::get().apply_audio_settings();
+        if (auto options = UI::get().get_element<UIGameOptions>())
+            options->received();
+    }
+
+    void game_settings_failed()
+    {
+        GameSettings::loading = false;
+        if (auto statusbar = UI::get().get_element<UIStatusbar>())
+            statusbar->send_chatline("Unable to load or save account settings. Reopen Game Options to try again.", UIChatbar::RED);
+    }
+
+    void quickslots_loaded(const Keyboard::Quickslots& keys)
+    {
+        Keyboard& keyboard = UI::get().get_keyboard();
+        if (quickslot_load_revision && keyboard.get_quickslots_revision() == *quickslot_load_revision)
+            keyboard.set_quickslots_from_server(keys);
+        quickslot_load_received = true;
+    }
+
+    void quickslots_failed()
+    {
+        if (auto statusbar = UI::get().get_element<UIStatusbar>())
+            statusbar->send_chatline("Unable to load or save account quickslots.", UIChatbar::RED);
     }
 
     void GameSettingsHandler::handle(InPacket& recv) const
@@ -57,22 +97,13 @@ namespace jrc
             throw PacketError("Invalid game settings response");
         if (result == 2)
         {
-            GameSettings::loading = false;
-            if (auto statusbar = UI::get().get_element<UIStatusbar>())
-                statusbar->send_chatline("Unable to load or save account settings. Reopen Game Options to try again.", UIChatbar::RED);
+            game_settings_failed();
             return;
         }
         const auto settings = parse_game_settings(recv);
         // Saves apply locally; a late acknowledgement must not replace newer edits.
         if (result == 0)
-        {
-            GameSettings::loading = false;
-            settings.store();
-            GameSettings::ready = true;
-            UI::get().apply_audio_settings();
-            if (auto options = UI::get().get_element<UIGameOptions>())
-                options->received();
-        }
+            game_settings_loaded(settings);
     }
 
     void KeymapHandler::handle(InPacket& recv) const
@@ -103,21 +134,11 @@ namespace jrc
     {
         const ExtendedQuickslotResponse response = parse_extended_quickslots(recv);
         if (response.status == 0)
-        {
-            Keyboard& keyboard = UI::get().get_keyboard();
-            if (quickslot_load_revision && keyboard.get_quickslots_revision() == *quickslot_load_revision)
-                keyboard.set_quickslots_from_server(response.keys);
-            quickslot_load_received = true;
-        }
+            quickslots_loaded(response.keys);
         else if (response.status == 1)
-        {
             UI::get().get_keyboard().acknowledge_quickslots(response.keys);
-        }
         else if (response.status == 2)
-        {
-            if (auto statusbar = UI::get().get_element<UIStatusbar>())
-                statusbar->send_chatline("Unable to load or save account quickslots.", UIChatbar::RED);
-        }
+            quickslots_failed();
     }
 
 

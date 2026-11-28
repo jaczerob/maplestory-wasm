@@ -20,12 +20,21 @@
 
 #include "../../Character/Buff.h"
 #include "../../Character/MapleStat.h"
+#include "../../Configuration.h"
+#include "../../IO/Keyboard.h"
 
 namespace jrc
 {
     class Player;
 
+    // Resets options to defaults, then reloads account options and quickslots for a new field.
+    void reload_account_settings();
     void request_extended_quickslots_load();
+    // Settings reply presenters shared by the v83 and typed wires.
+    void game_settings_loaded(const GameSettings& settings);
+    void game_settings_failed();
+    void quickslots_loaded(const Keyboard::Quickslots& keys);
+    void quickslots_failed();
 
     class GameSettingsHandler : public PacketHandler
     {

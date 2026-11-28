@@ -7,7 +7,7 @@
 #include "../Components/UIIcons.h"
 #include "../Components/UIStyle.h"
 #include "../../Constants.h"
-#include "../../Net/Packets/GameSettingsPackets.h"
+#include "../../Net/AccountSettings.h"
 
 #include <algorithm>
 #include <string>
@@ -83,7 +83,7 @@ namespace jrc
         if (!loaded && !GameSettings::loading)
         {
             GameSettings::loading = true;
-            GameSettingsPacket().dispatch();
+            account_settings::load_options();
         }
     }
 
@@ -282,7 +282,7 @@ namespace jrc
     {
         committed = true;
         deactivate();
-        if (loaded) GameSettingsPacket(draft).dispatch();
+        if (loaded) account_settings::save_options(draft);
     }
 
     void UIGameOptions::close()

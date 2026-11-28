@@ -14,6 +14,7 @@
 #include "Handlers/InventoryHandlers.h"
 #include "Handlers/QuestHandlers.h"
 #include "Handlers/MessagingHandlers.h"
+#include "Handlers/PlayerHandlers.h"
 #include "../IO/UITypes/UIStatusBar.h"
 #include "../IO/UITypes/UIBuffList.h"
 #include "../IO/UITypes/UISkillBook.h"
@@ -112,6 +113,35 @@ int16_t inventory_slot(const kitty_game_v1_InventoryEntry& entry)
 kitty_game_v1_InventorySlot wire_slot(InventoryType::Id type, int16_t slot)
 {
     return {inventory_kind(type), type == InventoryType::EQUIPPED ? -slot : slot};
+}
+
+Keyboard::Quickslots quickslot_keys(const kitty_game_v1_Quickslots& quickslots)
+{
+    Keyboard::Quickslots keys;
+    for (pb_size_t i = 0; i < quickslots.keys_count; ++i) keys.push_back(static_cast<uint8_t>(quickslots.keys[i]));
+    return keys;
+}
+
+// Mirrors the v83 GAME_SETTINGS and EXTENDED_QUICKSLOTS load results; macros have no client UI, as in v83.
+void settings_loaded(const kitty_game_v1_Settings& settings)
+{
+    if (settings.which_value == kitty_game_v1_Settings_game_options_tag) {
+        const auto& o = settings.value.game_options;
+        GameSettings loaded;
+        loaded.percent = {static_cast<uint8_t>(o.bgm_volume_percent), static_cast<uint8_t>(o.sfx_volume_percent),
+                          static_cast<uint8_t>(o.hp_warning_percent), static_cast<uint8_t>(o.mp_warning_percent)};
+        loaded.bgm_muted = o.bgm_muted;
+        loaded.sfx_muted = o.sfx_muted;
+        game_settings_loaded(loaded);
+    } else if (settings.which_value == kitty_game_v1_Settings_quickslots_tag) {
+        quickslots_loaded(quickslot_keys(settings.value.quickslots));
+    }
+}
+
+void settings_failed(kitty_game_v1_SettingsGroup group)
+{
+    if (group == kitty_game_v1_SettingsGroup_SETTINGS_GROUP_GAME_OPTIONS) game_settings_failed();
+    else if (group == kitty_game_v1_SettingsGroup_SETTINGS_GROUP_QUICKSLOTS) quickslots_failed();
 }
 
 // Marks the views the v83 ModifyInventory handler refreshes for one changed slot.
@@ -432,6 +462,7 @@ void TypedField::populate(const kitty_game_v1_FieldSnapshot& field)
     }
     loading_ = false;
     active_ = true;
+    reload_account_settings(); // v83 reloads on every SET_FIELD.
 }
 
 bool TypedField::update()
@@ -514,6 +545,19 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_key_bindings_changed_tag:
         apply_controls(event.body.key_bindings_changed.controls);
         return true;
+    case kitty_game_v1_ServerEnvelope_settings_loaded_tag:
+        if (settings_.erase(event.in_reply_to) && event.body.settings_loaded.has_settings) settings_loaded(event.body.settings_loaded.settings);
+        return true;
+    case kitty_game_v1_ServerEnvelope_settings_saved_tag: {
+        // Option saves apply locally first, so only the quickslot acknowledgement matters, as in v83.
+        const auto& saved = event.body.settings_saved;
+        if (settings_.erase(event.in_reply_to) && saved.has_settings && saved.settings.which_value == kitty_game_v1_Settings_quickslots_tag)
+            UI::get().get_keyboard().acknowledge_quickslots(quickslot_keys(saved.settings.value.quickslots));
+        return true;
+    }
+    case kitty_game_v1_ServerEnvelope_settings_rejected_tag:
+        if (settings_.erase(event.in_reply_to)) settings_failed(event.body.settings_rejected.group);
+        return true;
     case kitty_game_v1_ServerEnvelope_owner_skills_changed_tag:
         return apply_skills(event.body.owner_skills_changed.skills);
     case kitty_game_v1_ServerEnvelope_skill_use_result_tag:
@@ -583,6 +627,10 @@ bool TypedField::apply(const ServerEnvelope& event)
         if (event.in_reply_to && event.in_reply_to == revive_) revive_refused();
         inventory_.erase(event.in_reply_to);
         if (quests_.erase(event.in_reply_to)) UI::get().enable();
+        if (const auto pending = settings_.find(event.in_reply_to); pending != settings_.end()) {
+            settings_failed(pending->second);
+            settings_.erase(pending);
+        }
         if (event.in_reply_to && event.in_reply_to == points_) {
             points_ = 0;
             UI::get().enable();
@@ -812,6 +860,46 @@ void TypedField::change_keys(const std::vector<std::tuple<int32_t, uint8_t, int3
     cmd.body.change_key_bindings.bindings = bindings.data();
     cmd.body.change_key_bindings.bindings_count = static_cast<pb_size_t>(bindings.size());
     send(cmd);
+}
+
+void TypedField::send_settings(ClientEnvelope& cmd, kitty_game_v1_SettingsGroup group)
+{
+    // An unsent request fails like a refused one so the UI does not wait for a reply.
+    if (const auto sequence = active_ ? send(cmd) : 0) settings_[sequence] = group;
+    else settings_failed(group);
+}
+
+void TypedField::load_settings(kitty_game_v1_SettingsGroup group)
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_load_settings_tag;
+    cmd.body.load_settings.group = group;
+    send_settings(cmd, group);
+}
+
+void TypedField::save_options(const GameSettings& s)
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_save_settings_tag;
+    auto& save = cmd.body.save_settings;
+    save.has_settings = true;
+    save.settings.which_value = kitty_game_v1_Settings_game_options_tag;
+    // Like the v83 packet, the client has no simple-minimap option and saves it off.
+    save.settings.value.game_options = {s.percent[GameSettings::BGM], s.percent[GameSettings::SFX], s.bgm_muted, s.sfx_muted,
+                                        s.percent[GameSettings::HP], s.percent[GameSettings::MP], false};
+    send_settings(cmd, kitty_game_v1_SettingsGroup_SETTINGS_GROUP_GAME_OPTIONS);
+}
+
+void TypedField::save_quickslots(const std::vector<uint8_t>& keys)
+{
+    std::vector<uint32_t> wire(keys.begin(), keys.end());
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_save_settings_tag;
+    auto& save = cmd.body.save_settings;
+    save.has_settings = true;
+    save.settings.which_value = kitty_game_v1_Settings_quickslots_tag;
+    save.settings.value.quickslots = {static_cast<pb_size_t>(wire.size()), wire.data()};
+    send_settings(cmd, kitty_game_v1_SettingsGroup_SETTINGS_GROUP_QUICKSLOTS);
 }
 
 // Mirrors the v83 UPDATE_SKILL, ADD_COOLDOWN, GIVE_BUFF and CANCEL_BUFF handlers from one full state.

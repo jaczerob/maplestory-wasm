@@ -16,7 +16,6 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #include <Net/Packets/GameplayPackets.h>
-#include "../Packets/GameSettingsPackets.h"
 #include "SetfieldHandlers.h"
 
 #include "Helpers/ItemParser.h"
@@ -107,11 +106,7 @@ namespace jrc
 
         CashShop::get().closed();
         UI::get().change_state(UI::GAME);
-        GameSettings::ready = false;
-        GameSettings::loading = true;
-        GameSettings{}.store();
-        GameSettingsPacket().dispatch();
-        request_extended_quickslots_load();
+        reload_account_settings();
     }
 
     void SetfieldHandler::parse_character(InPacket& recv) const
