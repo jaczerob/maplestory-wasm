@@ -462,6 +462,17 @@ namespace jrc
             show_status(Text::WHITE, "Gained an item: " + idata.get_name() + " (" + sign + std::to_string(qty) + ")");
         }
 
+        void show_item_gain_in_chat(int32_t itemid, int32_t qty)
+        {
+            const ItemData& idata = ItemData::get(itemid);
+            if (!idata.is_valid())
+                return;
+
+            std::string sign = (qty < 0) ? "-" : "+";
+            if (auto statusbar = UI::get().get_element<UIStatusbar>())
+                statusbar->send_chatline("Gained an item: " + idata.get_name() + " (" + sign + std::to_string(qty) + ")", UIChatbar::BLUE);
+        }
+
         void show_meso_gain(int32_t gain)
         {
             std::string sign = (gain < 0) ? "-" : "+";
@@ -915,17 +926,7 @@ namespace jrc
 
                 int32_t itemid = recv.read_int();
                 int32_t qty = recv.read_int();
-
-                const ItemData& idata = ItemData::get(itemid);
-                if (!idata.is_valid())
-                    return;
-
-                std::string name = idata.get_name();
-                std::string sign = (qty < 0) ? "-" : "+";
-                std::string message = "Gained an item: " + name + " (" + sign + std::to_string(qty) + ")";
-
-                if (auto statusbar = UI::get().get_element<UIStatusbar>())
-                    statusbar->send_chatline(message, UIChatbar::BLUE);
+                messaging::show_item_gain_in_chat(itemid, qty);
             }
             else
             {

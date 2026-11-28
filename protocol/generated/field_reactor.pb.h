@@ -22,7 +22,9 @@ typedef enum _kitty_game_v1_FieldEffectKind {
     kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_OBJECT = 1,
     kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_SCREEN = 2,
     kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_SOUND = 3,
-    kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_MUSIC = 4
+    kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_MUSIC = 4,
+    kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_INTRO = 5,
+    kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_INFO = 6
 } kitty_game_v1_FieldEffectKind;
 
 /* Struct definitions */
@@ -70,8 +72,8 @@ extern "C" {
 #define _kitty_game_v1_ReactorRejection_ARRAYSIZE ((kitty_game_v1_ReactorRejection)(kitty_game_v1_ReactorRejection_REACTOR_REJECTION_NO_TRANSITION+1))
 
 #define _kitty_game_v1_FieldEffectKind_MIN kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_UNSPECIFIED
-#define _kitty_game_v1_FieldEffectKind_MAX kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_MUSIC
-#define _kitty_game_v1_FieldEffectKind_ARRAYSIZE ((kitty_game_v1_FieldEffectKind)(kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_MUSIC+1))
+#define _kitty_game_v1_FieldEffectKind_MAX kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_INFO
+#define _kitty_game_v1_FieldEffectKind_ARRAYSIZE ((kitty_game_v1_FieldEffectKind)(kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_INFO+1))
 
 
 

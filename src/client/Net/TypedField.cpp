@@ -607,9 +607,12 @@ bool TypedField::apply(const ServerEnvelope& event)
         // v83 sends no reply; the reactor_updated delta animates an accepted hit.
         return reactor_hits_.erase(event.in_reply_to) == 1;
     case kitty_game_v1_ServerEnvelope_field_effect_shown_tag: {
-        // Mirrors FieldEffectHandler, which presents only screen effects.
+        // Mirrors FieldEffectHandler (screen) and ShowItemGainInChatHandler modes 18 and 23 (intro, info).
+        // The v83 intro scene warp sends a v83 map change, which has no typed command (F09.1 Open).
         const auto& effect = event.body.field_effect_shown;
-        if (effect.kind == kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_SCREEN && effect.path)
+        if ((effect.kind == kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_SCREEN ||
+             effect.kind == kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_INTRO ||
+             effect.kind == kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_INFO) && effect.path)
             Stage::get().add_effect(effect.path);
         return true;
     }
@@ -1688,9 +1691,12 @@ void TypedField::chat_result(const kitty_game_v1_ChatResult& result)
 void TypedField::notice(const kitty_game_v1_GameplayNotice& n)
 {
     switch (n.which_notice) {
-    case kitty_game_v1_GameplayNotice_item_quantity_tag:
-        messaging::show_item_gain(n.notice.item_quantity.item_id, n.notice.item_quantity.amount);
+    case kitty_game_v1_GameplayNotice_item_quantity_tag: {
+        const auto& item = n.notice.item_quantity;
+        if (item.in_chat) messaging::show_item_gain_in_chat(item.item_id, item.amount);
+        else messaging::show_item_gain(item.item_id, item.amount);
         break;
+    }
     case kitty_game_v1_GameplayNotice_meso_change_tag:
         messaging::show_meso_gain(n.notice.meso_change.amount);
         break;
