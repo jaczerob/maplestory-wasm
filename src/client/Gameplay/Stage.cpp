@@ -29,12 +29,10 @@
 #include "../Net/Packets/GameplayPackets.h"
 #include "../Net/Packets/AttackAndSkillPackets.h"
 #include "../Net/PlayerCombat.h"
+#include "../Net/Warp.h"
 #include "../Util/Misc.h"
 
 #include "nlnx/nx.hpp"
-#ifdef KITTY_TYPED_GAME
-#include "../Net/TypedField.h"
-#endif
 
 namespace jrc
 {
@@ -265,18 +263,17 @@ namespace jrc
         if (warpinfo.intramap)
         {
             autobattle.stop(player);
-            Point<int16_t> spawnpoint = portals.get_portal_by_name(warpinfo.toname);
-            Point<int16_t> startpos   = physics.get_y_below(spawnpoint);
-            player.respawn(startpos, mapinfo.is_underwater());
+            if (!warp::enter_in_map(warpinfo.name))
+            {
+                Point<int16_t> spawnpoint = portals.get_portal_by_name(warpinfo.toname);
+                Point<int16_t> startpos   = physics.get_y_below(spawnpoint);
+                player.respawn(startpos, mapinfo.is_underwater());
+            }
         }
         else if (warpinfo.valid)
         {
-#ifdef KITTY_TYPED_GAME
-            if (!game::TypedField::get().portal(warpinfo.name))
+            if (!warp::enter(warpinfo.name))
                 return;
-#else
-            ChangeMapPacket(false, -1, warpinfo.name, false).dispatch();
-#endif
             if (warpinfo.has_target_map())
             {
                 player.get_stats().set_mapid(warpinfo.mapid);
