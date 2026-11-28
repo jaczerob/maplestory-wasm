@@ -18,7 +18,8 @@ typedef enum _kitty_game_v1_ChatChannel {
     kitty_game_v1_ChatChannel_CHAT_CHANNEL_BUDDY = 4,
     kitty_game_v1_ChatChannel_CHAT_CHANNEL_GUILD = 5,
     kitty_game_v1_ChatChannel_CHAT_CHANNEL_SPOUSE = 6,
-    kitty_game_v1_ChatChannel_CHAT_CHANNEL_ALLIANCE = 7
+    kitty_game_v1_ChatChannel_CHAT_CHANNEL_ALLIANCE = 7,
+    kitty_game_v1_ChatChannel_CHAT_CHANNEL_MESSENGER = 8
 } kitty_game_v1_ChatChannel;
 
 typedef enum _kitty_game_v1_ChatOutcome {
@@ -69,8 +70,8 @@ extern "C" {
 
 /* Helper constants for enums */
 #define _kitty_game_v1_ChatChannel_MIN kitty_game_v1_ChatChannel_CHAT_CHANNEL_UNSPECIFIED
-#define _kitty_game_v1_ChatChannel_MAX kitty_game_v1_ChatChannel_CHAT_CHANNEL_ALLIANCE
-#define _kitty_game_v1_ChatChannel_ARRAYSIZE ((kitty_game_v1_ChatChannel)(kitty_game_v1_ChatChannel_CHAT_CHANNEL_ALLIANCE+1))
+#define _kitty_game_v1_ChatChannel_MAX kitty_game_v1_ChatChannel_CHAT_CHANNEL_MESSENGER
+#define _kitty_game_v1_ChatChannel_ARRAYSIZE ((kitty_game_v1_ChatChannel)(kitty_game_v1_ChatChannel_CHAT_CHANNEL_MESSENGER+1))
 
 #define _kitty_game_v1_ChatOutcome_MIN kitty_game_v1_ChatOutcome_CHAT_OUTCOME_UNSPECIFIED
 #define _kitty_game_v1_ChatOutcome_MAX kitty_game_v1_ChatOutcome_CHAT_OUTCOME_REJECTED

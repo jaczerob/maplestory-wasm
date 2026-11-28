@@ -13,7 +13,8 @@ add_library(kitty_game_protocol STATIC
     generated/combat_attack.pb.c
     generated/field_reactor.pb.c
     generated/social_party.pb.c
-    generated/owner_settings.pb.c)
+    generated/owner_settings.pb.c
+    generated/owner_social.pb.c)
 target_compile_features(kitty_game_protocol PUBLIC cxx_std_17)
 target_include_directories(kitty_game_protocol PUBLIC . generated nanopb)
 target_compile_definitions(kitty_game_protocol PUBLIC PB_ENABLE_MALLOC PB_FIELD_32BIT PB_VALIDATE_UTF8)
