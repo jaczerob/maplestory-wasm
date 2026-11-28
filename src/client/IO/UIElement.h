@@ -97,6 +97,7 @@ namespace jrc
             TRADE,
             MESSENGER,
             MONSTERBOOK,
+            PLAYERSHOP,
             NUM_TYPES
         };
 

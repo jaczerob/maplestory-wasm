@@ -7,6 +7,7 @@
 #include "SocialState.h"
 #include "Trade.h"
 #include "MiniRoom.h"
+#include "PlayerShop.h"
 
 #include "../Audio/Audio.h"
 #include "../Gameplay/CashShop.h"
@@ -14,6 +15,7 @@
 #include "../Graphics/GraphicsGL.h"
 #include "../IO/UI.h"
 #include "../IO/UITypes/UIItemInventory.h"
+#include "../IO/UITypes/UIPlayerShop.h"
 #include "../IO/UITypes/UIShop.h"
 #include "../IO/UITypes/UIStorage.h"
 #include "Handlers/CashShopHandlers.h"
@@ -355,6 +357,8 @@ bool TypedField::receive(Received event, DirectSession& session, uint8_t channel
         quests_.clear();
         reactor_hits_.clear();
         cash_.clear();
+        shop_.clear();
+        if (auto shop = UI::get().get_element<UIPlayerShop>(); shop && shop->is_active()) shop->hide(); // No room survives.
         buffered_.clear();
         reports_.clear();
         samples_.clear();
@@ -762,6 +766,10 @@ bool TypedField::apply(const ServerEnvelope& event)
         return true;
     case kitty_game_v1_ServerEnvelope_player_shop_command_result_tag:
         visit_result(event.in_reply_to, mini_room::refusal_text(event.body.player_shop_command_result.status));
+        shop_result(event.in_reply_to, event.body.player_shop_command_result.status);
+        return true;
+    case kitty_game_v1_ServerEnvelope_player_shop_changed_tag:
+        shop_changed(event.body.player_shop_changed);
         return true;
     case kitty_game_v1_ServerEnvelope_mini_game_command_result_tag:
         visit_result(event.in_reply_to, mini_room::refusal_text(event.body.mini_game_command_result.status));
@@ -809,6 +817,7 @@ bool TypedField::apply(const ServerEnvelope& event)
         monster_book_cover_result(event.in_reply_to, false);
         trade_result(event.in_reply_to, kitty_game_v1_TradeCommandStatus_TRADE_COMMAND_STATUS_REJECTED);
         visit_result(event.in_reply_to, mini_room::REFUSED);
+        shop_result(event.in_reply_to, kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_REJECTED);
         if (quests_.erase(event.in_reply_to)) UI::get().enable();
         if (const auto pending = settings_.find(event.in_reply_to); pending != settings_.end()) {
             settings_failed(pending->second);
@@ -831,6 +840,11 @@ bool TypedField::social_changed(const kitty_game_v1_OwnerSocial& social)
     const bool applied = SocialState::get().apply(social);
     if (social.has_trade) trade::sync(Stage::get().get_player().get_inventory());
     return applied;
+}
+
+void TypedField::shop_changed(const kitty_game_v1_PlayerShopChanged& change)
+{
+    player_shop::changed(change, Stage::get().get_player().get_inventory(), owner_);
 }
 
 bool TypedField::reset(const kitty_game_v1_MovementReset& reset)

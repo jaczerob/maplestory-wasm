@@ -316,4 +316,93 @@ namespace jrc
         }
         buttons[OK]->set_state(Button::NORMAL);
     }
+
+
+    UIEnterText::UIEnterText(std::string title, std::string question, std::function<void(const std::string&)> th,
+        size_t limit, const std::string& action)
+        : UINotice(std::move(title), std::move(question)), texthandler(std::move(th)),
+          entry(Text::A12M, Text::LEFT, Text::SLATE, {}, limit)
+    {
+        set_buttons(OK, action, CANCEL, "Cancel");
+        set_content_height(static_cast<int16_t>(stepper_row()));
+        update_screen(Constants::viewwidth(), Constants::viewheight());
+        entry.set_browser_input(Textfield::BrowserInput::Text);
+        entry.set_state(Textfield::FOCUSED);
+        entry.set_enter_callback([this](std::string) { submit(); });
+    }
+
+    void UIEnterText::update_screen(int16_t width, int16_t height)
+    {
+        UINotice::update_screen(width, height);
+        box = content();
+        const int top = box.t() + (box.height() - px(FIELD_TEXT)) / 2;
+        entry.set_bounds(make_rect(box.l() + px(FIELD_INSET) - position.x(), box.r() - px(FIELD_INSET) - position.x(),
+            top - position.y(), top + px(FIELD_TEXT) - position.y()));
+        entry.update(position);
+    }
+
+    void UIEnterText::update()
+    {
+        UIElement::update();
+        entry.update(position);
+    }
+
+    void UIEnterText::draw(float alpha) const
+    {
+        UINotice::draw(alpha);
+        UIStyle::draw_rounded(box, UIStyle::SLOT_RADIUS, UIStyle::CARD);
+        if (entry.get_state() == Textfield::FOCUSED) UIStyle::draw_outline(box, UIStyle::SLOT_RADIUS, 2, UIStyle::STEEL);
+        entry.draw(position);
+    }
+
+    UIElement::CursorResult UIEnterText::send_window_cursor(bool clicked, Point<int16_t> cursorpos)
+    {
+        // The whole box is the touch target; the field's own bounds are one text line.
+        const auto text = entry.get_bounds();
+        const auto target = box.contains(cursorpos) ?
+            Point<int16_t>(text.get_horizontal().center(), text.get_vertical().center()) : cursorpos;
+        if (const Cursor::State state = entry.send_cursor(target, clicked); state != Cursor::IDLE) return {state, true};
+        return UIWindow::send_window_cursor(clicked, cursorpos);
+    }
+
+    void UIEnterText::send_key(int32_t keycode, bool pressed, bool escape)
+    {
+        if (!pressed) return;
+        if (keycode == KeyAction::RETURN) submit();
+        else if (escape) cancel();
+    }
+
+    Button::State UIEnterText::button_pressed(uint16_t buttonid)
+    {
+        switch (buttonid)
+        {
+        case OK:
+            submit();
+            return Button::NORMAL;
+        case CANCEL:
+            cancel();
+            return Button::PRESSED;
+        default:
+            return UINotice::button_pressed(buttonid);
+        }
+    }
+
+    void UIEnterText::dismiss()
+    {
+        cancel();
+    }
+
+    void UIEnterText::submit()
+    {
+        if (!active || entry.get_text().empty()) return;
+        const std::string text = entry.get_text();
+        cancel();
+        texthandler(text);
+    }
+
+    void UIEnterText::cancel()
+    {
+        UI::get().remove_textfield();
+        active = false;
+    }
 }
