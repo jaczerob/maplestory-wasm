@@ -22,6 +22,21 @@
 
 namespace jrc
 {
+    // Chat and notice presentation shared by the v83 handlers and the typed field.
+    namespace messaging
+    {
+        void show_status(Text::Color color, const std::string& message);
+        void show_item_gain(int32_t itemid, int32_t qty);
+        void show_meso_gain(int32_t gain);
+        void show_exp_gain(bool white, int32_t gain, int32_t bonus);
+        // v83 SERVER_MESSAGE types: 4 scrolls the header, 5 and 6 print a white chat line.
+        void show_server_message(int8_t type, const std::string& message);
+        // Prefixes the speaker's name and shows a balloon when the character is in the field.
+        void show_chat(int32_t charid, std::string message, int8_t linetype);
+        // v83 MULTI_CHAT modes: 0 buddy, 1 party, 2 guild, 3 alliance.
+        void show_multi_chat(int8_t mode, const std::string& name, const std::string& message);
+    }
+
     // Show a status message.
     // Opcode: SHOW_STATUS_INFO(39)
     class ShowStatusInfoHandler : public PacketHandler

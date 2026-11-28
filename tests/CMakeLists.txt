@@ -149,7 +149,7 @@ client_test(status_toast_test unit test_hud_doubles test_inventory_stub)
 target_sources(status_toast_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/IO/UITypes/UIStatusMessenger.cpp"
     "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Button.cpp")
 client_test(chat_test unit test_hud_doubles test_inventory_stub)
-target_sources(chat_test PRIVATE "${CLIENT}/IO/UITypes/UIChatBar.cpp" "${CLIENT}/IO/Components/Textfield.cpp"
+target_sources(chat_test PRIVATE "${CLIENT}/IO/UITypes/UIChatBar.cpp" "${CLIENT}/Net/Chat.cpp" "${CLIENT}/IO/Components/Textfield.cpp"
     "${CLIENT}/IO/Components/UIStyle.cpp" "${CLIENT}/IO/Keyboard.cpp" "${CLIENT}/IO/UIElement.cpp"
     "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Button.cpp")
 client_test(render_spaces_test unit)

@@ -12,6 +12,8 @@
 #include "../IO/UITypes/UIStorage.h"
 #include "Handlers/InventoryHandlers.h"
 #include "Handlers/QuestHandlers.h"
+#include "Handlers/MessagingHandlers.h"
+#include "../IO/UITypes/UIStatusBar.h"
 #include "../IO/UITypes/UIBuffList.h"
 #include "../IO/UITypes/UISkillBook.h"
 #include "../IO/UITypes/UINpcTalk.h"
@@ -511,6 +513,23 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_npc_interaction_rejected_tag:
     case kitty_game_v1_ServerEnvelope_dialogue_reply_rejected_tag:
         UI::get().enable();
+        return true;
+    case kitty_game_v1_ServerEnvelope_chat_received_tag:
+        chat(event.body.chat_received);
+        return true;
+    case kitty_game_v1_ServerEnvelope_chat_result_tag:
+        chat_result(event.body.chat_result);
+        return true;
+    case kitty_game_v1_ServerEnvelope_expression_result_tag:
+        return true;
+    case kitty_game_v1_ServerEnvelope_actor_expression_tag: {
+        const auto& e = event.body.actor_expression;
+        if (e.actor_id != owner_)
+            if (auto character = Stage::get().get_character(e.actor_id)) character->set_expression(e.expression);
+        return true;
+    }
+    case kitty_game_v1_ServerEnvelope_gameplay_notice_tag:
+        notice(event.body.gameplay_notice);
         return true;
     case kitty_game_v1_ServerEnvelope_movement_reset_tag:
         return reset(event.body.movement_reset);
@@ -1151,6 +1170,90 @@ void TypedField::arrange(InventoryType::Id type, bool sort)
     cmd.which_body = kitty_game_v1_ClientEnvelope_arrange_inventory_tag;
     cmd.body.arrange_inventory = {inventory_kind(type), arrangement};
     send_inventory(cmd, arrangement);
+}
+
+void TypedField::say(const std::string& text)
+{
+    if (!active_ || text.empty() || text.size() > 512 || text[0] == '/') return;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_send_chat_tag;
+    cmd.body.send_chat.channel = kitty_game_v1_ChatChannel_CHAT_CHANNEL_FIELD;
+    cmd.body.send_chat.text = const_cast<char*>(text.c_str());
+    send(cmd);
+}
+
+void TypedField::whisper(const std::string& target, const std::string& text)
+{
+    const bool named = !target.empty() && target.size() <= 13 &&
+                       std::none_of(target.begin(), target.end(), [](unsigned char c) { return c < 0x20 || c == 0x7f; });
+    if (!active_ || !named || text.empty() || text.size() > 512 || text[0] == '/') return;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_send_chat_tag;
+    cmd.body.send_chat.channel = kitty_game_v1_ChatChannel_CHAT_CHANNEL_WHISPER;
+    cmd.body.send_chat.text = const_cast<char*>(text.c_str());
+    cmd.body.send_chat.target_name = const_cast<char*>(target.c_str());
+    send(cmd);
+}
+
+void TypedField::express(int32_t expression)
+{
+    if (!active_ || expression < 1 || expression > 22) return;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_change_expression_tag;
+    cmd.body.change_expression.expression = expression;
+    send(cmd);
+}
+
+// Field chat replays CHAT_RECEIVED; group channels replay MULTI_CHAT; whispers print a targeted line.
+void TypedField::chat(const kitty_game_v1_ChatReceived& line)
+{
+    const std::string text = line.text ? line.text : "", sender = line.sender_name ? line.sender_name : "";
+    switch (line.channel) {
+    case kitty_game_v1_ChatChannel_CHAT_CHANNEL_FIELD:
+        messaging::show_chat(line.sender_id, text, UIChatbar::WHITE);
+        return;
+    case kitty_game_v1_ChatChannel_CHAT_CHANNEL_WHISPER: {
+        const std::string to = line.recipient_name ? line.recipient_name : "";
+        if (auto statusbar = UI::get().get_element<UIStatusbar>())
+            statusbar->send_chatline((to.empty() ? "[From " + sender : "[To " + to) + "] " + text, UIChatbar::BLUE);
+        return;
+    }
+    case kitty_game_v1_ChatChannel_CHAT_CHANNEL_BUDDY: messaging::show_multi_chat(0, sender, text); return;
+    case kitty_game_v1_ChatChannel_CHAT_CHANNEL_PARTY: messaging::show_multi_chat(1, sender, text); return;
+    case kitty_game_v1_ChatChannel_CHAT_CHANNEL_GUILD: messaging::show_multi_chat(2, sender, text); return;
+    case kitty_game_v1_ChatChannel_CHAT_CHANNEL_ALLIANCE: messaging::show_multi_chat(3, sender, text); return;
+    default: messaging::show_multi_chat(-1, sender, text); return;
+    }
+}
+
+void TypedField::chat_result(const kitty_game_v1_ChatResult& result)
+{
+    if (result.outcome != kitty_game_v1_ChatOutcome_CHAT_OUTCOME_RECIPIENT_NOT_FOUND) return;
+    if (auto statusbar = UI::get().get_element<UIStatusbar>())
+        statusbar->send_chatline("Unable to find " + std::string(result.target_name ? result.target_name : "") + ".", UIChatbar::RED);
+}
+
+// Mirrors SHOW_STATUS_INFO gains and SERVER_MESSAGE; v83 shows nothing for a full inventory.
+void TypedField::notice(const kitty_game_v1_GameplayNotice& n)
+{
+    switch (n.which_notice) {
+    case kitty_game_v1_GameplayNotice_item_quantity_tag:
+        messaging::show_item_gain(n.notice.item_quantity.item_id, n.notice.item_quantity.amount);
+        break;
+    case kitty_game_v1_GameplayNotice_meso_change_tag:
+        messaging::show_meso_gain(n.notice.meso_change.amount);
+        break;
+    case kitty_game_v1_GameplayNotice_experience_tag:
+        messaging::show_exp_gain(n.notice.experience.white, n.notice.experience.amount, 0);
+        break;
+    case kitty_game_v1_GameplayNotice_server_message_tag: {
+        const auto& message = n.notice.server_message;
+        messaging::show_server_message(static_cast<int8_t>(message.style - 1), message.text ? message.text : "");
+        break;
+    }
+    default:
+        break;
+    }
 }
 
 bool TypedField::flush()

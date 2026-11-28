@@ -53,6 +53,10 @@ public:
     void drop_item(InventoryType::Id type, int16_t slot, int32_t quantity);
     void use_item(int16_t slot, int32_t item_id);
     void arrange(InventoryType::Id type, bool sort);
+    // Chat commands; the server echoes delivered lines and refuses text the wire would reject.
+    void say(const std::string& text);
+    void whisper(const std::string& target, const std::string& text);
+    void express(int32_t expression);
     // Queues a controlled mob's AI transition for the next batch.
     void report_mob(int32_t oid, const PhysicsObject& body, uint8_t pose, bool facing_right);
     bool active() const { return active_; }
@@ -77,6 +81,9 @@ private:
     void hit(const kitty_game_v1_PlayerHit& hit);
     void summon(const kitty_game_v1_SummonChanged& change);
     void points(ClientEnvelope& cmd);
+    void chat(const kitty_game_v1_ChatReceived& line);
+    void chat_result(const kitty_game_v1_ChatResult& result);
+    void notice(const kitty_game_v1_GameplayNotice& notice);
     void reply(ClientEnvelope& cmd);
     void open_dialogue(ClientEnvelope& cmd);
     void send_quest(ClientEnvelope& cmd);

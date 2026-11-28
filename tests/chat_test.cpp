@@ -36,6 +36,7 @@ namespace
 
     constexpr int8_t GENERAL_CHAT_OPCODE = 0x31;
     constexpr int8_t MULTI_CHAT_OPCODE = 0x77;
+    constexpr int8_t WHISPER_OPCODE = 0x78;
 
     struct Fixture
     {
@@ -289,6 +290,33 @@ TEST_CASE("Party commands keep working and unknown slash text is plain chat")
     CHECK(packets.size() == 3);
     CHECK(packets.back()[0] == GENERAL_CHAT_OPCODE);
     CHECK(chat.bar.lines.size() >= 4);
+}
+
+TEST_CASE("Whisper commands send the target and message and explain a missing argument")
+{
+    Fixture fixture;
+    Chat chat(1280, 720, false);
+    chat.bar.focus_chatfield();
+
+    chat.submit("/w Friend  hello there ");
+    REQUIRE(packets.size() == 1);
+    const std::vector<int8_t> expected{WHISPER_OPCODE, 0, 6, 6, 0, 'F', 'r', 'i', 'e', 'n', 'd',
+        11, 0, 'h', 'e', 'l', 'l', 'o', ' ', 't', 'h', 'e', 'r', 'e'};
+    CHECK(packets[0] == expected);
+    chat.submit("/WHISPER Friend hi");
+    REQUIRE(packets.size() == 2);
+    CHECK(packets[1][0] == WHISPER_OPCODE);
+
+    const auto lines = chat.bar.lines.size();
+    chat.submit("/w");
+    chat.submit("/w Friend");
+    CHECK(packets.size() == 2);
+    CHECK(chat.bar.lines.size() == lines + 2);
+    CHECK(chat.bar.lines.back().text == "[Whisper] Usage: /w <name> <message>");
+
+    chat.submit("/wave hello");
+    REQUIRE(packets.size() == 3);
+    CHECK(packets.back()[0] == GENERAL_CHAT_OPCODE);
 }
 
 TEST_CASE("Party state accessors round-trip")
