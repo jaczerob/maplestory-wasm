@@ -375,50 +375,6 @@ namespace jrc
             }
         }
 
-        std::string party_status_message(int8_t mode, const std::string& name)
-        {
-            switch (mode)
-            {
-            case 1:
-            case 5:
-            case 6:
-            case 11:
-            case 14:
-                return "[Party] Request failed due to an unexpected error.";
-            case 10:
-                return "[Party] Beginners cannot create a party.";
-            case 12:
-                return "[Party] You left as leader, so the party was disbanded.";
-            case 13:
-                return "[Party] You are not currently in a party.";
-            case 16:
-                return "[Party] That character is already in a party.";
-            case 17:
-                return "[Party] The party is already full.";
-            case 19:
-                return "[Party] Unable to find the requested character in this channel.";
-            case 21:
-                return "[Party] " + name + " is blocking party invitations.";
-            case 22:
-                return "[Party] " + name + " is handling another invitation.";
-            case 23:
-                return "[Party] " + name + " denied the party invitation.";
-            case 25:
-                return "[Party] You cannot kick that player in this map.";
-            case 28:
-            case 29:
-                return "[Party] Leadership can only be transferred to nearby party members.";
-            case 30:
-                return "[Party] Leadership can only be transferred on the same channel.";
-            default:
-                return "";
-            }
-        }
-
-        void clear_party_member_bars()
-        {
-            Stage::get().get_chars().clear_party_member_hp();
-        }
     }
 
     // Modes:
@@ -544,6 +500,95 @@ namespace jrc
                 statusbar->send_chatline(message, static_cast<UIChatbar::LineType>(linetype));
         }
 
+        void show_party(int32_t party_id, int32_t leader_id, const std::vector<UIChatbar::PartyMember>& members)
+        {
+            if (auto statusbar = UI::get().get_element<UIStatusbar>())
+                statusbar->set_party_state(party_id, leader_id, members);
+            Stage::get().get_chars().clear_party_member_hp();
+            if (auto party_window = UI::get().get_element<UIParty>())
+                party_window->set_party_state(party_id, leader_id, members);
+        }
+
+        void clear_party()
+        {
+            if (auto statusbar = UI::get().get_element<UIStatusbar>())
+                statusbar->clear_party_state();
+            Stage::get().get_chars().clear_party_member_hp();
+            if (auto party_window = UI::get().get_element<UIParty>())
+                party_window->clear_party_state();
+        }
+
+        void show_party_leader(int32_t leader_id)
+        {
+            if (auto statusbar = UI::get().get_element<UIStatusbar>())
+                statusbar->set_party_leader(leader_id);
+            if (auto party_window = UI::get().get_element<UIParty>())
+                party_window->set_party_leader(leader_id);
+        }
+
+        void show_party_invite(int32_t party_id, const std::string& inviter)
+        {
+            if (auto statusbar = UI::get().get_element<UIStatusbar>())
+                statusbar->set_pending_party_invite(party_id, inviter);
+            UIParty::show_invite(party_id, inviter);
+            show_party_line("[Party] " + inviter + " invited you. Use /party accept or /party deny.");
+        }
+
+        void show_party_member_hp(int32_t cid, int32_t hp, int32_t max_hp)
+        {
+            if (auto statusbar = UI::get().get_element<UIStatusbar>())
+                statusbar->update_party_member_hp(cid, hp, max_hp);
+            if (auto party_window = UI::get().get_element<UIParty>())
+                party_window->update_party_member_hp(cid, hp, max_hp);
+            Stage::get().get_chars().update_party_member_hp(cid, hp, max_hp);
+        }
+
+        void show_party_line(const std::string& message)
+        {
+            if (auto statusbar = UI::get().get_element<UIStatusbar>())
+                statusbar->send_chatline(message, UIChatbar::YELLOW);
+        }
+
+        std::string party_status_message(int8_t mode, const std::string& name)
+        {
+            switch (mode)
+            {
+            case 1:
+            case 5:
+            case 6:
+            case 11:
+            case 14:
+                return "[Party] Request failed due to an unexpected error.";
+            case 10:
+                return "[Party] Beginners cannot create a party.";
+            case 12:
+                return "[Party] You left as leader, so the party was disbanded.";
+            case 13:
+                return "[Party] You are not currently in a party.";
+            case 16:
+                return "[Party] That character is already in a party.";
+            case 17:
+                return "[Party] The party is already full.";
+            case 19:
+                return "[Party] Unable to find the requested character in this channel.";
+            case 21:
+                return "[Party] " + name + " is blocking party invitations.";
+            case 22:
+                return "[Party] " + name + " is handling another invitation.";
+            case 23:
+                return "[Party] " + name + " denied the party invitation.";
+            case 25:
+                return "[Party] You cannot kick that player in this map.";
+            case 28:
+            case 29:
+                return "[Party] Leadership can only be transferred to nearby party members.";
+            case 30:
+                return "[Party] Leadership can only be transferred on the same channel.";
+            default:
+                return "";
+            }
+        }
+
         void show_multi_chat(int8_t mode, const std::string& name, const std::string& message)
         {
             std::string channel_name;
@@ -647,7 +692,6 @@ namespace jrc
         int8_t mode = recv.read_byte();
 
         auto statusbar = UI::get().get_element<UIStatusbar>();
-        auto party_window = UI::get().get_element<UIParty>();
         if (!statusbar)
         {
             if (recv.available())
@@ -665,9 +709,7 @@ namespace jrc
             std::string inviter = recv.read_string();
             recv.read_byte(); // always zero in v83
 
-            statusbar->set_pending_party_invite(invite_party_id, inviter);
-            UIParty::show_invite(invite_party_id, inviter);
-            statusbar->send_chatline("[Party] " + inviter + " invited you. Use /party accept or /party deny.", UIChatbar::YELLOW);
+            messaging::show_party_invite(invite_party_id, inviter);
             break;
         }
         case 7:
@@ -676,12 +718,7 @@ namespace jrc
             int32_t leader_id = -1;
             std::vector<UIChatbar::PartyMember> members;
             read_party_status(recv, leader_id, members);
-            statusbar->set_party_state(party_id, leader_id, members);
-            clear_party_member_bars();
-            if (party_window)
-            {
-                party_window->set_party_state(party_id, leader_id, members);
-            }
+            messaging::show_party(party_id, leader_id, members);
             break;
         }
         case 8:
@@ -692,13 +729,8 @@ namespace jrc
             recv.read_int();
             recv.read_int();
 
-            statusbar->set_party_state(party_id, -1, {});
-            clear_party_member_bars();
-            if (party_window)
-            {
-                party_window->set_party_state(party_id, -1, {});
-            }
-            statusbar->send_chatline("[Party] Party created.", UIChatbar::YELLOW);
+            messaging::show_party(party_id, -1, {});
+            messaging::show_party_line("[Party] Party created.");
             break;
         }
         case 0x0C:
@@ -710,13 +742,8 @@ namespace jrc
             if (disband == 0)
             {
                 recv.read_int(); // party id again
-                statusbar->clear_party_state();
-                clear_party_member_bars();
-                if (party_window)
-                {
-                    party_window->clear_party_state();
-                }
-                statusbar->send_chatline("[Party] Party disbanded.", UIChatbar::YELLOW);
+                messaging::clear_party();
+                messaging::show_party_line("[Party] Party disbanded.");
             }
             else
             {
@@ -728,26 +755,12 @@ namespace jrc
                 read_party_status(recv, leader_id, members);
 
                 if (Stage::get().is_player(target_id))
-                {
-                    statusbar->clear_party_state();
-                    clear_party_member_bars();
-                    if (party_window)
-                    {
-                        party_window->clear_party_state();
-                    }
-                }
+                    messaging::clear_party();
                 else
-                {
-                    statusbar->set_party_state(party_id, leader_id, members);
-                    clear_party_member_bars();
-                    if (party_window)
-                    {
-                        party_window->set_party_state(party_id, leader_id, members);
-                    }
-                }
+                    messaging::show_party(party_id, leader_id, members);
 
                 std::string action = expelled ? "was expelled from" : "left";
-                statusbar->send_chatline("[Party] " + target_name + " " + action + " the party.", UIChatbar::YELLOW);
+                messaging::show_party_line("[Party] " + target_name + " " + action + " the party.");
             }
             break;
         }
@@ -759,25 +772,16 @@ namespace jrc
             int32_t leader_id = -1;
             std::vector<UIChatbar::PartyMember> members;
             read_party_status(recv, leader_id, members);
-            statusbar->set_party_state(party_id, leader_id, members);
-            clear_party_member_bars();
-            if (party_window)
-            {
-                party_window->set_party_state(party_id, leader_id, members);
-            }
-            statusbar->send_chatline("[Party] " + joined_name + " joined the party.", UIChatbar::YELLOW);
+            messaging::show_party(party_id, leader_id, members);
+            messaging::show_party_line("[Party] " + joined_name + " joined the party.");
             break;
         }
         case 0x1B:
         {
             int32_t leader_id = recv.read_int();
             recv.read_byte();
-            statusbar->set_party_leader(leader_id);
-            if (party_window)
-            {
-                party_window->set_party_leader(leader_id);
-            }
-            statusbar->send_chatline("[Party] Party leader changed.", UIChatbar::YELLOW);
+            messaging::show_party_leader(leader_id);
+            messaging::show_party_line("[Party] Party leader changed.");
             break;
         }
         case 0x23:
@@ -797,7 +801,7 @@ namespace jrc
                 name = recv.read_string();
             }
 
-            std::string message = party_status_message(mode, name);
+            std::string message = messaging::party_status_message(mode, name);
             if (!message.empty())
             {
                 statusbar->send_chatline(message, UIChatbar::YELLOW);
@@ -830,18 +834,7 @@ namespace jrc
         int32_t cid = recv.read_int();
         int32_t hp = recv.read_int();
         int32_t max_hp = recv.read_int();
-
-        if (auto statusbar = UI::get().get_element<UIStatusbar>())
-        {
-            statusbar->update_party_member_hp(cid, hp, max_hp);
-        }
-
-        if (auto party_window = UI::get().get_element<UIParty>())
-        {
-            party_window->update_party_member_hp(cid, hp, max_hp);
-        }
-
-        Stage::get().get_chars().update_party_member_hp(cid, hp, max_hp);
+        messaging::show_party_member_hp(cid, hp, max_hp);
     }
 
 

@@ -61,9 +61,16 @@ public:
     void use_item(int16_t slot, int32_t item_id);
     void arrange(InventoryType::Id type, bool sort);
     // Chat commands; the server echoes delivered lines and refuses text the wire would reject.
-    void say(const std::string& text);
+    void say(const std::string& text, kitty_game_v1_ChatChannel channel = kitty_game_v1_ChatChannel_CHAT_CHANNEL_FIELD);
     void whisper(const std::string& target, const std::string& text);
     void express(int32_t expression);
+    // Party commands; PartyUpdated and PartyNotice present accepted changes, refusals print the v83 status line.
+    void create_party();
+    void leave_party();
+    void invite_party(const std::string& name);
+    void answer_party(int32_t party_id, bool accept);
+    void expel_party(int32_t cid);
+    void make_party_leader(int32_t cid);
     // Requests one drop pickup at a time; the removal delta and profile patches carry the result.
     void pick_up(int32_t oid);
     // Queues a controlled mob's AI transition for the next batch.
@@ -96,6 +103,10 @@ private:
     void chat(const kitty_game_v1_ChatReceived& line);
     void chat_result(const kitty_game_v1_ChatResult& result);
     void notice(const kitty_game_v1_GameplayNotice& notice);
+    void party(const kitty_game_v1_PartyUpdated& update);
+    void party_notice(const kitty_game_v1_PartyNotice& notice);
+    void party_result(kitty_game_v1_PartyOutcome outcome);
+    void send_party(ClientEnvelope& cmd);
     void reply(ClientEnvelope& cmd);
     void open_dialogue(ClientEnvelope& cmd);
     void send_quest(ClientEnvelope& cmd);

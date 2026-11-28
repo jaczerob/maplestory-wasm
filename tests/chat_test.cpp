@@ -37,6 +37,8 @@ namespace
     constexpr int8_t GENERAL_CHAT_OPCODE = 0x31;
     constexpr int8_t MULTI_CHAT_OPCODE = 0x77;
     constexpr int8_t WHISPER_OPCODE = 0x78;
+    constexpr int8_t PARTY_OPCODE = 0x7C;
+    constexpr int8_t DENY_PARTY_OPCODE = 0x7D;
 
     struct Fixture
     {
@@ -317,6 +319,55 @@ TEST_CASE("Whisper commands send the target and message and explain a missing ar
     chat.submit("/wave hello");
     REQUIRE(packets.size() == 3);
     CHECK(packets.back()[0] == GENERAL_CHAT_OPCODE);
+}
+
+TEST_CASE("Party commands send v83 party operations through the party seam")
+{
+    using Bytes = std::vector<int8_t>;
+    Fixture fixture;
+    Chat chat(1280, 720, false);
+    chat.bar.focus_chatfield();
+    chat.submit("/party create");
+    chat.submit("/party leave");
+    chat.submit("/party invite Friend");
+    chat.submit("/party join 9");
+    REQUIRE(packets.size() == 4);
+    CHECK(packets[0] == Bytes{PARTY_OPCODE, 0, 1});
+    CHECK(packets[1] == Bytes{PARTY_OPCODE, 0, 2});
+    CHECK(packets[2] == Bytes{PARTY_OPCODE, 0, 4, 6, 0, 'F', 'r', 'i', 'e', 'n', 'd'});
+    CHECK(packets[3] == Bytes{PARTY_OPCODE, 0, 3, 9, 0, 0, 0});
+
+    UIChatbar::PartyMember member;
+    member.id = 5;
+    member.name = "Lead";
+    chat.bar.set_party_state(3, 5, {member});
+    chat.submit("/party expel lead");
+    chat.submit("/party leader 5");
+    chat.submit("/party expel Nobody");
+    REQUIRE(packets.size() == 6);
+    CHECK(packets[4] == Bytes{PARTY_OPCODE, 0, 5, 5, 0, 0, 0});
+    CHECK(packets[5] == Bytes{PARTY_OPCODE, 0, 6, 5, 0, 0, 0});
+
+    chat.submit("/party accept");
+    chat.submit("/party deny");
+    CHECK(packets.size() == 6);
+    chat.bar.set_pending_party_invite(7, "Lead");
+    chat.submit("/party accept");
+    REQUIRE(packets.size() == 7);
+    CHECK(packets[6] == Bytes{PARTY_OPCODE, 0, 3, 7, 0, 0, 0});
+    CHECK(chat.bar.get_pending_party_invite_id() == -1);
+    chat.bar.set_pending_party_invite(8, "Lead");
+    chat.submit("/party deny");
+    REQUIRE(packets.size() == 8);
+    CHECK(packets[7] == Bytes{DENY_PARTY_OPCODE, 0, 0, 4, 0, 'L', 'e', 'a', 'd'});
+    CHECK(chat.bar.get_pending_party_inviter().empty());
+
+    const auto lines = chat.bar.lines.size();
+    chat.submit("/pt hello");
+    REQUIRE(packets.size() == 9);
+    CHECK(packets[8] == Bytes{MULTI_CHAT_OPCODE, 0, 1, 0, 5, 0, 'h', 'e', 'l', 'l', 'o'});
+    REQUIRE(chat.bar.lines.size() == lines + 1);
+    CHECK(chat.bar.lines.back().text == "[To Party] hello");
 }
 
 TEST_CASE("Party state accessors round-trip")

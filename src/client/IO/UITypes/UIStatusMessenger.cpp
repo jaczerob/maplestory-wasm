@@ -6,7 +6,7 @@
 #include "../Components/UIStyle.h"
 #include "../Components/UnifiedHudLayout.h"
 
-#include "../../Net/Packets/GameplayPackets.h"
+#include "../../Net/Party.h"
 #include "../../Constants.h"
 
 #include "UIParty.h"
@@ -204,7 +204,7 @@ namespace jrc
         {
             if (pending_party_invite_id > 0)
             {
-                JoinPartyPacket(pending_party_invite_id).dispatch();
+                party::answer(pending_party_invite_id, inviter, true);
             }
 
             if (auto statusbar = UI::get().get_element<UIStatusbar>())
@@ -221,7 +221,7 @@ namespace jrc
         {
             if (!inviter.empty())
             {
-                DenyPartyInvitePacket(inviter).dispatch();
+                party::answer(pending_party_invite_id, inviter, false);
             }
 
             if (auto statusbar = UI::get().get_element<UIStatusbar>())
