@@ -56,7 +56,7 @@ namespace jrc
                 "NOTICE", "NPCTALK", "SHOP", "STORAGE", "STATSINFO", "ITEMINVENTORY",
                 "EQUIPINVENTORY", "SKILLBOOK", "KEYCONFIG", "PARTY", "MINIMAP", "WORLDMAP",
                 "QUESTLOG", "QUESTTRACKER", "MAINMENU", "SYSTEMMENU", "GAMEOPTIONS", "CASHSHOP", "CASHDIALOG",
-                "QUICKSLOTCONFIG", "PLAYERSTATUS", "HUDBUTTONS", "ACTIONBAR", "PARTYBUTTON", "AUTOBATTLE"
+                "QUICKSLOTCONFIG", "PLAYERSTATUS", "HUDBUTTONS", "ACTIONBAR", "PARTYBUTTON", "AUTOBATTLE", "CHANNEL"
             };
             static_assert(sizeof(windows) / sizeof(*windows) == NUM_TYPES);
             std::cerr << "[UI layout] " << windows[type] << ' ' << kinds[static_cast<size_t>(kind)]

@@ -89,6 +89,7 @@ namespace jrc
             ACTIONBAR,
             PARTYBUTTON,
             AUTOBATTLE,
+            CHANNEL,
             NUM_TYPES
         };
 

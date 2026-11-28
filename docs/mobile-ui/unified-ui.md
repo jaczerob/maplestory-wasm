@@ -180,7 +180,7 @@ layout and drawing change.
 
 | Window | Layout |
 | --- | --- |
-| Menu | Not full screen: right drawer, width `clamp(40 % of W, 300, 520)`, `HUD_STRONG`. Top row of glyph buttons and Close. A 4-column grid of `HUD_TILE` tiles (glyph 28 over an `A11M` white label, key chip top left). Bottom row of system glyph buttons (Options, Keys, Channel, Quit). |
+| Menu | Not full screen: right drawer, width `clamp(40 % of W, 300, 520)`, `HUD_STRONG`. Top row of glyph buttons and Close. A 4-column grid of `HUD_TILE` tiles (glyph 28 over an `A11M` white label, key chip top left); the typed build adds a Channel tile. Bottom row of system glyph buttons (Options, Keys, Quit). |
 | Bag | Header "Bag", mesos chip. Left pane (`BODY`, 55 %): equipped slots in two columns on each side of the character preview, name and level above it. Right pane (`CARD`, 45 %): underline tabs Equip, Use, Setup, Etc, Cash with counts; slot grid (5 columns, scrolls); footer with a slots-used chip and Sort. Replaces the separate equipment and inventory windows; `I` and `E` open it. |
 | Item popup | Card over the right half of the Bag (the left half dims): `HEADER` top with the icon slot, name, and count; `BODY` with requirement lines, a divider, and the description; action row with equal-width buttons, Drop secondary and Use or Equip primary. An equippable item shows the equipped item's card on the left for comparison. Desktop double-click and drag keep working. |
 | Quantity | Dialog with the item, stepper, and Cancel plus a primary action (Drop, Sell, Buy, Store, Retrieve). Single items skip it. |

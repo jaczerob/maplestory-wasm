@@ -658,6 +658,10 @@ bool TypedField::apply(const ServerEnvelope& event)
         if (event.in_reply_to != portal_) return false;
         portal_ = 0;
         return true;
+    case kitty_game_v1_ServerEnvelope_channel_change_rejected_tag:
+        if (event.in_reply_to != channel_change_) return false;
+        channel_rejected(event.body.channel_change_rejected.reason);
+        return true;
     case kitty_game_v1_ServerEnvelope_dialogue_opened_tag:
         show(event.body.dialogue_opened.prompt);
         return true;
@@ -714,6 +718,8 @@ bool TypedField::apply(const ServerEnvelope& event)
         if (event.in_reply_to && event.in_reply_to == pickup_) pickup_ = 0;
         if (event.in_reply_to && event.in_reply_to == attack_) attack_ = 0;
         if (event.in_reply_to && event.in_reply_to == revive_) revive_refused();
+        if (event.in_reply_to && event.in_reply_to == channel_change_)
+            channel_rejected(kitty_game_v1_ChannelChangeRefusal_CHANNEL_CHANGE_REFUSAL_UNAVAILABLE);
         inventory_.erase(event.in_reply_to);
         reactor_hits_.erase(event.in_reply_to);
         if (quests_.erase(event.in_reply_to)) UI::get().enable();

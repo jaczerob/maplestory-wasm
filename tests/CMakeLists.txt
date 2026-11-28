@@ -406,6 +406,12 @@ endif()
 
 # Slice 7: shop, storage, NPC dialogue, and notices. The shell's close button is a UIIcons glyph.
 target_sources(panel_shell_test PRIVATE ${UI_ICONS_SOURCE})
+
+# Channel selector (typed only): the panel with a channel::change double, and the refusal texts from the contract.
+client_test(channel_selector_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
+target_compile_definitions(channel_selector_test PRIVATE KITTY_TYPED_GAME=1)
+target_sources(channel_selector_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/IO/UITypes/UIChannel.cpp"
+    "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
 if(TEST_ASSETS)
     foreach(name quickslot_ui_test character_stats_test item_inventory_test skill_key_panels_test)
         target_sources(${name} PRIVATE ${UI_ICONS_SOURCE})
