@@ -9,6 +9,18 @@
 #error Regenerate this file with the current version of nanopb generator.
 #endif
 
+/* Enum definitions */
+typedef enum _kitty_game_v1_ServerMessageStyle {
+    kitty_game_v1_ServerMessageStyle_SERVER_MESSAGE_STYLE_UNSPECIFIED = 0,
+    kitty_game_v1_ServerMessageStyle_SERVER_MESSAGE_STYLE_NOTICE = 1,
+    kitty_game_v1_ServerMessageStyle_SERVER_MESSAGE_STYLE_POPUP = 2,
+    kitty_game_v1_ServerMessageStyle_SERVER_MESSAGE_STYLE_MEGAPHONE = 3,
+    kitty_game_v1_ServerMessageStyle_SERVER_MESSAGE_STYLE_SUPER_MEGAPHONE = 4,
+    kitty_game_v1_ServerMessageStyle_SERVER_MESSAGE_STYLE_SCROLLING = 5,
+    kitty_game_v1_ServerMessageStyle_SERVER_MESSAGE_STYLE_SYSTEM = 6,
+    kitty_game_v1_ServerMessageStyle_SERVER_MESSAGE_STYLE_WORLD = 7
+} kitty_game_v1_ServerMessageStyle;
+
 /* Struct definitions */
 typedef struct _kitty_game_v1_ItemQuantityNotice {
     int32_t item_id;
@@ -28,6 +40,11 @@ typedef struct _kitty_game_v1_InventoryFullNotice {
     char dummy_field;
 } kitty_game_v1_InventoryFullNotice;
 
+typedef struct _kitty_game_v1_ServerMessageNotice {
+    kitty_game_v1_ServerMessageStyle style;
+    char *text;
+} kitty_game_v1_ServerMessageNotice;
+
 typedef struct _kitty_game_v1_GameplayNotice {
     pb_size_t which_notice;
     union {
@@ -35,6 +52,7 @@ typedef struct _kitty_game_v1_GameplayNotice {
         kitty_game_v1_MesoChangeNotice meso_change;
         kitty_game_v1_ExperienceNotice experience;
         kitty_game_v1_InventoryFullNotice inventory_full;
+        kitty_game_v1_ServerMessageNotice server_message;
     } notice;
 } kitty_game_v1_GameplayNotice;
 
@@ -43,17 +61,32 @@ typedef struct _kitty_game_v1_GameplayNotice {
 extern "C" {
 #endif
 
+/* Helper constants for enums */
+#define _kitty_game_v1_ServerMessageStyle_MIN kitty_game_v1_ServerMessageStyle_SERVER_MESSAGE_STYLE_UNSPECIFIED
+#define _kitty_game_v1_ServerMessageStyle_MAX kitty_game_v1_ServerMessageStyle_SERVER_MESSAGE_STYLE_WORLD
+#define _kitty_game_v1_ServerMessageStyle_ARRAYSIZE ((kitty_game_v1_ServerMessageStyle)(kitty_game_v1_ServerMessageStyle_SERVER_MESSAGE_STYLE_WORLD+1))
+
+
+
+
+
+
+#define kitty_game_v1_ServerMessageNotice_style_ENUMTYPE kitty_game_v1_ServerMessageStyle
+
+
 /* Initializer values for message structs */
 #define kitty_game_v1_GameplayNotice_init_default {0, {kitty_game_v1_ItemQuantityNotice_init_default}}
 #define kitty_game_v1_ItemQuantityNotice_init_default {0, 0}
 #define kitty_game_v1_MesoChangeNotice_init_default {0}
 #define kitty_game_v1_ExperienceNotice_init_default {0, 0}
 #define kitty_game_v1_InventoryFullNotice_init_default {0}
+#define kitty_game_v1_ServerMessageNotice_init_default {_kitty_game_v1_ServerMessageStyle_MIN, NULL}
 #define kitty_game_v1_GameplayNotice_init_zero   {0, {kitty_game_v1_ItemQuantityNotice_init_zero}}
 #define kitty_game_v1_ItemQuantityNotice_init_zero {0, 0}
 #define kitty_game_v1_MesoChangeNotice_init_zero {0}
 #define kitty_game_v1_ExperienceNotice_init_zero {0, 0}
 #define kitty_game_v1_InventoryFullNotice_init_zero {0}
+#define kitty_game_v1_ServerMessageNotice_init_zero {_kitty_game_v1_ServerMessageStyle_MIN, NULL}
 
 /* Field tags (for use in manual encoding/decoding) */
 #define kitty_game_v1_ItemQuantityNotice_item_id_tag 1
@@ -61,23 +94,28 @@ extern "C" {
 #define kitty_game_v1_MesoChangeNotice_amount_tag 1
 #define kitty_game_v1_ExperienceNotice_amount_tag 1
 #define kitty_game_v1_ExperienceNotice_white_tag 2
+#define kitty_game_v1_ServerMessageNotice_style_tag 1
+#define kitty_game_v1_ServerMessageNotice_text_tag 2
 #define kitty_game_v1_GameplayNotice_item_quantity_tag 1
 #define kitty_game_v1_GameplayNotice_meso_change_tag 2
 #define kitty_game_v1_GameplayNotice_experience_tag 3
 #define kitty_game_v1_GameplayNotice_inventory_full_tag 4
+#define kitty_game_v1_GameplayNotice_server_message_tag 5
 
 /* Struct field encoding specification for nanopb */
 #define kitty_game_v1_GameplayNotice_FIELDLIST(X, a) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (notice,item_quantity,notice.item_quantity),   1) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (notice,meso_change,notice.meso_change),   2) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (notice,experience,notice.experience),   3) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (notice,inventory_full,notice.inventory_full),   4)
+X(a, STATIC,   ONEOF,    MESSAGE,  (notice,inventory_full,notice.inventory_full),   4) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (notice,server_message,notice.server_message),   5)
 #define kitty_game_v1_GameplayNotice_CALLBACK NULL
 #define kitty_game_v1_GameplayNotice_DEFAULT NULL
 #define kitty_game_v1_GameplayNotice_notice_item_quantity_MSGTYPE kitty_game_v1_ItemQuantityNotice
 #define kitty_game_v1_GameplayNotice_notice_meso_change_MSGTYPE kitty_game_v1_MesoChangeNotice
 #define kitty_game_v1_GameplayNotice_notice_experience_MSGTYPE kitty_game_v1_ExperienceNotice
 #define kitty_game_v1_GameplayNotice_notice_inventory_full_MSGTYPE kitty_game_v1_InventoryFullNotice
+#define kitty_game_v1_GameplayNotice_notice_server_message_MSGTYPE kitty_game_v1_ServerMessageNotice
 
 #define kitty_game_v1_ItemQuantityNotice_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, INT32,    item_id,           1) \
@@ -101,11 +139,18 @@ X(a, STATIC,   SINGULAR, BOOL,     white,             2)
 #define kitty_game_v1_InventoryFullNotice_CALLBACK NULL
 #define kitty_game_v1_InventoryFullNotice_DEFAULT NULL
 
+#define kitty_game_v1_ServerMessageNotice_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, UENUM,    style,             1) \
+X(a, POINTER,  SINGULAR, STRING,   text,              2)
+#define kitty_game_v1_ServerMessageNotice_CALLBACK NULL
+#define kitty_game_v1_ServerMessageNotice_DEFAULT NULL
+
 extern const pb_msgdesc_t kitty_game_v1_GameplayNotice_msg;
 extern const pb_msgdesc_t kitty_game_v1_ItemQuantityNotice_msg;
 extern const pb_msgdesc_t kitty_game_v1_MesoChangeNotice_msg;
 extern const pb_msgdesc_t kitty_game_v1_ExperienceNotice_msg;
 extern const pb_msgdesc_t kitty_game_v1_InventoryFullNotice_msg;
+extern const pb_msgdesc_t kitty_game_v1_ServerMessageNotice_msg;
 
 /* Defines for backwards compatibility with code written before nanopb-0.4.0 */
 #define kitty_game_v1_GameplayNotice_fields &kitty_game_v1_GameplayNotice_msg
@@ -113,11 +158,13 @@ extern const pb_msgdesc_t kitty_game_v1_InventoryFullNotice_msg;
 #define kitty_game_v1_MesoChangeNotice_fields &kitty_game_v1_MesoChangeNotice_msg
 #define kitty_game_v1_ExperienceNotice_fields &kitty_game_v1_ExperienceNotice_msg
 #define kitty_game_v1_InventoryFullNotice_fields &kitty_game_v1_InventoryFullNotice_msg
+#define kitty_game_v1_ServerMessageNotice_fields &kitty_game_v1_ServerMessageNotice_msg
 
 /* Maximum encoded size of messages (where known) */
-#define KITTY_GAME_V1_NOTICE_PB_H_MAX_SIZE       kitty_game_v1_GameplayNotice_size
+/* kitty_game_v1_GameplayNotice_size depends on runtime parameters */
+/* kitty_game_v1_ServerMessageNotice_size depends on runtime parameters */
+#define KITTY_GAME_V1_NOTICE_PB_H_MAX_SIZE       kitty_game_v1_ItemQuantityNotice_size
 #define kitty_game_v1_ExperienceNotice_size      8
-#define kitty_game_v1_GameplayNotice_size        19
 #define kitty_game_v1_InventoryFullNotice_size   0
 #define kitty_game_v1_ItemQuantityNotice_size    17
 #define kitty_game_v1_MesoChangeNotice_size      6

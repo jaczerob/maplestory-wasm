@@ -96,6 +96,7 @@ namespace jrc
         // Messaging
         GENERAL_CHAT = 49,
         MULTI_CHAT   = 119,
+        WHISPER      = 120,
         SPOUSE_CHAT  = 121,
 
         // Npc Interaction

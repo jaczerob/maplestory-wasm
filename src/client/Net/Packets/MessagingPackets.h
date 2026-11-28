@@ -34,6 +34,19 @@ namespace jrc
         }
     };
 
+    // Packet which whispers to a named character.
+    // Opcode: WHISPER(120)
+    class WhisperPacket : public OutPacket
+    {
+    public:
+        WhisperPacket(const std::string& target, const std::string& message) : OutPacket(WHISPER)
+        {
+            write_byte(6); // whisper request
+            write_string(target);
+            write_string(message);
+        }
+    };
+
     // Packet which sends a message to different chats.
     // Opcode: MULTI_CHAT(119)
     class MultiChatPacket : public OutPacket

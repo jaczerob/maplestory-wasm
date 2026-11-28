@@ -24,6 +24,7 @@
 #include "../IO/Messages.h"
 #include "../IO/UI.h"
 #include "../Configuration.h"
+#include "../Net/Chat.h"
 #include "../Net/Packets/GameplayPackets.h"
 #include "../Net/Packets/AttackAndSkillPackets.h"
 #include "../Util/Misc.h"
@@ -484,6 +485,7 @@ namespace jrc
             break;
         case KeyType::FACE:
             player.set_expression(action);
+            chat::express(action);
             break;
         default:
             break;

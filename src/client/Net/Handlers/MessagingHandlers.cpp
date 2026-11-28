@@ -440,24 +440,13 @@ namespace jrc
             {
                 int32_t itemid = recv.read_int();
                 int32_t qty = recv.read_int();
-
-                const ItemData& idata = ItemData::get(itemid);
-                if (!idata.is_valid())
-                    return;
-
-                std::string name = idata.get_name();
-                std::string sign = (qty < 0) ? "-" : "+";
-
-                show_status(Text::WHITE, "Gained an item: " + name + " (" + sign + std::to_string(qty) + ")");
+                messaging::show_item_gain(itemid, qty);
             }
             else if (mode2 == 1)
             {
                 recv.skip(1);
 
-                int32_t gain = recv.read_int();
-                std::string sign = (gain < 0) ? "-" : "+";
-
-                show_status(Text::WHITE, "Received mesos (" + sign + std::to_string(gain) + ")");
+                messaging::show_meso_gain(recv.read_int());
             }
         }
         else if (mode == 1)
@@ -517,17 +506,8 @@ namespace jrc
             recv.read_int(); // bonus 4
             recv.read_int(); // bonus 5
 
-            std::string message = "You have gained experience (+" + std::to_string(gain) + ")";
-            if (inchat)
-            {
-
-            }
-            else
-            {
-                show_status(white ? Text::WHITE : Text::YELLOW, message);
-                if (bonus1 > 0)
-                    show_status(Text::YELLOW, "+ Bonus EXP (+" + std::to_string(bonus1) + ")");
-            }
+            if (!inchat)
+                messaging::show_exp_gain(white, gain, bonus1);
         }
         else if (mode == 4)
         {
@@ -543,8 +523,94 @@ namespace jrc
 
     void ShowStatusInfoHandler::show_status(Text::Color color, const std::string& message) const
     {
-        if (auto messenger = UI::get().get_element<UIStatusMessenger>())
-            messenger->show_status(color, message);
+        messaging::show_status(color, message);
+    }
+
+    namespace messaging
+    {
+        void show_status(Text::Color color, const std::string& message)
+        {
+            if (auto messenger = UI::get().get_element<UIStatusMessenger>())
+                messenger->show_status(color, message);
+        }
+
+        void show_item_gain(int32_t itemid, int32_t qty)
+        {
+            const ItemData& idata = ItemData::get(itemid);
+            if (!idata.is_valid())
+                return;
+
+            std::string sign = (qty < 0) ? "-" : "+";
+            show_status(Text::WHITE, "Gained an item: " + idata.get_name() + " (" + sign + std::to_string(qty) + ")");
+        }
+
+        void show_meso_gain(int32_t gain)
+        {
+            std::string sign = (gain < 0) ? "-" : "+";
+            show_status(Text::WHITE, "Received mesos (" + sign + std::to_string(gain) + ")");
+        }
+
+        void show_exp_gain(bool white, int32_t gain, int32_t bonus)
+        {
+            show_status(white ? Text::WHITE : Text::YELLOW, "You have gained experience (+" + std::to_string(gain) + ")");
+            if (bonus > 0)
+                show_status(Text::YELLOW, "+ Bonus EXP (+" + std::to_string(bonus) + ")");
+        }
+
+        void show_server_message(int8_t type, const std::string& message)
+        {
+            if (type == 4)
+            {
+                UI::get().set_scrollnotice(message);
+            }
+            else if (type == 5 || type == 6)
+            {
+                if (auto statusbar = UI::get().get_element<UIStatusbar>())
+                    statusbar->send_chatline(message, UIChatbar::WHITE);
+            }
+        }
+
+        void show_chat(int32_t charid, std::string message, int8_t linetype)
+        {
+            if (auto character = Stage::get().get_character(charid))
+            {
+                message = character->get_name() + ": " + message;
+                character->speak(message);
+            }
+
+            if (auto statusbar = UI::get().get_element<UIStatusbar>())
+                statusbar->send_chatline(message, static_cast<UIChatbar::LineType>(linetype));
+        }
+
+        void show_multi_chat(int8_t mode, const std::string& name, const std::string& message)
+        {
+            std::string channel_name;
+            UIChatbar::LineType line_type = UIChatbar::WHITE;
+
+            switch (mode)
+            {
+            case 0:
+                channel_name = "Buddy";
+                line_type = UIChatbar::BLUE;
+                break;
+            case 1:
+                channel_name = "Party";
+                line_type = UIChatbar::BLUE;
+                break;
+            case 2:
+                channel_name = "Guild";
+                break;
+            case 3:
+                channel_name = "Alliance";
+                break;
+            default:
+                channel_name = "Chat";
+                break;
+            }
+
+            if (auto statusbar = UI::get().get_element<UIStatusbar>())
+                statusbar->send_chatline("[" + channel_name + "] " + name + ": " + message, line_type);
+        }
     }
 
 
@@ -567,29 +633,19 @@ namespace jrc
             recv.read_byte(); // channel
             recv.read_bool(); // megaphone
         }
-        else if (type == 4)
-        {
-            UI::get().set_scrollnotice(message);
-        }
-        else if (type == 5)
-        {
-            if (auto statusbar = UI::get().get_element<UIStatusbar>())
-                statusbar->send_chatline(message, UIChatbar::WHITE);
-        }
         else if (type == 6)
         {
             if (recv.length() >= sizeof(int32_t))
             {
                 recv.read_int(); // unknown field, always 0 in Cosmic
             }
-
-            if (auto statusbar = UI::get().get_element<UIStatusbar>())
-                statusbar->send_chatline(message, UIChatbar::WHITE);
         }
         else if (type == 7)
         {
             recv.read_int(); // npcid
         }
+
+        messaging::show_server_message(type, message);
     }
 
 
@@ -613,16 +669,7 @@ namespace jrc
         recv.read_bool(); // 'gm'
         std::string message = recv.read_string();
         int8_t type = recv.read_byte();
-
-        if (auto character = Stage::get().get_character(charid))
-        {
-            message = character->get_name() + ": " + message;
-            character->speak(message);
-        }
-
-        auto linetype = static_cast<UIChatbar::LineType>(type);
-        if (auto statusbar = UI::get().get_element<UIStatusbar>())
-            statusbar->send_chatline(message, linetype);
+        messaging::show_chat(charid, message, type);
     }
 
     void MultiChatReceivedHandler::handle(InPacket& recv) const
@@ -630,35 +677,7 @@ namespace jrc
         int8_t mode = recv.read_byte();
         std::string name = recv.read_string();
         std::string message = recv.read_string();
-
-        std::string channel_name;
-        UIChatbar::LineType line_type = UIChatbar::WHITE;
-
-        switch (mode)
-        {
-        case 0:
-            channel_name = "Buddy";
-            line_type = UIChatbar::BLUE;
-            break;
-        case 1:
-            channel_name = "Party";
-            line_type = UIChatbar::BLUE;
-            break;
-        case 2:
-            channel_name = "Guild";
-            break;
-        case 3:
-            channel_name = "Alliance";
-            break;
-        default:
-            channel_name = "Chat";
-            break;
-        }
-
-        if (auto statusbar = UI::get().get_element<UIStatusbar>())
-        {
-            statusbar->send_chatline("[" + channel_name + "] " + name + ": " + message, line_type);
-        }
+        messaging::show_multi_chat(mode, name, message);
     }
 
     void PartyOperationHandler::handle(InPacket& recv) const
