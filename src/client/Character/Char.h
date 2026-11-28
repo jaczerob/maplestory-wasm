@@ -88,8 +88,8 @@ namespace jrc
         void show_iron_body();
         /// Display damage over the characters head.
         void show_damage(int32_t damage);
-        /// Display a chat bubble with the specified line in it.
-        void speak(const std::string& line);
+        /// Display a chat bubble with the specified line in it, wrapped at width pixels.
+        void speak(const std::string& line, uint16_t width = ChatBalloon::WIDTH);
         /// Update overhead party hp information for this character.
         void set_party_hp(int32_t hp, int32_t max_hp);
         /// Hide the overhead party hp bar for this character.
@@ -134,6 +134,7 @@ namespace jrc
         const CharLook& get_look() const;
         /// Return a reference to this characters's physics.
         PhysicsObject& get_phobj();
+        const PhysicsObject& get_phobj() const { return phobj; }
 
         /// Initialize character effects.
         static void init();

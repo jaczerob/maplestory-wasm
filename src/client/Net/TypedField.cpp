@@ -341,6 +341,7 @@ void TypedField::clear()
     const auto generation = generation_ + 1; // Fence any pending field fade.
     *this = TypedField{};
     generation_ = generation;
+    Stage::get().get_guide().clear(); // The guide follows one session.
 }
 
 uint64_t TypedField::send(ClientEnvelope& cmd)
@@ -703,6 +704,14 @@ bool TypedField::apply(const ServerEnvelope& event)
     }
     case kitty_game_v1_ServerEnvelope_gameplay_notice_tag:
         notice(event.body.gameplay_notice);
+        return true;
+    case kitty_game_v1_ServerEnvelope_script_hint_shown_tag:
+        script_hint(event.body.script_hint_shown);
+        return true;
+    case kitty_game_v1_ServerEnvelope_title_earned_tag:
+        // The paired status toast already shows the text; the chat log keeps the award.
+        if (const char* text = event.body.title_earned.text)
+            if (auto statusbar = UI::get().get_element<UIStatusbar>()) statusbar->send_chatline(text, UIChatbar::YELLOW);
         return true;
     case kitty_game_v1_ServerEnvelope_party_updated_tag:
         party(event.body.party_updated);
@@ -1736,8 +1745,36 @@ void TypedField::notice(const kitty_game_v1_GameplayNotice& n)
         messaging::show_server_message(static_cast<int8_t>(message.style - 1), message.text ? message.text : "");
         break;
     }
+    case kitty_game_v1_GameplayNotice_script_message_tag:
+        // Progress (v83 top-center text) and status text both become status toasts.
+        if (n.notice.script_message.text) messaging::show_status(Text::WHITE, n.notice.script_message.text);
+        break;
     default:
         break;
+    }
+}
+
+// PLAYER_HINT speaks over the owner; TALK_GUIDE and SPAWN_GUIDE drive the guide; DISABLE_UI locks input.
+void TypedField::script_hint(const kitty_game_v1_ScriptHintShown& h)
+{
+    auto& guide = Stage::get().get_guide();
+    switch (h.which_hint) {
+    case kitty_game_v1_ScriptHintShown_instruction_tag:
+        // Height (5 by default) is not a pixel size; the text sets the balloon height.
+        if (const auto& hint = h.hint.instruction; hint.text)
+            Stage::get().get_player().speak(hint.text, static_cast<uint16_t>(hint.width));
+        return;
+    case kitty_game_v1_ScriptHintShown_guide_hint_id_tag: guide.hint(h.hint.guide_hint_id); return;
+    case kitty_game_v1_ScriptHintShown_guide_text_tag:
+        if (h.hint.guide_text) guide.talk(h.hint.guide_text);
+        return;
+    case kitty_game_v1_ScriptHintShown_guide_visible_tag: guide.spawn(h.hint.guide_visible); return;
+    case kitty_game_v1_ScriptHintShown_ui_locked_tag:
+        if (h.hint.ui_locked) UI::get().disable();
+        else UI::get().enable();
+        return;
+    case kitty_game_v1_ScriptHintShown_portal_sound_tag: Sound(Sound::PORTAL).play(); return;
+    default: return; // open_ui_id: no shipped script opens a window.
     }
 }
 

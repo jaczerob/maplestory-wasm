@@ -31,13 +31,17 @@ namespace jrc
         void draw(Point<int16_t> position) const;
         void update();
 
-        void change_text(const std::string& text);
+        // Shows text wrapped at width pixels for DURATION.
+        void change_text(const std::string& text, uint16_t width = WIDTH);
         void expire();
+        bool active() const { return duration > 0; }
 
-    private:
         // How long a line stays on screen. 4 seconds.
         static constexpr int16_t DURATION = 4000;
+        // Wrap width of a chat line.
+        static constexpr uint16_t WIDTH = 80;
 
+    private:
         MapleFrame frame;
         Text textlabel;
         Texture arrow;

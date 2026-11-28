@@ -412,6 +412,11 @@ client_test(channel_selector_test unit test_hud_doubles test_inventory_stub kitt
 target_compile_definitions(channel_selector_test PRIVATE KITTY_TYPED_GAME=1)
 target_sources(channel_selector_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/IO/UITypes/UIChannel.cpp"
     "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
+
+# Script guide (F09.1): the guide badge, talk and hint lifetimes, and the chat balloon wrap width.
+client_test(script_guide_test unit test_hud_doubles test_inventory_stub)
+target_sources(script_guide_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/Gameplay/ScriptGuide.cpp"
+    "${CLIENT}/IO/Components/ChatBalloon.cpp" "${CLIENT}/IO/Components/MapleFrame.cpp")
 if(TEST_ASSETS)
     foreach(name quickslot_ui_test character_stats_test item_inventory_test skill_key_panels_test)
         target_sources(${name} PRIVATE ${UI_ICONS_SOURCE})

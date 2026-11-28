@@ -21,6 +21,7 @@
 
 #include "Combat/Combat.h"
 #include "AutoBattle.h"
+#include "ScriptGuide.h"
 #include "MapleMap/MapInfo.h"
 #include "MapleMap/MapEffect.h"
 #include "MapleMap/MapTilesObjs.h"
@@ -101,6 +102,8 @@ namespace jrc
         int32_t get_mapid() const;
         // Return a reference to the attack and buff component.
         Combat& get_combat();
+        // Returns the script tutorial guide; it outlives map changes.
+        ScriptGuide& get_guide() { return guide; }
 
         // Return a pointer to a character, possibly the player.
         Optional<Char> get_character(int32_t cid);
@@ -149,6 +152,7 @@ namespace jrc
 
         Combat combat;
         AutoBattle autobattle;
+        ScriptGuide guide;
         bool foreground = true;
         int32_t pending_intro_warp_mapid;
         int32_t pending_intro_warp_delay_ms;

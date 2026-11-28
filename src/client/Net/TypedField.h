@@ -147,6 +147,7 @@ private:
     void chat(const kitty_game_v1_ChatReceived& line);
     void chat_result(const kitty_game_v1_ChatResult& result);
     void notice(const kitty_game_v1_GameplayNotice& notice);
+    void script_hint(const kitty_game_v1_ScriptHintShown& hint);
     void party(const kitty_game_v1_PartyUpdated& update);
     void party_notice(const kitty_game_v1_PartyNotice& notice);
     void party_result(kitty_game_v1_PartyOutcome outcome);

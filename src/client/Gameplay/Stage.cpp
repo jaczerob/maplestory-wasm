@@ -163,6 +163,7 @@ namespace jrc
             player.draw(id, viewx, viewy, alpha);
             drops.draw(id, viewx, viewy, alpha);
         }
+        guide.draw(player.get_phobj().get_absolute(viewx, viewy, alpha), alpha);
         combat.draw(viewx, viewy, alpha);
         portals.draw(viewpos, alpha);
         backgrounds.drawforegrounds(viewx, viewy, alpha);
@@ -184,6 +185,7 @@ namespace jrc
         combat.update();
         backgrounds.update();
         effect.update();
+        guide.update();
         tilesobjs.update();
 
         reactors.update(physics);

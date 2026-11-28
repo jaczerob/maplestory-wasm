@@ -46,7 +46,7 @@ namespace jrc
         arrow = src["arrow"];
         frame = src;
 
-        textlabel = { Text::A11M, Text::CENTER, Text::BLACK, "", 80 };
+        textlabel = { Text::A11M, Text::CENTER, Text::BLACK, "", WIDTH };
 
         duration = 0;
     }
@@ -54,9 +54,9 @@ namespace jrc
     ChatBalloon::ChatBalloon()
         : ChatBalloon(0) {}
 
-    void ChatBalloon::change_text(const std::string& text)
+    void ChatBalloon::change_text(const std::string& text, uint16_t width)
     {
-        textlabel.change_text(text);
+        textlabel = { Text::A11M, Text::CENTER, Text::BLACK, text, width };
 
         duration = DURATION;
     }
