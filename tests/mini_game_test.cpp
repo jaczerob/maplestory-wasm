@@ -29,6 +29,19 @@ using namespace jrc;
 using game::ClientEnvelope;
 using game::TypedField;
 
+// MapMiniRooms draws a hired merchant's employee; no merchant appears in these rooms.
+namespace nl::nx
+{
+    node item;
+}
+
+namespace jrc
+{
+    Animation::Animation(nl::node) {}
+    bool Animation::update() { return false; }
+    void Animation::draw(const DrawArgument&, float) const {}
+}
+
 namespace
 {
     // One sent command, with its strings copied before the caller's buffers go away.
