@@ -32,6 +32,8 @@ namespace jrc
         void show_item_gain(int32_t itemid, int32_t qty);
         // The blue "Gained an item" chat line of SHOW_ITEM_GAIN_INCHAT mode 3.
         void show_item_gain_in_chat(int32_t itemid, int32_t qty);
+        // Plays a user effect 18 intro scene and schedules the warp at its end.
+        void show_intro(const std::string& path);
         void show_meso_gain(int32_t gain);
         void show_exp_gain(bool white, int32_t gain, int32_t bonus);
         // v83 SERVER_MESSAGE types: 4 scrolls the header, 5 and 6 print a white chat line.

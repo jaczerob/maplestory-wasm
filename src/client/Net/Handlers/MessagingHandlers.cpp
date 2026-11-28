@@ -462,6 +462,12 @@ namespace jrc
             show_status(Text::WHITE, "Gained an item: " + idata.get_name() + " (" + sign + std::to_string(qty) + ")");
         }
 
+        void show_intro(const std::string& path)
+        {
+            Stage::get().add_effect(path);
+            schedule_intro_warp_from_path(path);
+        }
+
         void show_item_gain_in_chat(int32_t itemid, int32_t qty)
         {
             const ItemData& idata = ItemData::get(itemid);
@@ -959,9 +965,7 @@ namespace jrc
                 return;
             }
 
-            std::string path = recv.read_string();
-            Stage::get().add_effect(path);
-            schedule_intro_warp_from_path(path);
+            messaging::show_intro(recv.read_string());
             return;
         }
 

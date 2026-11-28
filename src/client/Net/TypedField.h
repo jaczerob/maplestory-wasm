@@ -27,6 +27,8 @@ public:
     void report(const PhysicsObject& body, uint8_t state, bool facing_right, uint32_t climbable, bool underwater);
     // Requests a portal; movement pauses until the next snapshot, an in-map movement reset or a refusal.
     bool portal(const std::string& name);
+    // Requests the warp at the end of the intro scene the server showed; answered like a portal.
+    bool complete_intro_scene();
     // NPC conversation commands; replies carry the held dialogue and step identity.
     // Requests a basic melee attack; the server selects the action and resolves hits.
     bool melee();
@@ -160,6 +162,7 @@ private:
     void send_settings(ClientEnvelope& cmd, kitty_game_v1_SettingsGroup group);
     bool flush();
     uint64_t send(ClientEnvelope& cmd);
+    bool warp(ClientEnvelope& cmd);
 
     static constexpr size_t report_samples = 6, idle_flush = 4, max_samples = 32, max_reports = 4, max_buffered = 1024;
     FieldTransfer transfer_;

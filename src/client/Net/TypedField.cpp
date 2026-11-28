@@ -608,11 +608,12 @@ bool TypedField::apply(const ServerEnvelope& event)
         return reactor_hits_.erase(event.in_reply_to) == 1;
     case kitty_game_v1_ServerEnvelope_field_effect_shown_tag: {
         // Mirrors FieldEffectHandler (screen) and ShowItemGainInChatHandler modes 18 and 23 (intro, info).
-        // The v83 intro scene warp sends a v83 map change, which has no typed command (F09.1 Open).
         const auto& effect = event.body.field_effect_shown;
-        if ((effect.kind == kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_SCREEN ||
-             effect.kind == kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_INTRO ||
-             effect.kind == kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_INFO) && effect.path)
+        if (!effect.path) return true;
+        if (effect.kind == kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_INTRO)
+            messaging::show_intro(effect.path);
+        else if (effect.kind == kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_SCREEN ||
+                 effect.kind == kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_INFO)
             Stage::get().add_effect(effect.path);
         return true;
     }
@@ -940,10 +941,23 @@ void TypedField::report(const PhysicsObject& body, uint8_t state, bool facing_ri
 
 bool TypedField::portal(const std::string& name)
 {
-    if (!active_ || portal_ || (!samples_.empty() && !flush())) return false;
     ClientEnvelope cmd{};
     cmd.which_body = kitty_game_v1_ClientEnvelope_use_portal_tag;
     cmd.body.use_portal.portal_name = const_cast<char*>(name.c_str());
+    return warp(cmd);
+}
+
+bool TypedField::complete_intro_scene()
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_complete_intro_scene_tag;
+    return warp(cmd);
+}
+
+// Sends one field-changing request; movement pauses until its snapshot, movement reset or refusal.
+bool TypedField::warp(ClientEnvelope& cmd)
+{
+    if (!active_ || portal_ || (!samples_.empty() && !flush())) return false;
     portal_ = send(cmd);
     return portal_ != 0;
 }

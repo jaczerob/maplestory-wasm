@@ -40,6 +40,7 @@
 #include "field_report.pb.h"
 #include "field_chat_command.pb.h"
 #include "field_script_hint.pb.h"
+#include "field_intro_scene.pb.h"
 
 #if PB_PROTO_HEADER_VERSION != 40
 #error Regenerate this file with the current version of nanopb generator.
@@ -185,6 +186,7 @@ typedef struct _kitty_game_v1_ClientEnvelope {
         kitty_game_v1_ReportPlayer report_player;
         kitty_game_v1_RunAdminCommand run_admin_command;
         kitty_game_v1_SendAdminChat send_admin_chat;
+        kitty_game_v1_CompleteIntroScene complete_intro_scene;
     } body;
 } kitty_game_v1_ClientEnvelope;
 
@@ -455,6 +457,7 @@ extern "C" {
 #define kitty_game_v1_ClientEnvelope_report_player_tag 540
 #define kitty_game_v1_ClientEnvelope_run_admin_command_tag 580
 #define kitty_game_v1_ClientEnvelope_send_admin_chat_tag 581
+#define kitty_game_v1_ClientEnvelope_complete_intro_scene_tag 660
 #define kitty_game_v1_ServerEnvelope_sequence_tag 1
 #define kitty_game_v1_ServerEnvelope_in_reply_to_tag 2
 #define kitty_game_v1_ServerEnvelope_field_epoch_tag 3
@@ -706,7 +709,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,use_catch_item,body.use_catch_item), 52
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,redeem_gacha_exp,body.redeem_gacha_exp), 522) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,report_player,body.report_player), 540) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,run_admin_command,body.run_admin_command), 580) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (body,send_admin_chat,body.send_admin_chat), 581)
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,send_admin_chat,body.send_admin_chat), 581) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,complete_intro_scene,body.complete_intro_scene), 660)
 #define kitty_game_v1_ClientEnvelope_CALLBACK NULL
 #define kitty_game_v1_ClientEnvelope_DEFAULT NULL
 #define kitty_game_v1_ClientEnvelope_body_hello_MSGTYPE kitty_game_v1_Hello
@@ -842,6 +846,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,send_admin_chat,body.send_admin_chat), 
 #define kitty_game_v1_ClientEnvelope_body_report_player_MSGTYPE kitty_game_v1_ReportPlayer
 #define kitty_game_v1_ClientEnvelope_body_run_admin_command_MSGTYPE kitty_game_v1_RunAdminCommand
 #define kitty_game_v1_ClientEnvelope_body_send_admin_chat_MSGTYPE kitty_game_v1_SendAdminChat
+#define kitty_game_v1_ClientEnvelope_body_complete_intro_scene_MSGTYPE kitty_game_v1_CompleteIntroScene
 
 #define kitty_game_v1_ServerEnvelope_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UINT64,   sequence,          1) \
