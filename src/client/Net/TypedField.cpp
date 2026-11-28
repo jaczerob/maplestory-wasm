@@ -664,6 +664,7 @@ bool TypedField::apply(const ServerEnvelope& event)
         party_result(event.body.party_command_result.outcome);
         return true;
     case kitty_game_v1_ServerEnvelope_movement_reset_tag:
+        if (event.in_reply_to && event.in_reply_to == portal_) portal_ = 0; // An in-map portal moved the owner.
         return reset(event.body.movement_reset);
     case kitty_game_v1_ServerEnvelope_error_tag:
         std::printf("Typed field error %d: %s\n", static_cast<int>(event.body.error.code), event.body.error.safe_message ? event.body.error.safe_message : "");

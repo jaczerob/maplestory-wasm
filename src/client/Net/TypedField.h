@@ -25,7 +25,7 @@ public:
     bool update();
     void clear();
     void report(const PhysicsObject& body, uint8_t state, bool facing_right, uint32_t climbable, bool underwater);
-    // Requests a cross-map portal; movement pauses until the next snapshot or a refusal.
+    // Requests a portal; movement pauses until the next snapshot, an in-map movement reset or a refusal.
     bool portal(const std::string& name);
     // NPC conversation commands; replies carry the held dialogue and step identity.
     // Requests a basic melee attack; the server selects the action and resolves hits.
