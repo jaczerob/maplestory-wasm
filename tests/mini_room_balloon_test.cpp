@@ -25,6 +25,7 @@
 #include "client/IO/Components/UIIcons.h"
 #include "client/IO/Components/UIStyle.h"
 #include "client/Net/Handlers/MessagingHandlers.h"
+#include "client/Net/MiniGame.h"
 #include "client/Net/MiniRoom.h"
 
 using namespace jrc;
@@ -42,6 +43,8 @@ namespace
     uint64_t next_sequence = 0;
     bool send_ok = true;
     MapMiniRooms* stage_rooms = nullptr;
+    // Owners whose password prompt opened (mini_game_test covers the prompt itself).
+    std::vector<int32_t> password_prompts;
 }
 
 // The seam's real builders, results and balloon handlers run against a doubled socket, status line and stage.
@@ -63,6 +66,7 @@ namespace jrc
     }
 
     void messaging::show_status(Text::Color color, const std::string& message) { statuses.emplace_back(color, message); }
+    void mini_game::prompt_password(int32_t owner_id) { password_prompts.push_back(owner_id); }
 
     Stage& Stage::get()
     {
@@ -87,6 +91,7 @@ namespace
             next_sequence = 0;
             send_ok = true;
             stage_rooms = &rooms;
+            password_prompts.clear();
             auto& field = TypedField::get();
             field.active_ = true;
             field.visit_ = 0;
@@ -508,6 +513,40 @@ TEST_CASE_FIXTURE(Fixture, "Nothing is sent for a bad owner, an inactive field, 
     CHECK(commands.size() == 2);
 }
 
+TEST_CASE_FIXTURE(Fixture, "A locked game balloon asks for its password instead of visiting; locked shops visit")
+{
+    auto& field = TypedField::get();
+    for (const Kind kind : {MapMiniRooms::OMOK, MapMiniRooms::MATCH_CARDS}) {
+        CAPTURE(kind);
+        password_prompts.clear();
+        CHECK(mini_room::visit({kind, OTHER, true}));
+        CHECK(password_prompts == std::vector<int32_t>{OTHER});
+        CHECK(commands.empty());
+        CHECK(field.visit_ == 0);
+    }
+
+    // The click target carries the balloon's lock.
+    auto locked = room(MapMiniRooms::OMOK, "Locked");
+    locked.locked = true;
+    rooms.set(OTHER, locked);
+    const auto hit = rooms.find(anchor(OTHER_FEET) - Point<int16_t>(0, 4), VIEW, feet);
+    REQUIRE(hit);
+    CHECK(hit->locked);
+    rooms.set(OTHER, room(MapMiniRooms::OMOK, "Open"));
+    CHECK_FALSE(rooms.find(anchor(OTHER_FEET) - Point<int16_t>(0, 4), VIEW, feet)->locked);
+
+    // No prompt for a bad owner, an inactive field or while a visit is pending.
+    password_prompts.clear();
+    CHECK_FALSE(mini_room::visit({MapMiniRooms::OMOK, 0, true}));
+    field.active_ = false;
+    CHECK_FALSE(mini_room::visit({MapMiniRooms::OMOK, OTHER, true}));
+    field.active_ = true;
+    REQUIRE(mini_room::visit({MapMiniRooms::PLAYER_SHOP, OWNER, true}));
+    CHECK(commands.size() == 1);
+    CHECK_FALSE(mini_room::visit({MapMiniRooms::OMOK, OTHER, true}));
+    CHECK(password_prompts.empty());
+}
+
 TEST_CASE_FIXTURE(Fixture, "A failed send leaves no visit pending")
 {
     send_ok = false;
@@ -528,7 +567,7 @@ TEST_CASE_FIXTURE(Fixture, "An accepted visit shows nothing; a refusal is a red 
     REQUIRE(mini_room::visit({MapMiniRooms::OMOK, OTHER}));
     field.visit_result(2, mini_room::refusal_text(kitty_game_v1_MiniGameCommandStatus_MINI_GAME_COMMAND_STATUS_WRONG_PASSWORD));
     REQUIRE(statuses.size() == 1);
-    CHECK(statuses.back() == std::make_pair(Text::RED, std::string("That room is locked with a password.")));
+    CHECK(statuses.back() == std::make_pair(Text::RED, std::string("The password is incorrect.")));
 
     REQUIRE(mini_room::visit({MapMiniRooms::OMOK, OTHER}));
     field.visit_result(3, mini_room::REFUSED);
@@ -573,7 +612,7 @@ TEST_CASE("Every game refusal has player-facing text")
     CHECK(mini_room::refusal_text(kitty_game_v1_MiniGameCommandStatus_MINI_GAME_COMMAND_STATUS_ACCEPTED).empty());
     const std::pair<S, const char*> texts[] = {
         {kitty_game_v1_MiniGameCommandStatus_MINI_GAME_COMMAND_STATUS_ROOM_UNAVAILABLE, "That room is full or has closed."},
-        {kitty_game_v1_MiniGameCommandStatus_MINI_GAME_COMMAND_STATUS_WRONG_PASSWORD, "That room is locked with a password."},
+        {kitty_game_v1_MiniGameCommandStatus_MINI_GAME_COMMAND_STATUS_WRONG_PASSWORD, "The password is incorrect."},
         {kitty_game_v1_MiniGameCommandStatus_MINI_GAME_COMMAND_STATUS_DEAD, "You cannot join a game while dead."},
         {kitty_game_v1_MiniGameCommandStatus_MINI_GAME_COMMAND_STATUS_NOT_ALLOWED, "You cannot join a game here."},
         {kitty_game_v1_MiniGameCommandStatus_MINI_GAME_COMMAND_STATUS_REJECTED, "You cannot join that game right now."},

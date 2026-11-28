@@ -26,11 +26,12 @@ namespace jrc
             std::optional<Point<int16_t>> position;
         };
 
-        // A clicked balloon.
+        // A clicked balloon; a locked game asks for its password.
         struct Target
         {
             Kind kind;
             int32_t owner;
+            bool locked = false;
         };
 
         // World position of an owner's feet, or nothing when the owner is not in the field.

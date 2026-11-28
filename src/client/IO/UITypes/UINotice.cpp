@@ -319,12 +319,30 @@ namespace jrc
 
 
     UIEnterText::UIEnterText(std::string title, std::string question, std::function<void(const std::string&)> th,
-        size_t limit, const std::string& action)
+        size_t limit, const std::string& action, Entry kind)
+        : UIEnterText(std::move(title), std::move(question),
+            [th = std::move(th)](const std::string& text, const std::string&) { th(text); }, limit, Secret{}, action)
+    {
+        if (kind != Entry::PASSWORD) return;
+        entry.set_browser_input(Textfield::BrowserInput::Password);
+        entry.set_cryptchar('*');
+    }
+
+    UIEnterText::UIEnterText(std::string title, std::string question,
+        std::function<void(const std::string&, const std::string&)> th, size_t limit, Secret hidden,
+        const std::string& action)
         : UINotice(std::move(title), std::move(question)), texthandler(std::move(th)),
           entry(Text::A12M, Text::LEFT, Text::SLATE, {}, limit)
     {
         set_buttons(OK, action, CANCEL, "Cancel");
-        set_content_height(static_cast<int16_t>(stepper_row()));
+        if (hidden.limit)
+        {
+            secret.emplace(hidden.limit, hidden.hint);
+            secret->input.set_browser_input(Textfield::BrowserInput::Password);
+            secret->input.set_cryptchar('*');
+            secret->input.set_enter_callback([this](std::string) { submit(); });
+        }
+        set_content_height(static_cast<int16_t>(secret ? 2 * stepper_row() + GAP : stepper_row()));
         update_screen(Constants::viewwidth(), Constants::viewheight());
         entry.set_browser_input(Textfield::BrowserInput::Text);
         entry.set_state(Textfield::FOCUSED);
@@ -334,17 +352,21 @@ namespace jrc
     void UIEnterText::update_screen(int16_t width, int16_t height)
     {
         UINotice::update_screen(width, height);
-        box = content();
+        const auto area = content();
+        const int row = px(stepper_row());
+        box = make_rect(area.l(), area.r(), area.t(), area.t() + row);
         const int top = box.t() + (box.height() - px(FIELD_TEXT)) / 2;
         entry.set_bounds(make_rect(box.l() + px(FIELD_INSET) - position.x(), box.r() - px(FIELD_INSET) - position.x(),
             top - position.y(), top + px(FIELD_TEXT) - position.y()));
         entry.update(position);
+        if (secret) secret->place(make_rect(area.l(), area.r(), box.b() + px(GAP), box.b() + px(GAP) + row), position);
     }
 
     void UIEnterText::update()
     {
         UIElement::update();
         entry.update(position);
+        if (secret) secret->update(position);
     }
 
     void UIEnterText::draw(float alpha) const
@@ -353,6 +375,7 @@ namespace jrc
         UIStyle::draw_rounded(box, UIStyle::SLOT_RADIUS, UIStyle::CARD);
         if (entry.get_state() == Textfield::FOCUSED) UIStyle::draw_outline(box, UIStyle::SLOT_RADIUS, 2, UIStyle::STEEL);
         entry.draw(position);
+        if (secret) secret->draw(position);
     }
 
     UIElement::CursorResult UIEnterText::send_window_cursor(bool clicked, Point<int16_t> cursorpos)
@@ -362,6 +385,8 @@ namespace jrc
         const auto target = box.contains(cursorpos) ?
             Point<int16_t>(text.get_horizontal().center(), text.get_vertical().center()) : cursorpos;
         if (const Cursor::State state = entry.send_cursor(target, clicked); state != Cursor::IDLE) return {state, true};
+        if (secret)
+            if (const Cursor::State state = secret->cursor(clicked, cursorpos); state != Cursor::IDLE) return {state, true};
         return UIWindow::send_window_cursor(clicked, cursorpos);
     }
 
@@ -395,9 +420,9 @@ namespace jrc
     void UIEnterText::submit()
     {
         if (!active || entry.get_text().empty()) return;
-        const std::string text = entry.get_text();
+        const std::string text = entry.get_text(), hidden = secret ? secret->text() : std::string();
         cancel();
-        texthandler(text);
+        texthandler(text, hidden);
     }
 
     void UIEnterText::cancel()

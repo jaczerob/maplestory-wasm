@@ -1,6 +1,7 @@
 #include "MiniRoom.h"
 
 #ifdef KITTY_TYPED_GAME
+#include "MiniGame.h"
 #include "TypedField.h"
 #include "Handlers/MessagingHandlers.h"
 #include "../Gameplay/Stage.h"
@@ -11,6 +12,11 @@ namespace jrc::mini_room
     {
         if (target.owner <= 0) return false;
         auto& field = game::TypedField::get();
+        if (MapMiniRooms::game(target.kind) && target.locked) {
+            if (!field.can_visit()) return false;
+            mini_game::prompt_password(target.owner);
+            return true;
+        }
         if (MapMiniRooms::game(target.kind)) return field.visit_mini_game(target.owner);
         return field.visit_shop(target.owner, target.kind == MapMiniRooms::HIRED_MERCHANT);
     }
@@ -66,7 +72,7 @@ namespace jrc::mini_room
         case kitty_game_v1_MiniGameCommandStatus_MINI_GAME_COMMAND_STATUS_ROOM_UNAVAILABLE:
             return "That room is full or has closed.";
         case kitty_game_v1_MiniGameCommandStatus_MINI_GAME_COMMAND_STATUS_WRONG_PASSWORD:
-            return "That room is locked with a password.";
+            return "The password is incorrect.";
         case kitty_game_v1_MiniGameCommandStatus_MINI_GAME_COMMAND_STATUS_DEAD:
             return "You cannot join a game while dead.";
         case kitty_game_v1_MiniGameCommandStatus_MINI_GAME_COMMAND_STATUS_NOT_ALLOWED:
@@ -93,12 +99,15 @@ namespace jrc::game
         return send_visit(cmd);
     }
 
-    bool TypedField::visit_mini_game(int32_t owner_id)
+    // The wire takes passwords of up to 20 bytes; an empty one is omitted.
+    bool TypedField::visit_mini_game(int32_t owner_id, const std::string& password)
     {
+        if (password.size() > mini_game::PASSWORD_LIMIT) return false;
         ClientEnvelope cmd{};
         cmd.which_body = kitty_game_v1_ClientEnvelope_mini_game_command_tag;
         cmd.body.mini_game_command.which_command = kitty_game_v1_MiniGameCommand_visit_tag;
         cmd.body.mini_game_command.command.visit.owner_id = owner_id;
+        if (!password.empty()) cmd.body.mini_game_command.command.visit.password = const_cast<char*>(password.c_str());
         return send_visit(cmd);
     }
 

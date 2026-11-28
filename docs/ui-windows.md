@@ -180,7 +180,10 @@ page; the next `update()` loads the sprite, expands macros, and lays it out. Ent
 Up and Down move through `#L` options, and Escape ends the chat. Notices are `DialogFrame`
 cards over a backdrop with a primary button (and a secondary on its left) and a header Close;
 `UIEnterNumber` is the quantity dialog (item, `Stepper` with a typed value, Cancel, and the
-action) and `UIYesNo` takes button labels and a title (party invites use Accept and Decline).
+action), `UIEnterText` the text dialog (one field of at most a byte limit, answered nonempty by the
+action or Return; a `PASSWORD` entry is masked, and a `Secret` adds a masked `PanelField` below it
+that may stay empty), and `UIYesNo` takes button labels and a title (party invites use Accept and
+Decline).
 Item data loads in `update()`.
 
 The typed build opens `UIPlayerMenu` (`DialogFrame`, titled with the name) on a click or tap on
@@ -203,6 +206,19 @@ Offer (the selected whole stack; a second click offers on desktop). One command 
 time. Offers stop once either side confirms or the owner has nine stacks; Confirm needs a partner
 and carries a fresh operation ID. Cancel, Close and Escape send `CancelTrade` and hide.
 Refusals and `TradeNotice` outcomes are status messages, red for a refusal or a failed settlement.
+
+Game rooms are typed only. Play on an Omok set (4080000-4080011) in the Bag's Etc tab opens a
+`UIEnterText` for the title with an optional masked password, then sends `CreateMiniGame`; a click
+on a locked game balloon asks for the password (masked) before `VisitMiniGame`. `MiniGameRoomChanged`
+opens `UIMiniGame` (titled "Omok - <room title>") and an exit hides it. The board (`OmokBoard`,
+code-drawn: owner stones dark, guest stones light, a faint stone under the pointer on the
+player's turn) sits left of two seat plates (stone, name, wins, draws and losses, Ready, and a
+STEEL outline on the mover), the state line with the 30-second turn timer, a note for the last
+refusal or notice, and the seat's actions: Start and Expel for the owner or Ready / Not Ready
+for the guest; Draw, Undo, Give Up during a round; Accept and Decline for the opponent's
+request; Leave throughout. One command is pending at a time. The mover's client sends
+`SkipMiniGameTurn` once when its timer runs out. Results stay over the board until the next
+round. Leave, Close and Escape send `LeaveMiniGame` and hide; a new field snapshot drops the room.
 
 A found `CharacterInfoResult` opens `UICharInfo`, a shell panel titled with the name (Character
 Stats' Info header button requests the owner's own). `TypedField` copies the profile
@@ -332,7 +348,8 @@ under an Equipment | Cash switch for the cash layer, and the inventory grid on t
 right over a footer with the used-slot chip, Sort (enabled by Gather's response),
 and Gather; equipped-inventory packets reach the member
 through `get_equips()`. A click or tap on a slot opens the item popup
-(`ItemCard`, `IO/Components/ItemCard.h`) with Drop and Use, Equip, or Unequip;
+(`ItemCard`, `IO/Components/ItemCard.h`) with Drop and Use, Equip, Unequip, Sit (portable
+chairs) or Play (Omok sets; both typed only);
 stacks drop through `UIEnterNumber`. Desktop double-click and drag still work.
 `UIStatsinfo` is the Character Stats window (an AP chip in the header; Abilities,
 Attack, Defense, and Other category buttons; the selected category's striped table,

@@ -1,6 +1,7 @@
 #pragma once
 #include "../UIWindow.h"
 #include "../Components/PanelControls.h"
+#include "../Components/PanelField.h"
 #include "../Components/PanelShell.h"
 #include "../Components/Textfield.h"
 
@@ -8,6 +9,7 @@
 #include "../../Graphics/Texture.h"
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -151,12 +153,20 @@ namespace jrc
     };
 
 
-    // Text dialog: one field of at most limit bytes, Cancel, and action, which answers nonempty text.
+    // Text dialog: one field of at most limit bytes, Cancel, and action, which answers nonempty text; a PASSWORD
+    // field is masked. The second form adds a masked field below it that may stay empty, such as a room password.
     class UIEnterText : public UINotice
     {
     public:
+        enum class Entry { TEXT, PASSWORD };
+        // The optional masked field's hint and byte limit; a zero limit adds no field.
+        struct Secret { std::string hint; size_t limit = 0; };
+
         UIEnterText(std::string title, std::string question, std::function<void(const std::string& text)> texthandler,
-            size_t limit, const std::string& action = "OK");
+            size_t limit, const std::string& action = "OK", Entry kind = Entry::TEXT);
+        UIEnterText(std::string title, std::string question,
+            std::function<void(const std::string& text, const std::string& secret)> texthandler, size_t limit,
+            Secret secret, const std::string& action = "OK");
 
         void draw(float alpha) const override;
         void update() override;
@@ -178,8 +188,9 @@ namespace jrc
         void submit();
         void cancel();
 
-        std::function<void(const std::string& text)> texthandler;
+        std::function<void(const std::string& text, const std::string& secret)> texthandler;
         Textfield entry;
         Rectangle<int16_t> box;
+        std::optional<PanelField> secret;
     };
 }
