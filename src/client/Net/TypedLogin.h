@@ -33,6 +33,8 @@ private:
     void fail(const std::string& message);
     void show_error(const std::string& message);
     void handle(Received event);
+    // Connects to the channel a Handoff names and enters it with the Handoff's ticket.
+    void handoff(const kitty_game_v1_Handoff& h);
     void field(DirectSession& session);
     void challenge(kitty_game_v1_AdmissionRequirement requirement);
     void worlds(const kitty_game_v1_Authenticated& auth);
