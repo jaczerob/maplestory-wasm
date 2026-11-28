@@ -32,6 +32,7 @@
 #include "field_trade.pb.h"
 #include "owner_mail.pb.h"
 #include "field_player_info.pb.h"
+#include "owner_special_item.pb.h"
 
 #if PB_PROTO_HEADER_VERSION != 40
 #error Regenerate this file with the current version of nanopb generator.
@@ -165,6 +166,9 @@ typedef struct _kitty_game_v1_ClientEnvelope {
         kitty_game_v1_ChangeChannel change_channel;
         kitty_game_v1_RequestCharacterInfo request_character_info;
         kitty_game_v1_GiveFame give_fame;
+        kitty_game_v1_EnhanceEquipment enhance_equipment;
+        kitty_game_v1_UseCatchItem use_catch_item;
+        kitty_game_v1_RedeemGachaExp redeem_gacha_exp;
     } body;
 } kitty_game_v1_ClientEnvelope;
 
@@ -271,6 +275,7 @@ typedef struct _kitty_game_v1_ServerEnvelope {
         kitty_game_v1_ChannelChangeRejected channel_change_rejected;
         kitty_game_v1_CharacterInfoResult character_info_result;
         kitty_game_v1_FameResult fame_result;
+        kitty_game_v1_SpecialItemResult special_item_result;
     } body;
 } kitty_game_v1_ServerEnvelope;
 
@@ -410,6 +415,9 @@ extern "C" {
 #define kitty_game_v1_ClientEnvelope_change_channel_tag 400
 #define kitty_game_v1_ClientEnvelope_request_character_info_tag 460
 #define kitty_game_v1_ClientEnvelope_give_fame_tag 461
+#define kitty_game_v1_ClientEnvelope_enhance_equipment_tag 520
+#define kitty_game_v1_ClientEnvelope_use_catch_item_tag 521
+#define kitty_game_v1_ClientEnvelope_redeem_gacha_exp_tag 522
 #define kitty_game_v1_ServerEnvelope_sequence_tag 1
 #define kitty_game_v1_ServerEnvelope_in_reply_to_tag 2
 #define kitty_game_v1_ServerEnvelope_field_epoch_tag 3
@@ -510,6 +518,7 @@ extern "C" {
 #define kitty_game_v1_ServerEnvelope_channel_change_rejected_tag 410
 #define kitty_game_v1_ServerEnvelope_character_info_result_tag 470
 #define kitty_game_v1_ServerEnvelope_fame_result_tag 471
+#define kitty_game_v1_ServerEnvelope_special_item_result_tag 530
 
 /* Struct field encoding specification for nanopb */
 #define kitty_game_v1_ClientEnvelope_FIELDLIST(X, a) \
@@ -636,7 +645,10 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,use_family_entitlement,body.use_family_
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,answer_family_summon,body.answer_family_summon), 386) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,change_channel,body.change_channel), 400) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,request_character_info,body.request_character_info), 460) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (body,give_fame,body.give_fame), 461)
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,give_fame,body.give_fame), 461) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,enhance_equipment,body.enhance_equipment), 520) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,use_catch_item,body.use_catch_item), 521) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,redeem_gacha_exp,body.redeem_gacha_exp), 522)
 #define kitty_game_v1_ClientEnvelope_CALLBACK NULL
 #define kitty_game_v1_ClientEnvelope_DEFAULT NULL
 #define kitty_game_v1_ClientEnvelope_body_hello_MSGTYPE kitty_game_v1_Hello
@@ -760,6 +772,9 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,give_fame,body.give_fame), 461)
 #define kitty_game_v1_ClientEnvelope_body_change_channel_MSGTYPE kitty_game_v1_ChangeChannel
 #define kitty_game_v1_ClientEnvelope_body_request_character_info_MSGTYPE kitty_game_v1_RequestCharacterInfo
 #define kitty_game_v1_ClientEnvelope_body_give_fame_MSGTYPE kitty_game_v1_GiveFame
+#define kitty_game_v1_ClientEnvelope_body_enhance_equipment_MSGTYPE kitty_game_v1_EnhanceEquipment
+#define kitty_game_v1_ClientEnvelope_body_use_catch_item_MSGTYPE kitty_game_v1_UseCatchItem
+#define kitty_game_v1_ClientEnvelope_body_redeem_gacha_exp_MSGTYPE kitty_game_v1_RedeemGachaExp
 
 #define kitty_game_v1_ServerEnvelope_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UINT64,   sequence,          1) \
@@ -861,7 +876,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,guild_bbs_result,body.guild_bbs_result)
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,family_command_result,body.family_command_result), 390) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,channel_change_rejected,body.channel_change_rejected), 410) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,character_info_result,body.character_info_result), 470) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (body,fame_result,body.fame_result), 471)
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,fame_result,body.fame_result), 471) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,special_item_result,body.special_item_result), 530)
 #define kitty_game_v1_ServerEnvelope_CALLBACK NULL
 #define kitty_game_v1_ServerEnvelope_DEFAULT NULL
 #define kitty_game_v1_ServerEnvelope_body_welcome_MSGTYPE kitty_game_v1_Welcome
@@ -960,6 +976,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,fame_result,body.fame_result), 471)
 #define kitty_game_v1_ServerEnvelope_body_channel_change_rejected_MSGTYPE kitty_game_v1_ChannelChangeRejected
 #define kitty_game_v1_ServerEnvelope_body_character_info_result_MSGTYPE kitty_game_v1_CharacterInfoResult
 #define kitty_game_v1_ServerEnvelope_body_fame_result_MSGTYPE kitty_game_v1_FameResult
+#define kitty_game_v1_ServerEnvelope_body_special_item_result_MSGTYPE kitty_game_v1_SpecialItemResult
 
 extern const pb_msgdesc_t kitty_game_v1_ClientEnvelope_msg;
 extern const pb_msgdesc_t kitty_game_v1_ServerEnvelope_msg;

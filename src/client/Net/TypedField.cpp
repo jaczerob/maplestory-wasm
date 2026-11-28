@@ -1048,12 +1048,25 @@ bool TypedField::apply_skills(const kitty_game_v1_OwnerSkills& s)
 
 void TypedField::effect(const kitty_game_v1_ActorEffect& e)
 {
+    if (e.which_effect == kitty_game_v1_ActorEffect_enhancement_tag) return enhanced(e.actor_id, e.effect.enhancement);
     // The v83 client presents only skill-use effects; attack actions own their pose.
     if (e.which_effect != kitty_game_v1_ActorEffect_skill_cast_tag || e.effect.skill_cast.action_id) return;
     const auto& cast = e.effect.skill_cast;
     auto& combat = Stage::get().get_combat();
     if (e.actor_id != owner_) combat.show_buff(e.actor_id, cast.skill_id, static_cast<int8_t>(cast.level));
     else if (cast.recovery_effect) combat.show_player_buff(cast.skill_id); // Own casts already played locally.
+}
+
+// Mirrors ScrollResultHandler.
+void TypedField::enhanced(int32_t actor_id, kitty_game_v1_EnhancementOutcome outcome)
+{
+    const bool success = outcome == kitty_game_v1_EnhancementOutcome_ENHANCEMENT_OUTCOME_SUCCESS;
+    Stage::get().show_character_effect(actor_id, success ? CharEffect::SCROLL_SUCCESS : CharEffect::SCROLL_FAILURE);
+    if (actor_id != owner_) return;
+    const auto message = success ? Messages::SCROLL_SUCCESS
+        : outcome == kitty_game_v1_EnhancementOutcome_ENHANCEMENT_OUTCOME_DESTROYED ? Messages::SCROLL_DESTROYED : Messages::SCROLL_FAILURE;
+    if (auto statusbar = UI::get().get_element<UIStatusbar>()) statusbar->display_message(message, UIChatbar::RED);
+    UI::get().enable();
 }
 
 void TypedField::hit(const kitty_game_v1_PlayerHit& h)
@@ -1444,6 +1457,18 @@ void TypedField::use_item(int16_t slot, int32_t item_id)
     ClientEnvelope cmd{};
     cmd.which_body = kitty_game_v1_ClientEnvelope_use_inventory_item_tag;
     cmd.body.use_inventory_item = {slot, item_id};
+    send_inventory(cmd, kitty_game_v1_InventoryArrangement_INVENTORY_ARRANGEMENT_UNSPECIFIED);
+}
+
+void TypedField::enhance_equipment(int16_t scroll_slot, int16_t worn)
+{
+    const auto& inventory = Stage::get().get_player().get_inventory();
+    const auto scroll_id = inventory.get_item_id(InventoryType::USE, scroll_slot);
+    const auto target_id = inventory.get_item_id(InventoryType::EQUIPPED, worn);
+    if (scroll_slot <= 0 || worn <= 0 || !scroll_id || !target_id) return;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_enhance_equipment_tag;
+    cmd.body.enhance_equipment = {scroll_slot, scroll_id, true, wire_slot(InventoryType::EQUIPPED, worn), target_id, false};
     send_inventory(cmd, kitty_game_v1_InventoryArrangement_INVENTORY_ARRANGEMENT_UNSPECIFIED);
 }
 

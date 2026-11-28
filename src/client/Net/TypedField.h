@@ -64,6 +64,8 @@ public:
     void move_item(InventoryType::Id from, int16_t source, InventoryType::Id to, int16_t destination);
     void drop_item(InventoryType::Id type, int16_t slot, int32_t quantity);
     void use_item(int16_t slot, int32_t item_id);
+    // Scrolls the worn item in client slot `worn`; the outcome arrives as an actor effect.
+    void enhance_equipment(int16_t scroll_slot, int16_t worn);
     void arrange(InventoryType::Id type, bool sort);
     // Chat commands; the server echoes delivered lines and refuses text the wire would reject.
     void say(const std::string& text, kitty_game_v1_ChatChannel channel = kitty_game_v1_ChatChannel_CHAT_CHANNEL_FIELD);
@@ -126,6 +128,7 @@ private:
     void inventory_result(uint64_t request, bool accepted);
     bool apply_skills(const kitty_game_v1_OwnerSkills& skills);
     void effect(const kitty_game_v1_ActorEffect& effect);
+    void enhanced(int32_t actor_id, kitty_game_v1_EnhancementOutcome outcome);
     void hit(const kitty_game_v1_PlayerHit& hit);
     void summon(const kitty_game_v1_SummonChanged& change);
     void apply_pets(const kitty_game_v1_FieldActor& actor);
