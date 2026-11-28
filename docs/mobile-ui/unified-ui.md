@@ -2,7 +2,7 @@
 
 One in-game UI for every screen size and input, styled after MapleStory M
 (MSM). It replaces the Classic, Modern, compact-mouse, and touch HUDs and
-restyles every in-game window. Login, world selection, character selection,
+restyles every in-game window. Login, character selection,
 character creation, Cash Shop, and MTS keep their original screens. This plan
 replaces the earlier touch HUD redesign and refines the
 [mobile UI rollout](README.md).
