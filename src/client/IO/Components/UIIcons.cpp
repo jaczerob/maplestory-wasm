@@ -277,6 +277,10 @@ namespace jrc
                 // A pennant on a pole.
                 return capsule(p, {0.26, 0.12}, {0.26, 0.88}, 0.06) ||
                     polygon(p, {{0.32, 0.14}, {0.86, 0.32}, {0.32, 0.52}});
+            case Glyph::BOOK:
+                // An open book: two pages rising from the spine to their outer edges.
+                return polygon(p, {{0.10, 0.24}, {0.47, 0.34}, {0.47, 0.84}, {0.10, 0.74}}) ||
+                    polygon(p, {{0.53, 0.34}, {0.90, 0.24}, {0.90, 0.74}, {0.53, 0.84}});
             case Glyph::COUNT:
                 break;
             }

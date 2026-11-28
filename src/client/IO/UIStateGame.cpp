@@ -46,6 +46,7 @@
 #include "UITypes/UIBuddyList.h"
 #include "UITypes/UIGuild.h"
 #include "UITypes/UIMessenger.h"
+#include "UITypes/UIMonsterBook.h"
 #endif
 #include "Components/UnifiedHudLayout.h"
 
@@ -512,6 +513,9 @@ namespace jrc
                     break;
                 case KeyAction::MESSAGE:
                     emplace<UIMessenger>();
+                    break;
+                case KeyAction::MONSTERBOOK:
+                    emplace<UIMonsterBook>();
                     break;
 #endif
                 default:

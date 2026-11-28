@@ -399,6 +399,7 @@ namespace jrc
             UIElement::BUDDYLIST,
             UIElement::GUILD,
             UIElement::MESSENGER,
+            UIElement::MONSTERBOOK,
             UIElement::PLAYERMENU,
             UIElement::CHARINFO,
             UIElement::STATSINFO,

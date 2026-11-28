@@ -145,6 +145,8 @@ public:
     bool give_fame(int32_t character_id, bool raise);
     // A trade command (Net/Trade.cpp): the request sequence, zero when nothing was sent.
     uint64_t trade(kitty_game_v1_TradeCommand& command);
+    // Monster book cover (Net/MonsterBook.cpp): the request sequence, zero when nothing was sent.
+    uint64_t set_monster_book_cover(int32_t card_id);
     // Queues a controlled mob's AI transition for the next batch.
     void report_mob(int32_t oid, const PhysicsObject& body, uint8_t pose, bool facing_right);
     bool active() const { return active_; }
@@ -214,6 +216,8 @@ private:
     // Shows or clears the actor's portable chair.
     void seat(const kitty_game_v1_FieldActor& actor);
     bool social_changed(const kitty_game_v1_OwnerSocial& social);
+    void monster_book(const kitty_game_v1_OwnerMonsterBook& book, bool notify);
+    void monster_book_cover_result(uint64_t request, bool accepted);
     void reply(ClientEnvelope& cmd);
     void open_dialogue(ClientEnvelope& cmd);
     void send_quest(ClientEnvelope& cmd);
@@ -272,6 +276,9 @@ private:
     int32_t messenger_room_ = 0;
     std::deque<std::string> messenger_lines_;
     uint64_t messenger_received_ = 0;
+    // The pending cover command and the card it selects.
+    uint64_t book_cover_ = 0;
+    int32_t book_cover_card_ = 0;
 };
 }
 #endif

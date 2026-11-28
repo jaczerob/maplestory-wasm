@@ -129,7 +129,15 @@ Closing the window keeps the room. It reads the messenger section of `game::Soci
 room's last 64 lines (`messenger::lines()`). Commands go through `Net/Messenger.h`;
 `MessengerCommandResult` sets the panel's status line and prints a status line, red for a refusal. A
 newly arrived invitation also opens a `UIYesNo` (Join opens the window). While the window is hidden,
-room lines also print as "[Messenger] Name: text". The v83 build hides the four tiles and the entry. Options (`UIGameOptions`) and Key Config (`UIKeyConfig`) share the
+room lines also print as "[Messenger] Name: text". A thirteenth typed tile, Monster Book (the open-book glyph;
+also the `MONSTERBOOK` key, unbound by default), opens `UIMonsterBook`: navigation rows Chapter 1-8 and Special (the
+card ID's thousands digit, as `UIWindow.img/MonsterBook/LeftTab`) captioned with their collected count, the book level
+and counts, the cover ("Cover: <monster>"), the chapter's cards as slots with their level (copies, 1-5) and the cover
+outlined, and a footer with the selected card's name and level beside Clear Cover and Set Cover. It reads the owner's
+`Monsterbook` (`Character/MonsterBook.h`), which `TypedField` fills from the snapshot and `OwnerMonsterBookChanged`.
+The cover command goes through `Net/MonsterBook.h`, one at a time; `MonsterBookCoverResult` sets the status line and
+prints a status message, red for a refusal. A changed book prints "Monster Book: <card> (N/5)" for each new or raised
+card and plays the card-gain effect. The v83 build hides the five tiles and the entry. Options (`UIGameOptions`) and Key Config (`UIKeyConfig`) share the
 navigation Game, Keys, Quick Slots, Hotkeys, Chat Keys, and Sound (`options_sections()`).
 Game and Sound are section bands with full-width slider and toggle rows. The four key groups
 are Key Config: two columns of action rows with key buttons. Select a key button, then press

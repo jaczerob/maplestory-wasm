@@ -41,8 +41,8 @@ namespace jrc
             CHECK,
             // Character creation's gender toggle.
             MALE, FEMALE,
-            // The Menu's channel selector, buddy list and guild.
-            CHANNEL, BUDDY, GUILD,
+            // The Menu's channel selector, buddy list, guild and monster book.
+            CHANNEL, BUDDY, GUILD, BOOK,
             COUNT
         };
 

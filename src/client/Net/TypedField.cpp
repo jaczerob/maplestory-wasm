@@ -451,6 +451,7 @@ void TypedField::populate(const kitty_game_v1_FieldSnapshot& field)
     if (field.has_owner_social && !social_changed(field.owner_social)) failed_ = true;
     guild_invited(false);
     messenger_synced(false);
+    monster_book(field.owner_monster_book, false); // Absent (no book gateway) leaves it empty.
     skill_ids_.clear();
     cooldown_ids_.clear();
     buff_sources_.clear();
@@ -764,6 +765,12 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_messenger_command_result_tag:
         messenger_result(event.in_reply_to, event.body.messenger_command_result.accepted);
         return true;
+    case kitty_game_v1_ServerEnvelope_owner_monster_book_changed_tag:
+        if (event.body.owner_monster_book_changed.has_book) monster_book(event.body.owner_monster_book_changed.book, true);
+        return true;
+    case kitty_game_v1_ServerEnvelope_monster_book_cover_result_tag:
+        monster_book_cover_result(event.in_reply_to, event.body.monster_book_cover_result.accepted);
+        return true;
     case kitty_game_v1_ServerEnvelope_movement_reset_tag:
         if (event.in_reply_to && event.in_reply_to == portal_) portal_ = 0; // An in-map portal moved the owner.
         return reset(event.body.movement_reset);
@@ -783,6 +790,7 @@ bool TypedField::apply(const ServerEnvelope& event)
         buddy_result(event.in_reply_to, kitty_game_v1_BuddyOutcome_BUDDY_OUTCOME_REJECTED);
         guild_result(event.in_reply_to, kitty_game_v1_GuildOutcome_GUILD_OUTCOME_REJECTED);
         messenger_result(event.in_reply_to, false);
+        monster_book_cover_result(event.in_reply_to, false);
         trade_result(event.in_reply_to, kitty_game_v1_TradeCommandStatus_TRADE_COMMAND_STATUS_REJECTED);
         if (quests_.erase(event.in_reply_to)) UI::get().enable();
         if (const auto pending = settings_.find(event.in_reply_to); pending != settings_.end()) {
