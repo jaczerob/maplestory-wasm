@@ -35,7 +35,7 @@ namespace jrc
         constexpr double PAD = 12;
         constexpr double GAP = 6;
         constexpr double TARGET = 44;
-        constexpr double TILE_MIN = 56;
+        constexpr double TILE_MIN = 48;
         constexpr double TILE_GLYPH = 28;
         constexpr double LABEL = 16;
 
