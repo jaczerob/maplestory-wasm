@@ -295,6 +295,7 @@ if(TEST_ASSETS)
         "${CLIENT}/Configuration.cpp" "${CLIENT}/Graphics/Geometry.cpp"
         "${CLIENT}/IO/Components/Textfield.cpp"
         "${CLIENT}/IO/UITypes/UILogin.cpp" "${CLIENT}/IO/UITypes/UILoginWait.cpp"
+        "${CLIENT}/IO/Components/TownBackdrop.cpp" "${CLIENT}/IO/Components/MapPrefetch.cpp"
         "${CLIENT}/IO/UITypes/UILoginNotice.cpp" "${CLIENT}/IO/UITypes/UISoftKey.cpp"
         "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
         "${CLIENT}/IO/Components/UIStyle.cpp" "${CLIENT}/IO/Components/UIIcons.cpp")

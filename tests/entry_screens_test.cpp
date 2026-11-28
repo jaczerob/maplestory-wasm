@@ -4,6 +4,7 @@
 #include "client/Graphics/ScreenTransform.h"
 #include "client/IO/Components/CharCreateLayout.h"
 #include "client/IO/Components/CharCreateOptions.h"
+#include "client/IO/Components/CharList.h"
 #include "client/IO/Components/CharSelectLayout.h"
 #include "client/IO/Components/MapPrefetch.h"
 #include "client/IO/Components/TownBackdrop.h"
@@ -245,6 +246,41 @@ TEST_CASE("Each visit saves its town and differs from the previous one")
         CHECK(Setting<LastTown>::get().load() == town);
         previous = town;
     }
+}
+
+TEST_CASE("A list received again keeps the looks of characters that kept their place")
+{
+    using Ids = std::vector<int32_t>;
+    CHECK(CharList::kept({7, 8, 9}, {7, 8, 9}) == 3);
+    CHECK(CharList::kept({7, 8, 9}, {7, 8}) == 2);
+    CHECK(CharList::kept({7, 8}, {7, 8, 9}) == 2);
+    // A change rebuilds from the first character that moved or differs.
+    CHECK(CharList::kept({7, 8, 9}, {7, 5, 9}) == 1);
+    CHECK(CharList::kept({7, 8, 9}, {8, 9}) == 0);
+    CHECK(CharList::kept({7, 8}, Ids{}) == 0);
+    CHECK(CharList::kept(Ids{}, {7}) == 0);
+    CHECK(CharList::kept(Ids{}, Ids{}) == 0);
+}
+
+TEST_CASE("A list received again keeps the selected character")
+{
+    using Ids = std::vector<int32_t>;
+    // The same list keeps the selection, and a moved character is followed to its new place.
+    CHECK(CharList::reselect({7, 8, 9}, 1, {7, 8, 9}) == 1);
+    CHECK(CharList::reselect({7, 8, 9}, 2, {9, 7, 8}) == 0);
+    CHECK(CharList::reselect({7, 8, 9}, 0, {8, 9, 7}) == 2);
+    // A selected character that is gone keeps its index while in range, else the first is selected.
+    CHECK(CharList::reselect({7, 8, 9}, 1, {7, 5, 9}) == 1);
+    CHECK(CharList::reselect({7, 8, 9}, 2, {7, 8}) == 0);
+    CHECK(CharList::reselect({7, 8, 9}, 0, Ids{}) == 0);
+    // Without a previous list (a new screen), the saved index applies while in range.
+    CHECK(CharList::reselect(Ids{}, 1, {7, 8}) == 1);
+    CHECK(CharList::reselect(Ids{}, 2, {7, 8}) == 0);
+    CHECK(CharList::reselect(Ids{}, 255, {7, 8}) == 0);
+    CHECK(CharList::reselect(Ids{}, 0, Ids{}) == 0);
+    // An out-of-range selection (none) on the old list does not match any character.
+    CHECK(CharList::reselect({7, 8}, 2, {7, 8, 9}) == 2);
+    CHECK(CharList::reselect({7, 8}, 5, {7, 8, 9}) == 0);
 }
 
 TEST_CASE("Draw transforms map scene coordinates and cull with the inverse")

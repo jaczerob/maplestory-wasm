@@ -59,6 +59,8 @@ namespace jrc
         void set_ui_projection(bool enabled);
         // Scales and offsets later draws until replaced; the default restores identity.
         void set_transform(const ScreenTransform& next = {}) { transform = next; }
+        // Filters later bitmaps with plain bilinear sampling instead of the sharp pixel-art filter.
+        void set_smooth(bool enabled) { smooth = enabled; }
 
         // Clear all bitmaps if most of the space is used up.
         void clear();
@@ -184,23 +186,25 @@ namespace jrc
                 Color c;
                 std::array<GLshort, 4> bounds;
                 std::array<GLfloat, 2> texels_per_unit;
+                GLfloat bilinear;
             };
 
             static const size_t LENGTH = 4;
             Vertex vertices[LENGTH];
 
             Quad(GLfloat l, GLfloat r, GLfloat t, GLfloat b, const Offset& o,
-                const Color& color, GLfloat rot) {
+                const Color& color, GLfloat rot, bool smooth = false) {
 
                 const std::array<GLshort, 4> bounds{ o.l, o.t, o.r, o.b };
                 const std::array<GLfloat, 2> texels_per_unit{
                     r != l ? (o.r - o.l) / std::abs(r - l) : 0.0f,
                     b != t ? (o.b - o.t) / std::abs(b - t) : 0.0f
                 };
-                vertices[0] = { l, t, o.l, o.t, color, bounds, texels_per_unit };
-                vertices[1] = { l, b, o.l, o.b, color, bounds, texels_per_unit };
-                vertices[2] = { r, b, o.r, o.b, color, bounds, texels_per_unit };
-                vertices[3] = { r, t, o.r, o.t, color, bounds, texels_per_unit };
+                const GLfloat bilinear = smooth ? 1.0f : 0.0f;
+                vertices[0] = { l, t, o.l, o.t, color, bounds, texels_per_unit, bilinear };
+                vertices[1] = { l, b, o.l, o.b, color, bounds, texels_per_unit, bilinear };
+                vertices[2] = { r, b, o.r, o.b, color, bounds, texels_per_unit, bilinear };
+                vertices[3] = { r, t, o.r, o.t, color, bounds, texels_per_unit, bilinear };
 
                 if (rot != 0.0f)
                 {
@@ -277,6 +281,7 @@ namespace jrc
         bool ui_projection = false;
         size_t ui_start = 0;
         ScreenTransform transform;
+        bool smooth = false;
 
         std::vector<Quad> quads;
         GLuint vbo;
@@ -288,6 +293,7 @@ namespace jrc
         GLint attribute_color;
         GLint attribute_bounds;
         GLint attribute_texels_per_unit;
+        GLint attribute_bilinear;
         GLint uniform_texture;
         GLint uniform_atlassize;
         GLint uniform_screensize;

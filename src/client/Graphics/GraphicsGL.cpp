@@ -57,6 +57,7 @@ namespace jrc
             "attribute vec4 color;"
             "attribute vec4 bounds;"
             "attribute vec2 texels_per_unit;"
+            "attribute float bilinear;"
             "varying vec2 texpos;"
             "varying vec4 colormod;"
             "varying vec4 texbounds;"
@@ -72,7 +73,8 @@ namespace jrc
             "    texpos = coord.zw;"
             "    colormod = color;"
             "    texbounds = bounds + vec4(0.5, 0.5, -0.5, -0.5);"
-            "    footprint = texels_per_unit / pixels_per_unit;"
+            // A bilinear quad covers at least one texel per pixel, so bitmap_color filters it smoothly.
+            "    footprint = max(texels_per_unit / pixels_per_unit, vec2(bilinear));"
             "}";
         glShaderSource(vs, 1, &vs_source, NULL);
         glCompileShader(vs);
@@ -163,6 +165,7 @@ namespace jrc
         attribute_color    = glGetAttribLocation(program, "color");
         attribute_bounds   = glGetAttribLocation(program, "bounds");
         attribute_texels_per_unit = glGetAttribLocation(program, "texels_per_unit");
+        attribute_bilinear = glGetAttribLocation(program, "bilinear");
         uniform_texture    = glGetUniformLocation(program, "texture");
         uniform_atlassize  = glGetUniformLocation(program, "atlassize");
         uniform_screensize = glGetUniformLocation(program, "screensize");
@@ -174,6 +177,7 @@ namespace jrc
             attribute_color    == -1 ||
             attribute_bounds   == -1 ||
             attribute_texels_per_unit == -1 ||
+            attribute_bilinear == -1 ||
             uniform_texture    == -1 ||
             uniform_atlassize  == -1 ||
             uniform_yoffset    == -1 ||
@@ -378,7 +382,7 @@ namespace jrc
         const Color& color, GLfloat angle)
     {
         quads.emplace_back(transform.apply_x(l), transform.apply_x(r), transform.apply_y(t), transform.apply_y(b),
-            offset, color, angle);
+            offset, color, angle, smooth);
     }
 
     void GraphicsGL::set_ui_projection(bool enabled)
@@ -824,6 +828,7 @@ namespace jrc
         glEnableVertexAttribArray(attribute_color);
         glEnableVertexAttribArray(attribute_bounds);
         glEnableVertexAttribArray(attribute_texels_per_unit);
+        glEnableVertexAttribArray(attribute_bilinear);
         glBindBuffer(GL_ARRAY_BUFFER, vbo);
         RenderBatch::each(ui_start, quads.size(), coverscene, [this](RenderBatch::Batch batch) {
             bool ui = batch.space == RenderBatch::Space::UI;
@@ -836,6 +841,7 @@ namespace jrc
         glDisableVertexAttribArray(attribute_color);
         glDisableVertexAttribArray(attribute_bounds);
         glDisableVertexAttribArray(attribute_texels_per_unit);
+        glDisableVertexAttribArray(attribute_bilinear);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
 
         if (coverscene)
@@ -856,6 +862,8 @@ namespace jrc
             (const void*)offsetof(Quad::Vertex, bounds));
         glVertexAttribPointer(attribute_texels_per_unit, 2, GL_FLOAT, GL_FALSE, sizeof(Quad::Vertex),
             (const void*)offsetof(Quad::Vertex, texels_per_unit));
+        glVertexAttribPointer(attribute_bilinear, 1, GL_FLOAT, GL_FALSE, sizeof(Quad::Vertex),
+            (const void*)offsetof(Quad::Vertex, bilinear));
 #ifdef MS_PLATFORM_WASM
         std::vector<GLushort> indices;
         indices.reserve(count * 6);
@@ -882,6 +890,7 @@ namespace jrc
             ui_start = 0;
             ui_projection = false;
             transform = {};
+            smooth = false;
         }
     }
 

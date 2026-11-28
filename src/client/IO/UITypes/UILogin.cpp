@@ -22,6 +22,7 @@
 #include "../Components/AreaButton.h"
 #include "../Components/PanelShell.h"
 #include "../Components/TextFit.h"
+#include "../Components/TownBackdrop.h"
 #include "../Components/UIIcons.h"
 #include "../Components/UIStyle.h"
 
@@ -47,11 +48,13 @@ namespace jrc
         // The window's soft drop shadow: black at 25 %.
         constexpr Color WINDOW_SHADOW{0x00000040u};
 
-        // Draws texture stretched over area, whatever its origin.
+        // Draws texture smoothly stretched over area, whatever its origin.
         void draw_into(const Texture& texture, const Rectangle<int16_t>& area)
         {
             if (area.empty()) return;
+            GraphicsGL::get().set_smooth(true);
             texture.draw(DrawArgument(area.getlt() + texture.get_origin(), Point<int16_t>(area.width(), area.height())));
+            GraphicsGL::get().set_smooth(false);
         }
 
         // Module.LazyFS.WebsiteUrl from config.json, read like the other config keys; empty when unset.
@@ -87,6 +90,7 @@ namespace jrc
           website(website_url())
     {
         Music("BgmUI.img/Title").play();
+        TownBackdrop::new_visit();
 
         buttons[BT_LOGIN] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Log in", PanelButton::PRIMARY);
         buttons[BT_REMEMBER] = std::make_unique<AreaButton>(Point<int16_t>(), Point<int16_t>());
@@ -132,6 +136,7 @@ namespace jrc
         art = nl::nx::ui["Login.img"]["RaceSelect_new"]["Back0"]["1"]["0"];
         logo = nl::nx::ui["Login.img"]["Title_new"]["MSTitle"];
         layout_controls();
+        town.start(TownBackdrop::TOWNS[TownBackdrop::visit_town()].mapid);
     }
 
     void UILogin::layout_controls()
@@ -221,6 +226,7 @@ namespace jrc
     {
         if (!art_loaded) load_art();
         UIElement::update();
+        town.update();
 
         account.update(position);
         password.update(position);

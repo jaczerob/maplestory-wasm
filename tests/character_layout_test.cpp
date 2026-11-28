@@ -33,6 +33,7 @@ namespace
     int enables = 0;
     int disables = 0;
     int dispatches = 0;
+    std::vector<UIElement::Type> removed;
     // The character select screen UI::get_element finds, if any.
     UIElement* charselect_element = nullptr;
 
@@ -127,6 +128,7 @@ namespace jrc
     void UI::focus_textfield(Textfield* textfield) { focused_textfield = textfield; }
     void UI::blur_textfield(Textfield* textfield) { if (focused_textfield == textfield) focused_textfield = nullptr; }
     void UI::remove_textfield() { focused_textfield = nullptr; }
+    void UI::remove(UIElement::Type type) { removed.push_back(type); }
 
     Keyboard::Keyboard() {}
     Cursor::Cursor() : state(IDLE), hide_counter(0) {}
@@ -326,6 +328,7 @@ TEST_CASE("Character select switches channel, shows it pending and recovers from
 {
     EntryAssets assets;
     CharacterSelection selection({hero("One", 1, 5, 100000000)}, 1, 3, -1, {10, 800}, 0);
+    selection.update();
     CHECK(selection.get_channel_loads() == std::vector<int32_t>{10, 800});
     CHECK(selection.get_channel() == 0);
     // No channels known yet: nothing to switch to.
@@ -364,6 +367,142 @@ TEST_CASE("Character select switches channel, shows it pending and recovers from
     CHECK_FALSE(drew_text("Channel unavailable"));
 }
 
+namespace
+{
+    // Body frames drawn: one per character standing or walking on the ground.
+    size_t bodies_drawn()
+    {
+        std::set<size_t> ids;
+        for (const char* stance : {"stand1", "walk1"})
+            for (nl::node frame : nl::nx::character["00002000.img"][stance])
+                ids.insert(frame["body"].get_bitmap().id());
+        return static_cast<size_t>(std::count_if(test_support::draws.begin(), test_support::draws.end(),
+            [&ids](const auto& draw) { return ids.count(draw.bitmap.id()) > 0; }));
+    }
+
+    size_t draw_bodies(const UICharSelect& selection)
+    {
+        test_support::draws.clear();
+        drawn_texts.clear();
+        selection.draw(1.0f);
+        return bodies_drawn();
+    }
+}
+
+TEST_CASE("Character select draws only once built, then replaces the login screen and enables input")
+{
+    EntryAssets assets;
+    CharacterSelection selection({hero("One", 1, 5, 100000000), hero("Two", 2, 6, 104000000)}, 2, 3, -1, {0}, 0);
+    removed.clear();
+    enables = 0;
+    // Before the first update the login screen stays on screen: nothing drawn, nothing removed.
+    CHECK(draw_bodies(selection) == 0);
+    CHECK(test_support::draws.empty());
+    CHECK(drawn_texts.empty());
+    CHECK(removed.empty());
+    CHECK(enables == 0);
+
+    // The first update builds the town and both looks before the next draw.
+    selection.update();
+    CHECK(draw_bodies(selection) == 2);
+    CHECK(drew_text("Select Character"));
+    CHECK(removed == std::vector<UIElement::Type>{UIElement::LOGIN, UIElement::CHARCREATION});
+    CHECK(enables == 1);
+    selection.update();
+    CHECK(removed.size() == 2);
+    CHECK(enables == 1);
+
+    // A created character: character creation stays until the next update has built its look.
+    selection.add_character(hero("Three", 3, 1, 100000000));
+    CHECK(draw_bodies(selection) == 2);
+    CHECK(removed.size() == 2);
+    selection.update();
+    CHECK(draw_bodies(selection) == 3);
+    CHECK(removed.size() == 4);
+    CHECK(removed.back() == UIElement::CHARCREATION);
+    CHECK(enables == 2);
+}
+
+TEST_CASE("A channel switch updates character select in place")
+{
+    EntryAssets assets;
+    REQUIRE(LoginChannels::get().list(ServerListEntry{{10, 800}, false}));
+    LoginChannels::get().received();
+    const std::vector<CharEntry> roster{hero("One", 1, 5, 100000000), hero("Two", 2, 6, 104000000),
+        hero("Three", 3, 7, 200000000)};
+    CharacterSelection selection(roster, 3, 3, -1, {10, 800}, 0);
+    selection.update();
+    selection.send_key(KeyAction::RIGHT, true, false);
+    REQUIRE(selection.get_selected() == 1);
+    REQUIRE(selection.switch_channel(1));
+    removed.clear();
+
+    SUBCASE("The same list keeps the looks, the selection and the screen")
+    {
+        selection.replace_list(roster, 3, -1, {20, 400, 0}, 1);
+        CHECK(selection.get_selected() == 1);
+        CHECK(selection.get_channel() == 1);
+        CHECK(selection.get_channel_loads() == std::vector<int32_t>{20, 400, 0});
+        CHECK_FALSE(selection.get_pending_channel());
+        // Drawn before any update: the looks were kept, not rebuilt.
+        CHECK(draw_bodies(selection) == 3);
+        CHECK(drew_text("Two"));
+        CHECK(drew_text("3"));
+        CHECK(removed.empty());
+    }
+    SUBCASE("A changed character rebuilds from its place; the selected one is followed by id")
+    {
+        selection.replace_list({hero("One", 1, 5, 100000000), hero("New", 9, 1, 100000000),
+            hero("Two", 2, 6, 104000000)}, 3, -1, {10, 800}, 1);
+        CHECK(selection.get_selected() == 2);
+        CHECK(draw_bodies(selection) == 1);
+        CHECK(drew_text("Two"));
+        selection.update();
+        CHECK(draw_bodies(selection) == 3);
+    }
+    SUBCASE("A shorter list without the selected character selects the first")
+    {
+        selection.replace_list({hero("Three", 3, 7, 200000000)}, 3, -1, {10, 800}, 1);
+        CHECK(selection.get_selected() == 0);
+        CHECK(draw_bodies(selection) == 0);
+        CHECK(drew_text("Three"));
+        CHECK(std::count(drawn_texts.begin(), drawn_texts.end(), "Create") == 2);
+        selection.update();
+        CHECK(draw_bodies(selection) == 1);
+    }
+    SUBCASE("An empty list shows no characters and the slots the server sends")
+    {
+        selection.replace_list({}, 4, -1, {10, 800}, 1);
+        CHECK(selection.get_selected() == 0);
+        CHECK(draw_bodies(selection) == 0);
+        CHECK(drew_text("No characters yet"));
+        CHECK(std::count(drawn_texts.begin(), drawn_texts.end(), "Create") == 4);
+        CHECK_FALSE(drew_text("Delete..."));
+    }
+}
+
+TEST_CASE("A channel switch keeps the page of the selected character")
+{
+    EntryAssets assets;
+    std::vector<CharEntry> roster;
+    for (int32_t i = 1; i <= 12; ++i)
+        roster.push_back(hero("Hero" + std::to_string(i), i, 1, 100000000));
+    CharacterSelection selection(roster, 12, 12, -1, {0, 0}, 0);
+    selection.update();
+    REQUIRE(selection.get_layout().per_page < roster.size());
+    for (size_t i = 0; i + 1 < roster.size(); ++i) selection.send_key(KeyAction::RIGHT, true, false);
+    REQUIRE(selection.get_selected() == roster.size() - 1);
+    draw_bodies(selection);
+    REQUIRE(drew_text("Lv. 1 Hero12"));
+    REQUIRE_FALSE(drew_text("Lv. 1 Hero1"));
+
+    selection.replace_list(roster, 12, -1, {0, 0}, 1);
+    CHECK(selection.get_selected() == roster.size() - 1);
+    draw_bodies(selection);
+    CHECK(drew_text("Lv. 1 Hero12"));
+    CHECK_FALSE(drew_text("Lv. 1 Hero1"));
+}
+
 TEST_CASE("Character select fits phones and pins the card inside the safe area")
 {
     EntryAssets assets;
@@ -389,12 +528,14 @@ TEST_CASE("Character select shows the overall rank as Rank #N and hides an unkno
     for (uint8_t channel : {0, 1})
     {
         CharacterSelection on_channel({hero("Ranked", 1, 30, 100000000)}, 1, 3, -1, {0, 0}, channel);
+        on_channel.update();
         drawn_texts.clear();
         on_channel.draw(1.0f);
         CHECK(drew_text("Rank #18"));
     }
     CHECK(plain_texts.count("Rank #18") == 1);
 
+    selection.update();
     selection.send_key(KeyAction::RIGHT, true, false);
     drawn_texts.clear();
     selection.draw(1.0f);
