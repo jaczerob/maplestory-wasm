@@ -66,6 +66,8 @@ public:
     void express(int32_t expression);
     // Requests one drop pickup at a time; the removal delta and profile patches carry the result.
     void pick_up(int32_t oid);
+    // Requests a reactor hit; reactor_updated deltas carry the outcome.
+    void hit_reactor(int32_t oid, int16_t stance, int32_t skill);
     // Queues a controlled mob's AI transition for the next batch.
     void report_mob(int32_t oid, const PhysicsObject& body, uint8_t pose, bool facing_right);
     bool active() const { return active_; }
@@ -126,7 +128,7 @@ private:
     std::vector<kitty_game_v1_MobMovementReport> mob_reports_;
     std::unordered_set<uint64_t> mob_batches_;
     std::unordered_map<uint64_t, kitty_game_v1_InventoryArrangement> inventory_;
-    std::unordered_set<uint64_t> quests_;
+    std::unordered_set<uint64_t> quests_, reactor_hits_;
     // Pet IDs last shown per actor slot.
     std::unordered_map<int32_t, std::array<int32_t, 3>> pets_;
 };

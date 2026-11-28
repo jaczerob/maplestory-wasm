@@ -261,7 +261,7 @@ if(TEST_ASSETS)
         "${CLIENT}/Gameplay/MapleMap/MapObjects.cpp" "${CLIENT}/Gameplay/MapleMap/MapChars.cpp"
         "${CLIENT}/Gameplay/MapleMap/MapReactors.cpp" "${CLIENT}/Gameplay/MapleMap/Mob.cpp" "${CLIENT}/Gameplay/Spawn.cpp"
         "${CLIENT}/Character/Player.cpp" "${CLIENT}/Character/PlayerStates.cpp" "${CLIENT}/Character/Char.cpp"
-        "${CLIENT}/Net/InventoryCommands.cpp"
+        "${CLIENT}/Net/InventoryCommands.cpp" "${CLIENT}/Net/Reactors.cpp"
         "${CLIENT}/Character/OtherChar.cpp" "${CLIENT}/Character/SkillBook.cpp"
         "${CLIENT}/Character/MonsterBook.cpp" "${CLIENT}/Character/CharEffect.cpp"
         "${CLIENT}/Character/ActiveBuffs.cpp" "${CLIENT}/Character/PassiveBuffs.cpp" "${CLIENT}/Character/Buff.cpp"
