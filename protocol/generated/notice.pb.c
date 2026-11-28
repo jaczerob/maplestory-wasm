@@ -24,6 +24,11 @@ PB_BIND(kitty_game_v1_InventoryFullNotice, kitty_game_v1_InventoryFullNotice, AU
 PB_BIND(kitty_game_v1_ServerMessageNotice, kitty_game_v1_ServerMessageNotice, AUTO)
 
 
+PB_BIND(kitty_game_v1_ScriptMessageNotice, kitty_game_v1_ScriptMessageNotice, AUTO)
+
+
+
+
 
 
 
