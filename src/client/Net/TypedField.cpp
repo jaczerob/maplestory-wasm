@@ -8,6 +8,7 @@
 #include "Trade.h"
 #include "MiniRoom.h"
 #include "PlayerShop.h"
+#include "Mailbox.h"
 
 #include "../Audio/Audio.h"
 #include "../Gameplay/CashShop.h"
@@ -15,6 +16,7 @@
 #include "../Graphics/GraphicsGL.h"
 #include "../IO/UI.h"
 #include "../IO/UITypes/UIItemInventory.h"
+#include "../IO/UITypes/UIMailbox.h"
 #include "../IO/UITypes/UIPlayerShop.h"
 #include "../IO/UITypes/UIShop.h"
 #include "../IO/UITypes/UIStorage.h"
@@ -359,6 +361,8 @@ bool TypedField::receive(Received event, DirectSession& session, uint8_t channel
         cash_.clear();
         shop_.clear();
         if (auto shop = UI::get().get_element<UIPlayerShop>(); shop && shop->is_active()) shop->hide(); // No room survives.
+        mail_.clear();
+        if (auto mail = UI::get().get_element<UIMailbox>()) mail->cancel();
         buffered_.clear();
         reports_.clear();
         samples_.clear();
@@ -795,6 +799,14 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_monster_book_cover_result_tag:
         monster_book_cover_result(event.in_reply_to, event.body.monster_book_cover_result.accepted);
         return true;
+    case kitty_game_v1_ServerEnvelope_mail_command_result_tag: {
+        const auto& result = event.body.mail_command_result;
+        mail_result(event.in_reply_to, result.reason, result.has_mailbox ? &result.mailbox : nullptr);
+        return true;
+    }
+    case kitty_game_v1_ServerEnvelope_mail_arrived_tag:
+        mailbox::arrived(event.body.mail_arrived);
+        return true;
     case kitty_game_v1_ServerEnvelope_movement_reset_tag:
         if (event.in_reply_to && event.in_reply_to == portal_) portal_ = 0; // An in-map portal moved the owner.
         return reset(event.body.movement_reset);
@@ -818,6 +830,7 @@ bool TypedField::apply(const ServerEnvelope& event)
         trade_result(event.in_reply_to, kitty_game_v1_TradeCommandStatus_TRADE_COMMAND_STATUS_REJECTED);
         visit_result(event.in_reply_to, mini_room::REFUSED);
         shop_result(event.in_reply_to, kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_REJECTED);
+        mail_result(event.in_reply_to, kitty_game_v1_MailRejection_MAIL_REJECTION_REFUSED, nullptr);
         if (quests_.erase(event.in_reply_to)) UI::get().enable();
         if (const auto pending = settings_.find(event.in_reply_to); pending != settings_.end()) {
             settings_failed(pending->second);

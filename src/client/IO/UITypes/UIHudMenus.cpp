@@ -13,6 +13,7 @@
 #include "../../Net/Channel.h"
 #include "../../Net/Guild.h"
 #include "../../Net/Messenger.h"
+#include "../../Net/Mailbox.h"
 #include "../../Net/MonsterBook.h"
 #ifdef KITTY_TYPED_GAME
 #include "UIChannel.h"
@@ -68,10 +69,11 @@ namespace jrc
             {"Buddies", KeyAction::BUDDYLIST, UIIcons::Glyph::BUDDY, GRID},
             {"Guild", KeyAction::GUILD, UIIcons::Glyph::GUILD, GRID},
             {"Messenger", KeyAction::MESSAGE, UIIcons::Glyph::TALK, GRID},
-            {"Monster Book", KeyAction::MONSTERBOOK, UIIcons::Glyph::BOOK, GRID}
+            {"Monster Book", KeyAction::MONSTERBOOK, UIIcons::Glyph::BOOK, GRID},
+            {"Mailbox", KeyAction::NOACTION, UIIcons::Glyph::MAIL, GRID}
         }};
 
-        // Grid tiles this build offers; Channel, Buddies, Guild, Messenger and Monster Book need the typed wire.
+        // Grid tiles this build offers; Channel, Buddies, Guild, Messenger, Monster Book and Mailbox need the typed wire.
         bool offered(uint16_t id)
         {
             if (ENTRIES[id].place != GRID) return false;
@@ -82,6 +84,7 @@ namespace jrc
             case UIMainMenu::GUILD: return guild::SUPPORTED;
             case UIMainMenu::MESSENGER: return messenger::SUPPORTED;
             case UIMainMenu::MONSTER_BOOK: return monster_book::SUPPORTED;
+            case UIMainMenu::MAILBOX: return mailbox::SUPPORTED;
             default: return true;
             }
         }
@@ -152,7 +155,7 @@ namespace jrc
             if (ENTRIES[id].place == GRID) buttons[id] = std::make_unique<MenuTile>(ENTRIES[id].glyph, ENTRIES[id].label);
             else buttons[id] = std::make_unique<GlyphButton>(ENTRIES[id].glyph);
         }
-        for (const uint16_t id : {CHANNEL, BUDDIES, GUILD, MESSENGER, MONSTER_BOOK}) buttons.at(id)->set_active(offered(id));
+        for (const uint16_t id : {CHANNEL, BUDDIES, GUILD, MESSENGER, MONSTER_BOOK, MAILBOX}) buttons.at(id)->set_active(offered(id));
         refresh_keys();
         update_screen(Constants::viewwidth(), Constants::viewheight());
     }
@@ -257,6 +260,9 @@ namespace jrc
         case CHANNEL:
             UI::get().emplace<UIChannel>(LoginChannels::get().get_loads().size(),
                 Stage::get().get_player().get_stats().get_channel());
+            break;
+        case MAILBOX:
+            mailbox::show(Stage::get().get_player().get_inventory());
             break;
 #endif
         case QUIT:

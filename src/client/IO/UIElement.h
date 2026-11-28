@@ -98,6 +98,7 @@ namespace jrc
             MESSENGER,
             MONSTERBOOK,
             PLAYERSHOP,
+            MAILBOX,
             NUM_TYPES
         };
 

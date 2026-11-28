@@ -74,9 +74,6 @@ namespace jrc::guild
     // The GuildMark.img Mark family of a logo id, or null.
     const char* mark_family(int32_t logo);
 
-    // A board timestamp as a UTC date, "YYYY-MM-DD".
-    std::string post_date(int64_t unix_ms);
-
     // The guild's title for rank 1-5, else "Rank N".
     std::string rank_title(const kitty_game_v1_GuildState& guild, int32_t rank);
     // Player-facing text for a refused GuildCommandResult.
