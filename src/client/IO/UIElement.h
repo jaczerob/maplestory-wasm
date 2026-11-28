@@ -90,6 +90,7 @@ namespace jrc
             PARTYBUTTON,
             AUTOBATTLE,
             CHANNEL,
+            BUDDYLIST,
             NUM_TYPES
         };
 

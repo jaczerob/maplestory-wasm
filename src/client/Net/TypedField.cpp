@@ -2,6 +2,7 @@
 #include "TypedField.h"
 #include "TypedLogin.h"
 #include "PlayerCombat.h"
+#include "SocialState.h"
 
 #include "../Audio/Audio.h"
 #include "../Gameplay/CashShop.h"
@@ -341,6 +342,7 @@ void TypedField::clear()
     const auto generation = generation_ + 1; // Fence any pending field fade.
     *this = TypedField{};
     generation_ = generation;
+    SocialState::get().clear();
 }
 
 uint64_t TypedField::send(ClientEnvelope& cmd)
@@ -459,6 +461,7 @@ void TypedField::populate(const kitty_game_v1_FieldSnapshot& field)
     for (pb_size_t i = 0; i < field.owner_profile.items_count; ++i) add_item(inventory, field.owner_profile.items[i]);
     for (pb_size_t i = 0; i < field.owner_profile.quests_count; ++i) add_quest(player.get_quests(), field.owner_profile.quests[i]);
     if (field.has_owner_controls) apply_controls(field.owner_controls);
+    if (field.has_owner_social && !SocialState::get().apply(field.owner_social)) failed_ = true;
     skill_ids_.clear();
     cooldown_ids_.clear();
     buff_sources_.clear();
@@ -713,6 +716,11 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_party_command_result_tag:
         party_result(event.body.party_command_result.outcome);
         return true;
+    case kitty_game_v1_ServerEnvelope_owner_social_changed_tag:
+        return SocialState::get().apply(event.body.owner_social_changed);
+    case kitty_game_v1_ServerEnvelope_buddy_command_result_tag:
+        buddy_result(event.in_reply_to, event.body.buddy_command_result.outcome);
+        return true;
     case kitty_game_v1_ServerEnvelope_movement_reset_tag:
         if (event.in_reply_to && event.in_reply_to == portal_) portal_ = 0; // An in-map portal moved the owner.
         return reset(event.body.movement_reset);
@@ -726,6 +734,7 @@ bool TypedField::apply(const ServerEnvelope& event)
             channel_rejected(kitty_game_v1_ChannelChangeRefusal_CHANNEL_CHANGE_REFUSAL_UNAVAILABLE);
         inventory_.erase(event.in_reply_to);
         reactor_hits_.erase(event.in_reply_to);
+        buddy_result(event.in_reply_to, kitty_game_v1_BuddyOutcome_BUDDY_OUTCOME_REJECTED);
         if (quests_.erase(event.in_reply_to)) UI::get().enable();
         if (const auto pending = settings_.find(event.in_reply_to); pending != settings_.end()) {
             settings_failed(pending->second);

@@ -13,6 +13,7 @@
 #include "client/IO/UITypes/UIQuickSlot.h"
 #include "client/IO/UITypes/UIStatusBar.h"
 #include "client/Graphics/RgbaTexture.h"
+#include "client/Net/Buddy.h"
 #include "client/Net/Channel.h"
 #include "client/Net/Handlers/PlayerHandlers.h"
 #include "client/Net/Packets/GameSettingsPackets.h"
@@ -197,6 +198,12 @@ namespace
             [id](const auto& draw) { return draw.bitmap.id() == id; });
         return found == test_support::draws.end() ? nullptr : &*found;
     }
+
+    // Menu entries this build hides because they need the typed wire.
+    bool typed_only(uint16_t id)
+    {
+        return (id == UIMainMenu::CHANNEL && !channel::SUPPORTED) || (id == UIMainMenu::BUDDIES && !buddy::SUPPORTED);
+    }
 }
 
 namespace jrc
@@ -344,13 +351,14 @@ TEST_CASE("Menu drawer holds every action as a 44 px target at the right of the 
         CHECK(drawer.t() == usable.t());
         CHECK(drawer.b() == usable.b());
 
-        // The Channel tile shows only in the typed build.
+        // The Channel and Buddies tiles show only in the typed build.
         CHECK(menu.button_active(UIMainMenu::CHANNEL) == channel::SUPPORTED);
+        CHECK(menu.button_active(UIMainMenu::BUDDIES) == buddy::SUPPORTED);
         const int16_t target = Constants::ui_pixels(44);
         for (uint16_t id = 0; id < UIMainMenu::ENTRY_COUNT; ++id)
         {
             CAPTURE(id);
-            if (id == UIMainMenu::CHANNEL && !channel::SUPPORTED) continue;
+            if (typed_only(id)) continue;
             REQUIRE(menu.button_active(id));
             const auto bounds = menu.button_bounds(id);
             CHECK(bounds.width() >= target);
@@ -390,7 +398,7 @@ TEST_CASE("Menu drawer holds every action as a 44 px target at the right of the 
             UIIcons::Glyph::EQUIPMENT, UIIcons::Glyph::SKILLS, UIIcons::Glyph::QUESTS, UIIcons::Glyph::WORLD_MAP,
             UIIcons::Glyph::PARTY, UIIcons::Glyph::KEY_CONFIG, UIIcons::Glyph::QUICK_SLOTS,
             UIIcons::Glyph::OPTIONS, UIIcons::Glyph::CASH_SHOP, UIIcons::Glyph::TRADE, UIIcons::Glyph::QUIT,
-            UIIcons::Glyph::CHANNEL};
+            UIIcons::Glyph::CHANNEL, UIIcons::Glyph::BUDDY};
         static_assert(std::size(glyphs) == UIMainMenu::ENTRY_COUNT);
         for (uint16_t id = 0; id < UIMainMenu::ENTRY_COUNT; ++id)
         {
@@ -437,7 +445,7 @@ TEST_CASE("Menu entries dispatch their action exactly once and close the menu")
     for (uint16_t id = 0; id < UIMainMenu::ENTRY_COUNT; ++id)
     {
         CAPTURE(id);
-        if (id == UIMainMenu::CHANNEL && !channel::SUPPORTED) continue;
+        if (typed_only(id)) continue;
         menu.makeactive();
         const auto before = actions.size() + opened_panels.size();
         ++press_id;

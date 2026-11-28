@@ -149,7 +149,8 @@ TEST_CASE("Item-type glyphs are centred in their square and keep enough ink to r
     CHECK(static_cast<int>(Glyph::CHECK) == static_cast<int>(Glyph::SWAP) + 1);
     CHECK(static_cast<int>(Glyph::MALE) == static_cast<int>(Glyph::CHECK) + 1);
     CHECK(static_cast<int>(Glyph::CHANNEL) == static_cast<int>(Glyph::FEMALE) + 1);
-    CHECK(static_cast<int>(Glyph::CHANNEL) + 1 == GLYPH_COUNT);
+    CHECK(static_cast<int>(Glyph::BUDDY) == static_cast<int>(Glyph::CHANNEL) + 1);
+    CHECK(static_cast<int>(Glyph::BUDDY) + 1 == GLYPH_COUNT);
 }
 
 TEST_CASE("Glyph pixels are white with the coverage as alpha")

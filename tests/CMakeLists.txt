@@ -412,6 +412,15 @@ client_test(channel_selector_test unit test_hud_doubles test_inventory_stub kitt
 target_compile_definitions(channel_selector_test PRIVATE KITTY_TYPED_GAME=1)
 target_sources(channel_selector_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/IO/UITypes/UIChannel.cpp"
     "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
+
+# Buddy list (typed only): the social model, the buddy seam's envelopes against a TypedField send double, the
+# panel, and the chat bar's Buddy tab.
+client_test(buddy_list_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
+target_compile_definitions(buddy_list_test PRIVATE KITTY_TYPED_GAME=1)
+target_sources(buddy_list_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/SocialState.cpp"
+    "${CLIENT}/Net/Buddy.cpp" "${CLIENT}/Net/Chat.cpp" "${CLIENT}/Net/Party.cpp" "${CLIENT}/IO/UITypes/UIBuddyList.cpp"
+    "${CLIENT}/IO/UITypes/UIChatBar.cpp" "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/Textfield.cpp"
+    "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Button.cpp")
 if(TEST_ASSETS)
     foreach(name quickslot_ui_test character_stats_test item_inventory_test skill_key_panels_test)
         target_sources(${name} PRIVATE ${UI_ICONS_SOURCE})

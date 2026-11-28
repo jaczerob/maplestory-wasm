@@ -396,6 +396,7 @@ namespace jrc
             UIElement::SKILLBOOK,
             UIElement::PARTY,
             UIElement::CHANNEL,
+            UIElement::BUDDYLIST,
             UIElement::STATSINFO,
             UIElement::QUESTLOG,
             UIElement::NOTICE,

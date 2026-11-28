@@ -116,6 +116,10 @@ public:
     void leave_market();
     // Requests a move to a 1-based channel (Net/Channel.cpp); false while one is pending or the field is inactive.
     bool change_channel(int32_t channel_id);
+    // Buddy commands (Net/Buddy.cpp): the request sequence, zero when nothing was sent.
+    uint64_t add_buddy(const std::string& name, const std::string& group);
+    uint64_t answer_buddy(int32_t cid, bool accept);
+    uint64_t delete_buddy(int32_t cid);
     // Queues a controlled mob's AI transition for the next batch.
     void report_mob(int32_t oid, const PhysicsObject& body, uint8_t pose, bool facing_right);
     bool active() const { return active_; }
@@ -165,6 +169,8 @@ private:
     void show_cash(const kitty_game_v1_CashShopState& state);
     void market_result(const kitty_game_v1_MarketCommandResult& result);
     void channel_rejected(kitty_game_v1_ChannelChangeRefusal reason);
+    uint64_t send_buddy(ClientEnvelope& cmd);
+    void buddy_result(uint64_t request, kitty_game_v1_BuddyOutcome outcome);
     void reply(ClientEnvelope& cmd);
     void open_dialogue(ClientEnvelope& cmd);
     void send_quest(ClientEnvelope& cmd);
@@ -197,7 +203,7 @@ private:
     std::vector<kitty_game_v1_MobMovementReport> mob_reports_;
     std::unordered_set<uint64_t> mob_batches_;
     std::unordered_map<uint64_t, kitty_game_v1_InventoryArrangement> inventory_;
-    std::unordered_set<uint64_t> quests_, reactor_hits_;
+    std::unordered_set<uint64_t> quests_, reactor_hits_, buddy_;
     // Pending settings requests by sequence; kept across snapshots so late replies still present.
     std::unordered_map<uint64_t, kitty_game_v1_SettingsGroup> settings_;
     // Pet IDs last shown per actor slot.
