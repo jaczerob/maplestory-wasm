@@ -131,33 +131,31 @@ namespace jrc
 
             return parsed;
         }
+    }
 
-        void show_storage_error_message(int8_t mode)
+    void show_storage_error(int8_t mode)
+    {
+        const char* message = nullptr;
+        switch (mode)
         {
-            const char* message = nullptr;
-            switch (mode)
-            {
-            case 0x0A:
-                message = "Your inventory is full.";
-                break;
-            case 0x0B:
-                message = "You do not have enough mesos.";
-                break;
-            case 0x0C:
-                message = "This item cannot be moved from storage.";
-                break;
-            case 0x11:
-                message = "Storage is full.";
-                break;
-            default:
-                break;
-            }
+        case 0x0A:
+            message = "Your inventory is full.";
+            break;
+        case 0x0B:
+            message = "You do not have enough mesos.";
+            break;
+        case 0x0C:
+            message = "This item cannot be moved from storage.";
+            break;
+        case 0x11:
+            message = "Storage is full.";
+            break;
+        default:
+            break;
+        }
 
-            if (!message)
-            {
-                return;
-            }
-
+        if (message)
+        {
             UI::get().emplace<UIOk>(message, []() {});
         }
     }
@@ -333,7 +331,7 @@ namespace jrc
             }
             break;
         default:
-            show_storage_error_message(mode);
+            show_storage_error(mode);
             break;
         }
 

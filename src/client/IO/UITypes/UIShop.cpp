@@ -23,7 +23,7 @@
 
 #include "../../Constants.h"
 #include "../../Data/ItemData.h"
-#include "../../Net/Packets/NpcInteractionPackets.h"
+#include "../../Net/ShopStorage.h"
 
 namespace jrc
 {
@@ -247,7 +247,7 @@ namespace jrc
     {
         clear_tooltip();
         UIPanel::close();
-        NpcShopActionPacket().dispatch();
+        shop_storage::close_shop();
     }
 
     void UIShop::clear_tooltip()
@@ -317,7 +317,7 @@ namespace jrc
         if (offer.buyable > 1)
         {
             auto onenter = [slot, itemid](int32_t qty) {
-                NpcShopActionPacket(slot, itemid, qty, true).dispatch();
+                shop_storage::buy(slot, itemid, qty);
             };
             UI::get().emplace<UIEnterNumber>("How many would you like to buy?", onenter, 1, offer.buyable, 1, itemid,
                 "Buy");
@@ -326,7 +326,7 @@ namespace jrc
         {
             auto ondecide = [slot, itemid](bool yes) {
                 if (yes)
-                    NpcShopActionPacket(slot, itemid, 1, true).dispatch();
+                    shop_storage::buy(slot, itemid, 1);
             };
             UI::get().emplace<UIYesNo>("Would you like to buy the item?", ondecide);
         }
@@ -344,7 +344,7 @@ namespace jrc
         if (item.count > 1)
         {
             auto onenter = [itemid, slot](int32_t qty) {
-                NpcShopActionPacket(slot, itemid, qty, false).dispatch();
+                shop_storage::sell(slot, itemid, qty);
             };
             UI::get().emplace<UIEnterNumber>("How many would you like to sell?", onenter, 1, item.count, 1, itemid,
                 "Sell");
@@ -353,7 +353,7 @@ namespace jrc
         {
             auto ondecide = [itemid, slot](bool yes) {
                 if (yes)
-                    NpcShopActionPacket(slot, itemid, 1, false).dispatch();
+                    shop_storage::sell(slot, itemid, 1);
             };
             UI::get().emplace<UIYesNo>("Would you like to sell the item?", ondecide);
         }
@@ -369,6 +369,6 @@ namespace jrc
     void UIShop::recharge() const
     {
         if (can_recharge())
-            NpcShopActionPacket(items[owned.selected()].slot).dispatch();
+            shop_storage::recharge(items[owned.selected()].slot);
     }
 }

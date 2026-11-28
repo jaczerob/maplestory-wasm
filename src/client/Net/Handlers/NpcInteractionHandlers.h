@@ -18,8 +18,13 @@
 #pragma once
 #include "../PacketHandler.h"
 
+#include <cstdint>
+
 namespace jrc
 {
+    // Shows the v83 storage refusal message for mode, if it has one.
+    void show_storage_error(int8_t mode);
+
     // Handler for a packet which contains npc dialogue.
     class NpcDialogueHandler : public PacketHandler
     {
