@@ -297,8 +297,8 @@ void TypedLogin::challenge(kitty_game_v1_AdmissionRequirement requirement)
 
 void TypedLogin::handoff(const kitty_game_v1_Handoff& h)
 {
-    const auto path = "/game/channel/0/" + std::to_string(h.channel_id);
-    if (h.world_id != 0 || h.channel_id < 1 || h.channel_id > 255 || path != value(h.websocket_path) ||
+    const auto path = "/game/channel/" + std::to_string(h.channel_id);
+    if (h.channel_id < 1 || h.channel_id > 255 || path != value(h.websocket_path) ||
         !*value(h.channel_ticket) || h.expires_unix_ms <= emscripten_date_now()) {
         fail("Invalid or expired channel handoff.");
         return;
@@ -332,11 +332,9 @@ void TypedLogin::field(DirectSession& session)
 
 void TypedLogin::channels(const kitty_game_v1_Authenticated& auth)
 {
-    if (auth.worlds_count != 1 || auth.worlds[0].world_id != 0) { fail("The game server must offer one world."); return; }
-    const auto& offered = auth.worlds[0];
     ServerListEntry entry{};
-    for (pb_size_t i = 0; i < offered.channels_count; ++i) {
-        const auto& ch = offered.channels[i];
+    for (pb_size_t i = 0; i < auth.channels_count; ++i) {
+        const auto& ch = auth.channels[i];
         if (ch.channel_id != static_cast<int32_t>(i + 1) || ch.channel_id > 255) {
             fail("The game server sent an invalid channel list.");
             return;
@@ -353,7 +351,7 @@ void TypedLogin::select_channel(uint8_t channel_index)
     channel_ = channel_index + 1;
     ClientEnvelope cmd{};
     cmd.which_body = kitty_game_v1_ClientEnvelope_select_world_tag;
-    cmd.body.select_world = {0, channel_};
+    cmd.body.select_world.channel_id = channel_;
     send(cmd);
 }
 
@@ -374,7 +372,7 @@ void TypedLogin::refused()
 void TypedLogin::characters(Received event)
 {
     const auto& list = event->body.characters_listed;
-    if (list.world_id != 0 || list.channel_id != channel_ || list.characters_count > 255 ||
+    if (list.channel_id != channel_ || list.characters_count > 255 ||
         list.character_slots < static_cast<int32_t>(list.characters_count) || list.character_slots > 255) {
         fail("The character roster exceeds this browser's supported range.");
         return;

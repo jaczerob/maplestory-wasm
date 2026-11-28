@@ -21,13 +21,8 @@ bool valid_route(const std::string& path)
     const std::string prefix = "/game/channel/";
     if (path.size() > 64 || path.compare(0, prefix.size(), prefix) != 0)
         return false;
-    auto split = path.find('/', prefix.size());
-    if (split == std::string::npos || split == prefix.size() || split + 1 == path.size())
-        return false;
-    auto world = path.substr(prefix.size(), split - prefix.size());
-    auto channel = path.substr(split + 1);
-    return world.find_first_not_of("0123456789") == std::string::npos &&
-        channel.front() != '0' && channel.find_first_not_of("0123456789") == std::string::npos;
+    auto channel = path.substr(prefix.size());
+    return !channel.empty() && channel.front() != '0' && channel.find_first_not_of("0123456789") == std::string::npos;
 }
 }
 
