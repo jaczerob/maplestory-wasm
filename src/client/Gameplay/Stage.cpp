@@ -25,6 +25,7 @@
 #include "../IO/UI.h"
 #include "../Configuration.h"
 #include "../Net/Chat.h"
+#include "../Net/Loot.h"
 #include "../Net/Packets/GameplayPackets.h"
 #include "../Net/Packets/AttackAndSkillPackets.h"
 #include "../Util/Misc.h"
@@ -363,7 +364,7 @@ namespace jrc
         MapDrops::Loot loot = drops.find_loot_at(player.get_position());
         if (loot.first)
         {
-            PickupItemPacket(loot.first, loot.second).dispatch();
+            loot::pick_up(loot.first, loot.second);
         }
     }
 
