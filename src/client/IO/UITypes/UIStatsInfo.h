@@ -28,7 +28,8 @@ namespace jrc
 {
     class CharLook;
 
-    // Character Stats window: an AP chip in the header, Abilities, Attack, Defense and Other category buttons on the
+    // Character Stats window: an AP chip in the header (and an Info button that requests the owner's character info
+    // on the typed wire), Abilities, Attack, Defense and Other category buttons on the
     // left, the selected category's striped stat table in the middle (+ buttons on the Abilities rows while AP is
     // available), and a character card on the right. Spec: docs/mobile-ui/unified-ui.md#revision-3.
     class UIStatsinfo : public UIPanel
@@ -45,8 +46,10 @@ namespace jrc
         void update_stat(Maplestat::Id stat);
 
     protected:
-        enum Buttons : uint16_t { BT_HP, BT_MP, BT_STR, BT_DEX, BT_INT, BT_LUK, BT_CATEGORY };
         enum Category : size_t { ABILITIES, ATTACK, DEFENSE, OTHER, NUM_CATEGORIES };
+        // BT_INFO: the header's Info button, typed build only.
+        enum Buttons : uint16_t { BT_HP, BT_MP, BT_STR, BT_DEX, BT_INT, BT_LUK, BT_CATEGORY,
+            BT_INFO = BT_CATEGORY + NUM_CATEGORIES };
 
         void layout_content() override;
         void draw_content(float alpha) const override;

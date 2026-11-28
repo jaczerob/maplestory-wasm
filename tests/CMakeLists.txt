@@ -224,7 +224,7 @@ if(TEST_ASSETS)
         "${CLIENT}/IO/Components/MapleButton.cpp" "${CLIENT}/IO/Components/TwoSpriteButton.cpp"
         "${CLIENT}/IO/Components/Slider.cpp" "${CLIENT}/IO/Components/NpcText.cpp"
         "${CLIENT}/IO/Components/QuestText.cpp" "${CLIENT}/IO/UIElement.cpp"
-        "${CLIENT}/IO/UITypes/UIStatsInfo.cpp" "${CLIENT}/Net/PlayerSkills.cpp"
+        "${CLIENT}/IO/UITypes/UIStatsInfo.cpp" "${CLIENT}/Net/PlayerSkills.cpp" "${CLIENT}/Net/PlayerInfo.cpp"
         "${CLIENT}/Graphics/Texture.cpp" "${CLIENT}/Graphics/Text.cpp"
         "${CLIENT}/Graphics/Sprite.cpp" "${CLIENT}/Graphics/Animation.cpp"
         "${CLIENT}/Util/Misc.cpp")
@@ -429,14 +429,21 @@ target_sources(buddy_list_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "
     "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Button.cpp")
 
 
-# Player menu (typed only): other-character hit tests, the menu, and its field commands through a doubled send.
-client_test(player_menu_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
+# Player menu and character info window (typed only): other-character hit tests, the menu, the window, and their
+# field commands through a doubled send. The window's game data and looks are doubled.
+add_library(test_char_info_data OBJECT support/char_info_data_stub.cpp)
+target_link_libraries(test_char_info_data PUBLIC test_options)
+set(PLAYER_INFO_SOURCES ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/IO/UITypes/UIPlayerMenu.cpp"
+    "${CLIENT}/IO/UITypes/UICharInfo.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/Net/PlayerInfo.cpp"
+    "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp"
+    "${CLIENT}/IO/Components/PanelControls.cpp" "${CLIENT}/IO/Components/Textfield.cpp")
+client_test(player_menu_test unit test_hud_doubles test_inventory_stub test_char_info_data kitty_game_protocol)
 target_compile_definitions(player_menu_test PRIVATE KITTY_TYPED_GAME=1)
-target_sources(player_menu_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/IO/UITypes/UIPlayerMenu.cpp"
-    "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/Net/PlayerInfo.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
-    "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp" "${CLIENT}/IO/Components/PanelControls.cpp"
-    "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/Gameplay/MapleMap/MapObjects.cpp"
+target_sources(player_menu_test PRIVATE ${PLAYER_INFO_SOURCES} "${CLIENT}/Gameplay/MapleMap/MapObjects.cpp"
     "${CLIENT}/Gameplay/MapleMap/MapObject.cpp")
+client_test(char_info_test unit test_hud_doubles test_inventory_stub test_char_info_data kitty_game_protocol)
+target_compile_definitions(char_info_test PRIVATE KITTY_TYPED_GAME=1)
+target_sources(char_info_test PRIVATE ${PLAYER_INFO_SOURCES})
 if(TEST_ASSETS)
     foreach(name quickslot_ui_test character_stats_test item_inventory_test skill_key_panels_test)
         target_sources(${name} PRIVATE ${UI_ICONS_SOURCE})

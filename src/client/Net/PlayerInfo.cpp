@@ -2,9 +2,9 @@
 
 #ifdef KITTY_TYPED_GAME
 #include "TypedField.h"
-#include "../Character/Job.h"
 #include "../IO/UI.h"
-#include "../IO/UITypes/UINotice.h"
+#include "../IO/UITypes/UICharInfo.h"
+#include "../IO/UITypes/UICharInfoData.h"
 #include "../IO/UITypes/UIPlayerMenu.h"
 #include "../IO/UITypes/UIStatusBar.h"
 #endif
@@ -13,6 +13,7 @@ namespace jrc::player_info
 {
 #ifdef KITTY_TYPED_GAME
     bool request(int32_t character_id) { return game::TypedField::get().request_character_info(character_id); }
+    bool request_self() { return game::TypedField::get().request_own_info(); }
     bool give_fame(int32_t character_id, bool raise) { return game::TypedField::get().give_fame(character_id, raise); }
 
     std::string fame_text(const kitty_game_v1_FameResult& result)
@@ -36,17 +37,40 @@ namespace jrc::player_info
         }
     }
 
-    std::string summary(const kitty_game_v1_CharacterInfo& info)
+    Profile profile(const kitty_game_v1_CharacterInfo& info)
     {
-        const auto job = Job(static_cast<uint16_t>(info.job_id)).get_name();
-        std::string text = "Level " + std::to_string(info.level) + (job.empty() ? "" : " " + job) +
-            "\nFame " + std::to_string(info.fame);
-        if (info.guild_name && *info.guild_name) text += "\nGuild " + std::string(info.guild_name);
-        if (info.alliance_name && *info.alliance_name) text += "\nAlliance " + std::string(info.alliance_name);
-        return text;
+        const auto text = [](const char* value) { return value ? std::string(value) : std::string(); };
+        Profile result;
+        result.character_id = info.character_id;
+        result.name = text(info.name);
+        result.guild = text(info.guild_name);
+        result.alliance = text(info.alliance_name);
+        result.level = info.level;
+        result.job_id = info.job_id;
+        result.fame = info.fame;
+        result.medal = info.medal_item_id;
+        for (pb_size_t i = 0; i < info.pets_count; ++i) {
+            const auto& pet = info.pets[i];
+            result.pets.push_back({pet.item_id, text(pet.name), pet.level, pet.tameness, pet.fullness});
+        }
+        if (info.has_mount) result.mount = Profile::Mount{info.mount.item_id, info.mount.level, info.mount.exp, info.mount.tiredness};
+        result.wish_list_available = info.wish_list_available;
+        result.wish_list.assign(info.wish_list_sns, info.wish_list_sns + info.wish_list_sns_count);
+        result.medal_quests.assign(info.medal_quest_ids, info.medal_quest_ids + info.medal_quest_ids_count);
+        if (info.has_monster_book) {
+            const auto& book = info.monster_book;
+            result.book = Profile::Book{book.level, book.normal_cards, book.special_cards, book.total_cards,
+                book.cover_card_id, book.cover_mob_id_available ? std::optional<uint32_t>(book.cover_mob_id) : std::nullopt};
+        }
+        for (pb_size_t i = 0; i < info.equipped_items_count; ++i) {
+            const auto& item = info.equipped_items[i];
+            result.equips.push_back({item.item_id, item.slot, item.cash});
+        }
+        return result;
     }
 #else
     bool request(int32_t) { return false; }
+    bool request_self() { return false; }
     bool give_fame(int32_t, bool) { return false; }
 #endif
 }
@@ -64,6 +88,8 @@ namespace jrc::game
         return info_ != 0;
     }
 
+    bool TypedField::request_own_info() { return request_character_info(owner_); }
+
     bool TypedField::give_fame(int32_t character_id, bool raise)
     {
         if (!active_ || fame_ || character_id <= 0 || character_id == owner_) return false;
@@ -75,13 +101,13 @@ namespace jrc::game
         return fame_ != 0;
     }
 
-    // A found profile opens the summary; a refusal prints a red status line.
+    // A found profile opens the character info window; a refusal prints a red status line.
     void TypedField::character_info(const kitty_game_v1_CharacterInfoResult& result)
     {
         info_ = 0;
         if (result.outcome == kitty_game_v1_CharacterInfoOutcome_CHARACTER_INFO_OUTCOME_FOUND && result.has_info) {
-            const auto& info = result.info;
-            UI::get().emplace<UIOk>(player_info::summary(info), [] {}, info.name ? info.name : "Character");
+            const auto id = result.info.character_id;
+            UI::get().emplace<UICharInfo>(player_info::profile(result.info), id == owner_, char_info::look(id));
             return;
         }
         const char* text = result.outcome == kitty_game_v1_CharacterInfoOutcome_CHARACTER_INFO_OUTCOME_ABSENT ?
@@ -89,13 +115,14 @@ namespace jrc::game
         if (auto statusbar = UI::get().get_element<UIStatusbar>()) statusbar->send_chatline(text, UIChatbar::RED);
     }
 
-    // Shows the outcome in the open player menu and as a status line, red for a refusal.
+    // Shows the outcome in the open player menu or info window and as a status line, red for a refusal.
     void TypedField::fame_result(const kitty_game_v1_FameResult& result)
     {
         fame_ = 0;
         const auto text = player_info::fame_text(result);
-        if (auto menu = UI::get().get_element<UIPlayerMenu>()) menu->fame_answered(text);
         const bool accepted = result.outcome == kitty_game_v1_FameOutcome_FAME_OUTCOME_ACCEPTED;
+        if (auto menu = UI::get().get_element<UIPlayerMenu>()) menu->fame_answered(text);
+        if (auto window = UI::get().get_element<UICharInfo>()) window->fame_answered(text, accepted, result.fame);
         if (auto statusbar = UI::get().get_element<UIStatusbar>())
             statusbar->send_chatline(text, accepted ? UIChatbar::WHITE : UIChatbar::RED);
     }
