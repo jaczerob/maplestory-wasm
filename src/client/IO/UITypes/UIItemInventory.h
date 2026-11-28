@@ -116,7 +116,7 @@ namespace jrc
         const ItemCard& compare_card() const { return compare; }
 
     private:
-        enum class Action { NONE, EQUIP, USE, UNEQUIP, SIT, SET_UP_SHOP };
+        enum class Action { NONE, EQUIP, USE, UNEQUIP, SIT, SET_UP_SHOP, PLAY };
 
         struct GridItem
         {

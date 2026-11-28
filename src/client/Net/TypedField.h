@@ -2,6 +2,7 @@
 #ifdef KITTY_TYPED_GAME
 #include "DirectSession.h"
 #include "FieldTransfer.h"
+#include "MiniGame.h"
 #include "../Configuration.h"
 #include "../Character/Inventory/InventoryType.h"
 #include "../Character/Buff.h"
@@ -9,6 +10,7 @@
 #include "../Gameplay/Physics/PhysicsObject.h"
 #include <array>
 #include <deque>
+#include <optional>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
@@ -151,7 +153,15 @@ public:
     uint64_t trade(kitty_game_v1_TradeCommand& command);
     // Mini-room visits from a field balloon (Net/MiniRoom.cpp), one at a time; false when nothing was sent.
     bool visit_shop(int32_t owner_id, bool merchant);
-    bool visit_mini_game(int32_t owner_id);
+    bool visit_mini_game(int32_t owner_id, const std::string& password = {});
+    // True when a visit could be sent now.
+    bool can_visit() const { return active_ && !visit_; }
+    // A game room command (Net/MiniGame.cpp): the request sequence, zero when nothing was sent.
+    uint64_t mini_game(kitty_game_v1_MiniGameCommand& command);
+    // The room the owner sits in and a count that grows with every room change.
+    const std::optional<mini_game::Room>& mini_game_state() const { return mini_game_room_; }
+    uint64_t mini_game_revision() const { return mini_game_revision_; }
+    int32_t owner_id() const { return owner_; }
     // Monster book cover (Net/MonsterBook.cpp): the request sequence, zero when nothing was sent.
     uint64_t set_monster_book_cover(int32_t card_id);
     // A player shop command (Net/PlayerShop.cpp): the request sequence, zero when nothing was sent.
@@ -233,6 +243,10 @@ private:
     void game_balloon(const kitty_game_v1_MiniGameBalloonChanged& change);
     void shop_result(uint64_t request, kitty_game_v1_PlayerShopCommandStatus status);
     void shop_changed(const kitty_game_v1_PlayerShopChanged& change);
+    void mini_game_result(uint64_t request, kitty_game_v1_MiniGameCommandStatus status);
+    void mini_game_changed(const kitty_game_v1_MiniGameRoomChanged& change);
+    // Forgets the room and hides its window.
+    void mini_game_drop();
     void send_seat(ClientEnvelope& cmd);
     void seat_result(uint64_t request, bool accepted);
     // Shows or clears the actor's portable chair.
@@ -300,6 +314,10 @@ private:
     int32_t messenger_room_ = 0;
     std::deque<std::string> messenger_lines_;
     uint64_t messenger_received_ = 0;
+    // Pending game room commands by sequence with their MiniGameCommand tag; the room the owner sits in.
+    std::unordered_map<uint64_t, pb_size_t> mini_game_;
+    std::optional<mini_game::Room> mini_game_room_;
+    uint64_t mini_game_revision_ = 0;
     // The pending cover command and the card it selects.
     uint64_t book_cover_ = 0;
     int32_t book_cover_card_ = 0;

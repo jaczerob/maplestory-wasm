@@ -398,6 +398,7 @@ void TypedField::activate(FieldSnapshot snapshot)
     const auto generation = ++generation_;
     auto* staged = snapshot.release();
     GraphicsGL::get().lock();
+    mini_game_drop();
     Stage::get().clear();
     Timer::get().start();
     Window::get().fadeout(0.025f, [this, generation, staged]() {
@@ -773,6 +774,10 @@ bool TypedField::apply(const ServerEnvelope& event)
         return true;
     case kitty_game_v1_ServerEnvelope_mini_game_command_result_tag:
         visit_result(event.in_reply_to, mini_room::refusal_text(event.body.mini_game_command_result.status));
+        mini_game_result(event.in_reply_to, event.body.mini_game_command_result.status);
+        return true;
+    case kitty_game_v1_ServerEnvelope_mini_game_room_changed_tag:
+        mini_game_changed(event.body.mini_game_room_changed);
         return true;
     case kitty_game_v1_ServerEnvelope_buddy_command_result_tag:
         buddy_result(event.in_reply_to, event.body.buddy_command_result.outcome);
@@ -818,6 +823,7 @@ bool TypedField::apply(const ServerEnvelope& event)
         trade_result(event.in_reply_to, kitty_game_v1_TradeCommandStatus_TRADE_COMMAND_STATUS_REJECTED);
         visit_result(event.in_reply_to, mini_room::REFUSED);
         shop_result(event.in_reply_to, kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_REJECTED);
+        mini_game_result(event.in_reply_to, kitty_game_v1_MiniGameCommandStatus_MINI_GAME_COMMAND_STATUS_REJECTED);
         if (quests_.erase(event.in_reply_to)) UI::get().enable();
         if (const auto pending = settings_.find(event.in_reply_to); pending != settings_.end()) {
             settings_failed(pending->second);

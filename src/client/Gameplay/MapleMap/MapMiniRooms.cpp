@@ -55,7 +55,7 @@ namespace jrc
     {
         for (const auto& [key, shown] : rooms) {
             const auto at = anchor(key.second, shown.room, view, locate);
-            if (at && shown.balloon.bounds(*at).contains(cursor)) return Target{shown.room.kind, key.second};
+            if (at && shown.balloon.bounds(*at).contains(cursor)) return Target{shown.room.kind, key.second, shown.room.locked};
         }
         return std::nullopt;
     }

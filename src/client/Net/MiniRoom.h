@@ -12,8 +12,8 @@
 namespace jrc::mini_room
 {
 #ifdef KITTY_TYPED_GAME
-    // Sends VisitPlayerShop, the merchant visit or VisitMiniGame for a clicked balloon, one visit at a time; false
-    // when nothing was sent. A game visit carries no password.
+    // Sends VisitPlayerShop, the merchant visit or VisitMiniGame for a clicked balloon, one visit at a time; a locked
+    // game first asks for its password. False when nothing was sent or asked.
     bool visit(const MapMiniRooms::Target& target);
 
     // The field room a wire balloon shows, or nothing for an unknown kind or a merchant without a position.

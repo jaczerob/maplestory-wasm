@@ -1,0 +1,1233 @@
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "support/hud_doubles.h"
+
+// Tests mark the typed field active, set the owner, swap the UI state and read the prompts.
+#define private public
+#include "client/Constants.h"
+#include "client/Data/ItemData.h"
+#include "client/Gameplay/Stage.h"
+#include "client/IO/UI.h"
+#include "client/IO/Components/OmokBoard.h"
+#include "client/IO/Components/UIStyle.h"
+#include "client/IO/UITypes/UIMiniGame.h"
+#include "client/IO/UITypes/UINotice.h"
+#include "client/Net/Handlers/MessagingHandlers.h"
+#include "client/Net/MiniGame.h"
+#include "client/Net/MiniRoom.h"
+#include "client/Net/TypedField.h"
+#undef private
+
+using namespace jrc;
+using game::ClientEnvelope;
+using game::TypedField;
+
+namespace
+{
+    // One sent command, with its strings copied before the caller's buffers go away.
+    struct Sent
+    {
+        pb_size_t body = 0;
+        kitty_game_v1_MiniGameCommand command{};
+        std::string title, password;
+        bool has_password = false, has_operation = false;
+    };
+
+    std::vector<Sent> commands;
+    std::vector<std::pair<Text::Color, std::string>> statuses;
+    uint64_t next_sequence = 0;
+    // False makes the session refuse every send, as a closed socket does.
+    bool connected = true;
+    MapMiniRooms* stage_rooms = nullptr;
+
+    constexpr auto OMOK = kitty_game_v1_MiniGameKind_MINI_GAME_KIND_OMOK;
+    constexpr auto MATCH_CARDS = kitty_game_v1_MiniGameKind_MINI_GAME_KIND_MATCH_CARDS;
+    constexpr auto TIE = kitty_game_v1_MiniGameProposal_MINI_GAME_PROPOSAL_TIE;
+    constexpr auto UNDO = kitty_game_v1_MiniGameProposal_MINI_GAME_PROPOSAL_UNDO;
+    constexpr auto NO_PROPOSAL = kitty_game_v1_MiniGameProposal_MINI_GAME_PROPOSAL_UNSPECIFIED;
+    constexpr auto ACCEPTED = kitty_game_v1_MiniGameCommandStatus_MINI_GAME_COMMAND_STATUS_ACCEPTED;
+    constexpr auto REJECTED = kitty_game_v1_MiniGameCommandStatus_MINI_GAME_COMMAND_STATUS_REJECTED;
+    constexpr auto DEAD = kitty_game_v1_MiniGameCommandStatus_MINI_GAME_COMMAND_STATUS_DEAD;
+    constexpr auto NOT_ALLOWED = kitty_game_v1_MiniGameCommandStatus_MINI_GAME_COMMAND_STATUS_NOT_ALLOWED;
+    constexpr auto UNAVAILABLE = kitty_game_v1_MiniGameCommandStatus_MINI_GAME_COMMAND_STATUS_ROOM_UNAVAILABLE;
+    constexpr auto WRONG_PASSWORD = kitty_game_v1_MiniGameCommandStatus_MINI_GAME_COMMAND_STATUS_WRONG_PASSWORD;
+    constexpr auto UNSPECIFIED = kitty_game_v1_MiniGameCommandStatus_MINI_GAME_COMMAND_STATUS_UNSPECIFIED;
+
+    constexpr pb_size_t CREATE = kitty_game_v1_MiniGameCommand_create_tag;
+    constexpr pb_size_t VISIT = kitty_game_v1_MiniGameCommand_visit_tag;
+    constexpr pb_size_t LEAVE = kitty_game_v1_MiniGameCommand_leave_tag;
+    constexpr pb_size_t EXPEL = kitty_game_v1_MiniGameCommand_expel_tag;
+    constexpr pb_size_t READY = kitty_game_v1_MiniGameCommand_set_ready_tag;
+    constexpr pb_size_t START = kitty_game_v1_MiniGameCommand_start_tag;
+    constexpr pb_size_t PLACE = kitty_game_v1_MiniGameCommand_place_stone_tag;
+    constexpr pb_size_t PROPOSE = kitty_game_v1_MiniGameCommand_propose_tag;
+    constexpr pb_size_t ANSWER = kitty_game_v1_MiniGameCommand_answer_tag;
+    constexpr pb_size_t FORFEIT = kitty_game_v1_MiniGameCommand_forfeit_tag;
+    constexpr pb_size_t SKIP = kitty_game_v1_MiniGameCommand_skip_turn_tag;
+
+    constexpr int32_t OWNER = 7, FRIEND = 8, STRANGER = 9;
+
+    // Keeps the elements it is given so windows and prompts open for real.
+    class TestState : public UIStateNull
+    {
+        Iterator pre_add(UIElement::Type type, bool, bool) override { return elements.find(type); }
+        UIElement* get(UIElement::Type type) override { return elements[type].get(); }
+
+    public:
+        EnumMap<UIElement::Type, std::unique_ptr<UIElement>, UIElement::NUM_TYPES> elements;
+    };
+}
+
+// The seam's real builders, results and room events run against a doubled socket, status line and stage.
+namespace jrc
+{
+    namespace game
+    {
+        TypedField& TypedField::get()
+        {
+            static TypedField field;
+            return field;
+        }
+
+        uint64_t TypedField::send(ClientEnvelope& cmd)
+        {
+            Sent sent{cmd.which_body, cmd.body.mini_game_command};
+            const auto& command = cmd.body.mini_game_command;
+            const char* password = command.which_command == CREATE ? command.command.create.password :
+                command.which_command == VISIT ? command.command.visit.password : nullptr;
+            if (command.which_command == CREATE && command.command.create.title) sent.title = command.command.create.title;
+            sent.has_password = password != nullptr;
+            if (password) sent.password = password;
+            sent.has_operation = cmd.operation_id != nullptr;
+            commands.push_back(sent);
+            return connected ? ++next_sequence : 0;
+        }
+    }
+
+    void messaging::show_status(Text::Color color, const std::string& message) { statuses.emplace_back(color, message); }
+    void UI::focus_textfield(Textfield*) {}
+    void UI::blur_textfield(Textfield*) {}
+    void UI::remove_textfield() {}
+    uint16_t Text::advance(size_t position) const { return static_cast<uint16_t>(position * 6); }
+    const std::string& ItemData::get_name() const { return name; }
+
+    Stage& Stage::get()
+    {
+        alignas(Stage) static unsigned char storage[sizeof(Stage)];
+        return *reinterpret_cast<Stage*>(storage);
+    }
+
+    MapMiniRooms& Stage::get_minirooms() { return *stage_rooms; }
+}
+
+namespace
+{
+    using Cells = std::vector<uint8_t>;
+    typedef PB_BYTES_ARRAY_T(225) WireCells;
+
+    // A room as the server sends it; the wire copy points into this spec's storage.
+    struct RoomSpec
+    {
+        kitty_game_v1_MiniGameKind kind = OMOK;
+        std::string title = "Omok room", owner_name = "Player", guest_name = "Friend";
+        int32_t owner = OWNER, guest = FRIEND;
+        bool locked = true, ready = false;
+        int32_t turn = 0;
+        kitty_game_v1_MiniGameProposal proposal = NO_PROPOSAL;
+        int32_t proposer = 0;
+        Cells cells = Cells(mini_game::OMOK_CELLS);
+        kitty_game_v1_MiniGameRecord owner_record{2, 1, 0}, guest_record{0, 0, 1};
+        uint32_t piece = 3;
+
+        WireCells bytes{};
+        kitty_game_v1_MiniGameRoom wire()
+        {
+            kitty_game_v1_MiniGameRoom room{};
+            room.kind = kind;
+            room.title = const_cast<char*>(title.c_str());
+            room.password_protected = locked;
+            room.piece = piece;
+            room.has_owner = true;
+            room.owner = {owner, const_cast<char*>(owner_name.c_str()), true, owner_record, 0};
+            room.has_guest = guest != 0;
+            if (guest) room.guest = {guest, const_cast<char*>(guest_name.c_str()), true, guest_record, 0};
+            room.guest_ready = ready;
+            room.turn_id = turn;
+            room.proposal = proposal;
+            room.proposer_id = proposer;
+            bytes.size = static_cast<pb_size_t>(std::min<size_t>(cells.size(), 225));
+            std::copy_n(cells.begin(), bytes.size, bytes.bytes);
+            room.cells = reinterpret_cast<pb_bytes_array_t*>(&bytes);
+            return room;
+        }
+    };
+
+    TypedField& field() { return TypedField::get(); }
+    TestState& ui_state() { return static_cast<TestState&>(*UI::get().state); }
+
+    void show(RoomSpec spec)
+    {
+        kitty_game_v1_MiniGameRoomChanged change{};
+        change.has_room = true;
+        change.room = spec.wire();
+        field().mini_game_changed(change);
+    }
+
+    void ended(RoomSpec spec, kitty_game_v1_MiniGameRoundOutcome outcome, bool forfeit = false)
+    {
+        kitty_game_v1_MiniGameRoomChanged change{};
+        change.has_room = true;
+        change.room = spec.wire();
+        change.which_change = kitty_game_v1_MiniGameRoomChanged_round_ended_tag;
+        change.change.round_ended = {outcome, forfeit};
+        field().mini_game_changed(change);
+    }
+
+    void declined(RoomSpec spec, kitty_game_v1_MiniGameProposal proposal)
+    {
+        kitty_game_v1_MiniGameRoomChanged change{};
+        change.has_room = true;
+        change.room = spec.wire();
+        change.which_change = kitty_game_v1_MiniGameRoomChanged_declined_tag;
+        change.change.declined = proposal;
+        field().mini_game_changed(change);
+    }
+
+    void exited(kitty_game_v1_MiniGameExit exit)
+    {
+        kitty_game_v1_MiniGameRoomChanged change{};
+        change.which_change = kitty_game_v1_MiniGameRoomChanged_exited_tag;
+        change.change.exited = exit;
+        field().mini_game_changed(change);
+    }
+
+    RoomSpec guest_view(RoomSpec spec = {})
+    {
+        field().owner_ = FRIEND;
+        return spec;
+    }
+
+    void viewport(double width, double height, bool touch = false)
+    {
+        Constants::set_viewport_metrics(width, height, 1);
+        Constants::set_usable_ui(0, 0, width, height, touch, false);
+    }
+
+    struct View { double width, height; bool touch; };
+    constexpr View VIEWS[] = {{640, 360, false}, {1280, 720, false}, {568, 320, true}, {844, 390, true}};
+
+    Point<int16_t> center(const Rectangle<int16_t>& rect)
+    {
+        return {rect.get_horizontal().center(), rect.get_vertical().center()};
+    }
+
+    bool inside(const Rectangle<int16_t>& outer, const Rectangle<int16_t>& rect)
+    {
+        return !rect.empty() && rect.l() >= outer.l() && rect.r() <= outer.r() && rect.t() >= outer.t() &&
+            rect.b() <= outer.b();
+    }
+
+    bool overlap(const Rectangle<int16_t>& a, const Rectangle<int16_t>& b)
+    {
+        return a.l() < b.r() && b.l() < a.r() && a.t() < b.b() && b.t() < a.b();
+    }
+
+    class ProbeGame : public UIMiniGame
+    {
+    public:
+        static constexpr uint16_t READY_BUTTON = BT_READY, START_BUTTON = BT_START, EXPEL_BUTTON = BT_EXPEL,
+            DRAW = BT_DRAW, UNDO_BUTTON = BT_UNDO, GIVE_UP = BT_FORFEIT, ACCEPT = BT_ACCEPT, DECLINE = BT_DECLINE,
+            LEAVE_BUTTON = BT_LEAVE;
+        using Rows = std::vector<std::vector<uint16_t>>;
+
+        using UIMiniGame::banner_line;
+        using UIMiniGame::button_rows;
+        using UIMiniGame::content;
+        using UIMiniGame::note_line;
+        using UIMiniGame::note_refused;
+        using UIMiniGame::omok;
+        using UIMiniGame::pending_request;
+        using UIMiniGame::seat_rect;
+        using UIMiniGame::seconds_left;
+        using UIMiniGame::state_line;
+
+        Rectangle<int16_t> area(uint16_t id) const { return buttons.at(id)->bounds(position); }
+        bool shown(uint16_t id) const { return buttons.at(id)->is_active(); }
+        bool enabled(uint16_t id) const { return buttons.at(id)->get_state() != Button::DISABLED; }
+        std::string label(uint16_t id) const { return static_cast<const PanelButton&>(*buttons.at(id)).label.get_text(); }
+
+        void tap(Point<int16_t> at)
+        {
+            ++test_support::cursor_press_id;
+            send_cursor(true, at);
+            send_cursor(false, at);
+        }
+        void press(uint16_t id) { tap(center(area(id))); }
+        void tap_cell(uint32_t cell) { tap(center(omok().cell_bounds(cell))); }
+        void escape() { send_key(0, true, true); }
+        void tick(int ms) { for (int t = 0; t < ms; t += Constants::TIMESTEP) update(); }
+
+        bool drew(const std::string& text) const
+        {
+            test_support::drawn_text.clear();
+            draw(1.0f);
+            return std::count(test_support::drawn_text.begin(), test_support::drawn_text.end(), text) > 0;
+        }
+    };
+
+    ProbeGame* window()
+    {
+        auto element = UI::get().get_element<UIMiniGame>();
+        return element ? static_cast<ProbeGame*>(&*element) : nullptr;
+    }
+
+    ProbeGame& open_window()
+    {
+        auto* game = window();
+        REQUIRE(game);
+        REQUIRE(game->is_active());
+        return *game;
+    }
+
+    class ProbeText : public UIEnterText
+    {
+    public:
+        using UINotice::frame;
+        static constexpr uint16_t OK_BUTTON = OK, CANCEL_BUTTON = CANCEL;
+
+        Rectangle<int16_t> area(uint16_t id) const { return buttons.at(id)->bounds(position); }
+        // The password hint shows while its field is empty and unfocused.
+        bool drew_hint()
+        {
+            secret->release();
+            test_support::drawn_text.clear();
+            draw(1.0f);
+            return std::count(test_support::drawn_text.begin(), test_support::drawn_text.end(), "Password (optional)") > 0;
+        }
+        void press(uint16_t id)
+        {
+            ++test_support::cursor_press_id;
+            send_cursor(true, center(area(id)));
+            send_cursor(false, center(area(id)));
+        }
+    };
+
+    ProbeText* prompt()
+    {
+        auto* element = ui_state().elements[UIElement::NOTICE].get();
+        auto* text = dynamic_cast<UIEnterText*>(element);
+        return text && text->is_active() ? static_cast<ProbeText*>(text) : nullptr;
+    }
+
+    struct Fixture
+    {
+        test_support::HudFixture hud;
+        MapMiniRooms rooms;
+
+        Fixture()
+        {
+            UI::get().state = std::make_unique<TestState>();
+            commands.clear();
+            statuses.clear();
+            next_sequence = 0;
+            connected = true;
+            stage_rooms = &rooms;
+            field() = TypedField{};
+            field().active_ = true;
+            field().owner_ = OWNER;
+            viewport(640, 360);
+        }
+        ~Fixture()
+        {
+            UI::get().state = std::make_unique<UIStateNull>();
+            viewport(800, 600);
+        }
+    };
+
+    Cells stones(std::initializer_list<std::pair<uint32_t, uint8_t>> placed)
+    {
+        Cells cells(mini_game::OMOK_CELLS);
+        for (const auto& [cell, seat] : placed) cells[cell] = seat;
+        return cells;
+    }
+}
+
+TEST_CASE("Omok sets map to their stone sets; other items open nothing")
+{
+    CHECK_FALSE(mini_game::omok_piece(4079999));
+    CHECK(mini_game::omok_piece(4080000) == 0u);
+    CHECK(mini_game::omok_piece(4080003) == 3u);
+    CHECK(mini_game::omok_piece(4080011) == 11u);
+    CHECK_FALSE(mini_game::omok_piece(4080012));
+    CHECK_FALSE(mini_game::omok_piece(4080100)); // Match Cards
+    CHECK_FALSE(mini_game::omok_piece(0));
+    CHECK_FALSE(mini_game::omok_piece(-4080000));
+}
+
+TEST_CASE("The room copy keeps every field and owns its strings and cells")
+{
+    Fixture fixture;
+    RoomSpec spec;
+    spec.ready = true;
+    spec.turn = OWNER;
+    spec.proposal = UNDO;
+    spec.proposer = FRIEND;
+    spec.cells = stones({{112, 1}, {113, 2}});
+    auto wire = spec.wire();
+    const auto room = mini_game::copy(wire);
+    spec.title = "changed";
+    spec.bytes.bytes[112] = 0;
+
+    CHECK(room.kind == OMOK);
+    CHECK(room.title == "Omok room");
+    CHECK(room.locked);
+    CHECK(room.piece == 3);
+    CHECK(room.owner.id == OWNER);
+    CHECK(room.owner.name == "Player");
+    CHECK(room.owner.wins == 2);
+    CHECK(room.owner.ties == 1);
+    CHECK(room.owner.losses == 0);
+    REQUIRE(room.guest);
+    CHECK(room.guest->name == "Friend");
+    CHECK(room.guest->losses == 1);
+    CHECK(room.guest_ready);
+    CHECK(room.turn == OWNER);
+    CHECK(room.proposal == UNDO);
+    CHECK(room.proposer == FRIEND);
+    REQUIRE(room.cells.size() == mini_game::OMOK_CELLS);
+    CHECK(room.cells[112] == 1);
+    CHECK(room.cells[113] == 2);
+
+    // No guest, no names and no cells.
+    kitty_game_v1_MiniGameRoom bare{};
+    bare.kind = OMOK;
+    const auto empty = mini_game::copy(bare);
+    CHECK_FALSE(empty.guest);
+    CHECK(empty.title.empty());
+    CHECK(empty.owner.id == 0);
+    CHECK(empty.cells.empty());
+}
+
+TEST_CASE("Room commands send the F24 envelopes without an operation ID and return their sequence")
+{
+    Fixture fixture;
+    CHECK(mini_game::create(OMOK, "Omok room", "pw", 3) == 1);
+    CHECK(mini_game::create(MATCH_CARDS, "Cards", "", 2) == 2);
+    CHECK(mini_game::leave() == 3);
+    CHECK(mini_game::expel() == 4);
+    CHECK(mini_game::set_ready(true) == 5);
+    CHECK(mini_game::set_ready(false) == 6);
+    CHECK(mini_game::start() == 7);
+    CHECK(mini_game::place_stone(112) == 8);
+    CHECK(mini_game::propose(TIE) == 9);
+    CHECK(mini_game::propose(UNDO) == 10);
+    CHECK(mini_game::answer(TIE, true) == 11);
+    CHECK(mini_game::answer(UNDO, false) == 12);
+    CHECK(mini_game::forfeit() == 13);
+    CHECK(mini_game::skip_turn() == 14);
+    REQUIRE(commands.size() == 14);
+    for (const auto& sent : commands)
+    {
+        CHECK(sent.body == kitty_game_v1_ClientEnvelope_mini_game_command_tag);
+        CHECK_FALSE(sent.has_operation);
+    }
+
+    const auto& create = commands[0].command.command.create;
+    CHECK(commands[0].command.which_command == CREATE);
+    CHECK(create.kind == OMOK);
+    CHECK(commands[0].title == "Omok room");
+    CHECK(commands[0].password == "pw");
+    CHECK(create.piece == 3);
+    CHECK(commands[1].command.command.create.kind == MATCH_CARDS);
+    CHECK_FALSE(commands[1].has_password); // An empty password opens a public room.
+    CHECK(commands[1].command.command.create.piece == 2);
+
+    const std::vector<pb_size_t> tags{CREATE, CREATE, LEAVE, EXPEL, READY, READY, START, PLACE, PROPOSE, PROPOSE, ANSWER,
+        ANSWER, FORFEIT, SKIP};
+    for (size_t i = 0; i < tags.size(); ++i)
+    {
+        CAPTURE(i);
+        CHECK(commands[i].command.which_command == tags[i]);
+        CHECK(field().mini_game_.at(i + 1) == tags[i]);
+    }
+    CHECK(commands[4].command.command.set_ready.ready);
+    CHECK_FALSE(commands[5].command.command.set_ready.ready);
+    CHECK(commands[7].command.command.place_stone.cell == 112);
+    CHECK(commands[8].command.command.propose.proposal == TIE);
+    CHECK(commands[9].command.command.propose.proposal == UNDO);
+    CHECK(commands[10].command.command.answer.proposal == TIE);
+    CHECK(commands[10].command.command.answer.accepted);
+    CHECK(commands[11].command.command.answer.proposal == UNDO);
+    CHECK_FALSE(commands[11].command.command.answer.accepted);
+}
+
+TEST_CASE("Commands outside the wire bounds, the field or the socket send nothing")
+{
+    Fixture fixture;
+    const std::string title40(mini_game::TITLE_LIMIT, 't'), password20(mini_game::PASSWORD_LIMIT, 'p');
+    CHECK(mini_game::create(OMOK, "", "", 0) == 0);
+    CHECK(mini_game::create(OMOK, title40 + "t", "", 0) == 0);
+    CHECK(mini_game::create(OMOK, "Room", password20 + "p", 0) == 0);
+    CHECK(mini_game::create(OMOK, "Room", "", mini_game::OMOK_SETS) == 0);
+    CHECK(mini_game::create(MATCH_CARDS, "Room", "", 3) == 0);
+    CHECK(mini_game::create(kitty_game_v1_MiniGameKind_MINI_GAME_KIND_UNSPECIFIED, "Room", "", 0) == 0);
+    CHECK(mini_game::place_stone(mini_game::OMOK_CELLS) == 0);
+    CHECK(mini_game::propose(NO_PROPOSAL) == 0);
+    CHECK(mini_game::answer(NO_PROPOSAL, true) == 0);
+    CHECK(commands.empty());
+
+    // Bounds: 1- and 40-byte titles, a 20-byte password, the last stone set and cells 0 and 224.
+    CHECK(mini_game::create(OMOK, "T", "", 0) != 0);
+    CHECK(mini_game::create(OMOK, title40, password20, mini_game::OMOK_SETS - 1) != 0);
+    CHECK(mini_game::place_stone(0) != 0);
+    CHECK(mini_game::place_stone(mini_game::OMOK_CELLS - 1) != 0);
+    CHECK(commands.size() == 4);
+    CHECK(commands[1].title == title40);
+    CHECK(commands[1].password == password20);
+
+    // An inactive field sends nothing; a refused send records nothing pending.
+    field().active_ = false;
+    CHECK(mini_game::leave() == 0);
+    CHECK(mini_game::start() == 0);
+    CHECK(commands.size() == 4);
+    field().active_ = true;
+    connected = false;
+    CHECK(mini_game::forfeit() == 0);
+    CHECK(commands.size() == 5);
+    CHECK(field().mini_game_.size() == 4);
+}
+
+TEST_CASE("Each refusal has its own text; an accepted reply has none")
+{
+    CHECK(mini_game::refusal_text(PLACE, ACCEPTED).empty());
+    CHECK(mini_game::refusal_text(CREATE, DEAD) == "You cannot play while dead.");
+    CHECK(mini_game::refusal_text(PLACE, DEAD) == "You cannot play while dead.");
+    CHECK(mini_game::refusal_text(CREATE, NOT_ALLOWED) == "You cannot open a game room here.");
+    CHECK(mini_game::refusal_text(START, NOT_ALLOWED) == "That is not allowed here.");
+    CHECK(mini_game::refusal_text(START, UNAVAILABLE) == "That room is no longer open.");
+    CHECK(mini_game::refusal_text(CREATE, WRONG_PASSWORD) == "The password is incorrect.");
+
+    const std::vector<std::pair<pb_size_t, std::string>> rejected{
+        {CREATE, "You cannot open a game room now."}, {LEAVE, "You cannot leave the room now."},
+        {EXPEL, "There is no opponent to expel."}, {READY, "You cannot change ready now."},
+        {START, "Your opponent is not ready yet."}, {PLACE, "You cannot place a stone there."},
+        {PROPOSE, "You cannot ask for that now."}, {ANSWER, "That request is no longer open."},
+        {FORFEIT, "You cannot give up now."}, {SKIP, "The turn could not be passed."},
+        {kitty_game_v1_MiniGameCommand_flip_card_tag, "You cannot do that right now."}};
+    for (const auto& [tag, text] : rejected)
+    {
+        CAPTURE(tag);
+        CHECK(mini_game::refusal_text(tag, REJECTED) == text);
+        // An unknown status reads as the command's refusal.
+        CHECK(mini_game::refusal_text(tag, UNSPECIFIED) == text);
+    }
+}
+
+TEST_CASE("Results settle their command once: refusals are red status lines and reach the window")
+{
+    Fixture fixture;
+    show({});
+    auto& game = open_window();
+
+    const auto start = mini_game::start();
+    game.sent(start);
+    CHECK(game.pending_request() == start);
+    field().mini_game_result(start + 1, REJECTED);
+    CHECK(statuses.empty());
+    CHECK(game.pending_request() == start);
+
+    field().mini_game_result(start, REJECTED);
+    REQUIRE(statuses.size() == 1);
+    CHECK(statuses[0] == std::make_pair(Text::RED, std::string("Your opponent is not ready yet.")));
+    CHECK(game.pending_request() == 0);
+    CHECK(game.note_line() == "Your opponent is not ready yet.");
+    CHECK(game.note_refused());
+    CHECK(field().mini_game_.empty());
+    field().mini_game_result(start, REJECTED); // Repeated.
+    CHECK(statuses.size() == 1);
+
+    // Accepted: no status line, and the note clears.
+    const auto expel = mini_game::expel();
+    game.sent(expel);
+    field().mini_game_result(expel, ACCEPTED);
+    CHECK(statuses.size() == 1);
+    CHECK(game.note_line().empty());
+    CHECK_FALSE(game.note_refused());
+
+    // A create refusal arrives with no window.
+    ui_state().elements[UIElement::MINIGAME].reset();
+    const auto create = mini_game::create(OMOK, "Room", "", 0);
+    field().mini_game_result(create, NOT_ALLOWED);
+    REQUIRE(statuses.size() == 2);
+    CHECK(statuses[1] == std::make_pair(Text::RED, std::string("You cannot open a game room here.")));
+
+    // A visit's result belongs to the balloon seam, not to the room commands.
+    REQUIRE(field().visit_mini_game(STRANGER));
+    field().mini_game_result(field().visit_, WRONG_PASSWORD);
+    CHECK(statuses.size() == 2);
+}
+
+TEST_CASE("Room state opens the window once, follows every change and closes it on exit")
+{
+    Fixture fixture;
+    CHECK_FALSE(mini_game::room());
+    const auto before = mini_game::revision();
+    RoomSpec spec;
+    spec.guest = 0;
+    show(spec);
+    REQUIRE(mini_game::room());
+    CHECK(mini_game::revision() > before);
+    auto& game = open_window();
+    CHECK(game.get_type() == UIElement::MINIGAME);
+    CHECK(game.state_line() == "Waiting for an opponent to join.");
+    CHECK(game.drew("Omok - Omok room"));
+    CHECK(game.drew("Open seat"));
+    CHECK(statuses.empty());
+
+    // A guest joins: the same window updates on its next frame.
+    spec.guest = FRIEND;
+    show(spec);
+    CHECK(window() == &game);
+    game.update();
+    CHECK(game.state_line() == "Waiting for Friend to get ready.");
+    CHECK(game.drew("Friend"));
+    CHECK(game.drew("Wins 0  Draws 0  Losses 1"));
+    CHECK(game.drew("Wins 2  Draws 1  Losses 0"));
+
+    const std::vector<std::tuple<kitty_game_v1_MiniGameExit, std::string, Text::Color>> exits{
+        {kitty_game_v1_MiniGameExit_MINI_GAME_EXIT_LEFT, "You left the game room.", Text::WHITE},
+        {kitty_game_v1_MiniGameExit_MINI_GAME_EXIT_CLOSED, "The game room was closed.", Text::WHITE},
+        {kitty_game_v1_MiniGameExit_MINI_GAME_EXIT_EXPELLED, "You were expelled from the game room.", Text::RED}};
+    for (const auto& [exit, text, color] : exits)
+    {
+        CAPTURE(text);
+        statuses.clear();
+        show(spec);
+        REQUIRE(open_window().is_active());
+        mini_game::start();
+        exited(exit);
+        CHECK_FALSE(mini_game::room());
+        CHECK_FALSE(window()->is_active());
+        CHECK(field().mini_game_.empty());
+        REQUIRE(statuses.size() == 1);
+        CHECK(statuses[0] == std::make_pair(color, text));
+    }
+
+    // An exit without a window still clears the room; the next room opens a new window.
+    ui_state().elements[UIElement::MINIGAME].reset();
+    exited(kitty_game_v1_MiniGameExit_MINI_GAME_EXIT_CLOSED);
+    CHECK_FALSE(mini_game::room());
+    show(spec);
+    CHECK(open_window().state_line() == "Waiting for Friend to get ready.");
+}
+
+TEST_CASE("A new field snapshot drops the room and hides the window without a status line")
+{
+    Fixture fixture;
+    show({});
+    REQUIRE(open_window().is_active());
+    mini_game::forfeit();
+    const auto before = mini_game::revision();
+    field().mini_game_drop();
+    CHECK_FALSE(mini_game::room());
+    CHECK(mini_game::revision() > before);
+    CHECK(field().mini_game_.empty());
+    CHECK_FALSE(window()->is_active());
+    CHECK(statuses.empty());
+
+    // Without a window it only forgets the room.
+    ui_state().elements[UIElement::MINIGAME].reset();
+    show({});
+    ui_state().elements[UIElement::MINIGAME].reset();
+    field().mini_game_drop();
+    CHECK_FALSE(mini_game::room());
+}
+
+TEST_CASE("The owner waits for a guest, then for Ready, then starts or expels")
+{
+    Fixture fixture;
+    RoomSpec spec;
+    spec.guest = 0;
+    show(spec);
+    auto& game = open_window();
+    using Rows = ProbeGame::Rows;
+    CHECK(game.button_rows() == Rows{{ProbeGame::START_BUTTON, ProbeGame::EXPEL_BUTTON}, {ProbeGame::LEAVE_BUTTON}});
+    CHECK_FALSE(game.enabled(ProbeGame::START_BUTTON));
+    CHECK_FALSE(game.enabled(ProbeGame::EXPEL_BUTTON));
+    CHECK(game.enabled(ProbeGame::LEAVE_BUTTON));
+    for (const auto id : {ProbeGame::READY_BUTTON, ProbeGame::DRAW, ProbeGame::GIVE_UP, ProbeGame::ACCEPT})
+        CHECK_FALSE(game.shown(id));
+    game.press(ProbeGame::START_BUTTON);
+    game.press(ProbeGame::EXPEL_BUTTON);
+    CHECK(commands.empty());
+
+    spec.guest = FRIEND;
+    show(spec);
+    game.update();
+    CHECK_FALSE(game.enabled(ProbeGame::START_BUTTON));
+    CHECK(game.enabled(ProbeGame::EXPEL_BUTTON));
+    CHECK_FALSE(game.drew("Ready"));
+
+    spec.ready = true;
+    show(spec);
+    game.update();
+    CHECK(game.state_line() == "Friend is ready. Press Start.");
+    CHECK(game.enabled(ProbeGame::START_BUTTON));
+    CHECK(game.drew("Ready"));
+    game.press(ProbeGame::START_BUTTON);
+    REQUIRE(commands.size() == 1);
+    CHECK(commands[0].command.which_command == START);
+    CHECK(game.pending_request() == 1);
+    // While it is pending the actions wait, except Leave.
+    CHECK_FALSE(game.enabled(ProbeGame::START_BUTTON));
+    CHECK_FALSE(game.enabled(ProbeGame::EXPEL_BUTTON));
+    CHECK(game.enabled(ProbeGame::LEAVE_BUTTON));
+    game.press(ProbeGame::EXPEL_BUTTON);
+    CHECK(commands.size() == 1);
+    field().mini_game_result(1, ACCEPTED);
+    game.press(ProbeGame::EXPEL_BUTTON);
+    REQUIRE(commands.size() == 2);
+    CHECK(commands[1].command.which_command == EXPEL);
+}
+
+TEST_CASE("The guest toggles Ready and waits for the owner")
+{
+    Fixture fixture;
+    auto spec = guest_view();
+    show(spec);
+    auto& game = open_window();
+    CHECK(game.button_rows() == ProbeGame::Rows{{ProbeGame::READY_BUTTON}, {ProbeGame::LEAVE_BUTTON}});
+    CHECK(game.state_line() == "Press Ready when you are set.");
+    CHECK(game.label(ProbeGame::READY_BUTTON) == "Ready");
+    CHECK_FALSE(game.shown(ProbeGame::START_BUTTON));
+    CHECK_FALSE(game.shown(ProbeGame::EXPEL_BUTTON));
+    game.press(ProbeGame::READY_BUTTON);
+    REQUIRE(commands.size() == 1);
+    CHECK(commands[0].command.which_command == READY);
+    CHECK(commands[0].command.command.set_ready.ready);
+    field().mini_game_result(1, ACCEPTED);
+
+    spec.ready = true;
+    show(spec);
+    game.update();
+    CHECK(game.state_line() == "Waiting for Player to start.");
+    CHECK(game.label(ProbeGame::READY_BUTTON) == "Not Ready");
+    game.press(ProbeGame::READY_BUTTON);
+    REQUIRE(commands.size() == 2);
+    CHECK_FALSE(commands[1].command.command.set_ready.ready);
+
+    // A refused toggle is the window's red note.
+    field().mini_game_result(2, REJECTED);
+    CHECK(game.note_line() == "You cannot change ready now.");
+    CHECK(game.note_refused());
+}
+
+TEST_CASE("During a round the mover places stones on empty cells, once per press")
+{
+    Fixture fixture;
+    RoomSpec spec;
+    spec.turn = OWNER;
+    spec.cells = stones({{0, 2}});
+    show(spec);
+    auto& game = open_window();
+    CHECK(game.state_line() == "Your turn - 30s");
+    CHECK(game.button_rows() == ProbeGame::Rows{{ProbeGame::DRAW, ProbeGame::UNDO_BUTTON},
+        {ProbeGame::GIVE_UP, ProbeGame::LEAVE_BUTTON}});
+    CHECK(game.enabled(ProbeGame::DRAW));
+    CHECK_FALSE(game.enabled(ProbeGame::UNDO_BUTTON)); // No own stone to take back.
+
+    // An occupied cell and a tap outside the board send nothing.
+    game.tap_cell(0);
+    game.tap({static_cast<int16_t>(game.omok().bounds().r() + 2), center(game.omok().bounds()).y()});
+    CHECK(commands.empty());
+
+    // Row-major: x 7, y 7 is cell 112. A held press sends once.
+    game.tap_cell(112);
+    REQUIRE(commands.size() == 1);
+    CHECK(commands[0].command.which_command == PLACE);
+    CHECK(commands[0].command.command.place_stone.cell == 112);
+    game.send_cursor(true, center(game.omok().cell_bounds(113)));
+    CHECK(commands.size() == 1); // Pending.
+    field().mini_game_result(1, REJECTED);
+    CHECK(game.note_line() == "You cannot place a stone there.");
+    ++test_support::cursor_press_id;
+    game.send_cursor(true, center(game.omok().cell_bounds(113)));
+    game.send_cursor(true, center(game.omok().cell_bounds(113)));
+    REQUIRE(commands.size() == 2);
+    CHECK(commands[1].command.command.place_stone.cell == 113);
+    field().mini_game_result(2, ACCEPTED);
+
+    // The opponent's turn: nothing is placed.
+    spec.turn = FRIEND;
+    spec.cells = stones({{0, 2}, {113, 1}});
+    show(spec);
+    game.update();
+    CHECK(game.state_line() == "Friend's turn - 30s");
+    CHECK(game.enabled(ProbeGame::UNDO_BUTTON));
+    game.tap_cell(114);
+    CHECK(commands.size() == 2);
+}
+
+TEST_CASE("The board maps cells row-major and draws each stone")
+{
+    OmokBoard board;
+    board.set_area({0, 300, 0, 160});
+    CHECK(board.bounds() == Rectangle<int16_t>(75, 225, 5, 155)); // 10 px cells, centred.
+    CHECK(board.cell_bounds(0) == Rectangle<int16_t>(75, 85, 5, 15));
+    CHECK(board.cell_bounds(224) == Rectangle<int16_t>(215, 225, 145, 155));
+    CHECK(board.cell_bounds(225).empty());
+    CHECK(board.cell_at({75, 5}) == 0u);
+    CHECK(board.cell_at({224, 154}) == 224u);
+    CHECK(board.cell_at({75 + 3 * 10 + 5, 5 + 7 * 10 + 5}) == 108u);
+    CHECK_FALSE(board.cell_at({74, 50}));
+    CHECK(board.cell_at({225, 50}) == 74u); // Edges are inclusive, as Rectangle::contains.
+    CHECK_FALSE(board.cell_at({226, 50}));
+    CHECK_FALSE(board.cell_at({100, 156}));
+
+    test_support::HudFixture hud;
+    board.draw(stones({}));
+    const auto empty = test_support::rgba_draws.size();
+    test_support::rgba_draws.clear();
+    board.draw(stones({{0, 1}, {1, 2}, {2, 9}}));
+    // An owner stone is one circle, a guest stone a circle and ring; an unknown value draws nothing.
+    CHECK(test_support::rgba_draws.size() == empty + 3);
+    test_support::rgba_draws.clear();
+    board.draw(stones({}), 5u, OmokBoard::OWNER);
+    CHECK(test_support::rgba_draws.size() == empty + 1);
+    test_support::rgba_draws.clear();
+    board.draw(stones({{5, 2}}), 5u, OmokBoard::OWNER); // No preview over a stone.
+    CHECK(test_support::rgba_draws.size() == empty + 2);
+
+    OmokBoard tiny;
+    tiny.set_area({0, 14, 0, 14});
+    CHECK(tiny.bounds().empty());
+    CHECK_FALSE(tiny.cell_at({1, 1}));
+}
+
+TEST_CASE("The mover's timer passes the turn once after 30 seconds; a new turn restarts it")
+{
+    Fixture fixture;
+    RoomSpec spec;
+    spec.turn = OWNER;
+    show(spec);
+    auto& game = open_window();
+    CHECK(game.seconds_left() == 30);
+    game.tick(1000);
+    CHECK(game.seconds_left() == 29);
+    CHECK(game.state_line() == "Your turn - 29s");
+    game.tick(28000);
+    CHECK(commands.empty());
+    game.tick(1000);
+    REQUIRE(commands.size() == 1);
+    CHECK(commands[0].command.which_command == SKIP);
+    CHECK(game.seconds_left() == 0);
+    game.tick(5000);
+    CHECK(commands.size() == 1);
+    field().mini_game_result(1, ACCEPTED);
+    game.tick(1000);
+    CHECK(commands.size() == 1);
+
+    // The opponent's turn restarts the count and is never passed by this client.
+    spec.turn = FRIEND;
+    show(spec);
+    game.update();
+    CHECK(game.seconds_left() == 30);
+    game.tick(40000);
+    CHECK(commands.size() == 1);
+    CHECK(game.state_line() == "Friend's turn - 0s");
+
+    // A declined request keeps the mover and the board, so the count goes on.
+    spec.turn = OWNER;
+    show(spec);
+    game.tick(10000);
+    declined(spec, TIE);
+    game.update();
+    CHECK(game.seconds_left() == 20);
+    // A stone changes the board and restarts it.
+    spec.cells = stones({{1, 2}, {2, 1}});
+    show(spec);
+    game.update();
+    CHECK(game.seconds_left() == 30);
+
+    // Outside a round nothing counts.
+    spec.turn = 0;
+    show(spec);
+    game.tick(40000);
+    CHECK(commands.size() == 1);
+}
+
+TEST_CASE("Requests: Draw and Undo ask, the opponent answers in the window, a decline is a notice")
+{
+    Fixture fixture;
+    RoomSpec spec;
+    spec.turn = OWNER;
+    spec.cells = stones({{112, 1}});
+    show(spec);
+    auto& game = open_window();
+    game.press(ProbeGame::DRAW);
+    REQUIRE(commands.size() == 1);
+    CHECK(commands[0].command.which_command == PROPOSE);
+    CHECK(commands[0].command.command.propose.proposal == TIE);
+    field().mini_game_result(1, ACCEPTED);
+    game.press(ProbeGame::UNDO_BUTTON);
+    REQUIRE(commands.size() == 2);
+    CHECK(commands[1].command.command.propose.proposal == UNDO);
+    field().mini_game_result(2, REJECTED);
+    CHECK(game.note_line() == "You cannot ask for that now.");
+
+    // The player's own request waits: both requests are disabled.
+    spec.proposal = TIE;
+    spec.proposer = OWNER;
+    show(spec);
+    game.update();
+    CHECK(game.state_line() == "Asked Friend for a draw.");
+    CHECK_FALSE(game.enabled(ProbeGame::DRAW));
+    CHECK_FALSE(game.enabled(ProbeGame::UNDO_BUTTON));
+    CHECK(game.enabled(ProbeGame::GIVE_UP));
+    spec.proposal = UNDO;
+    show(spec);
+    game.update();
+    CHECK(game.state_line() == "Asked Friend to take back a move.");
+
+    // The opponent's request: Accept and Decline answer it.
+    spec.proposer = FRIEND;
+    show(spec);
+    game.update();
+    CHECK(game.state_line() == "Friend asks to take back a move.");
+    CHECK(game.button_rows() == ProbeGame::Rows{{ProbeGame::ACCEPT, ProbeGame::DECLINE}, {ProbeGame::LEAVE_BUTTON}});
+    game.press(ProbeGame::ACCEPT);
+    REQUIRE(commands.size() == 3);
+    CHECK(commands[2].command.which_command == ANSWER);
+    CHECK(commands[2].command.command.answer.proposal == UNDO);
+    CHECK(commands[2].command.command.answer.accepted);
+    field().mini_game_result(3, REJECTED);
+    CHECK(game.note_line() == "That request is no longer open.");
+    spec.proposal = TIE;
+    show(spec);
+    game.update();
+    CHECK(game.state_line() == "Friend asks for a draw.");
+    game.press(ProbeGame::DECLINE);
+    REQUIRE(commands.size() == 4);
+    CHECK(commands[3].command.command.answer.proposal == TIE);
+    CHECK_FALSE(commands[3].command.command.answer.accepted);
+    field().mini_game_result(4, ACCEPTED);
+
+    // The decline reaches both players as a notice and a status line.
+    spec.proposal = NO_PROPOSAL;
+    spec.proposer = 0;
+    declined(spec, TIE);
+    CHECK(game.note_line() == "The draw request was declined.");
+    CHECK_FALSE(game.note_refused());
+    REQUIRE_FALSE(statuses.empty());
+    CHECK(statuses.back() == std::make_pair(Text::WHITE, std::string("The draw request was declined.")));
+    declined(spec, UNDO);
+    CHECK(game.note_line() == "The take-back request was declined.");
+}
+
+TEST_CASE("Round results read from the player's seat and stay over the board until the next round")
+{
+    Fixture fixture;
+    RoomSpec spec;
+    show(spec);
+    auto& game = open_window();
+    using Outcome = kitty_game_v1_MiniGameRoundOutcome;
+    const auto OWNER_WON = kitty_game_v1_MiniGameRoundOutcome_MINI_GAME_ROUND_OUTCOME_OWNER_WON;
+    const auto GUEST_WON = kitty_game_v1_MiniGameRoundOutcome_MINI_GAME_ROUND_OUTCOME_GUEST_WON;
+    const auto DRAW_OUTCOME = kitty_game_v1_MiniGameRoundOutcome_MINI_GAME_ROUND_OUTCOME_DRAW;
+    const std::vector<std::tuple<int32_t, Outcome, bool, std::string>> cases{
+        {OWNER, OWNER_WON, false, "You win!"}, {OWNER, GUEST_WON, false, "You lose."},
+        {FRIEND, GUEST_WON, false, "You win!"}, {FRIEND, OWNER_WON, false, "You lose."},
+        {OWNER, OWNER_WON, true, "Friend gave up. You win!"}, {OWNER, GUEST_WON, true, "You gave up."},
+        {FRIEND, GUEST_WON, true, "Player gave up. You win!"}, {FRIEND, OWNER_WON, true, "You gave up."},
+        {OWNER, DRAW_OUTCOME, false, "The game is a draw."},
+        {FRIEND, kitty_game_v1_MiniGameRoundOutcome_MINI_GAME_ROUND_OUTCOME_UNSPECIFIED, false, "The game is over."}};
+    for (const auto& [self, outcome, forfeit, text] : cases)
+    {
+        CAPTURE(text);
+        field().owner_ = self;
+        statuses.clear();
+        ended(spec, outcome, forfeit);
+        CHECK(game.banner_line() == text);
+        CHECK(game.drew(text));
+        REQUIRE(statuses.size() == 1);
+        CHECK(statuses[0] == std::make_pair(Text::WHITE, text));
+    }
+
+    // A nameless opponent.
+    field().owner_ = OWNER;
+    spec.guest_name.clear();
+    ended(spec, OWNER_WON, true);
+    CHECK(game.banner_line() == "Your opponent gave up. You win!");
+
+    // Ready again keeps it; the next round clears it.
+    spec.ready = true;
+    show(spec);
+    game.update();
+    CHECK_FALSE(game.banner_line().empty());
+    spec.turn = OWNER;
+    show(spec);
+    game.update();
+    CHECK(game.banner_line().empty());
+    CHECK_FALSE(game.drew("Your opponent gave up. You win!"));
+
+    // A new opponent clears it too.
+    spec.turn = 0;
+    ended(spec, OWNER_WON);
+    spec.guest = STRANGER;
+    show(spec);
+    game.update();
+    CHECK(game.banner_line().empty());
+}
+
+TEST_CASE("Give Up forfeits; Leave, Close and Escape leave the room and hide the window")
+{
+    Fixture fixture;
+    RoomSpec spec;
+    spec.turn = FRIEND;
+    show(spec);
+    auto& game = open_window();
+    game.press(ProbeGame::GIVE_UP);
+    REQUIRE(commands.size() == 1);
+    CHECK(commands[0].command.which_command == FORFEIT);
+    field().mini_game_result(1, REJECTED);
+    CHECK(game.note_line() == "You cannot give up now.");
+
+    game.press(ProbeGame::LEAVE_BUTTON);
+    REQUIRE(commands.size() == 2);
+    CHECK(commands[1].command.which_command == LEAVE);
+    CHECK_FALSE(game.is_active());
+
+    show(spec);
+    auto& again = open_window();
+    again.escape();
+    REQUIRE(commands.size() == 3);
+    CHECK(commands[2].command.which_command == LEAVE);
+    CHECK_FALSE(again.is_active());
+
+    // An unsent leave is a red status line; the window still hides.
+    show(spec);
+    connected = false;
+    open_window().escape();
+    CHECK_FALSE(window()->is_active());
+    REQUIRE_FALSE(statuses.empty());
+    CHECK(statuses.back() == std::make_pair(Text::RED, std::string("You cannot leave the room now.")));
+
+    // Hiding after the room is gone sends nothing.
+    connected = true;
+    exited(kitty_game_v1_MiniGameExit_MINI_GAME_EXIT_CLOSED);
+    const auto sent = commands.size();
+    window()->escape();
+    CHECK(commands.size() == sent);
+}
+
+TEST_CASE("An unsent command is the window's red note and leaves nothing pending")
+{
+    Fixture fixture;
+    RoomSpec spec;
+    spec.ready = true;
+    show(spec);
+    auto& game = open_window();
+    field().active_ = false;
+    game.press(ProbeGame::START_BUTTON);
+    CHECK(game.note_line() == "The game command could not be sent.");
+    CHECK(game.note_refused());
+    CHECK(game.pending_request() == 0);
+    CHECK(game.enabled(ProbeGame::START_BUTTON));
+}
+
+TEST_CASE("Creating a room asks for a title and an optional password, then sends CreateMiniGame")
+{
+    Fixture fixture;
+    mini_game::prompt_create(5);
+    auto* dialog = prompt();
+    REQUIRE(dialog);
+    CHECK(dialog->message_text == "Name your room. A password keeps it private.");
+    CHECK(dialog->entry.get_limit() == mini_game::TITLE_LIMIT);
+    CHECK(dialog->entry.get_state() == Textfield::FOCUSED);
+    CHECK(dialog->entry.crypt == 0);
+    REQUIRE(dialog->secret);
+    CHECK(dialog->secret->input.get_limit() == mini_game::PASSWORD_LIMIT);
+    CHECK(dialog->secret->input.get_browser_input() == Textfield::BrowserInput::Password);
+    CHECK(dialog->secret->input.crypt == '*');
+    CHECK(dialog->secret->hint.get_text() == "Password (optional)");
+
+    // The title is required; Return and Open do nothing without it.
+    dialog->secret->set_text("pw");
+    dialog->send_key(KeyAction::RETURN, true, false);
+    dialog->press(ProbeText::OK_BUTTON);
+    CHECK(commands.empty());
+    REQUIRE(prompt());
+
+    dialog->entry.change_text("  Omok room ");
+    dialog->press(ProbeText::OK_BUTTON);
+    REQUIRE(commands.size() == 1);
+    CHECK(commands[0].command.which_command == CREATE);
+    CHECK(commands[0].command.command.create.kind == OMOK);
+    CHECK(commands[0].title == "Omok room");
+    CHECK(commands[0].password == "pw");
+    CHECK(commands[0].command.command.create.piece == 5);
+    CHECK_FALSE(prompt());
+
+    // No password opens a public room; Return submits.
+    mini_game::prompt_create(0);
+    prompt()->entry.change_text("Open");
+    prompt()->send_key(KeyAction::RETURN, true, false);
+    REQUIRE(commands.size() == 2);
+    CHECK_FALSE(commands[1].has_password);
+
+    // A blank title sends nothing and says so; Cancel and Escape send nothing.
+    mini_game::prompt_create(0);
+    prompt()->entry.change_text("   ");
+    prompt()->send_key(KeyAction::RETURN, true, false);
+    CHECK(commands.size() == 2);
+    REQUIRE_FALSE(statuses.empty());
+    CHECK(statuses.back() == std::make_pair(Text::RED, std::string("The room could not be opened.")));
+    mini_game::prompt_create(0);
+    prompt()->entry.change_text("Room");
+    prompt()->press(ProbeText::CANCEL_BUTTON);
+    CHECK_FALSE(prompt());
+    mini_game::prompt_create(0);
+    prompt()->entry.change_text("Room");
+    prompt()->send_key(0, true, true);
+    CHECK_FALSE(prompt());
+    CHECK(commands.size() == 2);
+}
+
+TEST_CASE("The text prompt's password field sits below the title, takes presses in its whole box and fits")
+{
+    for (const auto& view : VIEWS)
+    {
+        CAPTURE(view.width);
+        Fixture fixture;
+        viewport(view.width, view.height, view.touch);
+        mini_game::prompt_create(0);
+        auto* dialog = prompt();
+        REQUIRE(dialog);
+        REQUIRE(dialog->secret);
+        const auto title = dialog->box, password = dialog->secret->box;
+        CHECK(inside(dialog->frame().body, title));
+        CHECK(inside(dialog->frame().body, password));
+        CHECK(password.t() > title.b());
+        CHECK(password.height() == title.height());
+        CHECK(title.height() >= Constants::ui_pixels(view.touch ? 44 : 36));
+        CHECK_FALSE(overlap(password, dialog->area(ProbeText::OK_BUTTON)));
+        ++test_support::cursor_press_id;
+        dialog->send_cursor(true, {static_cast<int16_t>(password.r() - 2), center(password).y()});
+        CHECK(dialog->secret->focused());
+        CHECK(dialog->drew_hint());
+    }
+
+    // The one-field form keeps its single row and no password field.
+    Fixture fixture;
+    UI::get().emplace<UIEnterText>("Title", "Question", [](const std::string&) {}, 10);
+    REQUIRE(prompt());
+    CHECK_FALSE(prompt()->secret);
+    CHECK(prompt()->box.height() == Constants::ui_pixels(36));
+    CHECK(prompt()->entry.crypt == 0);
+    CHECK(prompt()->entry.get_browser_input() == Textfield::BrowserInput::Text);
+}
+
+TEST_CASE("A locked balloon asks for its password and visits with it; an open one visits directly")
+{
+    Fixture fixture;
+    REQUIRE(mini_room::visit({MapMiniRooms::OMOK, STRANGER, true}));
+    CHECK(commands.empty());
+    auto* dialog = prompt();
+    REQUIRE(dialog);
+    CHECK(dialog->message_text == "This room is locked. Enter its password to join.");
+    CHECK_FALSE(dialog->secret);
+    CHECK(dialog->entry.get_limit() == mini_game::PASSWORD_LIMIT);
+    CHECK(dialog->entry.get_browser_input() == Textfield::BrowserInput::Password);
+    CHECK(dialog->entry.crypt == '*');
+    dialog->press(ProbeText::OK_BUTTON); // Empty: nothing.
+    CHECK(commands.empty());
+    dialog->entry.change_text("secret");
+    dialog->press(ProbeText::OK_BUTTON);
+    REQUIRE(commands.size() == 1);
+    CHECK(commands[0].command.which_command == VISIT);
+    CHECK(commands[0].command.command.visit.owner_id == STRANGER);
+    CHECK(commands[0].password == "secret");
+    CHECK(field().visit_ == 1);
+
+    // While that visit is pending another locked balloon asks nothing.
+    CHECK_FALSE(mini_room::visit({MapMiniRooms::OMOK, OWNER, true}));
+    CHECK_FALSE(prompt());
+
+    // A wrong password is the balloon seam's red status line.
+    field().visit_result(1, mini_room::refusal_text(WRONG_PASSWORD));
+    CHECK(statuses.back() == std::make_pair(Text::RED, std::string("The password is incorrect.")));
+
+    // A password answered after a visit started elsewhere is not sent and says so.
+    REQUIRE(mini_room::visit({MapMiniRooms::MATCH_CARDS, STRANGER, true}));
+    REQUIRE(mini_room::visit({MapMiniRooms::OMOK, FRIEND}));
+    REQUIRE(commands.size() == 2);
+    CHECK_FALSE(commands[1].has_password);
+    prompt()->entry.change_text("late");
+    prompt()->send_key(KeyAction::RETURN, true, false);
+    CHECK(commands.size() == 2);
+    CHECK(statuses.back() == std::make_pair(Text::RED, std::string(mini_room::REFUSED)));
+
+    // Passwords over 20 bytes are never sent.
+    field().visit_ = 0;
+    CHECK_FALSE(field().visit_mini_game(STRANGER, std::string(mini_game::PASSWORD_LIMIT + 1, 'p')));
+    CHECK(field().visit_mini_game(STRANGER, std::string(mini_game::PASSWORD_LIMIT, 'p')));
+    CHECK(commands.back().password.size() == mini_game::PASSWORD_LIMIT);
+
+    // An inactive field asks nothing.
+    field().visit_ = 0;
+    field().active_ = false;
+    ui_state().elements[UIElement::NOTICE].reset();
+    CHECK_FALSE(mini_room::visit({MapMiniRooms::OMOK, STRANGER, true}));
+    CHECK_FALSE(prompt());
+}
+
+TEST_CASE("Board, plates, lines and buttons fit the content without overlapping at desktop and phone sizes")
+{
+    for (const auto& view : VIEWS)
+    {
+        CAPTURE(view.width);
+        Fixture fixture;
+        viewport(view.width, view.height, view.touch);
+        const int16_t target = Constants::ui_pixels(44);
+        RoomSpec spec;
+        spec.turn = OWNER;
+        spec.cells = stones({{112, 1}});
+        show(spec);
+        auto& game = open_window();
+        const auto content = game.content();
+        const auto board = game.omok().bounds();
+        CHECK(inside(content, board));
+        CHECK(board.width() == board.height());
+        CHECK(board.width() >= OmokBoard::SIZE * 14);
+        CHECK(game.omok().cell_bounds(0).width() >= 14);
+        const std::vector<Rectangle<int16_t>> side{game.seat_rect(false), game.seat_rect(true)};
+        for (const auto& rect : side)
+        {
+            CHECK(inside(content, rect));
+            CHECK_FALSE(overlap(board, rect));
+        }
+        CHECK(side[1].t() > side[0].b());
+        std::vector<Rectangle<int16_t>> placed;
+        for (const auto& row : game.button_rows())
+            for (const auto id : row)
+            {
+                CAPTURE(id);
+                const auto rect = game.area(id);
+                CHECK(inside(content, rect));
+                CHECK(rect.height() >= target);
+                CHECK(rect.width() >= target);
+                CHECK(rect.t() > side[1].b());
+                CHECK_FALSE(overlap(board, rect));
+                for (const auto& other : placed) CHECK_FALSE(overlap(other, rect));
+                placed.push_back(rect);
+            }
+        CHECK(game.drew("Your turn - 30s"));
+    }
+}

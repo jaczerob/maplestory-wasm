@@ -32,6 +32,7 @@
 #include "../../Data/ItemData.h"
 #include "../../Gameplay/Stage.h"
 #include "../../Net/InventoryCommands.h"
+#include "../../Net/MiniGame.h"
 #include "../../Net/PlayerShop.h"
 #include "../../Net/Seating.h"
 #include "../../Util/Misc.h"
@@ -500,7 +501,7 @@ namespace jrc
         action = action_for(selected);
         auto& button = static_cast<PanelButton&>(*buttons.at(BT_ACTION));
         button.set_label(action == Action::EQUIP ? "Equip" : action == Action::USE ? "Use" : action == Action::SIT ? "Sit" :
-            action == Action::SET_UP_SHOP ? "Set up" : "Unequip");
+            action == Action::SET_UP_SHOP ? "Set up" : action == Action::PLAY ? "Play" : "Unequip");
         button.set_enabled(action != Action::UNEQUIP || inventory.find_free_slot(InventoryType::EQUIP) > 0);
         layout_popup();
         sync_buttons();
@@ -544,6 +545,8 @@ namespace jrc
             return seating::usable_chair(inventory.get_item_id(slot.tab, slot.slot)) ? Action::SIT : Action::NONE;
         case InventoryType::CASH:
             return player_shop::permit(inventory.get_item_id(slot.tab, slot.slot)) ? Action::SET_UP_SHOP : Action::NONE;
+        case InventoryType::ETC:
+            return mini_game::omok_piece(inventory.get_item_id(slot.tab, slot.slot)) ? Action::PLAY : Action::NONE;
         default:
             return Action::NONE;
         }
@@ -567,6 +570,9 @@ namespace jrc
             break;
         case Action::SET_UP_SHOP:
             player_shop::start(item_id);
+            break;
+        case Action::PLAY:
+            if (const auto piece = mini_game::omok_piece(item_id)) mini_game::prompt_create(*piece);
             break;
         case Action::UNEQUIP:
             if (int16_t freeslot = inventory.find_free_slot(InventoryType::EQUIP))
