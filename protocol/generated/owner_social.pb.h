@@ -4,6 +4,7 @@
 #ifndef PB_KITTY_GAME_V1_OWNER_SOCIAL_PB_H_INCLUDED
 #define PB_KITTY_GAME_V1_OWNER_SOCIAL_PB_H_INCLUDED
 #include <pb.h>
+#include "social_family.pb.h"
 #include "social_guild.pb.h"
 
 #if PB_PROTO_HEADER_VERSION != 40
@@ -159,6 +160,10 @@ typedef struct _kitty_game_v1_OwnerSocial {
     kitty_game_v1_OwnerGuild guild;
     bool has_trade;
     kitty_game_v1_OwnerTrade trade;
+    bool has_family;
+    kitty_game_v1_OwnerFamily family;
+    bool has_marriage;
+    kitty_game_v1_OwnerMarriage marriage;
 } kitty_game_v1_OwnerSocial;
 
 
@@ -221,7 +226,7 @@ extern "C" {
 #define kitty_game_v1_TradeOffer_init_default    {0, 0, NULL, 0}
 #define kitty_game_v1_TradeRoom_init_default     {0, NULL, false, kitty_game_v1_TradeOffer_init_default, false, kitty_game_v1_TradeOffer_init_default}
 #define kitty_game_v1_OwnerTrade_init_default    {false, kitty_game_v1_TradeInvite_init_default, false, kitty_game_v1_TradeRoom_init_default}
-#define kitty_game_v1_OwnerSocial_init_default   {false, kitty_game_v1_BuddyList_init_default, false, kitty_game_v1_MessengerState_init_default, false, kitty_game_v1_OwnerGuild_init_default, false, kitty_game_v1_OwnerTrade_init_default}
+#define kitty_game_v1_OwnerSocial_init_default   {false, kitty_game_v1_BuddyList_init_default, false, kitty_game_v1_MessengerState_init_default, false, kitty_game_v1_OwnerGuild_init_default, false, kitty_game_v1_OwnerTrade_init_default, false, kitty_game_v1_OwnerFamily_init_default, false, kitty_game_v1_OwnerMarriage_init_default}
 #define kitty_game_v1_AddBuddy_init_zero         {NULL, NULL}
 #define kitty_game_v1_AcceptBuddyRequest_init_zero {0}
 #define kitty_game_v1_DeclineBuddyRequest_init_zero {0}
@@ -245,7 +250,7 @@ extern "C" {
 #define kitty_game_v1_TradeOffer_init_zero       {0, 0, NULL, 0}
 #define kitty_game_v1_TradeRoom_init_zero        {0, NULL, false, kitty_game_v1_TradeOffer_init_zero, false, kitty_game_v1_TradeOffer_init_zero}
 #define kitty_game_v1_OwnerTrade_init_zero       {false, kitty_game_v1_TradeInvite_init_zero, false, kitty_game_v1_TradeRoom_init_zero}
-#define kitty_game_v1_OwnerSocial_init_zero      {false, kitty_game_v1_BuddyList_init_zero, false, kitty_game_v1_MessengerState_init_zero, false, kitty_game_v1_OwnerGuild_init_zero, false, kitty_game_v1_OwnerTrade_init_zero}
+#define kitty_game_v1_OwnerSocial_init_zero      {false, kitty_game_v1_BuddyList_init_zero, false, kitty_game_v1_MessengerState_init_zero, false, kitty_game_v1_OwnerGuild_init_zero, false, kitty_game_v1_OwnerTrade_init_zero, false, kitty_game_v1_OwnerFamily_init_zero, false, kitty_game_v1_OwnerMarriage_init_zero}
 
 /* Field tags (for use in manual encoding/decoding) */
 #define kitty_game_v1_AddBuddy_name_tag          1
@@ -298,6 +303,8 @@ extern "C" {
 #define kitty_game_v1_OwnerSocial_messenger_tag  2
 #define kitty_game_v1_OwnerSocial_guild_tag      3
 #define kitty_game_v1_OwnerSocial_trade_tag      4
+#define kitty_game_v1_OwnerSocial_family_tag     5
+#define kitty_game_v1_OwnerSocial_marriage_tag   6
 
 /* Struct field encoding specification for nanopb */
 #define kitty_game_v1_AddBuddy_FIELDLIST(X, a) \
@@ -454,13 +461,17 @@ X(a, STATIC,   OPTIONAL, MESSAGE,  room,              2)
 X(a, STATIC,   OPTIONAL, MESSAGE,  buddy_list,        1) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  messenger,         2) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  guild,             3) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  trade,             4)
+X(a, STATIC,   OPTIONAL, MESSAGE,  trade,             4) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  family,            5) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  marriage,          6)
 #define kitty_game_v1_OwnerSocial_CALLBACK NULL
 #define kitty_game_v1_OwnerSocial_DEFAULT NULL
 #define kitty_game_v1_OwnerSocial_buddy_list_MSGTYPE kitty_game_v1_BuddyList
 #define kitty_game_v1_OwnerSocial_messenger_MSGTYPE kitty_game_v1_MessengerState
 #define kitty_game_v1_OwnerSocial_guild_MSGTYPE kitty_game_v1_OwnerGuild
 #define kitty_game_v1_OwnerSocial_trade_MSGTYPE kitty_game_v1_OwnerTrade
+#define kitty_game_v1_OwnerSocial_family_MSGTYPE kitty_game_v1_OwnerFamily
+#define kitty_game_v1_OwnerSocial_marriage_MSGTYPE kitty_game_v1_OwnerMarriage
 
 extern const pb_msgdesc_t kitty_game_v1_AddBuddy_msg;
 extern const pb_msgdesc_t kitty_game_v1_AcceptBuddyRequest_msg;
