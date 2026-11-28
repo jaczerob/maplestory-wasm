@@ -15,7 +15,7 @@ namespace jrc
         double unit = 1;
         int16_t radius = 0;
 
-        // screen: the whole canvas; usable: the area left by safe-area insets and the on-screen keyboard.
+        // screen: the whole canvas; usable: the area inside safe-area insets, without the on-screen keyboard.
         // sky, art and logo are artwork sizes (empty while unloaded). error and link reserve their rows.
         static LoginLayout compute(const Rectangle<int16_t>& screen, const Rectangle<int16_t>& usable,
             Point<int16_t> sky, Point<int16_t> art, Point<int16_t> logo, bool error, bool link)
@@ -54,11 +54,7 @@ namespace jrc
 
             const int16_t right = usable.r() - U(40);
             const int16_t left = right - U(200);
-            const int16_t margin = U(4);
-            int top = screen.t() + screen.height() / 2 - U(60);
-            // A short usable area (on-screen keyboard) keeps the fields, then Log in, inside it.
-            top = std::min(top, usable.b() - margin - U(submit_top + BUTTON));
-            top = std::max(top, usable.t() + margin - U(account_top));
+            const int top = screen.t() + screen.height() / 2 - U(60);
 
             const auto row = [&](double offset, double h, double inset) {
                 return Rectangle<int16_t>(static_cast<int16_t>(left + U(inset)), static_cast<int16_t>(right - U(inset)),

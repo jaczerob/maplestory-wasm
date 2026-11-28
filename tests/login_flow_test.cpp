@@ -179,21 +179,21 @@ TEST_CASE("Login error and link rows grow the window downwards")
     CHECK(inside(usable, full.window));
 }
 
-TEST_CASE("Login fields and Log in stay above the on-screen keyboard")
+TEST_CASE("Login window keeps its place whatever usable's height")
 {
-    // 568 x 320 CSS px lays out 710 x 400 UI px; the keyboard leaves 125 UI px.
+    // 568 x 320 CSS px lays out 710 x 400 UI px; only usable's right edge pins the window.
     const auto canvas = screen(710, 400);
-    const Rect usable(0, 710, -10, 115);
-    const auto layout = compute(canvas, usable);
-    CHECK(inside(usable, layout.account));
-    CHECK(inside(usable, layout.password));
-    CHECK(inside(usable, layout.submit));
-
-    // Boundary: with no room for the whole form, the fields win over Log in.
-    const Rect tiny(0, 710, -10, 40);
-    const auto cramped = compute(canvas, tiny);
-    CHECK(inside(tiny, cramped.account));
-    CHECK(cramped.submit.b() > tiny.b());
+    const auto full = compute(canvas, desktop(710, 400), true, true);
+    for (const Rect& usable : {Rect(0, 710, -10, 115), Rect(0, 710, -10, 40), Rect(0, 710, 100, 390)})
+    {
+        CAPTURE(usable.b());
+        const auto layout = compute(canvas, usable, true, true);
+        CHECK(layout.window == full.window);
+        CHECK(layout.account == full.account);
+        CHECK(layout.submit == full.submit);
+        CHECK(layout.logo == full.logo);
+    }
+    CHECK(compute(canvas, Rect(0, 650, -10, 390)).window.r() == full.window.r() - 60);
 }
 
 TEST_CASE("Login layout without loaded artwork")

@@ -5,6 +5,7 @@
 #include "client/IO/Components/CharCreateLayout.h"
 #include "client/IO/Components/CharCreateOptions.h"
 #include "client/IO/Components/CharSelectLayout.h"
+#include "client/IO/Components/KeyboardBar.h"
 #include "client/IO/Components/MapPrefetch.h"
 #include "client/IO/Components/TownBackdrop.h"
 #include "nlnx/bitmap.hpp"
@@ -333,9 +334,9 @@ TEST_CASE("Settings survive a save and load round trip without passwords")
 
 namespace
 {
-    CharCreateLayout creation(const Rect& canvas, const Rect* usable = nullptr, size_t first = 0)
+    CharCreateLayout creation(const Rect& canvas, const Rect* usable = nullptr)
     {
-        return CharCreateLayout::compute(canvas, usable ? *usable : canvas, canvas.t() + 0.7f * canvas.height(), first);
+        return CharCreateLayout::compute(canvas, usable ? *usable : canvas, canvas.t() + 0.7f * canvas.height());
     }
 
     // The card 250 u wide pinned 8 u from the right and top, Create 250 x 34 u under it, rows inside the card,
@@ -355,13 +356,13 @@ namespace
         CHECK(inside(result.heading, result.random));
         CHECK(inside(result.heading, result.reset));
         CHECK(result.random.r() < result.reset.l());
-        for (size_t row = result.first; row < result.first + result.visible; ++row)
+        for (size_t row = 0; row < CharCreateLayout::ROWS; ++row)
         {
             CAPTURE(row);
             const Rect& bounds = result.rows[row];
             CHECK(inside(result.card, bounds));
             CHECK(bounds.t() >= result.heading.b());
-            if (row + 1 < result.first + result.visible) CHECK(bounds.b() < result.rows[row + 1].t());
+            if (row + 1 < CharCreateLayout::ROWS) CHECK(bounds.b() < result.rows[row + 1].t());
             if (row < CharCreateLayout::SWATCH_ROWS)
                 for (size_t i = 0; i < 8; ++i)
                     CHECK(inside(bounds, result.swatch(row, i)));
@@ -374,8 +375,6 @@ namespace
                 CHECK(result.item(row).width() > 100 * u);
             }
         }
-        for (size_t row = 0; row < CharCreateLayout::ROWS; ++row)
-            if (row < result.first || row >= result.first + result.visible) CHECK(result.rows[row].empty());
 
         const double left = usable.l() + 8 * u, right = result.card.l() - 8 * u;
         CHECK(std::abs(result.preview_x - (left + right) / 2) <= 1);
@@ -423,9 +422,6 @@ TEST_CASE("Character creation lays out its card and preview at 640 x 360 u")
     // The card hugs its rows: 9 + 14 + 2 x (5 + 16) + 6 x (5 + 18) + 9 = 212 u.
     CHECK(result.card == Rect(478, 790, 0, 265));
     CHECK(result.create == Rect(478, 790, 388, 430));
-    CHECK(result.first == 0);
-    CHECK(result.visible == CharCreateLayout::ROWS);
-    CHECK(result.scrollbar.empty());
     // The preview stands on the ground at 70 %, centred between 8 u and the card's 8 u margin.
     CHECK(result.ground == 305);
     CHECK(result.preview_x == 239);
@@ -442,7 +438,6 @@ TEST_CASE("Character creation keeps the card on 4:3, 21:9, a phone and inside sa
         CAPTURE(canvas.height());
         const auto result = creation(canvas);
         check_creation(result, canvas);
-        CHECK(result.visible == CharCreateLayout::ROWS);
         // The card keeps its height; extra width goes to the scene.
         CHECK(std::abs(result.card.height() - 212 * result.unit) <= 2);
     }
@@ -452,35 +447,85 @@ TEST_CASE("Character creation keeps the card on 4:3, 21:9, a phone and inside sa
     const Rect usable(47, 663, -10, 369);
     const auto inset = creation(PHONE, &usable);
     check_creation(inset, usable);
-    CHECK(inset.visible == CharCreateLayout::ROWS);
 }
 
-TEST_CASE("Character creation scrolls card rows on a short usable area and keeps the name block visible")
+namespace
 {
-    // The on-screen keyboard leaves 150 px: the card shows what fits and the name block rises above it.
-    const Rect usable(0, 710, -10, 140);
-    const auto top = creation(PHONE, &usable);
-    check_creation(top, usable);
-    CHECK(top.first == 0);
-    CHECK(top.visible > 0);
-    CHECK(top.visible < CharCreateLayout::ROWS);
-    CHECK_FALSE(top.scrollbar.empty());
-    CHECK(inside(top.card, top.scrollbar));
-
-    // Scrolling stops once the last row shows, whatever the request.
-    for (size_t first : {size_t{1}, size_t{3}, size_t{7}, size_t{100}})
+    // The keyboard bar on a w x h CSS px phone whose keyboard leaves visible CSS px, with 47 px side insets.
+    KeyboardBar keyboard_bar(double w, double h, double visible, double button, bool error, Rect& usable)
     {
-        CAPTURE(first);
-        const auto scrolled = creation(PHONE, &usable, first);
-        check_creation(scrolled, usable);
-        CHECK(scrolled.first <= first);
-        CHECK(scrolled.first + scrolled.visible <= CharCreateLayout::ROWS);
+        Constants::set_viewport_metrics(w, h, 1);
+        Constants::set_usable_ui(47, 0, w - 47, visible, true, false, true);
+        usable = Constants::usable_ui();
+        const auto screen = Constants::screen_ui();
+        return KeyboardBar::compute(screen, usable, Constants::ui_zoom_for(screen.width(), screen.height()), button,
+            error);
     }
-    const auto end = creation(PHONE, &usable, 100);
-    CHECK(end.first + end.visible == CharCreateLayout::ROWS);
-    CHECK(creation(PHONE, &usable, end.first + 1).first == end.first);
-    // A screen that fits every row ignores the request.
-    CHECK(creation(WIDE, nullptr, 5).first == 0);
+}
+
+TEST_CASE("The keyboard bar docks a field and its button at usable's bottom on every phone")
+{
+    for (const auto& size : {std::pair{568.0, 320.0}, std::pair{667.0, 375.0}, std::pair{844.0, 390.0},
+        std::pair{932.0, 430.0}})
+        for (bool error : {false, true})
+            for (double button : {80.0, 120.0})
+            {
+                CAPTURE(size.first);
+                CAPTURE(error);
+                CAPTURE(button);
+                // The keyboard covers 60 % of the height.
+                Rect usable;
+                const auto bar = keyboard_bar(size.first, size.second, 0.4 * size.second, button, error, usable);
+                const auto screen = Constants::screen_ui();
+                const double u = Constants::ui_zoom_for(screen.width(), screen.height());
+                REQUIRE(bar.shown());
+                CHECK(bar.bar.b() == usable.b());
+                CHECK(bar.bar.l() == screen.l());
+                CHECK(bar.bar.r() == screen.r());
+                CHECK(bar.bar.t() > usable.t());
+                for (const Rect& rect : {bar.field, bar.button})
+                {
+                    CHECK(inside(usable, rect));
+                    CHECK(inside(bar.bar, rect));
+                    CHECK(std::abs(rect.height() - 24 * u) <= 1);
+                }
+                CHECK(std::abs(bar.button.width() - button * u) <= 1);
+                CHECK(bar.field.r() < bar.button.l());
+                CHECK(bar.field.t() == bar.button.t());
+                CHECK(std::abs(bar.field.b() - (usable.b() - 6 * u)) <= 1);
+                // The content keeps to 400 u, centred in usable.
+                CHECK(bar.button.r() - bar.field.l() <= std::lround(400 * u) + 1);
+                CHECK(std::abs((bar.field.l() + bar.button.r()) - (usable.l() + usable.r())) <= 2);
+                CHECK(bar.error.empty() != error);
+                if (error)
+                {
+                    CHECK(inside(bar.bar, bar.error));
+                    CHECK(bar.error.b() < bar.field.t());
+                    CHECK(bar.error.l() == bar.field.l());
+                }
+                CHECK(std::abs(bar.bar.height() - (error ? 49 : 36) * u) <= 1);
+            }
+}
+
+TEST_CASE("The keyboard bar keeps its field row above the keyboard on a very short or narrow area")
+{
+    // 10 CSS px above the keyboard: the field row still ends 6 u above it and the bar grows upwards.
+    Rect usable;
+    const auto tiny = keyboard_bar(568, 320, 10, 120, true, usable);
+    const double u = tiny.field.height() / 24.0;
+    CHECK(std::abs(tiny.field.b() - (usable.b() - 6 * u)) <= 1);
+    CHECK(tiny.bar.b() == usable.b());
+    CHECK(tiny.bar.t() < usable.t());
+    CHECK(tiny.error.b() < tiny.field.t());
+
+    // Narrower than the 400 u content: the content fills usable less 6 u each side.
+    const Rect screen(0, 300, -10, 390), narrow(20, 280, 0, 200);
+    const auto bar = KeyboardBar::compute(screen, narrow, 1.0, 80, false);
+    CHECK(bar.field.l() == 26);
+    CHECK(bar.button.r() == 274);
+    CHECK(bar.field.r() == 274 - 80 - 6);
+    CHECK(bar.bar == Rect(0, 300, 164, 200));
+    CHECK_FALSE(KeyboardBar{}.shown());
 }
 
 TEST_CASE("Creation options cycle and wrap at both ends of every list for each gender")

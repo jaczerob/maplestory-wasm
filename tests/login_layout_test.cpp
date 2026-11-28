@@ -27,6 +27,15 @@ namespace
     {
     public:
         const LoginLayout& rects() const { return layout; }
+        const KeyboardBar& bar() const { return keyboard; }
+        jrc::Rectangle<int16_t> account_bounds() const { return account.get_bounds(); }
+        jrc::Rectangle<int16_t> password_bounds() const { return password.get_bounds(); }
+        void focus_password()
+        {
+            account.set_state(Textfield::NORMAL);
+            password.set_state(Textfield::FOCUSED);
+        }
+        Cursor::State hover(Point<int16_t> pin) { return send_cursor(false, pin).state; }
         jrc::Rectangle<int16_t> button_bounds(uint16_t id) const { return buttons.at(id)->bounds(position); }
         bool has_button(uint16_t id) const { return buttons.count(id) != 0; }
         Textfield::State account_state() const { return account.get_state(); }
@@ -264,26 +273,79 @@ TEST_CASE("Login dialogs recenter on resize and keep a dragged location")
     Constants::set_viewsize(800, 600);
 }
 
-TEST_CASE("Landscape login keeps fields and submit above the keyboard")
+TEST_CASE("Landscape login docks the focused field and Log in above the keyboard")
 {
     test_support::NxFile ui("UI.nx", nl::nx::ui);
     test_support::NxFile map("Map.nx", nl::nx::map);
     using namespace jrc;
 
-    Constants::set_viewport_metrics(568, 320, 1);
-    Constants::set_usable_ui(0, 0, 568, 100, true, false);
+    // 844 x 390 CSS px with 47 px side insets and a 21 px home indicator.
+    Setting<SaveLogin>::get().save(false);
+    Constants::set_viewport_metrics(844, 390, 1);
+    Constants::set_usable_ui(47, 0, 797, 369, true, false);
     LoginView login;
     login.update();
-    const auto area = Constants::usable_ui();
-    const auto& layout = login.rects();
-    for (const auto& rect : {layout.account, layout.password, layout.submit})
+    const LoginLayout resting = login.rects();
+    const auto relayout = [&](double bottom, bool editor) {
+        Constants::set_usable_ui(47, 0, 797, bottom, true, false, editor);
+        login.update_screen(Constants::viewwidth(), Constants::viewheight());
+        login.update();
+    };
+    const auto check_resting = [&]() {
+        CHECK_FALSE(login.bar().shown());
+        CHECK(login.rects().window == resting.window);
+        CHECK(login.account_bounds() == resting.account);
+        CHECK(login.password_bounds() == resting.password);
+        CHECK(login.button_bounds(BT_LOGIN) == resting.submit);
+    };
+    check_resting();
+
+    // An editor that leaves the whole area, such as a hardware keyboard, shows no bar.
+    relayout(369, true);
+    check_resting();
+
+    // The keyboard covers 60 % of the height: the window stays and the ID and Log in dock above it.
+    relayout(156, true);
+    const auto usable = Constants::usable_ui();
+    const KeyboardBar bar = login.bar();
+    REQUIRE(bar.shown());
+    CHECK(login.rects().window == resting.window);
+    CHECK(login.rects().account == resting.account);
+    CHECK(login.account_bounds() == bar.field);
+    CHECK(login.password_bounds() == resting.password);
+    CHECK(login.button_bounds(BT_LOGIN) == bar.button);
+    for (const auto& rect : {bar.field, bar.button})
     {
-        CHECK(area.contains(rect.getlt()));
-        CHECK(area.contains(rect.getrb()));
+        CHECK(usable.contains(rect.getlt()));
+        CHECK(usable.contains(rect.getrb()));
     }
-    CHECK(login.press(centre(layout.account)));
-    CHECK(login.press(centre(layout.password)));
-    CHECK_FALSE(login.press({0, 0}));
+    CHECK(bar.error.empty());
+    login.draw(1.0f);
+
+    // The dimmed window takes no presses; Log in in the bar does.
+    CHECK(login.press(centre(login.button_bounds(BT_REMEMBER))));
+    CHECK_FALSE(Setting<SaveLogin>::get().load());
+    CHECK(login.hover(centre(resting.submit)) == Cursor::IDLE);
+    CHECK(login.hover(centre(bar.button)) == Cursor::CANCLICK);
+
+    // Focus moving to the password docks it instead.
+    login.focus_password();
+    login.update();
+    CHECK(login.password_bounds() == bar.field);
+    CHECK(login.account_bounds() == resting.account);
+
+    // A failure shows in the bar above the field, which stays above the keyboard.
+    login.show_error(UILogin::failure_text(4));
+    CHECK_FALSE(login.bar().error.empty());
+    CHECK(login.bar().error.b() < login.bar().field.t());
+    CHECK(usable.contains(login.bar().error.getlt()));
+    CHECK(login.bar().field == bar.field);
+    CHECK(login.password_bounds() == login.bar().field);
+    login.show_error({});
+
+    // Closing the keyboard restores the screen unchanged.
+    relayout(369, false);
+    check_resting();
 
     Constants::set_usable_ui(0, 0, 568, 320, false, false);
     Constants::set_viewsize(800, 600);
