@@ -390,6 +390,21 @@ TEST_CASE("Guild and alliance tabs send v83 multi chat through the chat seam")
     CHECK(chat.bar.lines.back().text == "[To Alliance] yo");
 }
 
+TEST_CASE("The Buddy tab sends v83 buddy multi chat through the chat seam and echoes it locally")
+{
+    using Bytes = std::vector<int8_t>;
+    Fixture fixture;
+    Chat chat(1280, 720, false, true);
+    const auto lines = chat.bar.lines.size();
+    CHECK(tap(chat.bar, center(chat.bar.tabs[2])));
+    chat.bar.chatfield.set_state(Textfield::FOCUSED);
+    chat.submit("hi");
+    REQUIRE(packets.size() == 1);
+    CHECK(packets[0] == Bytes{MULTI_CHAT_OPCODE, 0, 0, 0, 2, 0, 'h', 'i'});
+    REQUIRE(chat.bar.lines.size() == lines + 1);
+    CHECK(chat.bar.lines.back().text == "[To Buddy] hi");
+}
+
 TEST_CASE("Party state accessors round-trip")
 {
     Fixture fixture;

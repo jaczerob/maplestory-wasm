@@ -42,6 +42,9 @@
 #include "UITypes/UIActionBar.h"
 #include "UITypes/UIAutoBattleButton.h"
 #include "UITypes/UIPartyButton.h"
+#ifdef KITTY_TYPED_GAME
+#include "UITypes/UIBuddyList.h"
+#endif
 #include "Components/UnifiedHudLayout.h"
 
 #include "../Constants.h"
@@ -498,6 +501,11 @@ namespace jrc
                 case KeyAction::PARTY:
                     emplace<UIParty>();
                     break;
+#ifdef KITTY_TYPED_GAME
+                case KeyAction::BUDDYLIST:
+                    emplace<UIBuddyList>();
+                    break;
+#endif
                 default:
                     break;
                 }

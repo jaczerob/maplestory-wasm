@@ -10,7 +10,6 @@
 
 #include "../../Net/Chat.h"
 #include "../../Net/Party.h"
-#include "../../Net/Packets/MessagingPackets.h"
 #include "../../Gameplay/Stage.h"
 
 #include "UIAutoBattleButton.h"
@@ -20,7 +19,6 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
-#include <list>
 #include <sstream>
 
 namespace jrc
@@ -817,16 +815,13 @@ namespace jrc
 
     void UIChatbar::send_chat_message(const std::string& message)
     {
-        std::list<int32_t> recipients;
-
         switch (chattarget)
         {
         case CHT_ALL:
             chat::say(message);
             break;
         case CHT_BUDDY:
-            MultiChatPacket(MultiChatPacket::BUDDY, recipients, message).dispatch();
-            send_targeted_message("Buddy", message);
+            send_group_message(chat::buddy, "Buddy", message);
             break;
         case CHT_GUILD:
             send_group_message(chat::guild, "Guild", message);

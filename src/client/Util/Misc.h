@@ -63,6 +63,13 @@ namespace jrc
 
         // Prefix an id with zeroes so that it has the minimum specified length.
         std::string extend_id(int32_t id, size_t length);
+
+        // Drops leading and trailing spaces.
+        inline std::string trim(const std::string& text)
+        {
+            const size_t first = text.find_first_not_of(' ');
+            return first == std::string::npos ? "" : text.substr(first, text.find_last_not_of(' ') - first + 1);
+        }
     };
 
     namespace bytecode

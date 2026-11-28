@@ -104,7 +104,14 @@ drawer closes it. The typed build adds a ninth tile, Channel, which opens `UICha
 button per channel in the sign-in list (rows of four, more columns when rows run out), the current
 channel disabled, and a status line. A press sends `ChangeChannel` through `Net/Channel.h` and
 disables every button until the Handoff replaces the field or `ChannelChangeRejected` re-enables them
-with its reason, which is also printed as a red status line. The v83 build hides the tile. Options (`UIGameOptions`) and Key Config (`UIKeyConfig`) share the
+with its reason, which is also printed as a red status line. A tenth typed tile, Buddies (also the
+`BUDDYLIST` key, R by default), opens `UIBuddyList`: request cards with Accept and Decline, then buddy
+cards sorted by group with "Group - Channel N" or "Offline", Delete on a selected buddy, the
+capacity in the header, a status line, and name and group fields with Add (an empty group sends
+"Default Group"; a listed name moves that buddy). It reads `game::SocialState`, the owner's
+`OwnerSocial` sections that `TypedField` applies from the snapshot and `owner_social_changed`,
+and refreshes when its revision changes. Commands go through `Net/Buddy.h`; `BuddyCommandResult`
+replaces the status line with the success text or the refusal reason. The v83 build hides both tiles. Options (`UIGameOptions`) and Key Config (`UIKeyConfig`) share the
 navigation Game, Keys, Quick Slots, Hotkeys, Chat Keys, and Sound (`options_sections()`).
 Game and Sound are section bands with full-width slider and toggle rows. The four key groups
 are Key Config: two columns of action rows with key buttons. Select a key button, then press
@@ -217,7 +224,8 @@ resizing. Compile-time assertions verify that floating windows inherit `UIWindow
 while docked HUD elements do not.
 
 `-R channel_selector` covers the Channel panel's layout, pending and refusal states, sends, and
-refusal texts without assets.
+refusal texts without assets. `-R buddy_list` covers the social model, the buddy envelopes, the
+Buddies panel's order, actions, replies, refreshes and layout, and the chat bar's typed Buddy tab.
 
 `./scripts/run_tests.sh -- -R panel_shell` covers the shell's sizing, close,
 tab, and one-panel rules without assets. `-R cursor_router` covers game pointer

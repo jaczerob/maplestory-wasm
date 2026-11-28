@@ -9,6 +9,7 @@
 #include "../Components/TextFit.h"
 #include "../Components/UIIcons.h"
 #include "../../Constants.h"
+#include "../../Net/Buddy.h"
 #include "../../Net/Channel.h"
 #ifdef KITTY_TYPED_GAME
 #include "UIChannel.h"
@@ -60,13 +61,16 @@ namespace jrc
             {"Cash Shop", KeyAction::CASHSHOP, UIIcons::Glyph::CASH_SHOP, TOP},
             {"Trade", KeyAction::MTS, UIIcons::Glyph::TRADE, TOP},
             {"Quit", KeyAction::NOACTION, UIIcons::Glyph::QUIT, SYSTEM},
-            {"Channel", KeyAction::NOACTION, UIIcons::Glyph::CHANNEL, GRID}
+            {"Channel", KeyAction::NOACTION, UIIcons::Glyph::CHANNEL, GRID},
+            {"Buddies", KeyAction::BUDDYLIST, UIIcons::Glyph::BUDDY, GRID}
         }};
 
-        // Grid tiles this build offers; Channel needs the typed wire.
+        // Grid tiles this build offers; Channel and Buddies need the typed wire.
         bool offered(uint16_t id)
         {
-            return ENTRIES[id].place == GRID && (id != UIMainMenu::CHANNEL || channel::SUPPORTED);
+            if (ENTRIES[id].place != GRID) return false;
+            if (id == UIMainMenu::CHANNEL) return channel::SUPPORTED;
+            return id != UIMainMenu::BUDDIES || buddy::SUPPORTED;
         }
 
         int16_t px(double css) { return Constants::ui_pixels(css); }
@@ -135,7 +139,7 @@ namespace jrc
             if (ENTRIES[id].place == GRID) buttons[id] = std::make_unique<MenuTile>(ENTRIES[id].glyph, ENTRIES[id].label);
             else buttons[id] = std::make_unique<GlyphButton>(ENTRIES[id].glyph);
         }
-        buttons.at(CHANNEL)->set_active(offered(CHANNEL));
+        for (const uint16_t id : {CHANNEL, BUDDIES}) buttons.at(id)->set_active(offered(id));
         refresh_keys();
         update_screen(Constants::viewwidth(), Constants::viewheight());
     }
