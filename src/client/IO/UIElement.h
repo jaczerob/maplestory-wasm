@@ -93,6 +93,7 @@ namespace jrc
             BUDDYLIST,
             PLAYERMENU,
             GUILD,
+            CHARINFO,
             NUM_TYPES
         };
 

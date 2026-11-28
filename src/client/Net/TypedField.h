@@ -130,6 +130,7 @@ public:
     uint64_t rank_guild(int32_t cid, int32_t rank);
     // Character inspection and fame (Net/PlayerInfo.cpp); false when nothing was sent.
     bool request_character_info(int32_t character_id);
+    bool request_own_info();
     // One fame command at a time; never to the owner.
     bool give_fame(int32_t character_id, bool raise);
     // Queues a controlled mob's AI transition for the next batch.

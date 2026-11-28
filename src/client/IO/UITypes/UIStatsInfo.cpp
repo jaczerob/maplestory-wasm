@@ -24,6 +24,7 @@
 
 #include "../../Constants.h"
 #include "../../Character/Look/CharLook.h"
+#include "../../Net/PlayerInfo.h"
 #include "../../Net/PlayerSkills.h"
 
 #include <algorithm>
@@ -119,6 +120,9 @@ namespace jrc
             buttons[static_cast<uint16_t>(row.button)] = std::move(plus);
         }
 
+        if (player_info::SUPPORTED)
+            buttons[BT_INFO] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Info", PanelButton::SECONDARY);
+
         select_category(ABILITIES);
         update_all_stats();
         update_screen(Constants::viewwidth(), Constants::viewheight());
@@ -184,6 +188,14 @@ namespace jrc
             row_top += height;
         }
         update_ap();
+        if (buttons.count(BT_INFO))
+        {
+            // Info sits left of the AP chip in the header.
+            const auto strip = header_actions();
+            const int right = ap_chip().l() - gap;
+            const int width = static_cast<PanelButton&>(*buttons.at(BT_INFO)).natural_width();
+            place_button(BT_INFO, make_rect(std::max<int>(strip.l(), right - width), right, strip.t(), strip.b()));
+        }
     }
 
     Rectangle<int16_t> UIStatsinfo::row_bounds(size_t row) const
@@ -327,6 +339,9 @@ namespace jrc
             break;
         case BT_LUK:
             send_apup(Maplestat::LUK);
+            break;
+        case BT_INFO:
+            player_info::request_self();
             break;
         default:
             select_category(static_cast<Category>(id - BT_CATEGORY));

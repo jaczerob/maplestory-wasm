@@ -157,12 +157,26 @@ Item data loads in `update()`.
 The typed build opens `UIPlayerMenu` (`DialogFrame`, titled with the name) on a click or tap on
 another character in the field. `Stage::send_cursor` gives NPCs the cursor first, then
 `MapChars::find` tests `OtherChar::click_area` (the body above the feet and the name tag below).
-Entries sit two to a row: Info sends `RequestCharacterInfo` and closes (`CharacterInfoResult`
-opens a `UIOk` summary of level, job, fame, guild and alliance); Fame Up and Fame Down send
+Entries sit two to a row: Info sends `RequestCharacterInfo` and closes; Fame Up and Fame Down send
 `GiveFame` and disable both until `FameResult`, whose text replaces the menu's status line and
 prints as a status line, red for a refusal; Whisper opens the chat composer on `/w <name> `;
 Party Invite calls `party::invite`. Trade, Add Buddy and Report entries exist hidden
 (`ENTRIES` in `UIPlayerMenu.cpp`). Escape and Close dismiss it. The v83 build has no click target.
+
+A found `CharacterInfoResult` opens `UICharInfo`, a shell panel titled with the name (Character
+Stats' Info header button requests the owner's own). `TypedField` copies the profile
+(`player_info::Profile`) and the character's live field look for the preview
+(`UICharInfoData.h`). The left card holds the preview, "Lv. N Job", the guild and alliance when
+set, and the fame between round − and + buttons (hidden for the owner) that send `GiveFame` like
+the menu and disable until `FameResult`, which updates the fame and the status line under the
+tabs. Equipment, Pets, Mount, Wish List, Book and Medal tabs show their item slots above their
+lines: the visible equipment (a selected slot names its item, "(Cash)" for the cash layer); each
+pet's name, level, closeness and fullness; the mount's item, level, EXP and tiredness; wish-list
+items resolved through `CashShopCatalog` (a selected slot names it, unknown serials read "Unknown
+item"); the book level, card counts and cover (the cover monster's name, else the card's); and the
+medal with its completed medal quests. Absent data reads "No pets are out.", "No mount.", "The wish
+list is unavailable." and so on. Slots shrink to fit (44 to 28 CSS px) and lines that do not fit
+end in "+N more". ABSENT and UNAVAILABLE results print red status lines.
 
 Quests (`UIQuestLog`), World map (`UIWorldMap`), and Party (`UIParty`) use the shell.
 Quests has In Progress, Available, and Completed navigation, quest cards (an "[Area]" tag over
@@ -248,9 +262,10 @@ refusal texts without assets. `-R buddy_list` covers the social model, the buddy
 Buddies panel's order, actions, replies, refreshes and layout, and the chat bar's typed Buddy tab.
 `-R guild_roster` covers the guild section of the model, the rank rules, the guild envelopes, results
 and invitation dialog, the Guild panel's states by rank, actions, refreshes and layout, and the chat
-bar's typed Guild tab.
-refusal texts without assets. `-R player_menu` covers the other-character click area, the player
-menu's entries, layout, fame states and sends, and the fame and summary texts without assets.
+bar's typed Guild tab. `-R player_menu` covers the other-character click area, the player menu's entries, layout, fame
+states and sends, and the fame texts without assets. `-R char_info` covers the profile copy, the
+character info window's card, fame, every tab with and without its data, selection, the preview,
+the own-info request and layout at desktop and phone sizes without assets.
 
 `./scripts/run_tests.sh -- -R panel_shell` covers the shell's sizing, close,
 tab, and one-panel rules without assets. `-R cursor_router` covers game pointer
@@ -276,7 +291,8 @@ through `get_equips()`. A click or tap on a slot opens the item popup
 stacks drop through `UIEnterNumber`. Desktop double-click and drag still work.
 `UIStatsinfo` is the Character Stats window (an AP chip in the header; Abilities,
 Attack, Defense, and Other category buttons; the selected category's striped table,
-with `+` buttons on HP, MP, STR, DEX, INT, and LUK while AP remains; and a character card) and
+with `+` buttons on HP, MP, STR, DEX, INT, and LUK while AP remains; a character card; and, in the
+typed build, an Info header button that opens the owner's character info) and
 `UISkillbook` the Skills window: locked job tiers show their unlock level, and a
 well over a Skill Points box holds the quickslot cells (desktop: three rows of four
 in quickslot order with key chips; touch: the HUD's attack outline and skill arc

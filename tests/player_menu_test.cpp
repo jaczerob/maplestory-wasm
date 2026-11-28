@@ -514,25 +514,3 @@ TEST_CASE("Every fame outcome has its own text, accepted names the direction and
     result.outcome = static_cast<kitty_game_v1_FameOutcome>(99);
     CHECK(player_info::fame_text(result) == unavailable);
 }
-
-TEST_CASE("The summary lists level, job and fame, and guild and alliance only when present")
-{
-    kitty_game_v1_CharacterInfo info{};
-    info.level = 30;
-    info.job_id = 110;
-    info.fame = -4;
-    CHECK(player_info::summary(info) == "Level 30 Fighter\nFame -4");
-
-    char guild[] = "Cats", alliance[] = "Felines", empty[] = "";
-    info.guild_name = guild;
-    info.alliance_name = empty;
-    CHECK(player_info::summary(info) == "Level 30 Fighter\nFame -4\nGuild Cats");
-    info.alliance_name = alliance;
-    CHECK(player_info::summary(info) == "Level 30 Fighter\nFame -4\nGuild Cats\nAlliance Felines");
-
-    // An unknown job leaves just the level.
-    info = {};
-    info.level = 1;
-    info.job_id = 12345;
-    CHECK(player_info::summary(info) == "Level 1\nFame 0");
-}
