@@ -28,6 +28,7 @@
 #include "../Configuration.h"
 #include "../Net/Chat.h"
 #include "../Net/Loot.h"
+#include "../Net/MiniRoom.h"
 #include "../Net/Packets/AttackAndSkillPackets.h"
 #include "../Net/PlayerCombat.h"
 #include "../Net/PlayerInfo.h"
@@ -100,6 +101,7 @@ namespace jrc
         mobs.clear();
         drops.clear();
         reactors.clear();
+        minirooms.clear();
     }
 
     void Stage::load_map(int32_t mapid)
@@ -167,6 +169,7 @@ namespace jrc
             player.draw(id, viewx, viewy, alpha);
             drops.draw(id, viewx, viewy, alpha);
         }
+        minirooms.draw(viewpos, [this](int32_t cid) { return feet_of(cid); });
         guide.draw(player.get_phobj().get_absolute(viewx, viewy, alpha), alpha);
         combat.draw(viewx, viewy, alpha);
         portals.draw(viewpos, alpha);
@@ -510,6 +513,11 @@ namespace jrc
     {
         auto world_position = Constants::world_pointer(position.x(), position.y());
         const Point<int16_t> cursor(world_position.first, world_position.second), view = camera.position();
+        const auto room = minirooms.find(cursor, view, [this](int32_t cid) { return feet_of(cid); });
+        if (room && !is_player(room->owner)) { // The owner is already in its own room.
+            if (pressed) mini_room::visit(*room);
+            return pressed ? Cursor::IDLE : Cursor::CANCLICK;
+        }
         if (!player_info::SUPPORTED || npcs.send_cursor(false, cursor, view) != Cursor::IDLE)
             return npcs.send_cursor(pressed, cursor, view);
         const int32_t cid = chars.find(cursor, view);
@@ -559,6 +567,19 @@ namespace jrc
     MapDrops& Stage::get_drops()
     {
         return drops;
+    }
+
+    MapMiniRooms& Stage::get_minirooms()
+    {
+        return minirooms;
+    }
+
+    std::optional<Point<int16_t>> Stage::feet_of(int32_t cid) const
+    {
+        if (is_player(cid)) return player.get_position();
+        const auto other = chars.get_chars()->get(cid);
+        if (other && other->is_active()) return other->get_position();
+        return std::nullopt;
     }
 
     Player& Stage::get_player()
