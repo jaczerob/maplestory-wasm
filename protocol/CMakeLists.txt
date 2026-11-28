@@ -27,7 +27,8 @@ add_library(kitty_game_protocol STATIC
     generated/field_player_info.pb.c
     generated/field_seating.pb.c
     generated/field_carnival.pb.c
-    generated/owner_special_item.pb.c)
+    generated/owner_special_item.pb.c
+    generated/owner_title.pb.c)
 target_compile_features(kitty_game_protocol PUBLIC cxx_std_17)
 target_include_directories(kitty_game_protocol PUBLIC . generated nanopb)
 target_compile_definitions(kitty_game_protocol PUBLIC PB_ENABLE_MALLOC PB_FIELD_32BIT PB_VALIDATE_UTF8)
