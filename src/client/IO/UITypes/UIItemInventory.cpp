@@ -32,6 +32,7 @@
 #include "../../Data/ItemData.h"
 #include "../../Gameplay/Stage.h"
 #include "../../Net/InventoryCommands.h"
+#include "../../Net/Seating.h"
 #include "../../Util/Misc.h"
 
 #include "nlnx/nx.hpp"
@@ -497,7 +498,7 @@ namespace jrc
 
         action = action_for(selected);
         auto& button = static_cast<PanelButton&>(*buttons.at(BT_ACTION));
-        button.set_label(action == Action::EQUIP ? "Equip" : action == Action::USE ? "Use" : "Unequip");
+        button.set_label(action == Action::EQUIP ? "Equip" : action == Action::USE ? "Use" : action == Action::SIT ? "Sit" : "Unequip");
         button.set_enabled(action != Action::UNEQUIP || inventory.find_free_slot(InventoryType::EQUIP) > 0);
         layout_popup();
         sync_buttons();
@@ -537,6 +538,8 @@ namespace jrc
             return Action::EQUIP;
         case InventoryType::USE:
             return usable(inventory.get_item_id(slot.tab, slot.slot)) ? Action::USE : Action::NONE;
+        case InventoryType::SETUP:
+            return seating::usable_chair(inventory.get_item_id(slot.tab, slot.slot)) ? Action::SIT : Action::NONE;
         default:
             return Action::NONE;
         }
@@ -554,6 +557,9 @@ namespace jrc
             break;
         case Action::USE:
             inventory_commands::use(slot.slot, item_id);
+            break;
+        case Action::SIT:
+            seating::chair(item_id);
             break;
         case Action::UNEQUIP:
             if (int16_t freeslot = inventory.find_free_slot(InventoryType::EQUIP))

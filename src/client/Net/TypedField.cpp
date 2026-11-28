@@ -3,6 +3,7 @@
 #include "TypedLogin.h"
 #include "InventoryWire.h"
 #include "PlayerCombat.h"
+#include "Seating.h"
 #include "SocialState.h"
 #include "Trade.h"
 
@@ -238,7 +239,7 @@ void spawn_actor(const kitty_game_v1_FieldActor& actor)
     const auto stance = Movement::stance_byte(char_state(actor.pose), actor.facing_right);
     Stage::get().get_chars().spawn({entry.cid, entry.look, static_cast<uint8_t>(actor.character.level),
                                     static_cast<int16_t>(actor.character.job_id), entry.stats.name,
-                                    static_cast<int8_t>(stance), point(actor.position)});
+                                    static_cast<int8_t>(stance), point(actor.position), seating::chair_of(actor)});
 }
 
 void spawn_npc(const kitty_game_v1_FieldNpc& npc)
@@ -466,6 +467,7 @@ void TypedField::populate(const kitty_game_v1_FieldSnapshot& field)
         levels_[field.actors[i].character.character_id] = static_cast<uint16_t>(field.actors[i].character.level);
         if (field.actors[i].character.character_id != owner_) spawn_actor(field.actors[i]);
         apply_pets(field.actors[i]);
+        seat(field.actors[i]);
     }
     for (pb_size_t i = 0; i < field.npcs_count; ++i) spawn_npc(field.npcs[i]);
     for (pb_size_t i = 0; i < field.mobs_count; ++i) {
@@ -732,6 +734,9 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_guild_command_result_tag:
         guild_result(event.in_reply_to, event.body.guild_command_result.outcome);
         return true;
+    case kitty_game_v1_ServerEnvelope_seat_result_tag:
+        seat_result(event.in_reply_to, event.body.seat_result.accepted);
+        return true;
     case kitty_game_v1_ServerEnvelope_movement_reset_tag:
         if (event.in_reply_to && event.in_reply_to == portal_) portal_ = 0; // An in-map portal moved the owner.
         return reset(event.body.movement_reset);
@@ -745,6 +750,7 @@ bool TypedField::apply(const ServerEnvelope& event)
             channel_rejected(kitty_game_v1_ChannelChangeRefusal_CHANNEL_CHANGE_REFUSAL_UNAVAILABLE);
         if (event.in_reply_to && event.in_reply_to == info_) character_info({});
         if (event.in_reply_to && event.in_reply_to == fame_) fame_result({});
+        seat_result(event.in_reply_to, false);
         inventory_.erase(event.in_reply_to);
         reactor_hits_.erase(event.in_reply_to);
         buddy_result(event.in_reply_to, kitty_game_v1_BuddyOutcome_BUDDY_OUTCOME_REJECTED);
@@ -810,9 +816,11 @@ bool TypedField::delta(const kitty_game_v1_FieldDelta& d)
         levels_[d.change.actor_added.character.character_id] = static_cast<uint16_t>(d.change.actor_added.character.level);
         if (d.change.actor_added.character.character_id != owner_) spawn_actor(d.change.actor_added);
         apply_pets(d.change.actor_added);
+        seat(d.change.actor_added);
         return true;
     case kitty_game_v1_FieldDelta_actor_updated_tag: {
         apply_pets(d.change.actor_updated);
+        seat(d.change.actor_updated);
         const auto& summary = d.change.actor_updated.character;
         const auto level = static_cast<uint16_t>(summary.level);
         if (summary.character_id == owner_) {
@@ -1581,15 +1589,6 @@ void TypedField::express(int32_t expression)
     ClientEnvelope cmd{};
     cmd.which_body = kitty_game_v1_ClientEnvelope_change_expression_tag;
     cmd.body.change_expression.expression = expression;
-    send(cmd);
-}
-
-void TypedField::sit()
-{
-    if (!active_) return;
-    ClientEnvelope cmd{};
-    cmd.which_body = kitty_game_v1_ClientEnvelope_sit_tag;
-    cmd.body.sit.which_seat = kitty_game_v1_Sit_nearest_seat_tag;
     send(cmd);
 }
 

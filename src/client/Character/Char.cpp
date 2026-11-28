@@ -26,6 +26,12 @@ namespace jrc
 
         effects.drawbelow(absp, alpha);
 
+        const bool seated = is_sitting();
+        if (seated)
+        {
+            chair.draw(false, absp, flip, alpha);
+        }
+
         Color color;
         if (invincible)
         {
@@ -44,6 +50,11 @@ namespace jrc
         look.draw({ absp, color }, alpha);
 
         afterimage.draw(look.get_frame(), { absp, flip }, alpha);
+
+        if (seated)
+        {
+            chair.draw(true, absp, flip, alpha);
+        }
 
         if (ironbody)
         {
@@ -85,6 +96,7 @@ namespace jrc
             return number.update();
         });
         effects.update();
+        chair.update();
         chatballoon.update();
         invincible.update();
         ironbody.update();
@@ -238,6 +250,14 @@ namespace jrc
 
         Char::State newstate = by_value(statebyte);
         set_state(newstate);
+    }
+
+    void Char::set_chair(int32_t item_id)
+    {
+        if (item_id != chair.get_item_id())
+        {
+            chair = item_id ? Chair(item_id) : Chair();
+        }
     }
 
     void Char::set_expression(int32_t expid)

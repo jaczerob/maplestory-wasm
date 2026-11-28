@@ -109,8 +109,9 @@ namespace jrc
                          int16_t j,
                          const std::string& nm,
                          int8_t st,
-                         Point<int16_t> p)
-        : cid(c), level(l), job(j), name(nm), stance(st), position(p),
+                         Point<int16_t> p,
+                         int32_t ch)
+        : cid(c), chair(ch), level(l), job(j), name(nm), stance(st), position(p),
           look(lk) {}
 
     int32_t CharSpawn::get_cid() const
@@ -120,6 +121,8 @@ namespace jrc
 
     std::unique_ptr<MapObject> CharSpawn::instantiate() const
     {
-        return std::make_unique<OtherChar>(cid, look, level, job, name, stance, position);
+        auto character = std::make_unique<OtherChar>(cid, look, level, job, name, stance, position);
+        character->set_chair(chair);
+        return character;
     }
 }

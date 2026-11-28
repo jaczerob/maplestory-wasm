@@ -136,13 +136,16 @@ namespace jrc
                   int16_t job,
                   const std::string& name,
                   int8_t stance,
-                  Point<int16_t> position);
+                  Point<int16_t> position,
+                  int32_t chair = 0);
 
         int32_t get_cid() const;
         std::unique_ptr<MapObject> instantiate() const;
 
     private:
         int32_t cid;
+        // Portable chair item the character sits on, or zero.
+        int32_t chair;
         uint8_t level;
         int16_t job;
         std::string name;
