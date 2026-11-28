@@ -30,6 +30,8 @@ namespace jrc
         // A FameResult arrived: the buttons re-enable, text replaces the status line and an accepted change
         // shows the new fame. Ignored unless this window asked.
         void fame_answered(const std::string& text, bool accepted, int32_t fame);
+        // ActorMountStats arrived for the shown character: a shown mount takes the new growth.
+        void mount_changed(uint32_t level, uint32_t exp, uint32_t tiredness);
         int32_t target() const { return info.character_id; }
 
     protected:

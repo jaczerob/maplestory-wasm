@@ -10,13 +10,13 @@
 #include "support/char_info_data_stub.h"
 #include "support/hud_doubles.h"
 
-// Tests arm the field and read its pending commands directly.
+// Tests arm the field, read its pending commands directly and swap the UI state.
 #define private public
 #include "client/Net/TypedField.h"
+#include "client/IO/UI.h"
 #undef private
 #include "client/Constants.h"
 #include "client/Data/ItemData.h"
-#include "client/IO/UI.h"
 #include "client/IO/UITypes/UICharInfo.h"
 #include "client/IO/UITypes/UIStatusBar.h"
 #include "client/Net/Handlers/MessagingHandlers.h"
@@ -38,6 +38,17 @@ namespace
     uint64_t next_sequence = 0;
     bool send_ok = true;
     std::map<int32_t, std::string> item_names;
+    std::vector<std::pair<Text::Color, std::string>> statuses;
+
+    // Keeps the elements it is given so the window opens for real.
+    class TestState : public UIStateNull
+    {
+        Iterator pre_add(UIElement::Type type, bool, bool) override { return elements.find(type); }
+        UIElement* get(UIElement::Type type) override { return elements[type].get(); }
+
+    public:
+        EnumMap<UIElement::Type, std::unique_ptr<UIElement>, UIElement::NUM_TYPES> elements;
+    };
 }
 
 namespace jrc::game
@@ -61,6 +72,7 @@ namespace jrc
     uint64_t guild::invite(const std::string&) { return 0; }
     uint64_t trade::invite(const std::string&) { return 0; }
     void messaging::compose_chat(const std::string&) {}
+    void messaging::show_status(Text::Color color, const std::string& message) { statuses.emplace_back(color, message); }
     void UIStatusbar::send_chatline(const std::string&, UIChatbar::LineType) {}
     void UI::focus_textfield(Textfield*) {}
     void UI::blur_textfield(Textfield*) {}
@@ -187,6 +199,7 @@ namespace
         Fixture()
         {
             commands.clear();
+            statuses.clear();
             next_sequence = 0;
             send_ok = true;
             item_names = {{1040000, "White Undershirt"}, {1702000, "Lollipop"}, {1302000, "Sword"},
@@ -681,4 +694,55 @@ TEST_CASE("The field requests the owner's own info, a found result clears the pe
     field.owner_ = 0;
     CHECK_FALSE(player_info::request_self());
     CHECK(commands.size() == 4);
+}
+
+TEST_CASE("Mount growth replaces a shown mount's level, EXP and tiredness; a window without a mount stays unchanged")
+{
+    Fixture fixture;
+    Probe window(full(), false);
+    window.update();
+    window.select_tab(UICharInfo::MOUNT);
+    window.mount_changed(3, 5, 0);
+    CHECK(window.lines(UICharInfo::MOUNT) == Lines{"Hog", "Lv. 3  EXP 5  Tiredness 0"});
+    window.mount_changed(30, 0, 99);
+    CHECK(window.lines(UICharInfo::MOUNT) == Lines{"Hog", "Lv. 30  EXP 0  Tiredness 99"});
+
+    Probe none(bare(), false);
+    none.mount_changed(3, 5, 0);
+    CHECK(none.lines(UICharInfo::MOUNT) == Lines{"No mount."});
+    CHECK(commands.empty());
+}
+
+TEST_CASE("ActorMountStats reach the info window showing that actor, and only the owner's level up is announced")
+{
+    Fixture fixture;
+    auto& field = TypedField::get();
+    auto stats = [](int32_t actor, int32_t level, bool leveled) {
+        kitty_game_v1_ActorMountStats s{};
+        s.actor_id = actor;
+        s.level = level;
+        s.exp = 6;
+        s.tiredness = 12;
+        s.leveled_up = leveled;
+        return s;
+    };
+    field.mount_stats(stats(TARGET, 4, true)); // No window: nothing to update.
+    CHECK(statuses.empty());
+
+    UI::get().state = std::make_unique<TestState>();
+    UI::get().emplace<Probe>(full(), false);
+    auto window = UI::get().get_element<UICharInfo>();
+    REQUIRE(window);
+    auto& probe = static_cast<Probe&>(*window);
+    probe.update();
+    field.mount_stats(stats(OWNER, 9, false)); // Another actor's growth leaves this window alone.
+    CHECK(probe.lines(UICharInfo::MOUNT) == Lines{"Hog", "Lv. 2  EXP 40  Tiredness 10"});
+    field.mount_stats(stats(TARGET, 4, true));
+    CHECK(probe.lines(UICharInfo::MOUNT) == Lines{"Hog", "Lv. 4  EXP 6  Tiredness 12"});
+    CHECK(statuses.empty());
+
+    field.mount_stats(stats(OWNER, 5, true));
+    const std::vector<std::pair<Text::Color, std::string>> expected{{Text::WHITE, "Your mount grew to level 5."}};
+    CHECK(statuses == expected);
+    UI::get().state = std::make_unique<UIStateNull>();
 }

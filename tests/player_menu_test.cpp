@@ -78,6 +78,7 @@ namespace jrc
     }
     void messaging::compose_chat(const std::string& draft) { drafts.push_back(draft); }
     void UIStatusbar::send_chatline(const std::string&, UIChatbar::LineType) {}
+    void messaging::show_status(Text::Color, const std::string&) {}
     void Physics::move_object(PhysicsObject& object) const { object.normalize(); }
     // UINotice.cpp's quantity dialog links these; the menu never uses them.
     void UI::focus_textfield(Textfield*) {}

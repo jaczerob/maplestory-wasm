@@ -22,6 +22,7 @@
 #include "../../Data/WeaponData.h"
 #include "../../IO/KeyAction.h"
 #include "../../IO/Messages.h"
+#include "../../Net/Mounts.h"
 #include "../../Net/Packets/AttackAndSkillPackets.h"
 #include "../../Net/PlayerSkills.h"
 
@@ -115,6 +116,10 @@ namespace jrc
 
     bool Combat::use_move(int32_t move_id)
     {
+        // Using the riding skill again asks the typed server to end the ride.
+        if (mounts::dismount(move_id))
+            return true;
+
         if (!player.can_attack())
             return false;
 

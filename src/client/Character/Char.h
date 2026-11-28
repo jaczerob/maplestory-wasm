@@ -1,6 +1,8 @@
 #pragma once
 #include "Chair.h"
 #include "CharEffect.h"
+#include "Morph.h"
+#include "Mount.h"
 #include "Inventory/Weapon.h"
 #include "Look/Afterimage.h"
 #include "Look/CharLook.h"
@@ -103,6 +105,8 @@ namespace jrc
         void set_expression(int32_t expression);
         /// Show a portable chair item while sitting; zero removes it.
         void set_chair(int32_t item_id);
+        /// Show a mount around the character and a morph in place of its look; zero IDs remove them.
+        void set_mount(const MountLook& ride);
 
         /// Add a pet with the specified stats.
         void add_pet(
@@ -162,6 +166,8 @@ namespace jrc
         ChatBalloon chatballoon;
         EffectLayer effects;
         Chair chair;
+        Mount mount;
+        Morph morph;
         Afterimage afterimage;
         TimedBool invincible;
         TimedBool ironbody;

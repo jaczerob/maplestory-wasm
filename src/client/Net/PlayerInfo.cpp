@@ -2,6 +2,7 @@
 
 #ifdef KITTY_TYPED_GAME
 #include "TypedField.h"
+#include "Handlers/MessagingHandlers.h"
 #include "../IO/UI.h"
 #include "../IO/UITypes/UICharInfo.h"
 #include "../IO/UITypes/UICharInfoData.h"
@@ -113,6 +114,15 @@ namespace jrc::game
         const char* text = result.outcome == kitty_game_v1_CharacterInfoOutcome_CHARACTER_INFO_OUTCOME_ABSENT ?
             "That character is no longer here." : "Character info is unavailable right now.";
         if (auto statusbar = UI::get().get_element<UIStatusbar>()) statusbar->send_chatline(text, UIChatbar::RED);
+    }
+
+    // Like v83 SET_TAMING_MOB_INFO, the open info window shows the growth; the owner also hears of a level up.
+    void TypedField::mount_stats(const kitty_game_v1_ActorMountStats& stats)
+    {
+        if (auto window = UI::get().get_element<UICharInfo>(); window && window->target() == stats.actor_id)
+            window->mount_changed(stats.level, stats.exp, stats.tiredness);
+        if (stats.actor_id == owner_ && stats.leveled_up)
+            messaging::show_status(Text::WHITE, "Your mount grew to level " + std::to_string(stats.level) + ".");
     }
 
     // Shows the outcome in the open player menu or info window and as a status line, red for a refusal.
