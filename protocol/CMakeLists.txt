@@ -6,7 +6,8 @@ add_library(kitty_game_protocol STATIC
     nanopb/pb_common.c nanopb/pb_encode.c nanopb/pb_decode.c
     generated/game.pb.c generated/session.pb.c generated/field.pb.c generated/field_state.pb.c
     generated/movement.pb.c generated/monster.pb.c generated/combat.pb.c
-    generated/notice.pb.c generated/interaction.pb.c generated/owner_inventory.pb.c generated/skills.pb.c)
+    generated/notice.pb.c generated/interaction.pb.c generated/owner_inventory.pb.c generated/skills.pb.c
+    generated/owner_quest.pb.c)
 target_compile_features(kitty_game_protocol PUBLIC cxx_std_17)
 target_include_directories(kitty_game_protocol PUBLIC . generated nanopb)
 target_compile_definitions(kitty_game_protocol PUBLIC PB_ENABLE_MALLOC PB_FIELD_32BIT PB_VALIDATE_UTF8)

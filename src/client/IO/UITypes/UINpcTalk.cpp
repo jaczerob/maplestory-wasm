@@ -29,7 +29,7 @@
 #include "../../Gameplay/Stage.h"
 #include "../KeyAction.h"
 #include "../../Net/NpcTalk.h"
-#include "../../Net/Packets/QuestPackets.h"
+#include "../../Net/QuestActions.h"
 #include "../../Util/Misc.h"
 
 #include "nlnx/nx.hpp"
@@ -716,9 +716,9 @@ namespace jrc
         quest->awaiting_result = true;
         active = false;
         if (start)
-            StartQuestPacket(qid, npcid).dispatch();
+            quest_actions::start(qid, npcid);
         else
-            CompleteQuestPacket(qid, npcid, selection).dispatch();
+            quest_actions::complete(qid, npcid, selection);
     }
 
     void UINpcTalk::quest_action_result(int16_t qid, bool started)

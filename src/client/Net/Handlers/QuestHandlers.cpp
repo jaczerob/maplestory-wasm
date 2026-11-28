@@ -20,6 +20,7 @@
 #include "../../Data/QuestData.h"
 #include "../../Gameplay/Stage.h"
 #include "../../IO/UI.h"
+#include "../../IO/UITypes/UINpcTalk.h"
 #include "../../IO/UITypes/UIQuestLog.h"
 #include "../../IO/UITypes/UIQuestTracker.h"
 #include "../../IO/UITypes/UIStatusMessenger.h"
@@ -53,6 +54,31 @@ namespace jrc
             const QuestData& data = QuestData::get(qid);
             return data.is_valid() ? data.get_name() : ("Quest " + std::to_string(qid));
         }
+    }
+
+    void quest_record_changed(int16_t qid, int8_t status, const std::string& progress, int64_t completed)
+    {
+        Questlog& quests = Stage::get().get_player().get_quests();
+        if (status == 1)
+        {
+            if (quests.update_progress(qid, progress))
+                quest_ui::notify(Text::YELLOW, "Quest accepted: " + quest_ui::quest_name(qid));
+        }
+        else if (status == 2)
+        {
+            quests.complete(qid, completed);
+        }
+        else
+        {
+            quests.remove_active(qid);
+        }
+
+        if (status == 1 || status == 2)
+        {
+            if (auto talk = UI::get().get_element<UINpcTalk>())
+                talk->quest_action_result(qid, status == 1);
+        }
+        quest_ui::refresh();
     }
 
     void QuestClearHandler::handle(InPacket& recv) const

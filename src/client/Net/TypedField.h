@@ -42,6 +42,12 @@ public:
     void number(int32_t value);
     void text(const std::string& reply);
     void cancel_dialogue();
+    // Quest commands; refusals re-enable the UI like the v83 EnableActions reply.
+    void start_quest(int16_t qid, int32_t npcid);
+    void complete_quest(int16_t qid, int32_t npcid, int16_t selection);
+    void forfeit_quest(int16_t qid);
+    // Runs the quest's server script as an NPC conversation.
+    void open_quest_dialogue(int16_t qid, int32_t npcid);
     // Inventory commands in client slots (EQUIPPED positive); profile patches carry the results.
     void move_item(InventoryType::Id from, int16_t source, InventoryType::Id to, int16_t destination);
     void drop_item(InventoryType::Id type, int16_t slot, int32_t quantity);
@@ -72,6 +78,8 @@ private:
     void summon(const kitty_game_v1_SummonChanged& change);
     void points(ClientEnvelope& cmd);
     void reply(ClientEnvelope& cmd);
+    void open_dialogue(ClientEnvelope& cmd);
+    void send_quest(ClientEnvelope& cmd);
     bool flush();
     uint64_t send(ClientEnvelope& cmd);
 
@@ -99,6 +107,7 @@ private:
     std::vector<kitty_game_v1_MobMovementReport> mob_reports_;
     std::unordered_set<uint64_t> mob_batches_;
     std::unordered_map<uint64_t, kitty_game_v1_InventoryArrangement> inventory_;
+    std::unordered_set<uint64_t> quests_;
 };
 }
 #endif

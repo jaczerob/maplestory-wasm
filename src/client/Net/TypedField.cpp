@@ -11,6 +11,7 @@
 #include "../IO/UITypes/UIShop.h"
 #include "../IO/UITypes/UIStorage.h"
 #include "Handlers/InventoryHandlers.h"
+#include "Handlers/QuestHandlers.h"
 #include "../IO/UITypes/UIBuffList.h"
 #include "../IO/UITypes/UISkillBook.h"
 #include "../IO/UITypes/UINpcTalk.h"
@@ -146,19 +147,37 @@ void add_item(Inventory& inventory, const kitty_game_v1_InventoryEntry& entry)
     }
 }
 
+// The v83 progress string concatenates the per-target values.
+std::string quest_progress(const kitty_game_v1_QuestState& quest)
+{
+    std::string data;
+    for (pb_size_t i = 0; i < quest.progress_count; ++i)
+        if (quest.progress[i].value) data += quest.progress[i].value;
+    return data;
+}
+
+// The v83 log stores completion as a Windows FILETIME.
+int64_t quest_completed(const kitty_game_v1_QuestState& quest)
+{
+    constexpr int64_t epoch = 116444736000000000LL;
+    return quest.time_unix_seconds > 0 ? epoch + int64_t{quest.time_unix_seconds} * 10000000LL : -2;
+}
+
 void add_quest(Questlog& quests, const kitty_game_v1_QuestState& quest)
 {
-    if (quest.status == 1) {
-        std::string data;
-        for (pb_size_t i = 0; i < quest.progress_count; ++i)
-            if (quest.progress[i].value) data += quest.progress[i].value;
-        quests.add_started(static_cast<int16_t>(quest.quest_id), data);
-    } else if (quest.status == 2) {
-        // The v83 log stores completion as a Windows FILETIME.
-        constexpr int64_t epoch = 116444736000000000LL;
-        const int64_t time = quest.time_unix_seconds > 0 ? epoch + int64_t{quest.time_unix_seconds} * 10000000LL : -2;
-        quests.add_completed(static_cast<int16_t>(quest.quest_id), time);
+    if (quest.status == 1) quests.add_started(static_cast<int16_t>(quest.quest_id), quest_progress(quest));
+    else if (quest.status == 2) quests.add_completed(static_cast<int16_t>(quest.quest_id), quest_completed(quest));
+}
+
+// Presents one patched quest record like the v83 SHOW_STATUS_INFO quest update.
+void quest_changed(const kitty_game_v1_QuestChange& change)
+{
+    if (change.which_change != kitty_game_v1_QuestChange_upsert_tag) {
+        quest_record_changed(static_cast<int16_t>(change.change.removed_quest_id), 0, {}, 0);
+        return;
     }
+    const auto& quest = change.change.upsert;
+    quest_record_changed(static_cast<int16_t>(quest.quest_id), static_cast<int8_t>(quest.status), quest_progress(quest), quest_completed(quest));
 }
 
 void spawn_actor(const kitty_game_v1_FieldActor& actor)
@@ -263,6 +282,7 @@ bool TypedField::receive(Received event, DirectSession& session, uint8_t channel
         mob_reports_.clear();
         mob_batches_.clear();
         inventory_.clear();
+        quests_.clear();
         buffered_.clear();
         reports_.clear();
         samples_.clear();
@@ -443,6 +463,10 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_inventory_command_rejected_tag:
         inventory_result(event.in_reply_to, event.which_body == kitty_game_v1_ServerEnvelope_inventory_command_accepted_tag);
         return true;
+    case kitty_game_v1_ServerEnvelope_quest_command_result_tag:
+        // Accepted records arrive as profile patches; refusals mirror the v83 EnableActions.
+        if (quests_.erase(event.in_reply_to) && !event.body.quest_command_result.accepted) UI::get().enable();
+        return true;
     case kitty_game_v1_ServerEnvelope_key_bindings_changed_tag:
         apply_controls(event.body.key_bindings_changed.controls);
         return true;
@@ -494,6 +518,7 @@ bool TypedField::apply(const ServerEnvelope& event)
         std::printf("Typed field error %d: %s\n", static_cast<int>(event.body.error.code), event.body.error.safe_message ? event.body.error.safe_message : "");
         if (event.in_reply_to && event.in_reply_to == melee_) melee_ = 0;
         inventory_.erase(event.in_reply_to);
+        if (quests_.erase(event.in_reply_to)) UI::get().enable();
         if (event.in_reply_to && event.in_reply_to == points_) {
             points_ = 0;
             UI::get().enable();
@@ -640,9 +665,7 @@ bool TypedField::delta(const kitty_game_v1_FieldDelta& d)
             if (upsert) add_item(player.get_inventory(), entry);
             slot_changed(type, slot);
         }
-        for (pb_size_t i = 0; i < patch.quest_changes_count; ++i)
-            if (patch.quest_changes[i].which_change == kitty_game_v1_QuestChange_upsert_tag)
-                add_quest(player.get_quests(), patch.quest_changes[i].change.upsert);
+        for (pb_size_t i = 0; i < patch.quest_changes_count; ++i) quest_changed(patch.quest_changes[i]);
         player.refresh_equips();
         if (patch.inventory_changes_count) inventory_changed();
         else player.recalc_stats(true);
@@ -963,13 +986,55 @@ void TypedField::reply(ClientEnvelope& cmd)
     if (dialogue_ && send(cmd)) UI::get().disable();
 }
 
+void TypedField::open_dialogue(ClientEnvelope& cmd)
+{
+    if (active_ && !dialogue_ && send(cmd)) UI::get().disable();
+}
+
 void TypedField::talk(int32_t oid)
 {
-    if (!active_ || dialogue_) return;
     ClientEnvelope cmd{};
     cmd.which_body = kitty_game_v1_ClientEnvelope_talk_to_npc_tag;
     cmd.body.talk_to_npc.npc_object_id = oid;
-    if (send(cmd)) UI::get().disable();
+    open_dialogue(cmd);
+}
+
+void TypedField::open_quest_dialogue(int16_t qid, int32_t npcid)
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_open_quest_dialogue_tag;
+    cmd.body.open_quest_dialogue = {qid, npcid};
+    open_dialogue(cmd);
+}
+
+void TypedField::send_quest(ClientEnvelope& cmd)
+{
+    if (!active_) return;
+    if (const auto sequence = send(cmd)) quests_.insert(sequence);
+}
+
+void TypedField::start_quest(int16_t qid, int32_t npcid)
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_start_quest_tag;
+    cmd.body.start_quest = {qid, npcid};
+    send_quest(cmd);
+}
+
+void TypedField::complete_quest(int16_t qid, int32_t npcid, int16_t selection)
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_complete_quest_tag;
+    cmd.body.complete_quest = {qid, npcid, selection >= 0, selection};
+    send_quest(cmd);
+}
+
+void TypedField::forfeit_quest(int16_t qid)
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_forfeit_quest_tag;
+    cmd.body.forfeit_quest.quest_id = qid;
+    send_quest(cmd);
 }
 
 void TypedField::advance(bool forward)
