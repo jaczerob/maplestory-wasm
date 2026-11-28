@@ -115,6 +115,41 @@ typedef struct _kitty_game_v1_MessengerState {
     kitty_game_v1_MessengerInvite invite;
 } kitty_game_v1_MessengerState;
 
+typedef struct _kitty_game_v1_TradeInvite {
+    int32_t inviter_id;
+    char *inviter_name;
+    uint64_t invitation_id;
+    int64_t expires_unix_ms;
+} kitty_game_v1_TradeInvite;
+
+typedef struct _kitty_game_v1_TradeItem {
+    int32_t item_id;
+    int32_t quantity;
+} kitty_game_v1_TradeItem;
+
+typedef struct _kitty_game_v1_TradeOffer {
+    int32_t meso;
+    pb_size_t items_count;
+    struct _kitty_game_v1_TradeItem *items;
+    bool confirmed;
+} kitty_game_v1_TradeOffer;
+
+typedef struct _kitty_game_v1_TradeRoom {
+    int32_t partner_id;
+    char *partner_name;
+    bool has_own;
+    kitty_game_v1_TradeOffer own;
+    bool has_partner;
+    kitty_game_v1_TradeOffer partner;
+} kitty_game_v1_TradeRoom;
+
+typedef struct _kitty_game_v1_OwnerTrade {
+    bool has_invite;
+    kitty_game_v1_TradeInvite invite;
+    bool has_room;
+    kitty_game_v1_TradeRoom room;
+} kitty_game_v1_OwnerTrade;
+
 typedef struct _kitty_game_v1_OwnerSocial {
     bool has_buddy_list;
     kitty_game_v1_BuddyList buddy_list;
@@ -122,6 +157,8 @@ typedef struct _kitty_game_v1_OwnerSocial {
     kitty_game_v1_MessengerState messenger;
     bool has_guild;
     kitty_game_v1_OwnerGuild guild;
+    bool has_trade;
+    kitty_game_v1_OwnerTrade trade;
 } kitty_game_v1_OwnerSocial;
 
 
@@ -139,6 +176,11 @@ extern "C" {
 
 
 #define kitty_game_v1_BuddyCommandResult_outcome_ENUMTYPE kitty_game_v1_BuddyOutcome
+
+
+
+
+
 
 
 
@@ -174,7 +216,12 @@ extern "C" {
 #define kitty_game_v1_MessengerRoom_init_default {0, 0, NULL}
 #define kitty_game_v1_MessengerInvite_init_default {0, 0, NULL}
 #define kitty_game_v1_MessengerState_init_default {false, kitty_game_v1_MessengerRoom_init_default, false, kitty_game_v1_MessengerInvite_init_default}
-#define kitty_game_v1_OwnerSocial_init_default   {false, kitty_game_v1_BuddyList_init_default, false, kitty_game_v1_MessengerState_init_default, false, kitty_game_v1_OwnerGuild_init_default}
+#define kitty_game_v1_TradeInvite_init_default   {0, NULL, 0, 0}
+#define kitty_game_v1_TradeItem_init_default     {0, 0}
+#define kitty_game_v1_TradeOffer_init_default    {0, 0, NULL, 0}
+#define kitty_game_v1_TradeRoom_init_default     {0, NULL, false, kitty_game_v1_TradeOffer_init_default, false, kitty_game_v1_TradeOffer_init_default}
+#define kitty_game_v1_OwnerTrade_init_default    {false, kitty_game_v1_TradeInvite_init_default, false, kitty_game_v1_TradeRoom_init_default}
+#define kitty_game_v1_OwnerSocial_init_default   {false, kitty_game_v1_BuddyList_init_default, false, kitty_game_v1_MessengerState_init_default, false, kitty_game_v1_OwnerGuild_init_default, false, kitty_game_v1_OwnerTrade_init_default}
 #define kitty_game_v1_AddBuddy_init_zero         {NULL, NULL}
 #define kitty_game_v1_AcceptBuddyRequest_init_zero {0}
 #define kitty_game_v1_DeclineBuddyRequest_init_zero {0}
@@ -193,7 +240,12 @@ extern "C" {
 #define kitty_game_v1_MessengerRoom_init_zero    {0, 0, NULL}
 #define kitty_game_v1_MessengerInvite_init_zero  {0, 0, NULL}
 #define kitty_game_v1_MessengerState_init_zero   {false, kitty_game_v1_MessengerRoom_init_zero, false, kitty_game_v1_MessengerInvite_init_zero}
-#define kitty_game_v1_OwnerSocial_init_zero      {false, kitty_game_v1_BuddyList_init_zero, false, kitty_game_v1_MessengerState_init_zero, false, kitty_game_v1_OwnerGuild_init_zero}
+#define kitty_game_v1_TradeInvite_init_zero      {0, NULL, 0, 0}
+#define kitty_game_v1_TradeItem_init_zero        {0, 0}
+#define kitty_game_v1_TradeOffer_init_zero       {0, 0, NULL, 0}
+#define kitty_game_v1_TradeRoom_init_zero        {0, NULL, false, kitty_game_v1_TradeOffer_init_zero, false, kitty_game_v1_TradeOffer_init_zero}
+#define kitty_game_v1_OwnerTrade_init_zero       {false, kitty_game_v1_TradeInvite_init_zero, false, kitty_game_v1_TradeRoom_init_zero}
+#define kitty_game_v1_OwnerSocial_init_zero      {false, kitty_game_v1_BuddyList_init_zero, false, kitty_game_v1_MessengerState_init_zero, false, kitty_game_v1_OwnerGuild_init_zero, false, kitty_game_v1_OwnerTrade_init_zero}
 
 /* Field tags (for use in manual encoding/decoding) */
 #define kitty_game_v1_AddBuddy_name_tag          1
@@ -227,9 +279,25 @@ extern "C" {
 #define kitty_game_v1_MessengerInvite_inviter_name_tag 3
 #define kitty_game_v1_MessengerState_room_tag    1
 #define kitty_game_v1_MessengerState_invite_tag  2
+#define kitty_game_v1_TradeInvite_inviter_id_tag 1
+#define kitty_game_v1_TradeInvite_inviter_name_tag 2
+#define kitty_game_v1_TradeInvite_invitation_id_tag 3
+#define kitty_game_v1_TradeInvite_expires_unix_ms_tag 4
+#define kitty_game_v1_TradeItem_item_id_tag      1
+#define kitty_game_v1_TradeItem_quantity_tag     2
+#define kitty_game_v1_TradeOffer_meso_tag        1
+#define kitty_game_v1_TradeOffer_items_tag       2
+#define kitty_game_v1_TradeOffer_confirmed_tag   3
+#define kitty_game_v1_TradeRoom_partner_id_tag   1
+#define kitty_game_v1_TradeRoom_partner_name_tag 2
+#define kitty_game_v1_TradeRoom_own_tag          3
+#define kitty_game_v1_TradeRoom_partner_tag      4
+#define kitty_game_v1_OwnerTrade_invite_tag      1
+#define kitty_game_v1_OwnerTrade_room_tag        2
 #define kitty_game_v1_OwnerSocial_buddy_list_tag 1
 #define kitty_game_v1_OwnerSocial_messenger_tag  2
 #define kitty_game_v1_OwnerSocial_guild_tag      3
+#define kitty_game_v1_OwnerSocial_trade_tag      4
 
 /* Struct field encoding specification for nanopb */
 #define kitty_game_v1_AddBuddy_FIELDLIST(X, a) \
@@ -342,15 +410,57 @@ X(a, STATIC,   OPTIONAL, MESSAGE,  invite,            2)
 #define kitty_game_v1_MessengerState_room_MSGTYPE kitty_game_v1_MessengerRoom
 #define kitty_game_v1_MessengerState_invite_MSGTYPE kitty_game_v1_MessengerInvite
 
+#define kitty_game_v1_TradeInvite_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    inviter_id,        1) \
+X(a, POINTER,  SINGULAR, STRING,   inviter_name,      2) \
+X(a, STATIC,   SINGULAR, UINT64,   invitation_id,     3) \
+X(a, STATIC,   SINGULAR, INT64,    expires_unix_ms,   4)
+#define kitty_game_v1_TradeInvite_CALLBACK NULL
+#define kitty_game_v1_TradeInvite_DEFAULT NULL
+
+#define kitty_game_v1_TradeItem_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    item_id,           1) \
+X(a, STATIC,   SINGULAR, INT32,    quantity,          2)
+#define kitty_game_v1_TradeItem_CALLBACK NULL
+#define kitty_game_v1_TradeItem_DEFAULT NULL
+
+#define kitty_game_v1_TradeOffer_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    meso,              1) \
+X(a, POINTER,  REPEATED, MESSAGE,  items,             2) \
+X(a, STATIC,   SINGULAR, BOOL,     confirmed,         3)
+#define kitty_game_v1_TradeOffer_CALLBACK NULL
+#define kitty_game_v1_TradeOffer_DEFAULT NULL
+#define kitty_game_v1_TradeOffer_items_MSGTYPE kitty_game_v1_TradeItem
+
+#define kitty_game_v1_TradeRoom_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    partner_id,        1) \
+X(a, POINTER,  SINGULAR, STRING,   partner_name,      2) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  own,               3) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  partner,           4)
+#define kitty_game_v1_TradeRoom_CALLBACK NULL
+#define kitty_game_v1_TradeRoom_DEFAULT NULL
+#define kitty_game_v1_TradeRoom_own_MSGTYPE kitty_game_v1_TradeOffer
+#define kitty_game_v1_TradeRoom_partner_MSGTYPE kitty_game_v1_TradeOffer
+
+#define kitty_game_v1_OwnerTrade_FIELDLIST(X, a) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  invite,            1) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  room,              2)
+#define kitty_game_v1_OwnerTrade_CALLBACK NULL
+#define kitty_game_v1_OwnerTrade_DEFAULT NULL
+#define kitty_game_v1_OwnerTrade_invite_MSGTYPE kitty_game_v1_TradeInvite
+#define kitty_game_v1_OwnerTrade_room_MSGTYPE kitty_game_v1_TradeRoom
+
 #define kitty_game_v1_OwnerSocial_FIELDLIST(X, a) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  buddy_list,        1) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  messenger,         2) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  guild,             3)
+X(a, STATIC,   OPTIONAL, MESSAGE,  guild,             3) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  trade,             4)
 #define kitty_game_v1_OwnerSocial_CALLBACK NULL
 #define kitty_game_v1_OwnerSocial_DEFAULT NULL
 #define kitty_game_v1_OwnerSocial_buddy_list_MSGTYPE kitty_game_v1_BuddyList
 #define kitty_game_v1_OwnerSocial_messenger_MSGTYPE kitty_game_v1_MessengerState
 #define kitty_game_v1_OwnerSocial_guild_MSGTYPE kitty_game_v1_OwnerGuild
+#define kitty_game_v1_OwnerSocial_trade_MSGTYPE kitty_game_v1_OwnerTrade
 
 extern const pb_msgdesc_t kitty_game_v1_AddBuddy_msg;
 extern const pb_msgdesc_t kitty_game_v1_AcceptBuddyRequest_msg;
@@ -370,6 +480,11 @@ extern const pb_msgdesc_t kitty_game_v1_MessengerMember_msg;
 extern const pb_msgdesc_t kitty_game_v1_MessengerRoom_msg;
 extern const pb_msgdesc_t kitty_game_v1_MessengerInvite_msg;
 extern const pb_msgdesc_t kitty_game_v1_MessengerState_msg;
+extern const pb_msgdesc_t kitty_game_v1_TradeInvite_msg;
+extern const pb_msgdesc_t kitty_game_v1_TradeItem_msg;
+extern const pb_msgdesc_t kitty_game_v1_TradeOffer_msg;
+extern const pb_msgdesc_t kitty_game_v1_TradeRoom_msg;
+extern const pb_msgdesc_t kitty_game_v1_OwnerTrade_msg;
 extern const pb_msgdesc_t kitty_game_v1_OwnerSocial_msg;
 
 /* Defines for backwards compatibility with code written before nanopb-0.4.0 */
@@ -391,6 +506,11 @@ extern const pb_msgdesc_t kitty_game_v1_OwnerSocial_msg;
 #define kitty_game_v1_MessengerRoom_fields &kitty_game_v1_MessengerRoom_msg
 #define kitty_game_v1_MessengerInvite_fields &kitty_game_v1_MessengerInvite_msg
 #define kitty_game_v1_MessengerState_fields &kitty_game_v1_MessengerState_msg
+#define kitty_game_v1_TradeInvite_fields &kitty_game_v1_TradeInvite_msg
+#define kitty_game_v1_TradeItem_fields &kitty_game_v1_TradeItem_msg
+#define kitty_game_v1_TradeOffer_fields &kitty_game_v1_TradeOffer_msg
+#define kitty_game_v1_TradeRoom_fields &kitty_game_v1_TradeRoom_msg
+#define kitty_game_v1_OwnerTrade_fields &kitty_game_v1_OwnerTrade_msg
 #define kitty_game_v1_OwnerSocial_fields &kitty_game_v1_OwnerSocial_msg
 
 /* Maximum encoded size of messages (where known) */
@@ -403,8 +523,12 @@ extern const pb_msgdesc_t kitty_game_v1_OwnerSocial_msg;
 /* kitty_game_v1_MessengerRoom_size depends on runtime parameters */
 /* kitty_game_v1_MessengerInvite_size depends on runtime parameters */
 /* kitty_game_v1_MessengerState_size depends on runtime parameters */
+/* kitty_game_v1_TradeInvite_size depends on runtime parameters */
+/* kitty_game_v1_TradeOffer_size depends on runtime parameters */
+/* kitty_game_v1_TradeRoom_size depends on runtime parameters */
+/* kitty_game_v1_OwnerTrade_size depends on runtime parameters */
 /* kitty_game_v1_OwnerSocial_size depends on runtime parameters */
-#define KITTY_GAME_V1_OWNER_SOCIAL_PB_H_MAX_SIZE kitty_game_v1_AcceptBuddyRequest_size
+#define KITTY_GAME_V1_OWNER_SOCIAL_PB_H_MAX_SIZE kitty_game_v1_TradeItem_size
 #define kitty_game_v1_AcceptBuddyRequest_size    11
 #define kitty_game_v1_BuddyCommandResult_size    2
 #define kitty_game_v1_CreateMessengerRoom_size   0
@@ -414,6 +538,7 @@ extern const pb_msgdesc_t kitty_game_v1_OwnerSocial_msg;
 #define kitty_game_v1_JoinMessengerRoom_size     11
 #define kitty_game_v1_LeaveMessengerRoom_size    0
 #define kitty_game_v1_MessengerCommandResult_size 2
+#define kitty_game_v1_TradeItem_size             22
 
 #ifdef __cplusplus
 } /* extern "C" */

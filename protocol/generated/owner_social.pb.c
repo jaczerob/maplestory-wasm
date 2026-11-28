@@ -60,7 +60,22 @@ PB_BIND(kitty_game_v1_MessengerInvite, kitty_game_v1_MessengerInvite, AUTO)
 PB_BIND(kitty_game_v1_MessengerState, kitty_game_v1_MessengerState, AUTO)
 
 
-PB_BIND(kitty_game_v1_OwnerSocial, kitty_game_v1_OwnerSocial, AUTO)
+PB_BIND(kitty_game_v1_TradeInvite, kitty_game_v1_TradeInvite, AUTO)
+
+
+PB_BIND(kitty_game_v1_TradeItem, kitty_game_v1_TradeItem, AUTO)
+
+
+PB_BIND(kitty_game_v1_TradeOffer, kitty_game_v1_TradeOffer, AUTO)
+
+
+PB_BIND(kitty_game_v1_TradeRoom, kitty_game_v1_TradeRoom, AUTO)
+
+
+PB_BIND(kitty_game_v1_OwnerTrade, kitty_game_v1_OwnerTrade, AUTO)
+
+
+PB_BIND(kitty_game_v1_OwnerSocial, kitty_game_v1_OwnerSocial, 2)
 
 
 
