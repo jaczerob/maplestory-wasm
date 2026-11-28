@@ -72,6 +72,7 @@ namespace jrc
         {
             names[i] = Text(Text::A12B, Text::LEFT, Text::WHITE);
             records[i] = Text(Text::A11M, Text::LEFT, Text::WHITE);
+            scores[i] = Text(Text::A12B, Text::LEFT, Text::WHITE);
         }
         sync();
         update_screen(Constants::viewwidth(), Constants::viewheight());
@@ -106,6 +107,26 @@ namespace jrc
         return room && std::find(room->cells.begin(), room->cells.end(), my_seat()) != room->cells.end();
     }
 
+    bool UIMiniGame::match_cards() const
+    {
+        return room && room->kind == kitty_game_v1_MiniGameKind_MINI_GAME_KIND_MATCH_CARDS;
+    }
+
+    Rectangle<int16_t> UIMiniGame::board_bounds() const { return match_cards() ? deck.bounds() : board.bounds(); }
+
+    bool UIMiniGame::playable(uint32_t cell) const
+    {
+        if (!my_turn() || pending || cell >= room->cells.size()) return false;
+        return match_cards() ? MatchCardBoard::flippable(room->cells, cell) : room->cells[cell] == OmokBoard::EMPTY;
+    }
+
+    size_t UIMiniGame::progress() const
+    {
+        if (match_cards()) return room->owner.score + (room->guest ? room->guest->score : 0);
+        return static_cast<size_t>(std::count_if(room->cells.begin(), room->cells.end(),
+            [](uint8_t cell) { return cell != OmokBoard::EMPTY; }));
+    }
+
     std::string UIMiniGame::opponent() const
     {
         const auto* other = !room ? nullptr : owns() ? (room->guest ? &*room->guest : nullptr) : &room->owner;
@@ -122,15 +143,13 @@ namespace jrc
         if (!room) return;
         const int32_t guest_now = room->guest ? room->guest->id : 0;
         if (room->turn || guest_now != guest_before) banner.change_text("");
-        const auto stones = static_cast<size_t>(std::count_if(room->cells.begin(), room->cells.end(),
-            [](uint8_t cell) { return cell != OmokBoard::EMPTY; }));
-        if (const std::pair key{room->turn, stones}; key != turn_key)
+        if (const std::pair key{room->turn, progress()}; key != turn_key)
         {
             turn_key = key;
             turn_ms = 0;
             skipped = false;
         }
-        if (hovered && (!my_turn() || *hovered >= room->cells.size() || room->cells[*hovered])) hovered.reset();
+        if (hovered && !playable(*hovered)) hovered.reset();
         layout_content();
     }
 
@@ -163,8 +182,10 @@ namespace jrc
         const auto area = content();
         const int gap = px(GAP), pad = px(PAD);
         const int side = std::min<int>(area.height(), area.width() - px(SIDE) - gap);
-        board.set_area(make_rect(area.l(), area.l() + std::max(0, side), area.t(), area.b()));
-        const int left = board.bounds().empty() ? area.l() : board.bounds().r() + gap;
+        const auto slot = make_rect(area.l(), area.l() + std::max(0, side), area.t(), area.b());
+        board.set_area(match_cards() ? Rect{} : slot);
+        deck.set_area(match_cards() ? slot : Rect{}, room ? room->cells.size() : 0);
+        const int left = board_bounds().empty() ? area.l() : board_bounds().r() + gap;
 
         plates[0] = make_rect(left, area.r(), area.t(), area.t() + px(PLATE));
         plates[1] = make_rect(left, area.r(), plates[0].b() + gap, plates[0].b() + gap + px(PLATE));
@@ -179,6 +200,7 @@ namespace jrc
             const auto* seat = !room ? nullptr : i == 0 ? &room->owner : room->guest ? &*room->guest : nullptr;
             names[i].change_text(seat ? seat->name : "Open seat");
             records[i].change_text(seat ? record(*seat) : "Waiting for an opponent");
+            scores[i].change_text(seat ? std::to_string(seat->score) : "");
             const bool badge = i == 1 && room && room->guest && room->guest_ready && !room->turn;
             fit_text(names[i], static_cast<int16_t>(text_width - (badge ? ready_text.width() + pad : 0)));
             fit_text(records[i], text_width);
@@ -238,10 +260,11 @@ namespace jrc
     {
         if (!room) return;
         const int pad = px(PAD);
-        board.draw(room->cells, hovered, my_turn() && !pending ? my_seat() : OmokBoard::EMPTY);
-        if (!banner.empty() && !board.bounds().empty())
+        if (match_cards()) deck.draw(room->cells, hovered);
+        else board.draw(room->cells, hovered, my_turn() && !pending ? my_seat() : OmokBoard::EMPTY);
+        if (!banner.empty() && !board_bounds().empty())
         {
-            const auto b = board.bounds();
+            const auto b = board_bounds();
             const int mid = b.t() + b.height() / 2, half = px(BANNER) / 2;
             const auto card = make_rect(b.l() + pad, b.r() - pad, mid - half, mid + half);
             UIStyle::draw_rounded(card, UIStyle::CARD_RADIUS, UIStyle::HUD_STRONG);
@@ -257,9 +280,13 @@ namespace jrc
             UIStyle::draw_rounded(plate, UIStyle::CARD_RADIUS, seated ? UIStyle::CARD : UIStyle::WELL);
             if (seated && room->turn == id) UIStyle::draw_outline(plate, UIStyle::CARD_RADIUS, 2, UIStyle::STEEL);
             const int top = plate.t() + (plate.height() - marker) / 2;
-            if (seated)
-                OmokBoard::draw_stone(make_rect(plate.l() + pad, plate.l() + pad + marker, top, top + marker),
-                    i == 0 ? OmokBoard::OWNER : OmokBoard::GUEST);
+            const auto mark = make_rect(plate.l() + pad, plate.l() + pad + marker, top, top + marker);
+            if (seated && match_cards())
+            {
+                MatchCardBoard::draw_back(mark);
+                draw_text_in(scores[i], mark, Text::CENTER, Color::WHITE);
+            }
+            else if (seated) OmokBoard::draw_stone(mark, i == 0 ? OmokBoard::OWNER : OmokBoard::GUEST);
             const int text_left = plate.l() + marker + 2 * pad, y = plate.t() + (plate.height() - 2 * line) / 2;
             draw_text_in(names[i], make_rect(text_left, plate.r() - pad, y, y + line), Text::LEFT,
                 seated ? UIStyle::TEXT : UIStyle::TEXT_MUTED);
@@ -272,18 +299,17 @@ namespace jrc
         draw_text_in(note, note_area, Text::LEFT, refused ? UIStyle::HP : UIStyle::TEXT_MUTED);
     }
 
-    // A press on an empty cell during the player's turn places a stone, once per press.
+    // A press on a playable cell places a stone or turns a card, once per press.
     UIElement::CursorResult UIMiniGame::send_window_cursor(bool down, Point<int16_t> cursorpos)
     {
-        const auto cell = board.cell_at(cursorpos);
-        const bool open = cell && room && my_turn() && !pending && *cell < room->cells.size() &&
-            room->cells[*cell] == OmokBoard::EMPTY;
+        const auto cell = match_cards() ? deck.slot_at(cursorpos) : board.cell_at(cursorpos);
+        const bool open = cell && playable(*cell);
         hovered = open ? cell : std::nullopt;
         if (!open) return UIPanel::send_window_cursor(down, cursorpos);
         if (down && UI::get().get_cursor_press_id() != board_press)
         {
             board_press = UI::get().get_cursor_press_id();
-            sent(mini_game::place_stone(*cell));
+            sent(match_cards() ? mini_game::flip_card(*cell) : mini_game::place_stone(*cell));
         }
         return {down ? Cursor::CLICKING : Cursor::CANCLICK, true};
     }
@@ -351,7 +377,7 @@ namespace jrc
     void UIMiniGame::round_ended(const std::string& text)
     {
         banner.change_text(text);
-        fit_text(banner, static_cast<int16_t>(std::max(0, board.bounds().width() - 4 * px(PAD))));
+        fit_text(banner, static_cast<int16_t>(std::max(0, board_bounds().width() - 4 * px(PAD))));
     }
 }
 #endif
