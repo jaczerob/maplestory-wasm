@@ -1,4 +1,5 @@
 #pragma once
+#include "Chair.h"
 #include "CharEffect.h"
 #include "Inventory/Weapon.h"
 #include "Look/Afterimage.h"
@@ -100,6 +101,8 @@ namespace jrc
         void set_state(uint8_t statebyte);
         /// Change the character's face expression by id.
         void set_expression(int32_t expression);
+        /// Show a portable chair item while sitting; zero removes it.
+        void set_chair(int32_t item_id);
 
         /// Add a pet with the specified stats.
         void add_pet(
@@ -158,6 +161,7 @@ namespace jrc
         Text namelabel;
         ChatBalloon chatballoon;
         EffectLayer effects;
+        Chair chair;
         Afterimage afterimage;
         TimedBool invincible;
         TimedBool ironbody;

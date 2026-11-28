@@ -18,6 +18,7 @@
 #include "PlayerStates.h"
 
 #include "../Audio/Audio.h"
+#include "../Net/Seating.h"
 
 
 namespace jrc
@@ -369,7 +370,22 @@ namespace jrc
     // Sitting
     void PlayerSitState::send_action(Player& player, KeyAction::Id ka, bool down) const
     {
-        if (down)
+        // The typed server stands the player: it stays seated until the movement reset arrives.
+        if (down && !seating::local)
+        {
+            switch (ka)
+            {
+            case KeyAction::LEFT:
+            case KeyAction::RIGHT:
+            case KeyAction::JUMP:
+            case KeyAction::UP:
+                seating::stand();
+                break;
+            default:
+                break;
+            }
+        }
+        else if (down)
         {
             switch (ka)
             {

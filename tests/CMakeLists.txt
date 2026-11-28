@@ -270,6 +270,7 @@ if(TEST_ASSETS)
         "${CLIENT}/Gameplay/MapleMap/MapObjects.cpp" "${CLIENT}/Gameplay/MapleMap/MapChars.cpp"
         "${CLIENT}/Gameplay/MapleMap/MapReactors.cpp" "${CLIENT}/Gameplay/MapleMap/Mob.cpp" "${CLIENT}/Gameplay/Spawn.cpp"
         "${CLIENT}/Character/Player.cpp" "${CLIENT}/Character/PlayerStates.cpp" "${CLIENT}/Character/Char.cpp"
+        "${CLIENT}/Character/Chair.cpp" "${CLIENT}/Net/Seating.cpp"
         "${CLIENT}/Net/InventoryCommands.cpp" "${CLIENT}/Net/Reactors.cpp"
         "${CLIENT}/Character/OtherChar.cpp" "${CLIENT}/Character/SkillBook.cpp"
         "${CLIENT}/Character/MonsterBook.cpp" "${CLIENT}/Character/CharEffect.cpp"
@@ -385,6 +386,7 @@ if(TEST_ASSETS)
     endforeach()
     target_sources(character_stats_test PRIVATE "${CLIENT}/IO/Components/PanelControls.cpp")
     target_sources(item_inventory_test PRIVATE "${CLIENT}/IO/UITypes/UIItemInventory.cpp" "${CLIENT}/Net/InventoryCommands.cpp"
+        "${CLIENT}/Net/Seating.cpp"
         "${CLIENT}/IO/UITypes/UIEquipInventory.cpp" "${CLIENT}/IO/Components/ItemCard.cpp"
         "${CLIENT}/IO/Components/PanelControls.cpp"
         "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp")
@@ -413,6 +415,11 @@ client_test(channel_selector_test unit test_hud_doubles test_inventory_stub kitt
 target_compile_definitions(channel_selector_test PRIVATE KITTY_TYPED_GAME=1)
 target_sources(channel_selector_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/IO/UITypes/UIChannel.cpp"
     "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
+
+# Chairs (typed only): the seat seam's envelopes and results against a TypedField send double, and actor chairs.
+client_test(chair_test unit kitty_game_protocol)
+target_compile_definitions(chair_test PRIVATE KITTY_TYPED_GAME=1)
+target_sources(chair_test PRIVATE "${CLIENT}/Net/Seating.cpp")
 
 # Script guide (F09.1): the guide badge, talk and hint lifetimes, and the chat balloon wrap width.
 client_test(script_guide_test unit test_hud_doubles test_inventory_stub)

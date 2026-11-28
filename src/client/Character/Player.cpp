@@ -26,6 +26,7 @@
 #include "../IO/UITypes/UIStatsInfo.h"
 #include "../IO/UITypes/UINotice.h"
 #include "../Net/Packets/GameplayPackets.h"
+#include "../Net/Seating.h"
 #include "../Net/InventoryCommands.h"
 #include "../Net/Packets/PlayerPackets.h"
 #ifdef KITTY_TYPED_GAME
@@ -208,6 +209,9 @@ namespace jrc
             {
             case InventoryType::USE:
                 inventory_commands::use(slot, itemid);
+                break;
+            case InventoryType::SETUP:
+                seating::chair(itemid);
                 break;
             default:
                 return;

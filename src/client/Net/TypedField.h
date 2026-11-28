@@ -74,8 +74,10 @@ public:
     void say(const std::string& text, kitty_game_v1_ChatChannel channel = kitty_game_v1_ChatChannel_CHAT_CHANNEL_FIELD);
     void whisper(const std::string& target, const std::string& text);
     void express(int32_t expression);
-    // Asks for the nearest map seat; an accepted seat arrives as a SIT movement reset.
+    // Seat commands (Net/Seating.cpp), one at a time; an accepted change arrives as a movement reset.
     void sit();
+    void sit_chair(int32_t item_id);
+    void stand();
     // Party commands; PartyUpdated and PartyNotice present accepted changes, refusals print the v83 status line.
     void create_party();
     void leave_party();
@@ -194,6 +196,10 @@ private:
     void fame_result(const kitty_game_v1_FameResult& result);
     void trade_result(uint64_t request, kitty_game_v1_TradeCommandStatus status);
     void trade_notice(kitty_game_v1_TradeNoticeKind kind);
+    void send_seat(ClientEnvelope& cmd);
+    void seat_result(uint64_t request, bool accepted);
+    // Shows or clears the actor's portable chair.
+    void seat(const kitty_game_v1_FieldActor& actor);
     bool social_changed(const kitty_game_v1_OwnerSocial& social);
     void reply(ClientEnvelope& cmd);
     void open_dialogue(ClientEnvelope& cmd);
@@ -210,10 +216,10 @@ private:
     uint64_t revision_ = 0, core_revision_ = 0, drop_revision_ = 0, profile_revision_ = 0, stats_revision_ = 0;
     uint64_t motion_revision_ = 0, next_report_ = 1, generation_ = 0, portal_ = 0, dialogue_ = 0, step_ = 0, melee_ = 0;
     uint64_t skills_revision_ = 0, points_ = 0, pickup_ = 0, attack_ = 0, revive_ = 0, channel_change_ = 0;
-    uint64_t info_ = 0, fame_ = 0;
+    uint64_t info_ = 0, fame_ = 0, seat_ = 0;
     int32_t owner_ = 0;
     size_t idle_ = 0;
-    bool active_ = false, loading_ = false, failed_ = false, entered_ = false;
+    bool active_ = false, loading_ = false, failed_ = false, entered_ = false, standing_ = false;
     Point<int16_t> endpoint_;
     kitty_game_v1_MotionState last_state_{};
     std::unordered_set<uint64_t> reports_;
