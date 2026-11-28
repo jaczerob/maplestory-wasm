@@ -593,6 +593,10 @@ bool TypedField::apply(const ServerEnvelope& event)
         return true;
     case kitty_game_v1_ServerEnvelope_cash_shop_command_result_tag:
         return cash_result(event.in_reply_to, event.body.cash_shop_command_result);
+    case kitty_game_v1_ServerEnvelope_cash_wish_list_result_tag:
+        return cash_wishlist_result(event.in_reply_to, event.body.cash_wish_list_result);
+    case kitty_game_v1_ServerEnvelope_cash_balance_result_tag:
+        return cash_balance_result(event.in_reply_to, event.body.cash_balance_result);
     case kitty_game_v1_ServerEnvelope_market_command_result_tag:
         market_result(event.body.market_command_result);
         return true;
@@ -1943,9 +1947,9 @@ bool TypedField::send_cash(ClientEnvelope& cmd, bool durable, std::string succes
     return request != 0;
 }
 
-void TypedField::cash_command(ClientEnvelope& cmd, std::string success)
+void TypedField::cash_command(ClientEnvelope& cmd, std::string success, bool durable)
 {
-    if (!cash_shop_ || !send_cash(cmd, true, std::move(success)))
+    if (!cash_shop_ || !send_cash(cmd, durable, std::move(success)))
         CashShop::get().failed("Cash Shop could not send the request.");
 }
 
@@ -2025,6 +2029,65 @@ void TypedField::expand_cash(int32_t currency, uint8_t type)
     cash_command(cmd, type ? "Inventory expanded." : "Storage expanded.");
 }
 
+// v83 sends the wish list after the Cash Shop opens; the typed client asks for it.
+void TypedField::load_cash_wishlist()
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_load_cash_wish_list_tag;
+    if (!send_cash(cmd, false, {})) CashShop::get().notify("The Wish List is unavailable.");
+}
+
+void TypedField::save_cash_wishlist(const std::array<int32_t, 10>& entries)
+{
+    std::array<int32_t, 10> serials{};
+    pb_size_t count = 0;
+    for (const auto sn : entries)
+        if (sn) serials[count++] = sn;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_save_cash_wish_list_tag;
+    cmd.body.save_cash_wish_list = {count, serials.data()};
+    cash_command(cmd, "Wish List updated.", false);
+}
+
+void TypedField::refresh_cash_balance()
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_refresh_cash_balance_tag;
+    cash_command(cmd, {}, false);
+}
+
+// Mirrors the v83 wish list results 0x4F (load) and 0x55 (save).
+bool TypedField::cash_wishlist_result(uint64_t request, const kitty_game_v1_CashWishListResult& result)
+{
+    const auto found = cash_.find(request);
+    if (found == cash_.end()) return false;
+    const auto command = std::move(found->second);
+    cash_.erase(found);
+    auto& shop = CashShop::get();
+    const bool saving = command.body == kitty_game_v1_ClientEnvelope_save_cash_wish_list_tag;
+    if (result.reason != kitty_game_v1_CashShopRejection_CASH_SHOP_REJECTION_UNSPECIFIED) {
+        if (saving) shop.failed(cash_shop_error(cash_error_code(result.reason)));
+        else shop.notify("The Wish List is unavailable.");
+        return true;
+    }
+    shop.wishlist.fill(0);
+    std::copy_n(result.serial_numbers, std::min<size_t>(result.serial_numbers_count, shop.wishlist.size()), shop.wishlist.begin());
+    if (saving) shop.succeeded(command.success);
+    return true;
+}
+
+// Mirrors CashBalanceHandler; a refusal shows the v83 Cash Shop error text.
+bool TypedField::cash_balance_result(uint64_t request, const kitty_game_v1_CashBalanceResult& result)
+{
+    if (!cash_.erase(request)) return false;
+    auto& shop = CashShop::get();
+    if (result.reason != kitty_game_v1_CashShopRejection_CASH_SHOP_REJECTION_UNSPECIFIED || !result.has_wallet)
+        shop.failed(cash_shop_error(cash_error_code(result.reason)));
+    else
+        shop.receive_balance({result.wallet.nx_credit, result.wallet.maple_point, result.wallet.nx_prepaid});
+    return true;
+}
+
 // Presents a result with the calls of the v83 CashOperation handler; refusals show its error text.
 bool TypedField::cash_result(uint64_t request, const kitty_game_v1_CashShopCommandResult& result)
 {
@@ -2041,6 +2104,7 @@ bool TypedField::cash_result(uint64_t request, const kitty_game_v1_CashShopComma
     }
     if (entering) {
         open_cash_shop(result.state);
+        load_cash_wishlist();
         return true;
     }
     show_cash(result.state);
