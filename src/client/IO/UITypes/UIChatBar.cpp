@@ -8,8 +8,8 @@
 #include "../Components/UIStyle.h"
 #include "../Components/UnifiedHudLayout.h"
 
-#include "../../Net/Packets/GameplayPackets.h"
 #include "../../Net/Chat.h"
+#include "../../Net/Party.h"
 #include "../../Net/Packets/MessagingPackets.h"
 #include "../../Gameplay/Stage.h"
 
@@ -682,14 +682,14 @@ namespace jrc
 
         if (action == "create")
         {
-            CreatePartyPacket().dispatch();
+            party::create();
             send_line("[Party] Sent create request.", YELLOW);
             return true;
         }
 
         if (action == "leave")
         {
-            LeavePartyPacket().dispatch();
+            party::leave();
             send_line("[Party] Sent leave request.", YELLOW);
             return true;
         }
@@ -703,7 +703,7 @@ namespace jrc
                 return true;
             }
 
-            JoinPartyPacket(join_party_id).dispatch();
+            party::answer(join_party_id, {}, true);
             send_line("[Party] Sent join request.", YELLOW);
             return true;
         }
@@ -716,7 +716,7 @@ namespace jrc
                 return true;
             }
 
-            InviteToPartyPacket(argument).dispatch();
+            party::invite(argument);
             send_line("[Party] Sent invite request to " + argument + ".", YELLOW);
             return true;
         }
@@ -730,7 +730,7 @@ namespace jrc
                 return true;
             }
 
-            ExpelFromPartyPacket(member_id).dispatch();
+            party::expel(member_id);
             send_line("[Party] Sent expel request.", YELLOW);
             return true;
         }
@@ -744,7 +744,7 @@ namespace jrc
                 return true;
             }
 
-            ChangePartyLeaderPacket(member_id).dispatch();
+            party::make_leader(member_id);
             send_line("[Party] Sent leadership transfer request.", YELLOW);
             return true;
         }
@@ -757,7 +757,7 @@ namespace jrc
                 return true;
             }
 
-            JoinPartyPacket(pending_party_invite_id).dispatch();
+            party::answer(pending_party_invite_id, pending_party_inviter, true);
             send_line("[Party] Sent invitation accept request.", YELLOW);
             clear_pending_party_invite();
             return true;
@@ -771,7 +771,7 @@ namespace jrc
                 return true;
             }
 
-            DenyPartyInvitePacket(pending_party_inviter).dispatch();
+            party::answer(pending_party_invite_id, pending_party_inviter, false);
             send_line("[Party] Declined invitation from " + pending_party_inviter + ".", YELLOW);
             clear_pending_party_invite();
             return true;
@@ -805,9 +805,9 @@ namespace jrc
 
     void UIChatbar::send_party_message(const std::string& message)
     {
-        std::list<int32_t> recipients;
-        MultiChatPacket(MultiChatPacket::PARTY, recipients, message).dispatch();
-        send_targeted_message("Party", message);
+        chat::party(message);
+        if (!chat::party_echoed)
+            send_targeted_message("Party", message);
     }
 
     void UIChatbar::send_chat_message(const std::string& message)

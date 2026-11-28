@@ -8,7 +8,7 @@
 #include "../Components/UIStyle.h"
 #include "../Components/UnifiedHudLayout.h"
 
-#include "../../Net/Packets/GameplayPackets.h"
+#include "../../Net/Party.h"
 
 namespace jrc
 {
@@ -133,11 +133,11 @@ namespace jrc
         switch (item)
         {
         case CREATE:
-            CreatePartyPacket().dispatch();
+            party::create();
             send_status_line("[Party] Sent create request.");
             break;
         case LEAVE:
-            LeavePartyPacket().dispatch();
+            party::leave();
             send_status_line("[Party] Sent leave request.");
             break;
         default:

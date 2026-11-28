@@ -19,6 +19,9 @@
 #include "../PacketHandler.h"
 
 #include "../../Graphics/Text.h"
+#include "../../IO/UITypes/UIChatBar.h"
+
+#include <vector>
 
 namespace jrc
 {
@@ -35,6 +38,15 @@ namespace jrc
         void show_chat(int32_t charid, std::string message, int8_t linetype);
         // v83 MULTI_CHAT modes: 0 buddy, 1 party, 2 guild, 3 alliance.
         void show_multi_chat(int8_t mode, const std::string& name, const std::string& message);
+        // Replaces the party roster in the status bar and party window and hides on-map HP bars.
+        void show_party(int32_t party_id, int32_t leader_id, const std::vector<UIChatbar::PartyMember>& members);
+        void clear_party();
+        void show_party_leader(int32_t leader_id);
+        void show_party_invite(int32_t party_id, const std::string& inviter);
+        void show_party_member_hp(int32_t cid, int32_t hp, int32_t max_hp);
+        void show_party_line(const std::string& message);
+        // The v83 PARTY_OPERATION status line for mode, or empty when the client shows none.
+        std::string party_status_message(int8_t mode, const std::string& name);
     }
 
     // Show a status message.

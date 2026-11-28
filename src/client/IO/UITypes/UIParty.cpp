@@ -7,7 +7,7 @@
 #include "../../Character/Job.h"
 #include "../../Constants.h"
 #include "../../Gameplay/Stage.h"
-#include "../../Net/Packets/GameplayPackets.h"
+#include "../../Net/Party.h"
 #include "../../Util/Misc.h"
 
 #include <algorithm>
@@ -55,16 +55,8 @@ namespace jrc
 
         void answer_invite(bool accept, int32_t party_id, const std::string& inviter)
         {
-            if (accept)
-            {
-                JoinPartyPacket(party_id).dispatch();
-                send_status_line("[Party] Sent invitation accept request.");
-            }
-            else
-            {
-                DenyPartyInvitePacket(inviter).dispatch();
-                send_status_line("[Party] Declined invitation from " + inviter + ".");
-            }
+            party::answer(party_id, inviter, accept);
+            send_status_line(accept ? "[Party] Sent invitation accept request." : "[Party] Declined invitation from " + inviter + ".");
             if (auto statusbar = UI::get().get_element<UIStatusbar>())
                 statusbar->clear_pending_party_invite();
         }
@@ -410,24 +402,24 @@ namespace jrc
             const auto& member = party_members[selected];
             if (id == BT_LEAD)
             {
-                ChangePartyLeaderPacket(member.id).dispatch();
+                party::make_leader(member.id);
                 send_status_line("[Party] Sent leader change request for " + member.name + ".");
             }
             else
             {
-                ExpelFromPartyPacket(member.id).dispatch();
+                party::expel(member.id);
                 send_status_line("[Party] Sent expel request for " + member.name + ".");
             }
             break;
         }
         case BT_CREATE:
             if (party_id > 0) break;
-            CreatePartyPacket().dispatch();
+            party::create();
             send_status_line("[Party] Sent create request.");
             break;
         case BT_LEAVE:
             if (party_id <= 0) break;
-            LeavePartyPacket().dispatch();
+            party::leave();
             send_status_line("[Party] Sent leave request.");
             break;
         case BT_INVITE:
@@ -448,7 +440,7 @@ namespace jrc
             return;
         }
 
-        InviteToPartyPacket(name).dispatch();
+        party::invite(name);
         send_status_line("[Party] Sent invite request to " + name + ".");
         invite_field.change_text("");
     }

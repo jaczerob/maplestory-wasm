@@ -49,6 +49,13 @@ uint8_t char_state(int pose)
     }
 }
 
+// Character names are 1-13 bytes without control characters.
+bool valid_name(const std::string& name)
+{
+    return !name.empty() && name.size() <= 13 &&
+           std::none_of(name.begin(), name.end(), [](unsigned char c) { return c < 0x20 || c == 0x7f; });
+}
+
 Pose motion_pose(uint8_t state)
 {
     switch (state) {
@@ -584,6 +591,15 @@ bool TypedField::apply(const ServerEnvelope& event)
     }
     case kitty_game_v1_ServerEnvelope_gameplay_notice_tag:
         notice(event.body.gameplay_notice);
+        return true;
+    case kitty_game_v1_ServerEnvelope_party_updated_tag:
+        party(event.body.party_updated);
+        return true;
+    case kitty_game_v1_ServerEnvelope_party_notice_tag:
+        party_notice(event.body.party_notice);
+        return true;
+    case kitty_game_v1_ServerEnvelope_party_command_result_tag:
+        party_result(event.body.party_command_result.outcome);
         return true;
     case kitty_game_v1_ServerEnvelope_movement_reset_tag:
         return reset(event.body.movement_reset);
@@ -1301,21 +1317,19 @@ void TypedField::arrange(InventoryType::Id type, bool sort)
     send_inventory(cmd, arrangement);
 }
 
-void TypedField::say(const std::string& text)
+void TypedField::say(const std::string& text, kitty_game_v1_ChatChannel channel)
 {
     if (!active_ || text.empty() || text.size() > 512 || text[0] == '/') return;
     ClientEnvelope cmd{};
     cmd.which_body = kitty_game_v1_ClientEnvelope_send_chat_tag;
-    cmd.body.send_chat.channel = kitty_game_v1_ChatChannel_CHAT_CHANNEL_FIELD;
+    cmd.body.send_chat.channel = channel;
     cmd.body.send_chat.text = const_cast<char*>(text.c_str());
     send(cmd);
 }
 
 void TypedField::whisper(const std::string& target, const std::string& text)
 {
-    const bool named = !target.empty() && target.size() <= 13 &&
-                       std::none_of(target.begin(), target.end(), [](unsigned char c) { return c < 0x20 || c == 0x7f; });
-    if (!active_ || !named || text.empty() || text.size() > 512 || text[0] == '/') return;
+    if (!active_ || !valid_name(target) || text.empty() || text.size() > 512 || text[0] == '/') return;
     ClientEnvelope cmd{};
     cmd.which_body = kitty_game_v1_ClientEnvelope_send_chat_tag;
     cmd.body.send_chat.channel = kitty_game_v1_ChatChannel_CHAT_CHANNEL_WHISPER;
@@ -1331,6 +1345,131 @@ void TypedField::express(int32_t expression)
     cmd.which_body = kitty_game_v1_ClientEnvelope_change_expression_tag;
     cmd.body.change_expression.expression = expression;
     send(cmd);
+}
+
+void TypedField::send_party(ClientEnvelope& cmd)
+{
+    if (active_) send(cmd);
+}
+
+void TypedField::create_party()
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_create_party_tag;
+    send_party(cmd);
+}
+
+void TypedField::leave_party()
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_leave_party_tag;
+    send_party(cmd);
+}
+
+void TypedField::invite_party(const std::string& name)
+{
+    if (!valid_name(name)) return;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_invite_to_party_tag;
+    cmd.body.invite_to_party.name = const_cast<char*>(name.c_str());
+    send_party(cmd);
+}
+
+void TypedField::answer_party(int32_t party_id, bool accept)
+{
+    if (party_id <= 0) return;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_answer_party_invite_tag;
+    cmd.body.answer_party_invite.party_id = party_id;
+    cmd.body.answer_party_invite.accept = accept;
+    send_party(cmd);
+}
+
+void TypedField::expel_party(int32_t cid)
+{
+    if (cid <= 0) return;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_expel_party_member_tag;
+    cmd.body.expel_party_member.character_id = cid;
+    send_party(cmd);
+}
+
+void TypedField::make_party_leader(int32_t cid)
+{
+    if (cid <= 0) return;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_change_party_leader_tag;
+    cmd.body.change_party_leader.character_id = cid;
+    send_party(cmd);
+}
+
+// Replays the v83 roster, member HP and invite presentation from the owner's whole party view.
+void TypedField::party(const kitty_game_v1_PartyUpdated& update)
+{
+    auto statusbar = UI::get().get_element<UIStatusbar>();
+    if (update.has_party) {
+        const auto& roster = update.party;
+        std::vector<UIChatbar::PartyMember> members;
+        for (pb_size_t i = 0; i < roster.members_count; ++i) {
+            const auto& m = roster.members[i];
+            UIChatbar::PartyMember member;
+            member.id = m.character_id;
+            member.name = m.name ? m.name : "";
+            member.job_id = m.job_id;
+            member.level = m.level;
+            // v83 rosters carry zero-based channels, -2 offline, and maps on this channel only.
+            member.channel = m.online ? m.channel_id - 1 : -2;
+            member.map_id = member.channel == channel_ ? m.map_id : 0;
+            members.push_back(member);
+        }
+        messaging::show_party(roster.party_id, roster.leader_id, members);
+        for (pb_size_t i = 0; i < roster.members_count; ++i) {
+            const auto& m = roster.members[i];
+            if (m.has_hp && m.has_max_hp) messaging::show_party_member_hp(m.character_id, m.hp, m.max_hp);
+        }
+    } else if (statusbar && statusbar->get_party_id() > 0) {
+        messaging::clear_party();
+    }
+    if (!statusbar) return;
+    if (!update.has_invite) {
+        if (statusbar->get_pending_party_invite_id() > 0) statusbar->clear_pending_party_invite();
+        return;
+    }
+    const std::string inviter = update.invite.inviter_name ? update.invite.inviter_name : "";
+    if (statusbar->get_pending_party_invite_id() != update.invite.party_id || statusbar->get_pending_party_inviter() != inviter)
+        messaging::show_party_invite(update.invite.party_id, inviter);
+}
+
+// Mirrors the v83 PARTY_OPERATION chat lines for joins, departures and leader changes.
+void TypedField::party_notice(const kitty_game_v1_PartyNotice& n)
+{
+    const std::string name = n.character_name ? n.character_name : "";
+    switch (n.kind) {
+    case kitty_game_v1_PartyNoticeKind_PARTY_NOTICE_KIND_CREATED: messaging::show_party_line("[Party] Party created."); return;
+    case kitty_game_v1_PartyNoticeKind_PARTY_NOTICE_KIND_JOINED: messaging::show_party_line("[Party] " + name + " joined the party."); return;
+    case kitty_game_v1_PartyNoticeKind_PARTY_NOTICE_KIND_LEFT: messaging::show_party_line("[Party] " + name + " left the party."); return;
+    case kitty_game_v1_PartyNoticeKind_PARTY_NOTICE_KIND_EXPELLED: messaging::show_party_line("[Party] " + name + " was expelled from the party."); return;
+    case kitty_game_v1_PartyNoticeKind_PARTY_NOTICE_KIND_DISBANDED: messaging::show_party_line("[Party] Party disbanded."); return;
+    case kitty_game_v1_PartyNoticeKind_PARTY_NOTICE_KIND_LEADER_CHANGED: messaging::show_party_line("[Party] Party leader changed."); return;
+    case kitty_game_v1_PartyNoticeKind_PARTY_NOTICE_KIND_INVITE_DECLINED: messaging::show_party_line(messaging::party_status_message(23, name)); return;
+    default: return;
+    }
+}
+
+// Refusals print the status line the v83 server sends for the same rule; v83 shows nothing for the rest.
+void TypedField::party_result(kitty_game_v1_PartyOutcome outcome)
+{
+    int8_t mode = 0;
+    switch (outcome) {
+    case kitty_game_v1_PartyOutcome_PARTY_OUTCOME_NOT_IN_PARTY: mode = 13; break;
+    case kitty_game_v1_PartyOutcome_PARTY_OUTCOME_ALREADY_IN_PARTY: mode = 16; break;
+    case kitty_game_v1_PartyOutcome_PARTY_OUTCOME_PARTY_FULL: mode = 17; break;
+    case kitty_game_v1_PartyOutcome_PARTY_OUTCOME_CHARACTER_NOT_FOUND: mode = 19; break;
+    case kitty_game_v1_PartyOutcome_PARTY_OUTCOME_INVITE_NOT_FOUND:
+    case kitty_game_v1_PartyOutcome_PARTY_OUTCOME_UNAVAILABLE: mode = 1; break;
+    default: return;
+    }
+    messaging::show_party_line(messaging::party_status_message(mode, {}));
 }
 
 // Field chat replays CHAT_RECEIVED; group channels replay MULTI_CHAT; whispers print a targeted line.

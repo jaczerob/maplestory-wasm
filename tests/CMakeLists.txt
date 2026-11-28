@@ -146,10 +146,10 @@ client_test(hud_buttons_test unit test_hud_doubles test_inventory_stub)
 target_sources(hud_buttons_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/IO/UITypes/UIHudButtons.cpp"
     "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/MapleButton.cpp" "${CLIENT}/IO/Components/Button.cpp")
 client_test(status_toast_test unit test_hud_doubles test_inventory_stub)
-target_sources(status_toast_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/IO/UITypes/UIStatusMessenger.cpp"
+target_sources(status_toast_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/IO/UITypes/UIStatusMessenger.cpp" "${CLIENT}/Net/Party.cpp"
     "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Button.cpp")
 client_test(chat_test unit test_hud_doubles test_inventory_stub)
-target_sources(chat_test PRIVATE "${CLIENT}/IO/UITypes/UIChatBar.cpp" "${CLIENT}/Net/Chat.cpp" "${CLIENT}/IO/Components/Textfield.cpp"
+target_sources(chat_test PRIVATE "${CLIENT}/IO/UITypes/UIChatBar.cpp" "${CLIENT}/Net/Chat.cpp" "${CLIENT}/Net/Party.cpp" "${CLIENT}/IO/Components/Textfield.cpp"
     "${CLIENT}/IO/Components/UIStyle.cpp" "${CLIENT}/IO/Keyboard.cpp" "${CLIENT}/IO/UIElement.cpp"
     "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Button.cpp")
 client_test(render_spaces_test unit)
@@ -402,7 +402,7 @@ if(TEST_ASSETS)
     client_test(quest_map_party_panels_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(quest_map_party_panels_test PRIVATE
         "${CLIENT}/IO/UITypes/UIQuestLog.cpp" "${CLIENT}/IO/UITypes/UIWorldMap.cpp"
-        "${CLIENT}/IO/UITypes/UIParty.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp"
+        "${CLIENT}/IO/UITypes/UIParty.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/Net/Party.cpp"
         "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/UIStyle.cpp"
         "${CLIENT}/IO/Components/UIIcons.cpp" "${CLIENT}/IO/Components/ActionButton.cpp"
         "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Textfield.cpp"
@@ -419,7 +419,7 @@ target_sources(panel_controls_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURC
 # Unified HUD: party button and menu, auto-battle button.
 client_test(hud_party_autobattle_test unit test_hud_doubles test_inventory_stub)
 target_sources(hud_party_autobattle_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE}
-    "${CLIENT}/IO/UITypes/UIPartyButton.cpp" "${CLIENT}/IO/UITypes/UIAutoBattleButton.cpp"
+    "${CLIENT}/IO/UITypes/UIPartyButton.cpp" "${CLIENT}/IO/UITypes/UIAutoBattleButton.cpp" "${CLIENT}/Net/Party.cpp"
     "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
 
 # Cursor routing: one hover sound per button entry, and a press that closes a window reaches nothing beneath it.
