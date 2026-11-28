@@ -189,9 +189,9 @@ namespace jrc
         invincible.set_for(2000);
     }
 
-    void Char::speak(const std::string& line)
+    void Char::speak(const std::string& line, uint16_t width)
     {
-        chatballoon.change_text(line);
+        chatballoon.change_text(line, width);
     }
 
     void Char::set_party_hp(int32_t hp, int32_t max_hp)
