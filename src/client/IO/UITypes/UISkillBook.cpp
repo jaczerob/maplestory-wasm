@@ -29,7 +29,7 @@
 #include "../../Constants.h"
 #include "../../Data/JobData.h"
 #include "../../Data/SkillData.h"
-#include "../../Net/Packets/PlayerPackets.h"
+#include "../../Net/PlayerSkills.h"
 
 #include <algorithm>
 #include <cmath>
@@ -890,7 +890,7 @@ namespace jrc
         if (index >= rows.size() || !can_raise(rows[index]))
             return;
 
-        SpendSpPacket(rows[index].id).dispatch();
+        player_skills::spend_sp(rows[index].id);
         UI::get().disable();
     }
 

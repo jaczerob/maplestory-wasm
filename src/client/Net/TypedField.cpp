@@ -11,6 +11,8 @@
 #include "../IO/UITypes/UIShop.h"
 #include "../IO/UITypes/UIStorage.h"
 #include "Handlers/InventoryHandlers.h"
+#include "../IO/UITypes/UIBuffList.h"
+#include "../IO/UITypes/UISkillBook.h"
 #include "../IO/UITypes/UINpcTalk.h"
 #include "../IO/Window.h"
 #include "../Timer.h"
@@ -183,6 +185,42 @@ void spawn_mob(const kitty_game_v1_FieldMob& mob)
                                    static_cast<int8_t>(mob.team), point(mob.position)});
 }
 
+Buffstat::Id buff_stat(kitty_game_v1_BuffStat stat)
+{
+    switch (stat) {
+    case kitty_game_v1_BuffStat_BUFF_STAT_RECOVERY: return Buffstat::RECOVERY;
+    case kitty_game_v1_BuffStat_BUFF_STAT_WEAPON_ATTACK: return Buffstat::WATK;
+    case kitty_game_v1_BuffStat_BUFF_STAT_WEAPON_DEFENSE: return Buffstat::WDEF;
+    case kitty_game_v1_BuffStat_BUFF_STAT_MAGIC_ATTACK: return Buffstat::MATK;
+    case kitty_game_v1_BuffStat_BUFF_STAT_MAGIC_DEFENSE: return Buffstat::MDEF;
+    case kitty_game_v1_BuffStat_BUFF_STAT_ACCURACY: return Buffstat::ACC;
+    case kitty_game_v1_BuffStat_BUFF_STAT_AVOID: return Buffstat::AVOID;
+    case kitty_game_v1_BuffStat_BUFF_STAT_SPEED: return Buffstat::SPEED;
+    case kitty_game_v1_BuffStat_BUFF_STAT_JUMP: return Buffstat::JUMP;
+    case kitty_game_v1_BuffStat_BUFF_STAT_MONSTER_RIDING: return Buffstat::MONSTER_RIDING;
+    case kitty_game_v1_BuffStat_BUFF_STAT_PUPPET: return Buffstat::PUPPET;
+    case kitty_game_v1_BuffStat_BUFF_STAT_SUMMON: return Buffstat::SUMMON;
+    case kitty_game_v1_BuffStat_BUFF_STAT_MORPH: return Buffstat::MORPH;
+    case kitty_game_v1_BuffStat_BUFF_STAT_COMBO: return Buffstat::COMBO;
+    case kitty_game_v1_BuffStat_BUFF_STAT_ENERGY_CHARGE: return Buffstat::ENERGY_CHARGE;
+    case kitty_game_v1_BuffStat_BUFF_STAT_PICKPOCKET: return Buffstat::PICKPOCKET;
+    default: return Buffstat::NONE;
+    }
+}
+
+kitty_game_v1_AbilityStat ability_stat(Maplestat::Id stat)
+{
+    switch (stat) {
+    case Maplestat::STR: return kitty_game_v1_AbilityStat_ABILITY_STAT_STRENGTH;
+    case Maplestat::DEX: return kitty_game_v1_AbilityStat_ABILITY_STAT_DEXTERITY;
+    case Maplestat::INT: return kitty_game_v1_AbilityStat_ABILITY_STAT_INTELLIGENCE;
+    case Maplestat::LUK: return kitty_game_v1_AbilityStat_ABILITY_STAT_LUCK;
+    case Maplestat::MAXHP: return kitty_game_v1_AbilityStat_ABILITY_STAT_MAX_HP;
+    case Maplestat::MAXMP: return kitty_game_v1_AbilityStat_ABILITY_STAT_MAX_MP;
+    default: return kitty_game_v1_AbilityStat_ABILITY_STAT_UNSPECIFIED;
+    }
+}
+
 void spawn_drop(const kitty_game_v1_FieldDrop& drop, int32_t owner)
 {
     const bool meso = drop.meso > 0;
@@ -319,6 +357,15 @@ void TypedField::populate(const kitty_game_v1_FieldSnapshot& field)
     for (pb_size_t i = 0; i < field.owner_profile.items_count; ++i) add_item(inventory, field.owner_profile.items[i]);
     for (pb_size_t i = 0; i < field.owner_profile.quests_count; ++i) add_quest(player.get_quests(), field.owner_profile.quests[i]);
     if (field.has_owner_controls) apply_controls(field.owner_controls);
+    skill_ids_.clear();
+    cooldown_ids_.clear();
+    buff_sources_.clear();
+    buff_stats_.clear();
+    skills_revision_ = 0;
+    if (field.has_owner_skills && field.owner_skills.revision) {
+        skills_revision_ = field.owner_skills.revision - 1;
+        apply_skills(field.owner_skills);
+    }
     player.refresh_equips();
     player.get_stats().set_channel(channel_);
     player.recalc_stats(true);
@@ -399,6 +446,25 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_key_bindings_changed_tag:
         apply_controls(event.body.key_bindings_changed.controls);
         return true;
+    case kitty_game_v1_ServerEnvelope_owner_skills_changed_tag:
+        return apply_skills(event.body.owner_skills_changed.skills);
+    case kitty_game_v1_ServerEnvelope_skill_use_result_tag:
+        return true;
+    case kitty_game_v1_ServerEnvelope_ability_point_result_tag:
+    case kitty_game_v1_ServerEnvelope_skill_point_result_tag:
+        if (event.in_reply_to != points_) return false;
+        points_ = 0;
+        UI::get().enable(); // v83 re-enables on the following stat or skill update.
+        return true;
+    case kitty_game_v1_ServerEnvelope_actor_effect_tag:
+        effect(event.body.actor_effect);
+        return true;
+    case kitty_game_v1_ServerEnvelope_player_hit_tag:
+        hit(event.body.player_hit);
+        return true;
+    case kitty_game_v1_ServerEnvelope_summon_changed_tag:
+        summon(event.body.summon_changed);
+        return true;
     case kitty_game_v1_ServerEnvelope_mob_movement_batch_result_tag:
         return mob_results(event.in_reply_to, event.body.mob_movement_batch_result);
     case kitty_game_v1_ServerEnvelope_portal_rejected_tag:
@@ -428,6 +494,10 @@ bool TypedField::apply(const ServerEnvelope& event)
         std::printf("Typed field error %d: %s\n", static_cast<int>(event.body.error.code), event.body.error.safe_message ? event.body.error.safe_message : "");
         if (event.in_reply_to && event.in_reply_to == melee_) melee_ = 0;
         inventory_.erase(event.in_reply_to);
+        if (event.in_reply_to && event.in_reply_to == points_) {
+            points_ = 0;
+            UI::get().enable();
+        }
         // A refused movement report leaves the server cursor behind ours.
         return reports_.count(event.in_reply_to) == 0;
     default:
@@ -651,6 +721,119 @@ void TypedField::change_keys(const std::vector<std::tuple<int32_t, uint8_t, int3
     cmd.body.change_key_bindings.bindings = bindings.data();
     cmd.body.change_key_bindings.bindings_count = static_cast<pb_size_t>(bindings.size());
     send(cmd);
+}
+
+// Mirrors the v83 UPDATE_SKILL, ADD_COOLDOWN, GIVE_BUFF and CANCEL_BUFF handlers from one full state.
+bool TypedField::apply_skills(const kitty_game_v1_OwnerSkills& s)
+{
+    if (s.revision != skills_revision_ + 1) return false;
+    skills_revision_ = s.revision;
+    auto& player = Stage::get().get_player();
+    auto& book = player.get_skills();
+    auto skillbook = UI::get().get_element<UISkillbook>();
+    std::unordered_set<int32_t> skills, cooling, sources;
+    std::unordered_set<Buffstat::Id> stats;
+    auto change_skill = [&](int32_t id, int32_t level, int32_t master, int64_t expires) {
+        if (book.get_level(id) == level && book.get_masterlevel(id) == master) return;
+        player.change_skill(id, level, master, expires);
+        if (skillbook) skillbook->update_skills(id);
+    };
+    for (pb_size_t i = 0; i < s.skills_count; ++i) {
+        const auto& skill = s.skills[i];
+        skills.insert(skill.skill_id);
+        change_skill(skill.skill_id, skill.level, skill.master_level, skill.expires_unix_ms);
+    }
+    for (const auto id : skill_ids_)
+        if (!skills.count(id)) change_skill(id, 0, 0, 0);
+    for (pb_size_t i = 0; i < s.cooldowns_count; ++i) {
+        const auto& cooldown = s.cooldowns[i];
+        cooling.insert(cooldown.skill_id);
+        player.add_cooldown(cooldown.skill_id, static_cast<int32_t>((cooldown.remaining_ms + 999) / 1000));
+    }
+    for (const auto id : cooldown_ids_)
+        if (!cooling.count(id)) player.add_cooldown(id, 0);
+    auto bufflist = UI::get().get_element<UIBuffList>();
+    for (pb_size_t i = 0; i < s.buffs_count; ++i) {
+        const auto& buff = s.buffs[i];
+        const auto remaining = static_cast<int32_t>(buff.remaining_ms);
+        sources.insert(buff.source_id);
+        for (pb_size_t j = 0; j < buff.stats_count; ++j) {
+            const auto stat = buff_stat(buff.stats[j].stat);
+            if (stat == Buffstat::NONE) continue;
+            stats.insert(stat);
+            player.give_buff({stat, static_cast<int16_t>(buff.stats[j].value), buff.source_id, remaining});
+        }
+        if (bufflist && !buff_sources_.count(buff.source_id)) bufflist->add_buff(buff.source_id, remaining);
+    }
+    for (const auto stat : buff_stats_)
+        if (!stats.count(stat)) player.cancel_buff(stat);
+    skill_ids_ = std::move(skills);
+    cooldown_ids_ = std::move(cooling);
+    buff_sources_ = std::move(sources);
+    buff_stats_ = std::move(stats);
+    player.recalc_stats(false);
+    return true;
+}
+
+void TypedField::effect(const kitty_game_v1_ActorEffect& e)
+{
+    // The v83 client presents only skill-use effects; attack actions own their pose.
+    if (e.which_effect != kitty_game_v1_ActorEffect_skill_cast_tag || e.effect.skill_cast.action_id) return;
+    const auto& cast = e.effect.skill_cast;
+    auto& combat = Stage::get().get_combat();
+    if (e.actor_id != owner_) combat.show_buff(e.actor_id, cast.skill_id, static_cast<int8_t>(cast.level));
+    else if (cast.recovery_effect) combat.show_player_buff(cast.skill_id); // Own casts already played locally.
+}
+
+void TypedField::hit(const kitty_game_v1_PlayerHit& h)
+{
+    auto& stage = Stage::get();
+    if (h.actor_id == owner_) stage.get_player().show_damage(h.damage);
+    else if (auto other = stage.get_chars().get_char(h.actor_id)) other->show_damage(h.damage);
+}
+
+void TypedField::summon(const kitty_game_v1_SummonChanged& change)
+{
+    // Like SPAWN_SUMMON and REMOVE_SUMMON, only the owner's summons are tracked.
+    if (!change.has_state || change.state.owner_actor_id != owner_) return;
+    auto& player = Stage::get().get_player();
+    if (change.removed) player.remove_summon(change.state.object_id);
+    else player.add_summon(change.state.object_id, change.state.skill_id);
+}
+
+void TypedField::use_skill(int32_t skill_id)
+{
+    if (!active_ || portal_ || (!samples_.empty() && !flush())) return;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_use_skill_tag;
+    cmd.body.use_skill.skill_id = skill_id;
+    send(cmd);
+}
+
+void TypedField::points(ClientEnvelope& cmd)
+{
+    points_ = active_ && !points_ ? send(cmd) : 0;
+    if (!points_) UI::get().enable();
+}
+
+void TypedField::spend_ap(Maplestat::Id stat)
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_spend_ability_point_tag;
+    cmd.body.spend_ability_point.stat = ability_stat(stat);
+    if (cmd.body.spend_ability_point.stat == kitty_game_v1_AbilityStat_ABILITY_STAT_UNSPECIFIED) {
+        UI::get().enable();
+        return;
+    }
+    points(cmd);
+}
+
+void TypedField::spend_sp(int32_t skill_id)
+{
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_spend_skill_point_tag;
+    cmd.body.spend_skill_point.skill_id = skill_id;
+    points(cmd);
 }
 
 bool TypedField::melee()

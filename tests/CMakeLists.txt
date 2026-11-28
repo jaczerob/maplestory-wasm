@@ -215,7 +215,7 @@ if(TEST_ASSETS)
         "${CLIENT}/IO/Components/MapleButton.cpp" "${CLIENT}/IO/Components/TwoSpriteButton.cpp"
         "${CLIENT}/IO/Components/Slider.cpp" "${CLIENT}/IO/Components/NpcText.cpp"
         "${CLIENT}/IO/Components/QuestText.cpp" "${CLIENT}/IO/UIElement.cpp"
-        "${CLIENT}/IO/UITypes/UIStatsInfo.cpp"
+        "${CLIENT}/IO/UITypes/UIStatsInfo.cpp" "${CLIENT}/Net/PlayerSkills.cpp"
         "${CLIENT}/Graphics/Texture.cpp" "${CLIENT}/Graphics/Text.cpp"
         "${CLIENT}/Graphics/Sprite.cpp" "${CLIENT}/Graphics/Animation.cpp"
         "${CLIENT}/Util/Misc.cpp")
