@@ -130,6 +130,14 @@ public:
     uint64_t leave_guild();
     uint64_t expel_guild(int32_t cid);
     uint64_t rank_guild(int32_t cid, int32_t rank);
+    // Messenger commands (Net/Messenger.cpp): the request sequence, zero when nothing was sent.
+    uint64_t create_messenger();
+    uint64_t invite_messenger(const std::string& name);
+    uint64_t answer_messenger(int32_t room_id, bool join);
+    uint64_t leave_messenger();
+    // The current room's chat lines, oldest first, and a count that grows whenever they change.
+    const std::deque<std::string>& messenger_lines() const { return messenger_lines_; }
+    uint64_t messenger_received() const { return messenger_received_; }
     // Character inspection and fame (Net/PlayerInfo.cpp); false when nothing was sent.
     bool request_character_info(int32_t character_id);
     bool request_own_info();
@@ -192,6 +200,11 @@ private:
     uint64_t send_guild(ClientEnvelope& cmd, std::string success);
     void guild_result(uint64_t request, kitty_game_v1_GuildOutcome outcome);
     void guild_invited(bool prompt);
+    struct MessengerCommand { std::string accepted, refused; };
+    uint64_t send_messenger(ClientEnvelope& cmd, MessengerCommand texts);
+    void messenger_result(uint64_t request, bool accepted);
+    void messenger_chat(const std::string& sender, const std::string& text);
+    void messenger_synced(bool prompt);
     void character_info(const kitty_game_v1_CharacterInfoResult& result);
     void fame_result(const kitty_game_v1_FameResult& result);
     void trade_result(uint64_t request, kitty_game_v1_TradeCommandStatus status);
@@ -253,6 +266,12 @@ private:
     // Success text of each pending guild command; the guild and inviter last prompted.
     std::unordered_map<uint64_t, std::string> guild_;
     std::pair<int32_t, int32_t> guild_invite_{};
+    // Result texts of each pending messenger command; the room and inviter last prompted; the room's chat lines.
+    std::unordered_map<uint64_t, MessengerCommand> messenger_;
+    std::pair<int32_t, int32_t> messenger_invite_{};
+    int32_t messenger_room_ = 0;
+    std::deque<std::string> messenger_lines_;
+    uint64_t messenger_received_ = 0;
 };
 }
 #endif

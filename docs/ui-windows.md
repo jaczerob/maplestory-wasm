@@ -120,8 +120,16 @@ else within ranks 2-5, a jr. master on ranks 3-5 within ranks 3-5), and a footer
 and Invite (leader and jr. master) and Leave (everyone but the leader). It reads the guild section of
 `game::SocialState`. Commands go through `Net/Guild.h`; `GuildCommandResult` sets the panel's status
 line and prints a status line, red for a refusal. A newly arrived invitation also opens a `UIYesNo`
-(Join, Decline). The player menu's Guild Invite entry invites that character. The v83 build hides
-the three tiles and the entry. Options (`UIGameOptions`) and Key Config (`UIKeyConfig`) share the
+(Join, Decline). The player menu's Guild Invite entry invites that character. A twelfth typed tile,
+Messenger (the speech-bubble glyph; also the `MESSAGE` key, unbound by default), opens `UIMessenger`.
+Outside a room it lists the pending invitation (Join, Decline) and Open. In a room it shows three seat
+plates (name and "Channel N", or "Open seat"), the room's chat lines newest last, a status line with the
+open seats, the invite field with Invite while a seat is open, Leave, and the chat field with Send.
+Closing the window keeps the room. It reads the messenger section of `game::SocialState` and the
+room's last 64 lines (`messenger::lines()`). Commands go through `Net/Messenger.h`;
+`MessengerCommandResult` sets the panel's status line and prints a status line, red for a refusal. A
+newly arrived invitation also opens a `UIYesNo` (Join opens the window). While the window is hidden,
+room lines also print as "[Messenger] Name: text". The v83 build hides the four tiles and the entry. Options (`UIGameOptions`) and Key Config (`UIKeyConfig`) share the
 navigation Game, Keys, Quick Slots, Hotkeys, Chat Keys, and Sound (`options_sections()`).
 Game and Sound are section bands with full-width slider and toggle rows. The four key groups
 are Key Config: two columns of action rows with key buttons. Select a key button, then press

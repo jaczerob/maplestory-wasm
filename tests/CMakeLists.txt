@@ -465,6 +465,15 @@ target_sources(guild_roster_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE}
     "${CLIENT}/IO/Components/PanelControls.cpp" "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp"
     "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Button.cpp")
 
+# Messenger (typed only): the messenger section of the social model, the seam's envelopes and results against a
+# TypedField send double, the invitation dialog, the room's chat log and the window.
+client_test(messenger_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
+target_compile_definitions(messenger_test PRIVATE KITTY_TYPED_GAME=1)
+target_sources(messenger_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/SocialState.cpp"
+    "${CLIENT}/Net/Messenger.cpp" "${CLIENT}/IO/UITypes/UIMessenger.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp"
+    "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/PanelControls.cpp"
+    "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
+
 
 client_test(char_info_test unit test_hud_doubles test_inventory_stub test_char_info_data kitty_game_protocol)
 target_compile_definitions(char_info_test PRIVATE KITTY_TYPED_GAME=1)

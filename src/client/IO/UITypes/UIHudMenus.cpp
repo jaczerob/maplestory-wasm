@@ -12,6 +12,7 @@
 #include "../../Net/Buddy.h"
 #include "../../Net/Channel.h"
 #include "../../Net/Guild.h"
+#include "../../Net/Messenger.h"
 #ifdef KITTY_TYPED_GAME
 #include "UIChannel.h"
 #include "../../Gameplay/Stage.h"
@@ -64,16 +65,22 @@ namespace jrc
             {"Quit", KeyAction::NOACTION, UIIcons::Glyph::QUIT, SYSTEM},
             {"Channel", KeyAction::NOACTION, UIIcons::Glyph::CHANNEL, GRID},
             {"Buddies", KeyAction::BUDDYLIST, UIIcons::Glyph::BUDDY, GRID},
-            {"Guild", KeyAction::GUILD, UIIcons::Glyph::GUILD, GRID}
+            {"Guild", KeyAction::GUILD, UIIcons::Glyph::GUILD, GRID},
+            {"Messenger", KeyAction::MESSAGE, UIIcons::Glyph::TALK, GRID}
         }};
 
-        // Grid tiles this build offers; Channel, Buddies and Guild need the typed wire.
+        // Grid tiles this build offers; Channel, Buddies, Guild and Messenger need the typed wire.
         bool offered(uint16_t id)
         {
             if (ENTRIES[id].place != GRID) return false;
-            if (id == UIMainMenu::CHANNEL) return channel::SUPPORTED;
-            if (id == UIMainMenu::GUILD) return guild::SUPPORTED;
-            return id != UIMainMenu::BUDDIES || buddy::SUPPORTED;
+            switch (id)
+            {
+            case UIMainMenu::CHANNEL: return channel::SUPPORTED;
+            case UIMainMenu::BUDDIES: return buddy::SUPPORTED;
+            case UIMainMenu::GUILD: return guild::SUPPORTED;
+            case UIMainMenu::MESSENGER: return messenger::SUPPORTED;
+            default: return true;
+            }
         }
 
         int16_t px(double css) { return Constants::ui_pixels(css); }
@@ -142,7 +149,7 @@ namespace jrc
             if (ENTRIES[id].place == GRID) buttons[id] = std::make_unique<MenuTile>(ENTRIES[id].glyph, ENTRIES[id].label);
             else buttons[id] = std::make_unique<GlyphButton>(ENTRIES[id].glyph);
         }
-        for (const uint16_t id : {CHANNEL, BUDDIES, GUILD}) buttons.at(id)->set_active(offered(id));
+        for (const uint16_t id : {CHANNEL, BUDDIES, GUILD, MESSENGER}) buttons.at(id)->set_active(offered(id));
         refresh_keys();
         update_screen(Constants::viewwidth(), Constants::viewheight());
     }

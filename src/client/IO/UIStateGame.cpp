@@ -45,6 +45,7 @@
 #ifdef KITTY_TYPED_GAME
 #include "UITypes/UIBuddyList.h"
 #include "UITypes/UIGuild.h"
+#include "UITypes/UIMessenger.h"
 #endif
 #include "Components/UnifiedHudLayout.h"
 
@@ -508,6 +509,9 @@ namespace jrc
                     break;
                 case KeyAction::GUILD:
                     emplace<UIGuild>();
+                    break;
+                case KeyAction::MESSAGE:
+                    emplace<UIMessenger>();
                     break;
 #endif
                 default:
