@@ -26,6 +26,8 @@ namespace jrc::mini_room
             if (!balloon.has_position) return std::nullopt;
             room.kind = MapMiniRooms::HIRED_MERCHANT;
             room.position = Point<int16_t>(balloon.position.x, balloon.position.y);
+            room.permit = balloon.permit_item_id;
+            room.owner_name = balloon.owner_name ? balloon.owner_name : "";
             return room;
         default:
             return std::nullopt;

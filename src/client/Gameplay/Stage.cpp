@@ -32,6 +32,7 @@
 #include "../Net/Packets/AttackAndSkillPackets.h"
 #include "../Net/PlayerCombat.h"
 #include "../Net/PlayerInfo.h"
+#include "../Net/PlayerShop.h"
 #include "../Net/Seating.h"
 #include "../Net/Warp.h"
 #include "../Util/Misc.h"
@@ -169,7 +170,7 @@ namespace jrc
             player.draw(id, viewx, viewy, alpha);
             drops.draw(id, viewx, viewy, alpha);
         }
-        minirooms.draw(viewpos, [this](int32_t cid) { return feet_of(cid); });
+        minirooms.draw(viewpos, [this](int32_t cid) { return feet_of(cid); }, alpha);
         guide.draw(player.get_phobj().get_absolute(viewx, viewy, alpha), alpha);
         combat.draw(viewx, viewy, alpha);
         portals.draw(viewpos, alpha);
@@ -198,6 +199,7 @@ namespace jrc
         clock.update();
         guide.update();
         tilesobjs.update();
+        minirooms.update();
 
         reactors.update(physics);
         npcs.update(physics);
@@ -516,6 +518,10 @@ namespace jrc
         const auto room = minirooms.find(cursor, view, [this](int32_t cid) { return feet_of(cid); });
         if (room && !is_player(room->owner)) { // The owner is already in its own room.
             if (pressed) mini_room::visit(*room);
+            return pressed ? Cursor::IDLE : Cursor::CANCLICK;
+        }
+        if (room && room->kind == MapMiniRooms::HIRED_MERCHANT) { // The owner closes its open merchant.
+            if (pressed) player_shop::confirm_close_merchant();
             return pressed ? Cursor::IDLE : Cursor::CANCLICK;
         }
         if (!player_info::SUPPORTED || npcs.send_cursor(false, cursor, view) != Cursor::IDLE)

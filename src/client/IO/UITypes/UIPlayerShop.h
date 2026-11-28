@@ -10,9 +10,10 @@
 
 namespace jrc
 {
-    // Player shop room for its owner and visitors: the listings, the seated visitors and the room's actions beside
-    // the shared Bag pane. The owner lists bag items (per bundle, bundles, price), opens and closes the shop; a
-    // visitor buys bundles and leaves. player_shop::changed opens, refreshes and hides it; closing it leaves or closes.
+    // Player shop or hired merchant room for its owner and visitors: the listings, the seated visitors and the room's
+    // actions beside the shared Bag pane. The owner lists bag items (per bundle, bundles, price), opens and closes the
+    // shop (a merchant only before opening: it then runs without its owner); a visitor buys bundles and leaves.
+    // player_shop::changed opens, refreshes and hides it; closing it leaves or closes.
     class UIPlayerShop : public UIPanel
     {
     public:
@@ -26,6 +27,8 @@ namespace jrc
         void send_scroll(double yoffset) override;
 
         bool is_owner() const { return owner; }
+        // Status line for leaving the room.
+        std::string exit_text(kitty_game_v1_PlayerShopExit exit) const;
         void set_room(player_shop::Room room);
         // Leaves without a command: the room is gone.
         void hide();
@@ -80,7 +83,8 @@ namespace jrc
         BagPane bag;
         PanelList listings;
         Draft draft;
-        bool rows_stale = true, prompt = false, refused = false;
+        // opening: the owner sent Open, so a merchant's exit means it now runs.
+        bool rows_stale = true, prompt = false, refused = false, opening = false;
         uint64_t pending = 0, row_press = 0;
         std::string message, heading_text, visitors_text, note_text;
         Text heading, visitors, note, empty_text;
