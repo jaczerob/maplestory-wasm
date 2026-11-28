@@ -17,6 +17,7 @@
 //////////////////////////////////////////////////////////////////////////////
 #include "MapInfo.h"
 
+#include "../../Audio/Audio.h"
 #include "../../Constants.h"
 
 namespace jrc
@@ -39,9 +40,7 @@ namespace jrc
             mapborders = borders;
         }
 
-        std::string bgmpath = info["bgm"];
-        size_t split = bgmpath.find('/');
-        bgm = bgmpath.substr(0, split) + ".img/" + bgmpath.substr(split + 1);
+        bgm = bgm_path(info["bgm"]);
 
         cloud = info["cloud"].get_bool();
         fieldlimit = info["fieldLimit"];

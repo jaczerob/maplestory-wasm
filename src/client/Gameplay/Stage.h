@@ -21,9 +21,11 @@
 
 #include "Combat/Combat.h"
 #include "AutoBattle.h"
+#include "EventClock.h"
 #include "ScriptGuide.h"
 #include "MapleMap/MapInfo.h"
 #include "MapleMap/MapEffect.h"
+#include "MapleMap/MapWeather.h"
 #include "MapleMap/MapTilesObjs.h"
 #include "MapleMap/MapBackgrounds.h"
 #include "MapleMap/MapPortals.h"
@@ -69,6 +71,10 @@ namespace jrc
         void show_character_effect(int32_t cid, CharEffect::Id effect);
         // Show a map-level field effect.
         void add_effect(const std::string& path);
+        // Shows a cash weather item's falling art (v83 BLOW_WEATHER); zero clears it.
+        void set_weather(int32_t item_id);
+        // Starts the event countdown (v83 CLOCK); zero clears it.
+        void set_event_timer(uint32_t seconds);
         // Schedule a timed map-warp request used by intro scene scripts.
         void schedule_intro_warp(int32_t mapid, int32_t delay_ms);
 
@@ -149,6 +155,8 @@ namespace jrc
         MapMobs mobs;
         MapDrops drops;
         MapEffect effect;
+        MapWeather weather;
+        EventClock clock;
 
         Combat combat;
         AutoBattle autobattle;

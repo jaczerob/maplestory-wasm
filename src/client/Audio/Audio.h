@@ -85,4 +85,13 @@ namespace jrc
     private:
         std::string path;
     };
+
+    // A map or script music name such as "Bgm09/TimeAttack" as its Sound path "Bgm09.img/TimeAttack";
+    // empty when either part is missing.
+    inline std::string bgm_path(const std::string& name)
+    {
+        const size_t split = name.find('/');
+        if (split == 0 || split == std::string::npos || split + 1 == name.size()) return {};
+        return name.substr(0, split) + ".img/" + name.substr(split + 1);
+    }
 }

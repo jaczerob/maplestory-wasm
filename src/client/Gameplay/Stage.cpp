@@ -89,6 +89,8 @@ namespace jrc
         state = INACTIVE;
         mapid = 0;
         effect = MapEffect();
+        weather = MapWeather();
+        clock.set(0);
         pending_intro_warp_mapid = -1;
         pending_intro_warp_delay_ms = 0;
 
@@ -173,8 +175,10 @@ namespace jrc
 
     void Stage::draw_overlay() const
     {
-        if (state == ACTIVE)
-            effect.draw();
+        if (state != ACTIVE) return;
+        weather.draw();
+        effect.draw();
+        clock.draw();
     }
 
     void Stage::update()
@@ -187,6 +191,8 @@ namespace jrc
         combat.update();
         backgrounds.update();
         effect.update();
+        weather.update();
+        clock.update();
         guide.update();
         tilesobjs.update();
 
@@ -596,6 +602,23 @@ namespace jrc
     {
         pending_intro_warp_mapid = target_mapid;
         pending_intro_warp_delay_ms = std::max<int32_t>(0, delay_ms);
+    }
+
+    void Stage::set_weather(int32_t item_id)
+    {
+        // The item's info/path names the art, for example "Map/MapHelper.img/weather/snow".
+        const std::string prefix = "Map/", path = nl::nx::item["Cash"]["0" + std::to_string(item_id / 10000) + ".img"]
+            ["0" + std::to_string(item_id)]["info"]["path"];
+        std::vector<Texture> frames;
+        if (item_id > 0 && path.compare(0, prefix.size(), prefix) == 0)
+            for (nl::node frame : nl::nx::map.resolve(path.substr(prefix.size())))
+                if (frame.data_type() == nl::node::type::bitmap) frames.emplace_back(frame);
+        weather = MapWeather(frames);
+    }
+
+    void Stage::set_event_timer(uint32_t seconds)
+    {
+        clock.set(seconds);
     }
 
     void Stage::update_intro_warp()

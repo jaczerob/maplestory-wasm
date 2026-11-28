@@ -419,6 +419,11 @@ client_test(script_guide_test unit test_hud_doubles test_inventory_stub)
 target_sources(script_guide_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/Gameplay/ScriptGuide.cpp"
     "${CLIENT}/IO/Components/ChatBalloon.cpp" "${CLIENT}/IO/Components/MapleFrame.cpp")
 
+# Field event presenters (F17): the event clock, falling weather sprites, and music paths.
+client_test(field_events_test unit test_hud_doubles test_inventory_stub)
+target_sources(field_events_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/Gameplay/EventClock.cpp"
+    "${CLIENT}/Gameplay/MapleMap/MapWeather.cpp")
+
 
 # Buddy list (typed only): the social model, the buddy seam's envelopes against a TypedField send double, the
 # panel, and the chat bar's Buddy tab.
