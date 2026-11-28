@@ -194,7 +194,8 @@ namespace jrc
                 phobj.fhid = curfh.prev();
             }
 
-            if (phobj.fhid == 0)
+            // A wall past the edge is a drop, not ground: fall to the floor below.
+            if (phobj.fhid == 0 || get_fh(phobj.fhid).is_wall())
             {
                 phobj.fhid = get_fhid_below(x, y);
             }
@@ -288,7 +289,7 @@ namespace jrc
             phobj.fhlayer = nextfh.layer();
         }
 
-        if (phobj.fhid == 0)
+        if (phobj.fhid == 0 || get_fh(phobj.fhid).is_wall())
         {
             phobj.fhid = curfh.id();
         }

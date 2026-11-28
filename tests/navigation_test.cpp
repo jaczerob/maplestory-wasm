@@ -3,6 +3,8 @@
 
 #include <doctest/doctest.h>
 
+#include <tuple>
+
 using namespace jrc;
 using namespace test_support;
 
@@ -27,6 +29,47 @@ namespace
     {
         return std::any_of(path.begin(), path.end(), [&](const auto& step) { return step.action == action; });
     }
+}
+
+TEST_CASE("Walking off a ledge onto a wall falls instead of standing on the wall")
+{
+    // Floor 1 drops by wall 2 to floor 3 on the right; floor 4 drops by wall 5 to floor 6 on the left.
+    World world({foothold(1, 0, 200, 150, 200, 0, 2), foothold(2, 150, 200, 150, 300, 1, 3),
+        foothold(3, 150, 300, 400, 300, 2, 0), foothold(4, 600, 200, 750, 200, 5, 0),
+        foothold(5, 600, 300, 600, 200, 6, 4), foothold(6, 450, 300, 600, 300, 0, 5)});
+    const auto& tree = world.physics.get_fht();
+    const auto step = [&](uint16_t fhid, double x) {
+        PhysicsObject body;
+        body.fhid = fhid;
+        body.onground = true;
+        body.set_x(x);
+        body.set_y(200);
+        tree.update_fh(body);
+        return body;
+    };
+
+    for (const auto& [from, x, below] : {std::tuple{1, 151.0, 3}, std::tuple{4, 598.5, 6}})
+    {
+        CAPTURE(from);
+        const auto body = step(static_cast<uint16_t>(from), x);
+        CHECK(body.fhid == below);
+        CHECK_FALSE(tree.get_fh(body.fhid).is_wall());
+        CHECK_FALSE(body.onground);
+    }
+
+    // Floor-to-floor and within-floor steps stay grounded.
+    World flat({foothold(1, 0, 200, 150, 200, 0, 2), foothold(2, 150, 200, 300, 200, 1, 0)});
+    PhysicsObject body;
+    body.fhid = 1;
+    body.set_x(151);
+    body.set_y(200);
+    flat.physics.get_fht().update_fh(body);
+    CHECK(body.fhid == 2);
+    CHECK(body.onground);
+    body.set_x(200);
+    flat.physics.get_fht().update_fh(body);
+    CHECK(body.fhid == 2);
+    CHECK(body.onground);
 }
 
 TEST_CASE("Navigation walks connected footholds and slopes")
