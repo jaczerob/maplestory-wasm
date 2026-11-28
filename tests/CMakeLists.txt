@@ -297,7 +297,8 @@ if(TEST_ASSETS)
         "${CLIENT}/IO/UITypes/UILogin.cpp" "${CLIENT}/IO/UITypes/UILoginWait.cpp"
         "${CLIENT}/IO/UITypes/UILoginNotice.cpp" "${CLIENT}/IO/UITypes/UISoftKey.cpp"
         "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
-        "${CLIENT}/IO/Components/UIStyle.cpp" "${CLIENT}/IO/Components/UIIcons.cpp")
+        "${CLIENT}/IO/Components/UIStyle.cpp" "${CLIENT}/IO/Components/UIIcons.cpp"
+        "${CLIENT}/IO/Components/KeyboardBar.cpp")
     client_test(edge_hud_test assets test_texture_capture test_asset_client test_asset_support test_rgba_stub)
     target_sources(edge_hud_test PRIVATE
         "${CLIENT}/IO/UITypes/UIBuffList.cpp" "${CLIENT}/IO/Components/UIStyle.cpp"
@@ -326,7 +327,7 @@ if(TEST_ASSETS)
         "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Nametag.cpp"
         "${CLIENT}/IO/Components/Textfield.cpp"
         "${CLIENT}/IO/UITypes/UICharSelect.cpp" "${CLIENT}/IO/UITypes/UICharCreation.cpp"
-        "${CLIENT}/IO/Components/CharCreateOptions.cpp"
+        "${CLIENT}/IO/Components/CharCreateOptions.cpp" "${CLIENT}/IO/Components/KeyboardBar.cpp"
         "${CLIENT}/IO/UITypes/UISoftKey.cpp" "${CLIENT}/IO/UITypes/UILoginNotice.cpp"
         "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/Net/LoginChannels.cpp"
         "${CLIENT}/IO/Components/TownBackdrop.cpp" "${CLIENT}/IO/Components/MapPrefetch.cpp"

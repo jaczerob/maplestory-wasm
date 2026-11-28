@@ -20,7 +20,7 @@
 
 #include "../Components/CharCreateLayout.h"
 #include "../Components/CharCreateOptions.h"
-#include "../Components/PanelScroll.h"
+#include "../Components/KeyboardBar.h"
 #include "../Components/Textfield.h"
 #include "../Components/TownBackdrop.h"
 
@@ -47,7 +47,6 @@ namespace jrc
         void update_screen(int16_t width, int16_t height) override;
         bool is_in_range(Point<int16_t> cursorpos) const override;
         CursorResult send_cursor(bool clicked, Point<int16_t> cursorpos) override;
-        void send_scroll(double yoffset) override;
         // Enter creates, Escape goes back; Up and Down pick a card row, Left and Right change it.
         void send_key(int32_t keycode, bool pressed, bool escape) override;
 
@@ -58,6 +57,7 @@ namespace jrc
 
         const CharCreateOptions& get_options() const { return options; }
         const CharCreateLayout& get_layout() const { return layout; }
+        const KeyboardBar& get_keyboard() const { return keyboard; }
         const std::string& get_error() const { return error; }
         size_t get_focus_row() const { return focus_row; }
 
@@ -80,6 +80,8 @@ namespace jrc
 
         void load();
         void layout_controls();
+        // Docks the name field and Create in the keyboard bar while the on-screen keyboard is open.
+        void dock();
         // Applies the options to the preview and the item names.
         void refresh_look();
         void cycle(size_t row, int step);
@@ -92,7 +94,7 @@ namespace jrc
 
         TownBackdrop town;
         CharCreateLayout layout;
-        PanelScroll scroll;
+        KeyboardBar keyboard;
         CharCreateOptions options;
         CharLook newchar;
         Textfield namechar;

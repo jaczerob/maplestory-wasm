@@ -172,12 +172,7 @@ namespace jrc
 
     void UICharcreation::layout_controls()
     {
-        layout = CharCreateLayout::compute(Constants::screen_ui(), Constants::usable_ui(), town.placement().ground,
-            scroll.first());
-        scroll.set_extent(CharCreateLayout::ROWS, layout.visible);
-        scroll.scroll(static_cast<int>(layout.first) - static_cast<int>(scroll.first()));
-        scroll.set_area(layout.scrollbar);
-
+        layout = CharCreateLayout::compute(Constants::screen_ui(), Constants::layout_ui(), town.placement().ground);
         const double u = layout.unit;
         const auto U = [u](double units) { return static_cast<int16_t>(std::lround(units * u)); };
         const auto area = [this](uint16_t id, const Rect& rect) {
@@ -187,9 +182,6 @@ namespace jrc
             button.set_active(!rect.empty());
         };
 
-        auto& create = static_cast<PanelButton&>(*buttons[BT_CREATE]);
-        create.set_area(layout.create);
-        create.set_label_box(static_cast<float>(17 * u));
         static_cast<GlyphButton&>(*buttons[BT_BACK]).place(layout.back, U(14));
         for (auto id : {BT_RANDOM, BT_RESET})
         {
@@ -200,9 +192,9 @@ namespace jrc
         area(BT_MALE, layout.male);
         area(BT_FEMALE, layout.female);
 
-        // Arrows and swatches of the visible rows.
+        // Arrows and swatches of the rows.
         buttons.erase(buttons.lower_bound(BT_ARROW0), buttons.end());
-        for (size_t row = layout.first; row < layout.first + layout.visible && row < CharCreateLayout::ROWS; ++row)
+        for (size_t row = 0; row < CharCreateLayout::ROWS; ++row)
         {
             const Rect& bounds = layout.rows[row];
             const auto add = [&](uint16_t id, const Rect& rect) {
@@ -219,8 +211,19 @@ namespace jrc
                     add(static_cast<uint16_t>(BT_ARROW0 + 2 * row + next), hit(layout.arrow(row, next), bounds, U(2)));
         }
 
-        namechar.set_bounds(layout.name);
         namechar.set_padding(U(7));
+        dock();
+    }
+
+    void UICharcreation::dock()
+    {
+        const double u = layout.unit;
+        keyboard = Constants::keyboard_open() ? KeyboardBar::compute(Constants::screen_ui(), Constants::usable_ui(), u,
+            120, !error.empty()) : KeyboardBar{};
+        auto& create = static_cast<PanelButton&>(*buttons[BT_CREATE]);
+        create.set_area(keyboard.shown() ? keyboard.button : layout.create);
+        create.set_label_box(static_cast<float>((keyboard.shown() ? KeyboardBar::LABEL : 17) * u));
+        namechar.set_bounds(keyboard.shown() ? keyboard.field : layout.name);
     }
 
     void UICharcreation::refresh_look()
@@ -294,18 +297,10 @@ namespace jrc
     {
         if (Cursor::State state = namechar.send_cursor(cursorpos, clicked))
             return {state, true};
-        if (scroll.cursor(cursorpos, clicked))
-        {
-            layout_controls();
-            return {clicked ? Cursor::CLICKING : Cursor::CANCLICK, true};
-        }
+        // Under the keyboard bar the dimmed screen takes no presses.
+        if (keyboard.shown() && !keyboard.button.contains(cursorpos))
+            return {Cursor::IDLE, true};
         return UIElement::send_cursor(clicked, cursorpos);
-    }
-
-    void UICharcreation::send_scroll(double yoffset)
-    {
-        scroll.scroll_wheel(yoffset);
-        layout_controls();
     }
 
     void UICharcreation::send_key(int32_t keycode, bool pressed, bool escape)
@@ -323,14 +318,8 @@ namespace jrc
             return;
         case KeyAction::UP:
         case KeyAction::DOWN:
-            // Moving to a scrolled-out row brings it into the card.
             focus_row = keycode == KeyAction::UP ? (focus_row > 0 ? focus_row - 1 : 0) :
                 std::min(focus_row + 1, CharCreateLayout::ROWS - 1);
-            if (focus_row < layout.first)
-                scroll.scroll(static_cast<int>(focus_row) - static_cast<int>(layout.first));
-            else if (focus_row >= layout.first + layout.visible)
-                scroll.scroll(static_cast<int>(focus_row - layout.first - layout.visible + 1));
-            layout_controls();
             break;
         case KeyAction::LEFT:
         case KeyAction::RIGHT:
@@ -397,6 +386,7 @@ namespace jrc
     {
         error = text;
         error_label.change_text(text);
+        dock();
     }
 
     void UICharcreation::draw(float alpha) const
@@ -413,7 +403,12 @@ namespace jrc
         TypeRole::draw_box(title, t, box(13), Text::LEFT);
 
         draw_card();
-        draw_buttons(alpha);
+        // Create joins the keyboard bar, over the dimmed screen.
+        for (const auto& [id, button] : buttons)
+            if (!keyboard.shown() || id != BT_CREATE) button->draw(position);
+        if (!keyboard.shown()) return;
+        keyboard.draw(Constants::screen_ui(), u, namechar, hint, error_label);
+        buttons.at(BT_CREATE)->draw(position);
     }
 
     void UICharcreation::draw_preview(float alpha) const
@@ -453,7 +448,8 @@ namespace jrc
             UIStyle::draw_outline(field, U(5), std::max<int16_t>(1, U(1)), UIStyle::STEEL);
         else if (namechar.empty())
             draw_text_in(hint, {static_cast<int16_t>(field.l() + U(7)), field.r(), field.t(), field.b()}, Text::LEFT);
-        namechar.draw(position);
+        // A field docked in the keyboard bar also draws here, so the dimmed screen keeps its text.
+        namechar.draw(position + field.getlt() - namechar.get_bounds().getlt());
 
         if (error.empty()) return;
         // The error on a dark pill under the field, as wide as its text.
@@ -474,10 +470,9 @@ namespace jrc
         const auto box = [u](double size) { return static_cast<float>(1.2 * size * u); };
         UIStyle::draw_rounded(layout.card, U(9), UIStyle::HUD_STRONG);
         TypeRole::draw_box(heading, layout.heading, box(11), Text::LEFT);
-        scroll.draw();
         if (!loaded) return;
 
-        for (size_t row = layout.first; row < layout.first + layout.visible && row < CharCreateLayout::ROWS; ++row)
+        for (size_t row = 0; row < CharCreateLayout::ROWS; ++row)
         {
             const Rect& bounds = layout.rows[row];
             const bool focused = keyboard_used && row == focus_row;

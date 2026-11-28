@@ -83,10 +83,11 @@ namespace
         }
     };
 
-    void landscape(double visible_height = 320)
+    // editor: a browser editor is open, so a short visible height is the on-screen keyboard.
+    void landscape(double visible_height = 320, bool editor = false)
     {
         Constants::set_viewport_metrics(568, 320, 2);
-        Constants::set_usable_ui(16, 0, 552, visible_height, true, false);
+        Constants::set_usable_ui(16, 0, 552, visible_height, true, false, editor);
     }
 
     bool inside(const jrc::Rectangle<int16_t>& bounds)
@@ -591,41 +592,65 @@ TEST_CASE("Character creation checks the name inline, then creates, and goes bac
     charselect_element = nullptr;
 }
 
-TEST_CASE("Character creation fits a phone's safe area and scrolls its card above the keyboard")
+TEST_CASE("Character creation fits a phone's safe area and docks the name and Create above the keyboard")
 {
     CreationAssets assets;
     landscape();
     CharacterCreation creation;
     creation.update();
-    const auto check_inside = [&]() {
-        const auto& layout = creation.get_layout();
-        for (const auto& rect : {layout.card, layout.create, layout.name, layout.error, layout.male, layout.female})
-            CHECK(inside(rect));
-        for (uint16_t id : {BT_CREATE, BT_RANDOM, BT_RESET, BT_MALE, BT_FEMALE})
-            CHECK(inside(creation.button_bounds(id)));
-        CHECK(layout.card.b() < layout.create.t());
-        CHECK(layout.name.r() < layout.card.l());
-    };
-    check_inside();
-    CHECK(creation.get_layout().visible == CharCreateLayout::ROWS);
+    const auto resting = creation.get_layout();
+    for (const auto& rect : {resting.card, resting.create, resting.name, resting.error, resting.male, resting.female})
+        CHECK(inside(rect));
+    for (uint16_t id : {BT_CREATE, BT_RANDOM, BT_RESET, BT_MALE, BT_FEMALE})
+        CHECK(inside(creation.button_bounds(id)));
+    CHECK(resting.card.b() < resting.create.t());
+    CHECK(resting.name.r() < resting.card.l());
+    CHECK_FALSE(creation.get_keyboard().shown());
+    REQUIRE(focused_textfield != nullptr);
+    Textfield& field = *focused_textfield;
+    CHECK(field.get_bounds() == resting.name);
+    CHECK(creation.button_bounds(BT_CREATE) == resting.create);
 
-    // The keyboard leaves 150 CSS px: some rows show, the wheel scrolls to the last and stops there.
-    landscape(150);
+    // The keyboard leaves 128 CSS px: the screen stays and the name field and Create dock above it.
+    landscape(128, true);
     creation.update_screen(Constants::viewwidth(), Constants::viewheight());
-    check_inside();
-    const size_t visible = creation.get_layout().visible;
-    CHECK(visible < CharCreateLayout::ROWS);
-    CHECK_FALSE(creation.has_button(BT_ARROW0 + 2 * (CharCreateLayout::ROWS - 1)));
-    for (int i = 0; i < 20; ++i) creation.send_scroll(-1);
-    CHECK(creation.get_layout().first + creation.get_layout().visible == CharCreateLayout::ROWS);
+    const KeyboardBar bar = creation.get_keyboard();
+    REQUIRE(bar.shown());
+    CHECK(creation.get_layout().card == resting.card);
+    CHECK(creation.get_layout().rows == resting.rows);
+    CHECK(creation.get_layout().name == resting.name);
+    CHECK(field.get_bounds() == bar.field);
+    CHECK(creation.button_bounds(BT_CREATE) == bar.button);
+    CHECK(inside(bar.field));
+    CHECK(inside(bar.button));
     CHECK(creation.has_button(BT_ARROW0 + 2 * (CharCreateLayout::ROWS - 1)));
-    CHECK_FALSE(creation.has_button(BT_SWATCH0));
-    check_inside();
-    // Up past the first shown row scrolls back.
-    for (int i = 0; i < 20; ++i) creation.send_key(KeyAction::UP, true, false);
-    CHECK(creation.get_layout().first == 0);
-    CHECK(creation.has_button(BT_SWATCH0));
+    creation.draw(1.0f);
+
+    // The dimmed screen takes no presses.
+    const uint16_t arrow = BT_ARROW0 + 2 * Category::FACE + 1;
+    REQUIRE_FALSE(creation.button_bounds(arrow).overlaps(bar.button));
+    CHECK(creation.tap(arrow));
+    CHECK(creation.get_options().selected(Category::FACE) == 0);
+
+    // Enter still checks the name; the error shows in the bar above the field.
+    field.change_text("");
+    creation.send_key(KeyAction::RETURN, true, false);
+    CHECK(creation.get_error() == "Enter a name.");
+    const auto& shown = creation.get_keyboard();
+    CHECK_FALSE(shown.error.empty());
+    CHECK(shown.error.b() < shown.field.t());
+    CHECK(inside(shown.error));
+    CHECK(shown.field == bar.field);
+
+    // Closing the keyboard restores the screen unchanged.
+    landscape();
+    creation.update_screen(Constants::viewwidth(), Constants::viewheight());
+    CHECK_FALSE(creation.get_keyboard().shown());
+    CHECK(field.get_bounds() == resting.name);
+    CHECK(creation.button_bounds(BT_CREATE) == resting.create);
+    CHECK(creation.get_layout().card == resting.card);
 }
+
 TEST_CASE("The original PIC keypad fits the touch safe area and keeps its minimum length")
 {
     test_support::NxFile ui("UI.nx", nl::nx::ui);

@@ -136,15 +136,18 @@ namespace jrc
 
     void UILogin::layout_controls()
     {
-        layout = LoginLayout::compute(Constants::screen_ui(), Constants::usable_ui(), sky.get_dimensions(),
+        layout = LoginLayout::compute(Constants::screen_ui(), Constants::layout_ui(), sky.get_dimensions(),
             art.get_dimensions(), logo.get_dimensions(), !error_text.empty(), !website.empty());
         const auto U = [this](double units) { return static_cast<int16_t>(std::lround(units * layout.unit)); };
+        keyboard = Constants::keyboard_open() ? KeyboardBar::compute(Constants::screen_ui(), Constants::usable_ui(),
+            layout.unit, 80, !error_text.empty()) : KeyboardBar{};
 
-        account.set_bounds(layout.account);
         account.set_padding(U(7));
-        password.set_bounds(layout.password);
         password.set_padding(U(7));
-        static_cast<PanelButton&>(*buttons[BT_LOGIN]).set_area(layout.submit);
+        dock_fields();
+        auto& submit = static_cast<PanelButton&>(*buttons[BT_LOGIN]);
+        submit.set_area(keyboard.shown() ? keyboard.button : layout.submit);
+        submit.set_label_box(keyboard.shown() ? static_cast<float>(KeyboardBar::LABEL * layout.unit) : 0);
 
         // Remember ID and the link answer on their visible extent only.
         auto& remember = static_cast<AreaButton&>(*buttons[BT_REMEMBER]);
@@ -161,7 +164,14 @@ namespace jrc
         fit_text(error_label, layout.error.width());
     }
 
-    void UILogin::draw(float alpha) const
+    void UILogin::dock_fields()
+    {
+        password_docked = password.get_state() == Textfield::FOCUSED;
+        account.set_bounds(keyboard.shown() && !password_docked ? keyboard.field : layout.account);
+        password.set_bounds(keyboard.shown() && password_docked ? keyboard.field : layout.password);
+    }
+
+    void UILogin::draw(float) const
     {
         GraphicsGL::get().drawscreenfill(0.0f, 0.0f, 0.0f, 1.0f);
         draw_into(sky, layout.sky);
@@ -186,7 +196,8 @@ namespace jrc
                 UIStyle::draw_outline(box, U(5), std::max<int16_t>(1, U(1)), UIStyle::STEEL);
             else if (input.empty())
                 draw_text_in(hint, {static_cast<int16_t>(box.l() + U(7)), box.r(), box.t(), box.b()}, Text::LEFT);
-            input.draw(position);
+            // A field docked in the keyboard bar also draws here, so the dimmed window keeps its text.
+            input.draw(position + box.getlt() - input.get_bounds().getlt());
         };
         field(account, account_hint, layout.account);
         field(password, password_hint, layout.password);
@@ -207,7 +218,9 @@ namespace jrc
         draw_text_in(remember_label, {static_cast<int16_t>(check.r() + U(4)), layout.remember.r(),
             layout.remember.t(), layout.remember.b()}, Text::LEFT);
 
-        draw_buttons(alpha);
+        // Log in joins the keyboard bar, over the dimmed screen.
+        for (const auto& [id, button] : buttons)
+            if (!keyboard.shown() || id != BT_LOGIN) button->draw(position);
 
         if (!website.empty())
         {
@@ -215,6 +228,10 @@ namespace jrc
             draw_text_in(link_label, layout.link, Text::LEFT,
                 hovered ? UIStyle::shade(UIStyle::SLATE, -0.3f) : UIStyle::SLATE);
         }
+        if (!keyboard.shown()) return;
+        keyboard.draw(Constants::screen_ui(), layout.unit, password_docked ? password : account,
+            password_docked ? password_hint : account_hint, error_label);
+        buttons.at(BT_LOGIN)->draw(position);
     }
 
     void UILogin::update()
@@ -222,6 +239,8 @@ namespace jrc
         if (!art_loaded) load_art();
         UIElement::update();
 
+        // Focus can move between the fields while the bar shows (Tab, a tap on the other field).
+        if (keyboard.shown()) dock_fields();
         account.update(position);
         password.update(position);
     }
@@ -308,6 +327,9 @@ namespace jrc
         if (Cursor::State new_state = password.send_cursor(cursorpos, clicked))
             return { new_state, true };
 
+        // Under the keyboard bar the dimmed screen takes no presses.
+        if (keyboard.shown() && !keyboard.button.contains(cursorpos))
+            return { Cursor::IDLE, true };
         return UIElement::send_cursor(clicked, cursorpos);
     }
 }

@@ -171,12 +171,19 @@ rectangles: the live preview at 2.25 times the town's scale on the ground line w
 centred left of a 250 u `HUD_STRONG` appearance card pinned 8 u from the right and top, the ♂/♀
 toggle, name field and inline error line under the preview, and the 250 x 34 u Create character
 button at the bottom right. The card has Random and Reset, skin and hair-colour swatches, and face,
-hair, top, bottom, shoes and weapon carousels with String.nx names; when the usable area is too short
-(on-screen keyboard) its rows scroll. `CharCreateOptions` holds `Etc/MakeCharInfo`'s lists per gender,
+hair, top, bottom, shoes and weapon carousels with String.nx names. `CharCreateOptions` holds `Etc/MakeCharInfo`'s lists per gender,
 wraps the carousels, and checks names (4 to 12 letters or digits). Create checks the name with
 `NameCharPacket`, then sends `CreateCharPacket` (job 1, Explorer); a taken name, a full roster and a
 server refusal (`DELETE_CHAR_RESPONSE` state 9) show inline. Enter creates, Escape goes back, Up and
 Down pick a card row and Left and Right change it.
+
+The login and creation screens lay out in `Constants::layout_ui()`, the usable area without the
+on-screen keyboard, so an open keyboard moves nothing. While it is open (`Constants::keyboard_open()`:
+a browser editor is open and `usable_ui()` ends above `layout_ui()`), a `KeyboardBar`
+(`IO/Components/KeyboardBar.h`) docks across the bottom of the area above it: the screen dims under
+`BACKDROP` and takes no presses, and the bar holds the focused field (login: Maple ID or password;
+creation: the name), the screen's primary button and the inline error above the field. The field's
+bounds move into the bar, so the browser editor sits on it. Closing the keyboard restores the screen.
 
 Channel chips call `switch_channel`; the chip shows as pending until the new character list
 arrives. The server refuses a channel with `SERVERSTATUS` (opcode 3), which

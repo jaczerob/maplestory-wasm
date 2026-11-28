@@ -50,6 +50,7 @@ namespace jrc
         inline Rectangle<int16_t> runtime_usable_ui{0, VIEWWIDTH, 0, VIEWHEIGHT};
         inline Rectangle<double> runtime_usable_css{0, VIEWWIDTH, 0, VIEWHEIGHT};
         inline Rectangle<double> runtime_layout_css{0, VIEWWIDTH, 0, VIEWHEIGHT};
+        inline Rectangle<int16_t> runtime_layout_ui{0, VIEWWIDTH, 0, VIEWHEIGHT};
         inline uint32_t runtime_viewport_revision = 0;
         inline bool runtime_touch_first = false;
         inline bool runtime_portrait_blocked = false;
@@ -78,7 +79,7 @@ namespace jrc
             runtime_framebuffer_height = height > 0 ? static_cast<uint32_t>(std::min(height, 32767)) : runtime_framebuffer_height;
             if (width > 0) runtime_css_width = std::min(width, 32767);
             if (height > 0) runtime_css_height = std::min(height, 32767);
-            runtime_usable_ui = {0, runtime_view_width, 0, runtime_view_height};
+            runtime_usable_ui = runtime_layout_ui = {0, runtime_view_width, 0, runtime_view_height};
             runtime_usable_css = {0, runtime_css_width, 0, runtime_css_height};
             runtime_layout_css = runtime_usable_css;
             runtime_touch_first = runtime_portrait_blocked = false;
@@ -97,6 +98,10 @@ namespace jrc
         inline double uiscale() { return runtime_ui_scale; }
         inline double worldscale() { return runtime_world_scale; }
         inline const Rectangle<int16_t>& usable_ui() { return runtime_usable_ui; }
+        // usable_ui without the on-screen keyboard: as of the last update with no browser editor open.
+        inline const Rectangle<int16_t>& layout_ui() { return runtime_layout_ui; }
+        // Whether an open browser editor's on-screen keyboard covers the bottom of layout_ui.
+        inline bool keyboard_open() { return runtime_editor_open && runtime_usable_ui.b() < runtime_layout_ui.b(); }
         // The whole canvas in UI pixels; UI y = 0 sits VIEWYOFFSET below the canvas top.
         inline Rectangle<int16_t> screen_ui()
         {
@@ -208,13 +213,14 @@ namespace jrc
             runtime_view_width = static_cast<int16_t>(std::lround(css_width / ui_scale));
             runtime_view_height = static_cast<int16_t>(std::lround(css_height / ui_scale));
             runtime_density = density;
-            if (runtime_css_width != css_width || runtime_css_height != css_height)
-                runtime_layout_css = {0, css_width, 0, css_height};
+            const bool resized = runtime_css_width != css_width || runtime_css_height != css_height;
+            if (resized) runtime_layout_css = {0, css_width, 0, css_height};
             runtime_css_width = css_width;
             runtime_css_height = css_height;
             runtime_framebuffer_width = static_cast<uint32_t>(std::clamp(std::round(framebuffer_width > 0 ? framebuffer_width : css_width * density), 1.0, 2147483647.0));
             runtime_framebuffer_height = static_cast<uint32_t>(std::clamp(std::round(framebuffer_height > 0 ? framebuffer_height : css_height * density), 1.0, 2147483647.0));
             runtime_usable_ui = {0, viewwidth(), 0, viewheight()};
+            if (resized) runtime_layout_ui = runtime_usable_ui;
             runtime_usable_css = {0, css_width, 0, css_height};
             ++runtime_viewport_revision;
         }
@@ -239,12 +245,15 @@ namespace jrc
                 runtime_view_width = static_cast<int16_t>(std::lround(csswidth() / scale));
                 runtime_view_height = static_cast<int16_t>(std::lround(cssheight() / scale));
             }
-            const auto [l, t] = ui_pointer(left, top, false);
-            const auto [r, b] = ui_pointer(right, bottom, false);
-            // The canvas top is UI y = -VIEWYOFFSET: touch keeps it, desktop starts at 0.
-            const auto usable_top = touch ? t : std::max<int16_t>(0, t);
-            if (l < r && usable_top < b)
-                runtime_usable_ui = {l, r, usable_top, b};
+            const auto to_ui = [touch](const Rectangle<double>& css, Rectangle<int16_t>& ui) {
+                const auto [l, t] = ui_pointer(css.l(), css.t(), false);
+                const auto [r, b] = ui_pointer(css.r(), css.b(), false);
+                // The canvas top is UI y = -VIEWYOFFSET: touch keeps it, desktop starts at 0.
+                const auto usable_top = touch ? t : std::max<int16_t>(0, t);
+                if (l < r && usable_top < b) ui = {l, r, usable_top, b};
+            };
+            to_ui(runtime_usable_css, runtime_usable_ui);
+            to_ui(runtime_layout_css, runtime_layout_ui);
             runtime_touch_first = touch;
             runtime_portrait_blocked = touch && portrait;
             ++runtime_viewport_revision;

@@ -18,6 +18,7 @@
 #pragma once
 #include "../UIElement.h"
 
+#include "../Components/KeyboardBar.h"
 #include "../Components/LoginLayout.h"
 #include "../Components/Textfield.h"
 
@@ -28,7 +29,8 @@
 namespace jrc
 {
     // Login screen: sky, art and logo around a "Log in" window with the ID and password fields,
-    // Remember ID, an inline failure line and an optional "Create account" link.
+    // Remember ID, an inline failure line and an optional "Create account" link. While the on-screen keyboard
+    // is open, the focused field and Log in dock in a KeyboardBar above it.
     class UILogin : public UIElement
     {
     public:
@@ -59,6 +61,8 @@ namespace jrc
         void login();
         void load_art();
         void layout_controls();
+        // Docks the focused field (the password, else the ID) in the keyboard bar while it shows.
+        void dock_fields();
 
         enum Buttons
         {
@@ -80,9 +84,12 @@ namespace jrc
         Text link_label;
         Text error_label;
         LoginLayout layout;
+        KeyboardBar keyboard;
         std::string error_text;
         std::string website;
         bool saveid = false;
+        // Whether the keyboard bar shows the password rather than the ID.
+        bool password_docked = false;
         bool art_loaded = false;
     };
 }
