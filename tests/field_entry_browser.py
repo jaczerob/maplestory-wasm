@@ -14,7 +14,7 @@ from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support.ui import WebDriverWait
 
-from login_presenter_browser import ROSTER, WORLD, LOGIN, click, edit_field, screen, submit
+from login_presenter_browser import ROSTER, LOGIN, click, edit_field, screen, submit
 
 TRACE = """
 window.socketTrace = [];
@@ -48,7 +48,7 @@ window.WebSocket = class extends NativeWebSocket {
 
 
 def channel_frames(driver):
-    rows = [r for r in driver.execute_script("return window.socketTrace") if r["url"] == "/game/channel/0/2"]
+    rows = [r for r in driver.execute_script("return window.socketTrace") if r["url"] == "/game/channel/2"]
     return rows[0] if rows else {"sent": 0, "received": 0, "text": 0}
 
 
@@ -79,18 +79,12 @@ def enter(driver, args, account, create):
     driver.get(args.page)
     screen(driver, LOGIN)
     submit(driver, account["username"], account["password"])
-    screen(driver, WORLD)
-    click(driver, 551, 322)
-    click(driver, 777, 273)
     if create:
-        time.sleep(3)  # An empty roster has no enabled Start button to wait for.
-        click(driver, 464, 629)
-        time.sleep(1.5)
-        edit_field(driver, 800, 293, create, True)
-        time.sleep(1.5)
-        click(driver, 775, 549)
+        raise NotImplementedError("character creation is not calibrated for the single-world entry screens")
     screen(driver, ROSTER)
-    click(driver, 945, 487)
+    click(driver, 1170, 288)  # Channel 2 chip; the switch updates the open character select in place.
+    time.sleep(1.5)
+    click(driver, 1090, 668)  # Start.
     WebDriverWait(driver, 60).until(lambda d: channel_frames(d)["sent"] >= 3)  # Hello, EnterChannel, FieldReady
     time.sleep(args.settle)
 
@@ -99,7 +93,7 @@ def check(driver, account):
     notice = driver.execute_script('return document.getElementById("game-login-notice")?.textContent || ""')
     assert not notice, f"Unexpected notice: {notice}"
     trace = driver.execute_script("return window.socketTrace")
-    assert {row["url"] for row in trace} == {"/assets-ws", "/game/login", "/game/channel/0/2"}, trace
+    assert {row["url"] for row in trace} == {"/assets-ws", "/game/login", "/game/channel/2"}, trace
     assert all(row["text"] == 0 for row in trace if row["url"].startswith("/game/")), trace
     logs = driver.get_log("browser")
     assert all(account["password"] not in row["message"] for row in logs), "Secret appeared in console"

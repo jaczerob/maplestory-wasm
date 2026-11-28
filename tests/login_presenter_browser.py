@@ -18,9 +18,9 @@ from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support.ui import WebDriverWait
 
 ROOT = Path(__file__).resolve().parents[1]
-LOGIN = [(522, 345, (222, 207, 177)), (787, 365, (234, 222, 209))]
+LOGIN = [(1150, 500, (238, 117, 70)), (900, 263, (65, 80, 102))]  # Log in button and panel header.
 WORLD = [(718, 277, (138, 178, 0)), (837, 278, (138, 178, 0))]
-ROSTER = [(875, 498, (221, 174, 0)), (1033, 504, (205, 161, 0))]
+ROSTER = [(1000, 668, (238, 117, 70)), (950, 250, (30, 39, 44))]  # Start button and character panel.
 
 
 def envelopes():
@@ -203,8 +203,8 @@ def edit_field(driver, x, y, text, enter=False):
 
 
 def submit(driver, username, password):
-    edit_field(driver, 620, 324, username)
-    edit_field(driver, 620, 356, password, True)
+    edit_field(driver, 1000, 330, username)
+    edit_field(driver, 1000, 390, password, True)
 
 
 def run(args, page, fixture=None):
