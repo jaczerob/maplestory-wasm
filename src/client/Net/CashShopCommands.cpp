@@ -2,7 +2,6 @@
 
 #ifdef KITTY_TYPED_GAME
 #include "TypedField.h"
-#include "../Gameplay/CashShop.h"
 #else
 #include "Packets/CashShopPackets.h"
 #endif
@@ -24,9 +23,8 @@ namespace jrc::cash_shop
     void move(int64_t id, InventoryType::Id, bool to_locker) { TypedField::get().move_cash(id, to_locker); }
     void coupon(const std::string& code) { TypedField::get().redeem_coupon(code); }
     void expand(int32_t currency, uint8_t type) { TypedField::get().expand_cash(currency, type); }
-    // The typed protocol has no wish list or balance query yet; every result carries the wallet.
-    void save_wishlist(const std::array<int32_t, 10>&) { CashShop::get().failed("The Wish List is unavailable."); }
-    void refresh_balance() { CashShop::get().failed("Balance refresh is unavailable."); }
+    void save_wishlist(const std::array<int32_t, 10>& entries) { TypedField::get().save_cash_wishlist(entries); }
+    void refresh_balance() { TypedField::get().refresh_cash_balance(); }
 #else
     void enter() { OutPacket(0x28).dispatch(); }
     void leave() { OutPacket(0x26).dispatch(); }

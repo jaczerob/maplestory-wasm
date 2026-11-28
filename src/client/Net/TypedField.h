@@ -105,6 +105,9 @@ public:
     void move_cash(int64_t id, bool to_locker);
     void redeem_coupon(const std::string& code);
     void expand_cash(int32_t currency, uint8_t type);
+    // Wish list and balance commands carry no operation ID; zero entries are empty slots.
+    void save_cash_wishlist(const std::array<int32_t, 10>& entries);
+    void refresh_cash_balance();
     // Client Cash Inventory identifier of a cash item instance, the v83 cash ID role.
     int64_t cash_id(const std::string& instance_id);
     // Maple Trading System commands (Net/Market.cpp); leaving answers with the field snapshot.
@@ -153,7 +156,10 @@ private:
     void show_storage(const kitty_game_v1_OwnerStorage& storage);
     void storage_result(const kitty_game_v1_StorageCommandResult& result);
     bool send_cash(ClientEnvelope& cmd, bool durable, std::string success);
-    void cash_command(ClientEnvelope& cmd, std::string success);
+    void cash_command(ClientEnvelope& cmd, std::string success, bool durable = true);
+    void load_cash_wishlist();
+    bool cash_wishlist_result(uint64_t request, const kitty_game_v1_CashWishListResult& result);
+    bool cash_balance_result(uint64_t request, const kitty_game_v1_CashBalanceResult& result);
     bool cash_result(uint64_t request, const kitty_game_v1_CashShopCommandResult& result);
     void open_cash_shop(const kitty_game_v1_CashShopState& state);
     void show_cash(const kitty_game_v1_CashShopState& state);
