@@ -398,6 +398,7 @@ namespace jrc
             UIElement::CHANNEL,
             UIElement::BUDDYLIST,
             UIElement::GUILD,
+            UIElement::MESSENGER,
             UIElement::PLAYERMENU,
             UIElement::CHARINFO,
             UIElement::STATSINFO,

@@ -95,6 +95,7 @@ namespace jrc
             GUILD,
             CHARINFO,
             TRADE,
+            MESSENGER,
             NUM_TYPES
         };
 

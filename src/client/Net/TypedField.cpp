@@ -447,6 +447,7 @@ void TypedField::populate(const kitty_game_v1_FieldSnapshot& field)
     if (field.has_owner_controls) apply_controls(field.owner_controls);
     if (field.has_owner_social && !social_changed(field.owner_social)) failed_ = true;
     guild_invited(false);
+    messenger_synced(false);
     skill_ids_.clear();
     cooldown_ids_.clear();
     buff_sources_.clear();
@@ -719,6 +720,7 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_owner_social_changed_tag:
         if (!social_changed(event.body.owner_social_changed)) return false;
         guild_invited(true);
+        messenger_synced(true);
         return true;
     case kitty_game_v1_ServerEnvelope_trade_command_result_tag:
         trade_result(event.in_reply_to, event.body.trade_command_result.status);
@@ -731,6 +733,9 @@ bool TypedField::apply(const ServerEnvelope& event)
         return true;
     case kitty_game_v1_ServerEnvelope_guild_command_result_tag:
         guild_result(event.in_reply_to, event.body.guild_command_result.outcome);
+        return true;
+    case kitty_game_v1_ServerEnvelope_messenger_command_result_tag:
+        messenger_result(event.in_reply_to, event.body.messenger_command_result.accepted);
         return true;
     case kitty_game_v1_ServerEnvelope_movement_reset_tag:
         if (event.in_reply_to && event.in_reply_to == portal_) portal_ = 0; // An in-map portal moved the owner.
@@ -749,6 +754,7 @@ bool TypedField::apply(const ServerEnvelope& event)
         reactor_hits_.erase(event.in_reply_to);
         buddy_result(event.in_reply_to, kitty_game_v1_BuddyOutcome_BUDDY_OUTCOME_REJECTED);
         guild_result(event.in_reply_to, kitty_game_v1_GuildOutcome_GUILD_OUTCOME_REJECTED);
+        messenger_result(event.in_reply_to, false);
         trade_result(event.in_reply_to, kitty_game_v1_TradeCommandStatus_TRADE_COMMAND_STATUS_REJECTED);
         if (quests_.erase(event.in_reply_to)) UI::get().enable();
         if (const auto pending = settings_.find(event.in_reply_to); pending != settings_.end()) {
@@ -1718,7 +1724,8 @@ void TypedField::party_result(kitty_game_v1_PartyOutcome outcome)
     messaging::show_party_line(messaging::party_status_message(mode, {}));
 }
 
-// Field chat replays CHAT_RECEIVED; group channels replay MULTI_CHAT; whispers print a targeted line.
+// Field chat replays CHAT_RECEIVED; group channels replay MULTI_CHAT; whispers print a targeted line; messenger
+// lines go to the Messenger window.
 void TypedField::chat(const kitty_game_v1_ChatReceived& line)
 {
     const std::string text = line.text ? line.text : "", sender = line.sender_name ? line.sender_name : "";
@@ -1736,6 +1743,7 @@ void TypedField::chat(const kitty_game_v1_ChatReceived& line)
     case kitty_game_v1_ChatChannel_CHAT_CHANNEL_PARTY: messaging::show_multi_chat(1, sender, text); return;
     case kitty_game_v1_ChatChannel_CHAT_CHANNEL_GUILD: messaging::show_multi_chat(2, sender, text); return;
     case kitty_game_v1_ChatChannel_CHAT_CHANNEL_ALLIANCE: messaging::show_multi_chat(3, sender, text); return;
+    case kitty_game_v1_ChatChannel_CHAT_CHANNEL_MESSENGER: messenger_chat(sender, text); return;
     default: messaging::show_multi_chat(-1, sender, text); return;
     }
 }
