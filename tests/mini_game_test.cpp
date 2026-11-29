@@ -23,6 +23,7 @@
 #include "client/Net/Handlers/MessagingHandlers.h"
 #include "client/Net/MiniGame.h"
 #include "client/Net/MiniRoom.h"
+#include "client/Net/PlayerShop.h"
 #include "client/Net/TypedField.h"
 #undef private
 
@@ -127,6 +128,8 @@ namespace jrc
     }
 
     void messaging::show_status(Text::Color color, const std::string& message) { statuses.emplace_back(color, message); }
+    // MiniRoom asks for a locked player shop's password; these tests visit game rooms only.
+    void player_shop::prompt_password(int32_t) {}
     void UI::focus_textfield(Textfield*) {}
     void UI::blur_textfield(Textfield*) {}
     void UI::remove_textfield() {}
