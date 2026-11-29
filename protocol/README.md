@@ -34,7 +34,7 @@ The fixture checks actual binary Hello/Welcome, correlated logout, a switch to c
 
 ## Integration
 
-Set `-DKITTY_TYPED_GAME=ON` for the Emscripten game target to enable the [browser login and character presenter](../src/client/Net/TypedLogin.cpp). Native builds of the protocol library supply the codec, session and test sender. The deployed player uses WASM. Existing native TCP branches need deployment inventory before retirement.
+The Emscripten game target enables the [browser login and character presenter](../src/client/Net/TypedLogin.cpp) by default (`KITTY_TYPED_GAME=ON`); `OFF` builds the v83 rollback client. Native builds of the protocol library supply the codec, session and test sender. The deployed player uses WASM. Existing native TCP branches need deployment inventory before retirement.
 
 1. Construct one [BrowserConnection](BrowserConnection.h) for the active connection, then call `connect("/game/login")`. The browser derives ws/wss from the page origin. Channel handoffs accept a relative, numeric `/game/channel/{channel}` route.
 2. From the game loop, wait for `session().state() == DirectSession::State::Open`. Build a zero-initialized `ClientEnvelope`, set the generated `which_body` tag and populate its matching union member. Send Hello first. Command strings/arrays are borrowed for synchronous serialization only. A successful send returns a nonzero request sequence.

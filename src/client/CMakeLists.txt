@@ -79,7 +79,8 @@ list(APPEND SOURCES
 
 add_executable(JourneyClient ${SOURCES} Journey.cpp)
 
-option(KITTY_TYPED_GAME "Link the direct gameplay protocol candidate" OFF)
+# Browser builds speak kitty.game.v1 by default. OFF builds the v83 rollback client.
+option(KITTY_TYPED_GAME "Link the kitty.game.v1 gameplay client" ${EMSCRIPTEN})
 if(KITTY_TYPED_GAME)
     if(NOT EMSCRIPTEN)
         message(FATAL_ERROR "The candidate game client requires browser WebSockets")

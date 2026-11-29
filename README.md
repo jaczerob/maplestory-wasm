@@ -11,7 +11,9 @@ Run from this repository root. Install Emscripten with `emcmake` and `emmake` on
 python -m pip install -r web/requirements.txt
 ```
 
-The build writes `build/JourneyClient.js` and `build/JourneyClient.wasm`. Supply a running v83 login/channel service and a compatible asset root containing `manifest.json`, `shared/` and `client/`. From this repo root, run each service in a separate terminal.
+The build writes `build/JourneyClient.js` and `build/JourneyClient.wasm`. By default it is the `kitty.game.v1` client, which signs in through the same-origin account API and opens `/game/login` and `/game/channel/{n}`; serve it behind the [typed gateway](../docker/frontend/typed.md). `KITTY_TYPED_GAME=OFF ./scripts/build_wasm.sh` builds the v83 rollback client instead. It needs login and channel services started with `*_LEGACY_PROTOCOL_ENABLED=true` and the proxy below.
+
+For the v83 rollback client, supply a compatible asset root containing `manifest.json`, `shared/` and `client/`. From this repo root, run each service in a separate terminal.
 
 ```bash
 python web/server.py

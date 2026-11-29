@@ -63,7 +63,8 @@ cd "$BUILD_DIR"
 BUILD_TYPE="Release"
 
 # Run CMake and Make
-emcmake cmake "$SOURCE_DIR" -DDEBUG_SYMBOLS=$DEBUG_SYMBOLS_FLAG -DCMAKE_BUILD_TYPE=$BUILD_TYPE
+# KITTY_TYPED_GAME=OFF builds the v83 rollback client.
+emcmake cmake "$SOURCE_DIR" -DDEBUG_SYMBOLS=$DEBUG_SYMBOLS_FLAG -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DKITTY_TYPED_GAME="${KITTY_TYPED_GAME:-ON}"
 emmake make -j$J_ARG
 
 echo "Build finished successfully."
