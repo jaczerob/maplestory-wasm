@@ -365,6 +365,7 @@ bool TypedField::receive(Received event, DirectSession& session, uint8_t channel
         shop_.clear();
         if (auto shop = UI::get().get_element<UIPlayerShop>(); shop && shop->is_active()) shop->hide(); // No room survives.
         mail_.clear();
+        market_.clear();
         if (auto mail = UI::get().get_element<UIMailbox>()) mail->cancel();
         if (auto fredrick = UI::get().get_element<UIMerchantCollection>(); fredrick && fredrick->is_active()) fredrick->hide();
         buffered_.clear();
@@ -608,7 +609,7 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_cash_balance_result_tag:
         return cash_balance_result(event.in_reply_to, event.body.cash_balance_result);
     case kitty_game_v1_ServerEnvelope_market_command_result_tag:
-        market_result(event.body.market_command_result);
+        market_result(event.in_reply_to, event.body.market_command_result);
         return true;
     case kitty_game_v1_ServerEnvelope_drop_picked_up_tag:
     case kitty_game_v1_ServerEnvelope_pickup_rejected_tag:

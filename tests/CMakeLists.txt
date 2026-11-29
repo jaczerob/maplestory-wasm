@@ -562,6 +562,16 @@ target_sources(mailbox_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${C
     "${CLIENT}/IO/UITypes/UIMailbox.cpp" "${CLIENT}/IO/Components/BagPane.cpp" "${CLIENT}/IO/Components/PanelList.cpp"
     "${CLIENT}/IO/Components/PanelControls.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
     "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
+
+# Market listing actions (typed only): list, cancel, buy, claim and seller search envelopes against a TypedField send
+# double, their result texts, and the MTS window's row actions, dialogs and Sell view beside the shared Bag pane.
+client_test(market_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
+target_compile_definitions(market_test PRIVATE KITTY_TYPED_GAME=1)
+target_sources(market_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/Market.cpp"
+    "${CLIENT}/IO/UITypes/UIMTS.cpp" "${CLIENT}/IO/UITypes/UICashShopDialog.cpp" "${CLIENT}/IO/Components/BagPane.cpp"
+    "${CLIENT}/IO/Components/PanelList.cpp" "${CLIENT}/IO/Components/PanelControls.cpp"
+    "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp"
+    "${CLIENT}/IO/Components/Button.cpp" "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/MapleButton.cpp")
 if(TEST_ASSETS)
     foreach(name quickslot_ui_test character_stats_test item_inventory_test skill_key_panels_test)
         target_sources(${name} PRIVATE ${UI_ICONS_SOURCE})
