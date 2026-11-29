@@ -428,7 +428,7 @@ void TypedField::populate(const kitty_game_v1_FieldSnapshot& field)
 {
     owner_ = field.owner_actor_id;
     gm_level_ = field.owner_gm_level;
-    revision_ = field.field_revision;
+    revision_.reset(field.field_revision);
     core_revision_ = field.owner_core.revision;
     drop_revision_ = field.owner_drops.revision;
     profile_revision_ = field.owner_profile.revision;
@@ -541,7 +541,7 @@ bool TypedField::apply(const ServerEnvelope& event)
         return true;
     }
     case kitty_game_v1_ServerEnvelope_movement_accepted_tag:
-        return reports_.erase(event.in_reply_to) == 1;
+        return reports_.erase(event.in_reply_to) == 1 && revision_.omit(event.body.movement_accepted.field_revision);
     case kitty_game_v1_ServerEnvelope_melee_attack_accepted_tag:
     case kitty_game_v1_ServerEnvelope_melee_attack_rejected_tag:
         if (event.in_reply_to != melee_) return false;
@@ -922,9 +922,9 @@ bool TypedField::reset(const kitty_game_v1_MovementReset& reset)
 bool TypedField::delta(const kitty_game_v1_FieldDelta& d)
 {
     auto next = [](uint64_t& current, uint64_t revision) { return revision == current + 1 ? (current = revision, true) : false; };
-    if (d.field_revision && !next(revision_, d.field_revision)) {
+    if (d.field_revision && !revision_.next(d.field_revision)) {
         std::printf("Typed field revision %llu after %llu (change %u)\n", static_cast<unsigned long long>(d.field_revision),
-                    static_cast<unsigned long long>(revision_), static_cast<unsigned>(d.which_change));
+                    static_cast<unsigned long long>(revision_.current()), static_cast<unsigned>(d.which_change));
         return false;
     }
     auto& stage = Stage::get();

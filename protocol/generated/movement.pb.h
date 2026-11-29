@@ -78,6 +78,7 @@ typedef struct _kitty_game_v1_MovementAccepted {
     uint64_t movement_revision;
     bool has_final_state;
     kitty_game_v1_MotionState final_state;
+    uint64_t field_revision;
 } kitty_game_v1_MovementAccepted;
 
 typedef struct _kitty_game_v1_RestMotion {
@@ -153,7 +154,7 @@ extern "C" {
 #define kitty_game_v1_MotionState_init_default   {false, kitty_game_v1_MotionPosition_init_default, _kitty_game_v1_MotionMode_MIN, _kitty_game_v1_MotionPose_MIN, 0, 0, false, 0, false, 0}
 #define kitty_game_v1_MotionSample_init_default  {false, kitty_game_v1_MotionState_init_default, false, kitty_game_v1_MotionPosition_init_default, 0}
 #define kitty_game_v1_ReportMovement_init_default {0, 0, 0, NULL}
-#define kitty_game_v1_MovementAccepted_init_default {0, 0, false, kitty_game_v1_MotionState_init_default}
+#define kitty_game_v1_MovementAccepted_init_default {0, 0, false, kitty_game_v1_MotionState_init_default, 0}
 #define kitty_game_v1_RestMotion_init_default    {0}
 #define kitty_game_v1_MotionImpulse_init_default {0, 0, 0, 0}
 #define kitty_game_v1_MotionBaseline_init_default {0, false, kitty_game_v1_MotionState_init_default, 0, 0, {kitty_game_v1_RestMotion_init_default}}
@@ -163,7 +164,7 @@ extern "C" {
 #define kitty_game_v1_MotionState_init_zero      {false, kitty_game_v1_MotionPosition_init_zero, _kitty_game_v1_MotionMode_MIN, _kitty_game_v1_MotionPose_MIN, 0, 0, false, 0, false, 0}
 #define kitty_game_v1_MotionSample_init_zero     {false, kitty_game_v1_MotionState_init_zero, false, kitty_game_v1_MotionPosition_init_zero, 0}
 #define kitty_game_v1_ReportMovement_init_zero   {0, 0, 0, NULL}
-#define kitty_game_v1_MovementAccepted_init_zero {0, 0, false, kitty_game_v1_MotionState_init_zero}
+#define kitty_game_v1_MovementAccepted_init_zero {0, 0, false, kitty_game_v1_MotionState_init_zero, 0}
 #define kitty_game_v1_RestMotion_init_zero       {0}
 #define kitty_game_v1_MotionImpulse_init_zero    {0, 0, 0, 0}
 #define kitty_game_v1_MotionBaseline_init_zero   {0, false, kitty_game_v1_MotionState_init_zero, 0, 0, {kitty_game_v1_RestMotion_init_zero}}
@@ -189,6 +190,7 @@ extern "C" {
 #define kitty_game_v1_MovementAccepted_through_report_sequence_tag 1
 #define kitty_game_v1_MovementAccepted_movement_revision_tag 2
 #define kitty_game_v1_MovementAccepted_final_state_tag 3
+#define kitty_game_v1_MovementAccepted_field_revision_tag 4
 #define kitty_game_v1_MotionImpulse_action_id_tag 1
 #define kitty_game_v1_MotionImpulse_velocity_x_tag 2
 #define kitty_game_v1_MotionImpulse_velocity_y_tag 3
@@ -243,7 +245,8 @@ X(a, POINTER,  REPEATED, MESSAGE,  samples,           3)
 #define kitty_game_v1_MovementAccepted_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UINT64,   through_report_sequence,   1) \
 X(a, STATIC,   SINGULAR, UINT64,   movement_revision,   2) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  final_state,       3)
+X(a, STATIC,   OPTIONAL, MESSAGE,  final_state,       3) \
+X(a, STATIC,   SINGULAR, UINT64,   field_revision,    4)
 #define kitty_game_v1_MovementAccepted_CALLBACK NULL
 #define kitty_game_v1_MovementAccepted_DEFAULT NULL
 #define kitty_game_v1_MovementAccepted_final_state_MSGTYPE kitty_game_v1_MotionState
@@ -320,7 +323,7 @@ extern const pb_msgdesc_t kitty_game_v1_ActorMoved_msg;
 #define kitty_game_v1_MotionPosition_size        12
 #define kitty_game_v1_MotionSample_size          56
 #define kitty_game_v1_MotionState_size           34
-#define kitty_game_v1_MovementAccepted_size      58
+#define kitty_game_v1_MovementAccepted_size      69
 #define kitty_game_v1_MovementReset_size         99
 #define kitty_game_v1_RestMotion_size            0
 

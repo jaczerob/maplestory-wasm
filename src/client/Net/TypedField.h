@@ -1,6 +1,7 @@
 #pragma once
 #ifdef KITTY_TYPED_GAME
 #include "DirectSession.h"
+#include "FieldRevision.h"
 #include "FieldTransfer.h"
 #include "MiniGame.h"
 #include "../Configuration.h"
@@ -318,7 +319,8 @@ private:
     FieldTransfer transfer_;
     DirectSession* session_ = nullptr;
     uint8_t channel_ = 0;
-    uint64_t revision_ = 0, core_revision_ = 0, drop_revision_ = 0, profile_revision_ = 0, stats_revision_ = 0;
+    FieldRevision revision_;
+    uint64_t core_revision_ = 0, drop_revision_ = 0, profile_revision_ = 0, stats_revision_ = 0;
     uint64_t motion_revision_ = 0, next_report_ = 1, generation_ = 0, portal_ = 0, dialogue_ = 0, step_ = 0, melee_ = 0;
     uint64_t skills_revision_ = 0, points_ = 0, pickup_ = 0, attack_ = 0, revive_ = 0, channel_change_ = 0;
     uint64_t info_ = 0, fame_ = 0, seat_ = 0, visit_ = 0, mount_ = 0, special_ = 0;
