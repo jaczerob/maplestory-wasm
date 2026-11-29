@@ -85,8 +85,9 @@ namespace jrc::ShopLayout
         return -1;
     }
 
-    inline int16_t mts_row_y(size_t index)
+    // Top of an MTS listing row: the rows of ITC.img/Sell/backgrnd, drawn 101 px below the window top.
+    constexpr int16_t mts_row_y(size_t index)
     {
-        return static_cast<int16_t>(156 + index * 23);
+        return static_cast<int16_t>(101 + index * 20);
     }
 }

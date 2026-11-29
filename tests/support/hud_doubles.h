@@ -32,6 +32,8 @@ namespace test_support
     inline std::vector<jrc::Point<int16_t>> text_positions;
     // Draw scales matching drawn_text.
     inline std::vector<float> text_scales;
+    // Text::Alignment of each drawn_text entry.
+    inline std::vector<int> text_alignments;
     // Tooltip requests as "skill:<id>:<level>", "item:<id>", or "clear".
     inline std::vector<std::string> tooltips;
     inline std::vector<std::pair<uint8_t, jrc::Keyboard::Mapping>> bound_quickslots;
@@ -56,6 +58,7 @@ namespace test_support
             drawn_text.clear();
             text_positions.clear();
             text_scales.clear();
+            text_alignments.clear();
             tooltips.clear();
             bound_quickslots.clear();
             hp_potions.clear();
