@@ -12,16 +12,21 @@ namespace jrc::game
         return false;
     }
 
-    void TypedDialogue::sent(uint64_t request)
+    void TypedDialogue::sent(uint64_t request, bool cancel)
     {
         reply_ = request;
+        cancel_ = cancel;
     }
 
-    bool TypedDialogue::rejected(uint64_t request)
+    TypedDialogue::Rejection TypedDialogue::rejected(uint64_t request)
     {
-        const bool pending = request && request == reply_ && id();
-        if (pending) reply_ = 0;
-        return pending;
+        if (!request || request != reply_ || !id()) return Rejection::None;
+        if (cancel_) {
+            reset();
+            return Rejection::Close;
+        }
+        reply_ = 0;
+        return Rejection::Show;
     }
 
     bool TypedDialogue::close(uint64_t closed)
