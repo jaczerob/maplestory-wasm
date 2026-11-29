@@ -17,7 +17,8 @@ namespace jrc
 {
     // Maple Trading System: listing pages by category, the owner's transfers and unsold sales. The typed build
     // adds Buy, Claim and Cancel on the selected row, a seller search, and a Sell view listing a bag stack.
-    // One listing action is pending at a time.
+    // One listing action is pending at a time. Controls sit in the classic artwork's right panel, its currency
+    // fields and its EXIT button.
     class UIMTS : public UIElement
     {
     public:
@@ -58,11 +59,11 @@ namespace jrc
         const SegmentedControl& bag_tabs() const { return tabs; }
 
     private:
+        // A listing row: its icon and the item, seller, price and fee columns.
         struct Row
         {
             Texture icon;
-            Text name;
-            Text details;
+            std::array<Text, 4> cells;
         };
 
         void request_page();
@@ -70,6 +71,7 @@ namespace jrc
         void update_page_controls();
         void refresh_action();
         void show_view(uint8_t view);
+        void place_action();
         const std::vector<MTSListing>& active_listings() const;
         const MTSListing* selected_listing() const;
         // The selected bag stack's sell problem, or empty when it can be listed.
@@ -79,12 +81,13 @@ namespace jrc
         bool sent(uint64_t request);
 
         const Inventory& inventory;
-        Texture background;
+        Texture background, list;
         std::array<Row, 16> rows;
         std::array<Text, 6> categories;
         std::array<Text, 4> views;
         Text page_label;
-        Text balance_label;
+        // NX Prepaid, Maple Points and mesos, in the artwork's three currency fields.
+        std::array<Text, 3> balances;
         Text status;
         Text selection_line;
         Text seller_label;

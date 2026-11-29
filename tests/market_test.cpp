@@ -17,6 +17,8 @@
 #include "client/Graphics/Text.h"
 #include "client/IO/UITypes/UICashShopDialog.h"
 #include "client/IO/UITypes/UIMTS.h"
+#include "client/IO/Components/MapleButton.h"
+#include "client/IO/Components/PanelShell.h"
 #include "client/Net/TypedField.h"
 #undef private
 #include "client/Audio/Audio.h"
@@ -206,6 +208,15 @@ namespace
         bool shows(uint16_t id) const { return buttons.at(id)->is_visible(); }
         bool enabled(uint16_t id) const { return buttons.at(id)->is_active(); }
         bool has(uint16_t id) const { return buttons.count(id) == 1; }
+        Button& button(uint16_t id) const { return *buttons.at(id); }
+        // Ids of the buttons drawn now, enabled or not.
+        std::vector<uint16_t> shown_ids() const
+        {
+            std::vector<uint16_t> ids;
+            for (const auto& [id, b] : buttons)
+                if (b->is_visible()) ids.push_back(id);
+            return ids;
+        }
         Point<int16_t> origin() const { return position; }
 
         void tap(Point<int16_t> at)
@@ -694,7 +705,7 @@ TEST_CASE("Cancel asks first in Sales and an accepted cancel keeps the Sales vie
     CHECK(mts.selected_row() == -1);
     CHECK_FALSE(mts.shows(ProbeMTS::ROW));
     CHECK(CashShop::get().message == "Your listing was cancelled. Claim the item from Transfers.");
-    CHECK(mts.status.color == Text::WHITE);
+    CHECK(mts.status.color == Text::BLACK);
 }
 
 TEST_CASE("Seller search trims the name and starts at page one and keeps the filter while paging")
@@ -864,35 +875,210 @@ TEST_CASE("Transfers and Sales page locally and clamp when a reply shortens them
     CHECK_FALSE(mts.shows(ProbeMTS::ROW + 10));
 }
 
-TEST_CASE("Controls stay inside the window without overlapping at desktop sizes")
+namespace
 {
-    for (const auto& [width, height] : {std::pair<double, double>{800, 600}, {1280, 720}})
+    using Rect = Rectangle<int16_t>;
+
+    // Regions of ITC.img/Base/backgrnd, window-relative: the right panel's frame, the NX, MAPLE POINT and
+    // MESOS fields, the blank recess beside them, and the EXIT artwork.
+    constexpr Rect RIGHT_PANEL{273, 780, 16, 506};
+    constexpr Rect FIELDS[] = {{255, 461, 529, 547}, {255, 461, 550, 568}, {255, 461, 571, 589}};
+    constexpr Rect RECESS{475, 631, 528, 591};
+    constexpr Rect EXIT_ART{633, 711, 539, 585};
+
+    Rect moved(const Rect& r, Point<int16_t> by) { return {r.getlt() + by, r.getrb() + by}; }
+
+    bool within(const Rect& inner, const Rect& outer)
     {
-        Fixture fixture;
-        Constants::set_viewport_metrics(width, height, 1);
-        Constants::set_usable_ui(0, 0, width, height, false, false);
-        auto& mts = fixture.opened(UIMTS::SELL);
-        mts.update_screen(Constants::viewwidth(), Constants::viewheight());
-        const Rectangle<int16_t> card{mts.origin(), mts.origin() + Point<int16_t>(ShopLayout::WIDTH, ShopLayout::HEIGHT)};
-        const auto inside = [&card](const Rectangle<int16_t>& r) {
-            return !r.empty() && r.l() >= card.l() && r.r() <= card.r() && r.t() >= card.t() && r.b() <= card.b();
-        };
-        CHECK(inside(mts.bag_pane().area()));
-        CHECK(inside(mts.bag_tabs().segment_bounds(3)));
-        const uint16_t bottom[] = {ProbeMTS::ACTION_BUTTON, ProbeMTS::SELLER_BUTTON, ProbeMTS::PREVIOUS_BUTTON,
-            ProbeMTS::NEXT_BUTTON, ProbeMTS::EXIT_BUTTON};
-        for (size_t i = 0; i < std::size(bottom); ++i)
-        {
-            CHECK(inside(mts.area(bottom[i])));
-            CHECK_FALSE(mts.area(bottom[i]).overlaps(mts.bag_pane().area()));
-            for (size_t j = i + 1; j < std::size(bottom); ++j)
-                CHECK_FALSE(mts.area(bottom[i]).overlaps(mts.area(bottom[j])));
-        }
-        for (uint16_t i = 0; i < 4; ++i)
-        {
-            CHECK(inside(mts.area(ProbeMTS::VIEW + i)));
-            if (i) CHECK_FALSE(mts.area(ProbeMTS::VIEW + i).overlaps(mts.area(ProbeMTS::VIEW + i - 1)));
-        }
-        CHECK(mts.area(ProbeMTS::ROW + 15).b() <= mts.area(ProbeMTS::ACTION_BUTTON).t());
+        return !inner.empty() && inner.l() >= outer.l() && inner.r() <= outer.r() && inner.t() >= outer.t() &&
+            inner.b() <= outer.b();
     }
+
+    // Glyph boxes of the last draw, from the text double: 6 px per character, 12 px tall from the draw point, scaled.
+    std::vector<std::pair<std::string, Rect>> drawn_labels()
+    {
+        std::vector<std::pair<std::string, Rect>> labels;
+        for (size_t i = 0; i < test_support::drawn_text.size(); ++i)
+        {
+            const auto& text = test_support::drawn_text[i];
+            if (text.empty()) continue;
+            const auto pos = test_support::text_positions[i];
+            const auto scale = test_support::text_scales[i];
+            const auto width = static_cast<int16_t>(text.size() * 6 * scale);
+            const auto align = test_support::text_alignments[i];
+            const auto left = static_cast<int16_t>(align == Text::LEFT ? pos.x() :
+                align == Text::CENTER ? pos.x() - width / 2 : pos.x() - width);
+            labels.push_back({text, {left, static_cast<int16_t>(left + width), pos.y(), static_cast<int16_t>(pos.y() + 12 * scale)}});
+        }
+        return labels;
+    }
+
+    // Checks every drawn label, fill and visible button of the open view against the artwork regions.
+    void check_layout(ProbeMTS& mts)
+    {
+        const auto origin = mts.origin();
+        const bool touch = Constants::touch_first();
+        test_support::HudFixture::reset();
+        mts.draw(1.0f);
+
+        const auto shown = mts.shown_ids();
+        const auto hit = [&](uint16_t id) { return touch ? mts.button(id).touch_bounds(origin) : mts.area(id); };
+        const Rect window{origin, origin + Point<int16_t>(ShopLayout::WIDTH, ShopLayout::HEIGHT)};
+        for (size_t i = 0; i < shown.size(); ++i)
+        {
+            CAPTURE(shown[i]);
+            CHECK(within(mts.area(shown[i]), moved(shown[i] == ProbeMTS::EXIT_BUTTON ? EXIT_ART : RIGHT_PANEL, origin)));
+            CHECK(within(hit(shown[i]), window));
+            for (size_t j = i + 1; j < shown.size(); ++j)
+            {
+                CAPTURE(shown[j]);
+                CHECK_FALSE(hit(shown[i]).overlaps(hit(shown[j])));
+            }
+        }
+
+        const auto labels = drawn_labels();
+        CHECK_FALSE(labels.empty());
+        for (size_t i = 0; i < labels.size(); ++i)
+        {
+            const auto& [text, box] = labels[i];
+            CAPTURE(text);
+            const bool in_field = std::any_of(std::begin(FIELDS), std::end(FIELDS),
+                [&](const Rect& field) { return within(box, moved(field, origin)); });
+            CHECK((within(box, moved(RIGHT_PANEL, origin)) || within(box, moved(RECESS, origin)) || in_field));
+            // A label is its button's caption or clear of every button.
+            const bool caption = std::any_of(shown.begin(), shown.end(), [&](uint16_t id) { return within(box, mts.area(id)); });
+            for (const auto id : shown)
+            {
+                CAPTURE(id);
+                if (!caption) CHECK_FALSE(box.overlaps(mts.area(id)));
+            }
+            for (size_t j = i + 1; j < labels.size(); ++j)
+            {
+                CAPTURE(labels[j].first);
+                CHECK_FALSE(box.overlaps(labels[j].second));
+            }
+        }
+        for (const auto& fill : test_support::rgba_draws)
+            CHECK(within(fill.bounds, moved(RIGHT_PANEL, origin)));
+    }
+
+    // The glyph box of the drawn label with this text.
+    Rect label(const std::string& text)
+    {
+        const auto labels = drawn_labels();
+        const auto found = std::find_if(labels.begin(), labels.end(), [&](const auto& l) { return l.first == text; });
+        REQUIRE(found != labels.end());
+        return found->second;
+    }
+
+    struct Viewport { double width, height; bool touch; };
+}
+
+TEST_CASE("Controls and labels sit in the matching artwork regions without overlapping")
+{
+    const Viewport viewports[] = {{800, 600, false}, {1280, 720, false}, {1280, 720, true}, {844, 390, true},
+        {568, 320, true}};
+    for (const auto& viewport : viewports)
+    {
+        for (const uint8_t view : {UIMTS::BROWSE, UIMTS::TRANSFERS, UIMTS::SALES, UIMTS::SELL})
+        {
+            CAPTURE(viewport.width);
+            CAPTURE(viewport.height);
+            CAPTURE(viewport.touch);
+            CAPTURE(static_cast<int>(view));
+            Fixture fixture;
+            Constants::set_viewport_metrics(viewport.width, viewport.height, 1);
+            Constants::set_usable_ui(0, 0, viewport.width, viewport.height, viewport.touch, false);
+            Constants::fit_shop_ui(true);
+            auto& mts = fixture.opened(view);
+            mts.update_screen(Constants::viewwidth(), Constants::viewheight());
+            const auto origin = mts.origin();
+            // Desktop starts the shop at the canvas top, VIEWYOFFSET above UI y 0; touch keeps it in the usable area.
+            const Rect canvas = viewport.touch ? Constants::usable_ui() :
+                Rect{0, Constants::viewwidth(), static_cast<int16_t>(-Constants::VIEWYOFFSET), Constants::viewheight()};
+            CHECK(within({origin, origin + Point<int16_t>(ShopLayout::WIDTH, ShopLayout::HEIGHT)}, canvas));
+            if (view == UIMTS::BROWSE)
+            {
+                mts.press(ProbeMTS::SELLER_BUTTON);
+                confirm({"Sel"});
+            }
+            if (view == UIMTS::SELL) mts.pick_slot(0);
+            else mts.pick_row(0);
+            CashShop::get().message = "Bought.";
+            mts.update();
+            REQUIRE_FALSE(mts.line().empty());
+            check_layout(mts);
+
+            CHECK(within(label("5,000"), moved(FIELDS[0], origin)));
+            CHECK(within(label("7"), moved(FIELDS[1], origin)));
+            CHECK(within(label("100,000"), moved(FIELDS[2], origin)));
+            CHECK(within(label("Bought."), moved(RECESS, origin)));
+            // Longer messages wrap inside the recess.
+            CHECK(mts.status.maxwidth > 0);
+            CHECK(mts.status.maxwidth <= RECESS.width());
+            if (view == UIMTS::SELL)
+            {
+                const auto& bag = mts.bag_pane();
+                CHECK(within(bag.area(), moved(RIGHT_PANEL, origin)));
+                CHECK(within(bag.grid().slot_bounds(0), bag.area()));
+                CHECK(bag.grid().slot_bounds(0).b() < bag.footer().t());
+                CHECK(within(mts.bag_tabs().segment_bounds(3), bag.area()));
+                CHECK_FALSE(bag.area().overlaps(mts.area(ProbeMTS::ACTION_BUTTON)));
+            }
+            else
+            {
+                CHECK(label(view == UIMTS::BROWSE ? "Seller: Sel" : "Page 1 / 1").r() <= origin.x() + RIGHT_PANEL.r());
+                CHECK(mts.area(ProbeMTS::ROW + 15).b() < mts.area(ProbeMTS::ACTION_BUTTON).t());
+            }
+            Constants::fit_shop_ui(false);
+        }
+    }
+    Constants::set_viewport_metrics(1280, 720, 1);
+    Constants::set_usable_ui(0, 0, 1280, 720, false, false);
+}
+
+TEST_CASE("Long names shorten and large amounts shrink inside their columns")
+{
+    Fixture fixture;
+    WireView wire = market_view();
+    const std::string long_seller(market::MAX_SELLER, 'S');
+    wire.listings[0] = WireView::listing(41, POTION, 5, INT32_MAX, long_seller.c_str());
+    const_cast<ItemData&>(ItemData::get(POTION)).name = std::string(80, 'P');
+    auto& mts = fixture.opened(UIMTS::BROWSE, wire);
+    check_layout(mts);
+    const auto labels = drawn_labels();
+    CHECK(std::none_of(labels.begin(), labels.end(), [&](const auto& l) { return l.first == long_seller; }));
+    CHECK(std::any_of(labels.begin(), labels.end(), [&](const auto& l) {
+        return l.first.size() > 3 && l.first.compare(l.first.size() - 3, 3, "...") == 0 && l.first[0] == 'S'; }));
+    // Every digit stays: the amount draws whole, scaled below 1.
+    const auto price = std::find(test_support::drawn_text.begin(), test_support::drawn_text.end(), "2,147,483,647");
+    REQUIRE(price != test_support::drawn_text.end());
+    CHECK(test_support::text_scales[price - test_support::drawn_text.begin()] < 1.0f);
+    // Short amounts keep their size.
+    const auto small = std::find(test_support::drawn_text.begin(), test_support::drawn_text.end(), "4,000");
+    REQUIRE(small != test_support::drawn_text.end());
+    CHECK(test_support::text_scales[small - test_support::drawn_text.begin()] == 1.0f);
+}
+
+TEST_CASE("Each view shows its own action art while Claim keeps a code-drawn button")
+{
+    Fixture fixture;
+    auto& mts = fixture.opened();
+    const std::pair<uint8_t, bool> views[] = {{UIMTS::TRANSFERS, true}, {UIMTS::SALES, false}, {UIMTS::SELL, false},
+        {UIMTS::BROWSE, false}};
+    for (const auto& [view, code_drawn] : views)
+    {
+        CAPTURE(static_cast<int>(view));
+        mts.pick_view(view);
+        CHECK(mts.view() == view);
+        auto* action = &mts.button(ProbeMTS::ACTION_BUTTON);
+        CHECK((dynamic_cast<PanelButton*>(action) != nullptr) == code_drawn);
+        CHECK((dynamic_cast<MapleButton*>(action) != nullptr) == !code_drawn);
+        CHECK(mts.shows(ProbeMTS::ACTION_BUTTON));
+        CHECK_FALSE(mts.enabled(ProbeMTS::ACTION_BUTTON)); // Nothing is picked in a fresh view.
+        CHECK(mts.shows(ProbeMTS::SELLER_BUTTON) == (view == UIMTS::BROWSE));
+    }
+    CHECK(dynamic_cast<MapleButton*>(&mts.button(ProbeMTS::EXIT_BUTTON)));
+    mts.press(ProbeMTS::EXIT_BUTTON);
+    CHECK(leaves == 1);
 }
