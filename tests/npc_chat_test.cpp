@@ -24,6 +24,8 @@
 #include <memory>
 #include <algorithm>
 #include <cstdlib>
+#include <iostream>
+#include <sstream>
 #include <stdexcept>
 #include <vector>
 
@@ -90,6 +92,25 @@ namespace
     {
         auto found = std::find_if(text_draws.begin(), text_draws.end(), [&](const TextDraw& draw) { return draw.text == text; });
         return found == text_draws.end() ? nullptr : &*found;
+    }
+
+    // Collects the [UI layout] diagnostics draw_checked writes to stderr.
+    class LayoutLog
+    {
+    public:
+        LayoutLog() : previous(std::cerr.rdbuf(log.rdbuf())) {}
+        ~LayoutLog() { std::cerr.rdbuf(previous); }
+        bool clean() const { return log.str().find("[UI layout]") == std::string::npos; }
+    private:
+        std::ostringstream log;
+        std::streambuf* previous;
+    };
+
+    // The viewport without laying the dialog out, as before the frame's first update.
+    void set_viewport(jrc::Point<int16_t> size, bool touch)
+    {
+        jrc::Constants::set_viewport_metrics(size.x(), size.y(), 1);
+        jrc::Constants::set_usable_ui(0, 0, size.x(), size.y(), touch, false);
     }
 
     struct Assets
@@ -563,6 +584,65 @@ TEST_CASE("NPC dialogue is a bottom band with a sprite column and a centred name
     CHECK(layout.text.l() == Constants::usable_ui().l() + Constants::ui_pixels(12));
     // Without buttons the text runs to the band's bottom.
     CHECK(NpcDialogLayout::compute(Constants::usable_ui(), ui_scale(), true, 0, false, false).footer.empty());
+}
+
+TEST_CASE("A server page reopens a recreated NPC dialog with full bounds at desktop and phone sizes")
+{
+    Assets assets;
+    using namespace jrc;
+    for (const auto& viewport : {std::pair{Point<int16_t>(1280, 720), false}, std::pair{Point<int16_t>(568, 320), true}})
+    {
+        const auto size = viewport.first;
+        CAPTURE(size.x());
+        set_viewport(size, viewport.second);
+        const auto usable = Constants::usable_ui();
+        const auto shows_band = [&](Dialog& talk) {
+            // The network delivers the page after the frame's update, so one draw precedes its layout.
+            LayoutLog log;
+            text_draws.clear();
+            test_support::rgba_draws.clear();
+            talk.draw_checked(1.0f);
+            CHECK(log.clean());
+            CHECK(text_draws.empty());
+            CHECK(test_support::rgba_draws.empty());
+
+            talk.update();
+            const auto bounds = talk.bounds();
+            CHECK(bounds.l() == usable.l());
+            CHECK(bounds.r() == usable.r());
+            CHECK(bounds.b() == usable.b());
+            CHECK(bounds.height() > 0);
+            CHECK(talk.shown(OK));
+            talk.draw_checked(1.0f);
+            CHECK(log.clean());
+            CHECK(find_text("Hello"));
+            return bounds;
+        };
+
+        // First open: emplace toggles the hidden window the game state created.
+        auto first = std::make_unique<Dialog>();
+        first->update_screen(size.x(), size.y());
+        first->toggle_active();
+        first->change_text(2000, 0, 0, true, 0, "Hello");
+        REQUIRE(first->is_active());
+        const auto opened = shows_band(*first);
+        first->press(OK);
+        CHECK_FALSE(first->is_active());
+
+        // The typed close removes the window; the next page arrives in a newly created, hidden one.
+        first.reset();
+        Dialog reopened;
+        reopened.update_screen(size.x(), size.y());
+        CHECK_FALSE(reopened.is_active());
+        reopened.change_text(2000, 0, 0, true, 0, "Hello");
+        REQUIRE(reopened.is_active());
+        CHECK(shows_band(reopened) == opened);
+
+        // A page for a window that is still shown keeps it shown after emplace's toggle.
+        reopened.toggle_active();
+        reopened.change_text(2000, 0, 0, true, 0, "Hello");
+        CHECK(reopened.is_active());
+    }
 }
 
 TEST_CASE("NPC text starts inside the solid band below the fade for any page length and choice count")

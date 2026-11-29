@@ -348,6 +348,10 @@ namespace jrc
 
     void UINpcTalk::draw(float inter) const
     {
+        // A page delivered after this frame's update has no layout yet; the next update lays it out.
+        if (layout.dialog.empty())
+            return;
+
         // The band bleeds to the canvas edges: a fade from transparent above the solid region behind the content.
         const auto screen = Constants::screen_ui();
         const int16_t top = layout.dialog.t(), fade = static_cast<int16_t>(layout.solid.t() - top);
@@ -769,6 +773,9 @@ namespace jrc
         quest.reset();
         menu_selection = {};
         set_dialogue(npcid, msgtype, style, has_navigation_flags, speakerbyte, tx);
+        // A server page always shows the dialog. The typed build recreates the
+        // window after each closed conversation, so emplace's toggle cannot be relied on.
+        active = true;
     }
 
     void UINpcTalk::show_input_prompt(int32_t npcid, int8_t speakerbyte, const std::string& prompt,
