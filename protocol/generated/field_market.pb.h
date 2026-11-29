@@ -60,6 +60,14 @@ typedef struct _kitty_game_v1_ClaimMarketItem {
     int32_t item_id;
 } kitty_game_v1_ClaimMarketItem;
 
+typedef struct _kitty_game_v1_AddToMarketCart {
+    int32_t listing_id;
+} kitty_game_v1_AddToMarketCart;
+
+typedef struct _kitty_game_v1_RemoveFromMarketCart {
+    int32_t listing_id;
+} kitty_game_v1_RemoveFromMarketCart;
+
 typedef struct _kitty_game_v1_MarketListing {
     int32_t listing_id;
     int32_t item_id;
@@ -86,6 +94,8 @@ typedef struct _kitty_game_v1_MarketView {
     struct _kitty_game_v1_MarketListing *sales;
     pb_size_t transfers_count;
     struct _kitty_game_v1_MarketListing *transfers;
+    pb_size_t cart_count;
+    struct _kitty_game_v1_MarketListing *cart;
 } kitty_game_v1_MarketView;
 
 typedef struct _kitty_game_v1_MarketCommandResult {
@@ -114,6 +124,8 @@ extern "C" {
 
 
 
+
+
 #define kitty_game_v1_MarketView_category_ENUMTYPE kitty_game_v1_InventoryKind
 
 #define kitty_game_v1_MarketCommandResult_reason_ENUMTYPE kitty_game_v1_MarketRejection
@@ -127,9 +139,11 @@ extern "C" {
 #define kitty_game_v1_CancelMarketListing_init_default {0}
 #define kitty_game_v1_BuyMarketListing_init_default {0, 0}
 #define kitty_game_v1_ClaimMarketItem_init_default {0, 0}
+#define kitty_game_v1_AddToMarketCart_init_default {0}
+#define kitty_game_v1_RemoveFromMarketCart_init_default {0}
 #define kitty_game_v1_MarketListing_init_default {0, 0, 0, 0, 0, NULL}
 #define kitty_game_v1_MarketWallet_init_default  {0, 0}
-#define kitty_game_v1_MarketView_init_default    {false, kitty_game_v1_MarketWallet_init_default, _kitty_game_v1_InventoryKind_MIN, 0, 0, 0, NULL, 0, NULL, 0, NULL}
+#define kitty_game_v1_MarketView_init_default    {false, kitty_game_v1_MarketWallet_init_default, _kitty_game_v1_InventoryKind_MIN, 0, 0, 0, NULL, 0, NULL, 0, NULL, 0, NULL}
 #define kitty_game_v1_MarketCommandResult_init_default {_kitty_game_v1_MarketRejection_MIN, false, kitty_game_v1_MarketView_init_default}
 #define kitty_game_v1_EnterMarket_init_zero      {0}
 #define kitty_game_v1_LeaveMarket_init_zero      {0}
@@ -138,9 +152,11 @@ extern "C" {
 #define kitty_game_v1_CancelMarketListing_init_zero {0}
 #define kitty_game_v1_BuyMarketListing_init_zero {0, 0}
 #define kitty_game_v1_ClaimMarketItem_init_zero  {0, 0}
+#define kitty_game_v1_AddToMarketCart_init_zero  {0}
+#define kitty_game_v1_RemoveFromMarketCart_init_zero {0}
 #define kitty_game_v1_MarketListing_init_zero    {0, 0, 0, 0, 0, NULL}
 #define kitty_game_v1_MarketWallet_init_zero     {0, 0}
-#define kitty_game_v1_MarketView_init_zero       {false, kitty_game_v1_MarketWallet_init_zero, _kitty_game_v1_InventoryKind_MIN, 0, 0, 0, NULL, 0, NULL, 0, NULL}
+#define kitty_game_v1_MarketView_init_zero       {false, kitty_game_v1_MarketWallet_init_zero, _kitty_game_v1_InventoryKind_MIN, 0, 0, 0, NULL, 0, NULL, 0, NULL, 0, NULL}
 #define kitty_game_v1_MarketCommandResult_init_zero {_kitty_game_v1_MarketRejection_MIN, false, kitty_game_v1_MarketView_init_zero}
 
 /* Field tags (for use in manual encoding/decoding) */
@@ -156,6 +172,8 @@ extern "C" {
 #define kitty_game_v1_BuyMarketListing_price_tag 2
 #define kitty_game_v1_ClaimMarketItem_listing_id_tag 1
 #define kitty_game_v1_ClaimMarketItem_item_id_tag 2
+#define kitty_game_v1_AddToMarketCart_listing_id_tag 1
+#define kitty_game_v1_RemoveFromMarketCart_listing_id_tag 1
 #define kitty_game_v1_MarketListing_listing_id_tag 1
 #define kitty_game_v1_MarketListing_item_id_tag  2
 #define kitty_game_v1_MarketListing_quantity_tag 3
@@ -171,6 +189,7 @@ extern "C" {
 #define kitty_game_v1_MarketView_listings_tag    5
 #define kitty_game_v1_MarketView_sales_tag       6
 #define kitty_game_v1_MarketView_transfers_tag   7
+#define kitty_game_v1_MarketView_cart_tag        8
 #define kitty_game_v1_MarketCommandResult_reason_tag 1
 #define kitty_game_v1_MarketCommandResult_view_tag 2
 
@@ -218,6 +237,16 @@ X(a, STATIC,   SINGULAR, INT32,    item_id,           2)
 #define kitty_game_v1_ClaimMarketItem_CALLBACK NULL
 #define kitty_game_v1_ClaimMarketItem_DEFAULT NULL
 
+#define kitty_game_v1_AddToMarketCart_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    listing_id,        1)
+#define kitty_game_v1_AddToMarketCart_CALLBACK NULL
+#define kitty_game_v1_AddToMarketCart_DEFAULT NULL
+
+#define kitty_game_v1_RemoveFromMarketCart_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    listing_id,        1)
+#define kitty_game_v1_RemoveFromMarketCart_CALLBACK NULL
+#define kitty_game_v1_RemoveFromMarketCart_DEFAULT NULL
+
 #define kitty_game_v1_MarketListing_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, INT32,    listing_id,        1) \
 X(a, STATIC,   SINGULAR, INT32,    item_id,           2) \
@@ -241,13 +270,15 @@ X(a, STATIC,   SINGULAR, UINT32,   page,              3) \
 X(a, STATIC,   SINGULAR, UINT32,   total,             4) \
 X(a, POINTER,  REPEATED, MESSAGE,  listings,          5) \
 X(a, POINTER,  REPEATED, MESSAGE,  sales,             6) \
-X(a, POINTER,  REPEATED, MESSAGE,  transfers,         7)
+X(a, POINTER,  REPEATED, MESSAGE,  transfers,         7) \
+X(a, POINTER,  REPEATED, MESSAGE,  cart,              8)
 #define kitty_game_v1_MarketView_CALLBACK NULL
 #define kitty_game_v1_MarketView_DEFAULT NULL
 #define kitty_game_v1_MarketView_wallet_MSGTYPE kitty_game_v1_MarketWallet
 #define kitty_game_v1_MarketView_listings_MSGTYPE kitty_game_v1_MarketListing
 #define kitty_game_v1_MarketView_sales_MSGTYPE kitty_game_v1_MarketListing
 #define kitty_game_v1_MarketView_transfers_MSGTYPE kitty_game_v1_MarketListing
+#define kitty_game_v1_MarketView_cart_MSGTYPE kitty_game_v1_MarketListing
 
 #define kitty_game_v1_MarketCommandResult_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UENUM,    reason,            1) \
@@ -263,6 +294,8 @@ extern const pb_msgdesc_t kitty_game_v1_ListMarketItem_msg;
 extern const pb_msgdesc_t kitty_game_v1_CancelMarketListing_msg;
 extern const pb_msgdesc_t kitty_game_v1_BuyMarketListing_msg;
 extern const pb_msgdesc_t kitty_game_v1_ClaimMarketItem_msg;
+extern const pb_msgdesc_t kitty_game_v1_AddToMarketCart_msg;
+extern const pb_msgdesc_t kitty_game_v1_RemoveFromMarketCart_msg;
 extern const pb_msgdesc_t kitty_game_v1_MarketListing_msg;
 extern const pb_msgdesc_t kitty_game_v1_MarketWallet_msg;
 extern const pb_msgdesc_t kitty_game_v1_MarketView_msg;
@@ -276,6 +309,8 @@ extern const pb_msgdesc_t kitty_game_v1_MarketCommandResult_msg;
 #define kitty_game_v1_CancelMarketListing_fields &kitty_game_v1_CancelMarketListing_msg
 #define kitty_game_v1_BuyMarketListing_fields &kitty_game_v1_BuyMarketListing_msg
 #define kitty_game_v1_ClaimMarketItem_fields &kitty_game_v1_ClaimMarketItem_msg
+#define kitty_game_v1_AddToMarketCart_fields &kitty_game_v1_AddToMarketCart_msg
+#define kitty_game_v1_RemoveFromMarketCart_fields &kitty_game_v1_RemoveFromMarketCart_msg
 #define kitty_game_v1_MarketListing_fields &kitty_game_v1_MarketListing_msg
 #define kitty_game_v1_MarketWallet_fields &kitty_game_v1_MarketWallet_msg
 #define kitty_game_v1_MarketView_fields &kitty_game_v1_MarketView_msg
@@ -287,6 +322,7 @@ extern const pb_msgdesc_t kitty_game_v1_MarketCommandResult_msg;
 /* kitty_game_v1_MarketView_size depends on runtime parameters */
 /* kitty_game_v1_MarketCommandResult_size depends on runtime parameters */
 #define KITTY_GAME_V1_FIELD_MARKET_PB_H_MAX_SIZE kitty_game_v1_ListMarketItem_size
+#define kitty_game_v1_AddToMarketCart_size       11
 #define kitty_game_v1_BuyMarketListing_size      22
 #define kitty_game_v1_CancelMarketListing_size   11
 #define kitty_game_v1_ClaimMarketItem_size       22
@@ -294,6 +330,7 @@ extern const pb_msgdesc_t kitty_game_v1_MarketCommandResult_msg;
 #define kitty_game_v1_LeaveMarket_size           0
 #define kitty_game_v1_ListMarketItem_size        43
 #define kitty_game_v1_MarketWallet_size          22
+#define kitty_game_v1_RemoveFromMarketCart_size  11
 
 #ifdef __cplusplus
 } /* extern "C" */

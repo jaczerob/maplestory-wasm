@@ -26,11 +26,11 @@ namespace jrc
         using Rect = Rectangle<int16_t>;
 
         const char* category_names[] = {"All", "Equipment", "Use", "Setup", "Etc", "Cash"};
-        const char* view_names[] = {"Browse", "Transfers", "Sales", "Sell"};
+        const char* view_names[] = {"Browse", "Transfers", "Sales", "Cart", "Sell"};
         // The server refuses cash items, so the Sell view offers the other bag tabs.
         constexpr InventoryType::Id SELL_TABS[] = {InventoryType::EQUIP, InventoryType::USE, InventoryType::SETUP,
             InventoryType::ETC};
-        constexpr uint16_t VIEW_COUNT = market::ACTIONS ? 4 : 3;
+        constexpr uint16_t VIEW_COUNT = market::ACTIONS ? 5 : 3;
         constexpr Color ROW_SELECTED{0xF6C94480u};
 
         // Window regions measured from ITC.img/Base/backgrnd. Everything but the currencies and EXIT sits in its
@@ -43,7 +43,7 @@ namespace jrc
         constexpr Rect HEADINGS{PANEL_L, PANEL_R, 84, LIST.y()};
         constexpr Rect SELL_AREA{PANEL_L, PANEL_R, CATEGORY_T, ShopLayout::mts_row_y(16)};
         constexpr Rect SELECTION{PANEL_L, PANEL_R, 425, 444};
-        constexpr Rect SELLER_TEXT{408, 598, 458, 475};
+        constexpr Rect SELLER_TEXT{492, 598, 458, 475};
         constexpr Rect PAGE_TEXT{642, 742, 458, 475};
         // Value areas right of the NX, MAPLE POINT and MESOS captions.
         constexpr Rect BALANCES[] = {{340, 452, 530, 546}, {340, 452, 551, 567}, {340, 452, 572, 588}};
@@ -61,19 +61,22 @@ namespace jrc
         constexpr Art PREVIOUS_ART{"Sell/down", {630, 461}, {9, 11}, {602, 640, 446, 491}};
         constexpr Art NEXT_ART{"Sell/up", {746, 461}, {9, 11}, {744, 778, 446, 491}};
         constexpr Art SELLER_ART{"BtSearch", {368, 458}, {34, 17}, {366, 404, 446, 491}};
+        // The skin has no cart buttons, so Add to Cart and Remove draw a panel button right of SEARCH.
+        constexpr Art CART_ART{nullptr, {408, 457}, {80, 19}, {406, 490, 446, 491}};
         // Per view. The skin has no Claim button, so Transfers draws a panel button in that place.
         constexpr Rect ACTION_CELL{PANEL_L, 364, 446, 491};
         constexpr Art ACTION_ART[] = {{"MyPage/BtBuy", {282, 458}, {34, 17}, ACTION_CELL},
             {nullptr, {282, 457}, {80, 19}, ACTION_CELL}, {"Sell/BtCancel", {282, 458}, {80, 17}, ACTION_CELL},
-            {"BtSell", {282, 458}, {33, 17}, ACTION_CELL}};
+            {"MyPage/BtBuy", {282, 458}, {34, 17}, ACTION_CELL}, {"BtSell", {282, 458}, {33, 17}, ACTION_CELL}};
 
-        std::unique_ptr<Button> art_button(const Art& art)
+        // An Art button; art without a node draws a panel button with label.
+        std::unique_ptr<Button> art_button(const Art& art, const char* label = "Claim")
         {
             if (!art.node)
             {
-                auto claim = std::make_unique<PanelButton>(PanelButton::BUTTON, "Claim");
-                claim->set_area({art.lt, art.lt + art.size});
-                return claim;
+                auto button = std::make_unique<PanelButton>(PanelButton::BUTTON, label);
+                button->set_area({art.lt, art.lt + art.size});
+                return button;
             }
             return std::make_unique<MapleButton>(CashShop::get().mts_skin().resolve(art.node), art.lt, art.size);
         }
@@ -168,6 +171,7 @@ namespace jrc
         if constexpr (market::ACTIONS)
         {
             buttons[SELLER] = art_button(SELLER_ART);
+            buttons[CART_ACTION] = art_button(CART_ART, "Add to Cart");
             place_action();
         }
         bag.set_tab(SELL_TABS[0]);
@@ -185,6 +189,7 @@ namespace jrc
         if constexpr (market::ACTIONS)
         {
             ShopLayout::pad_inside(*buttons.at(SELLER), SELLER_ART.cell);
+            ShopLayout::pad_inside(*buttons.at(CART_ACTION), CART_ART.cell);
             ShopLayout::pad_inside(*buttons.at(ACTION), ACTION_CELL);
         }
         // Tab touch cells reach into the gaps above, between and below the two strips without meeting.
@@ -202,6 +207,7 @@ namespace jrc
         // Each view has its own action art, so the button is replaced rather than relabelled.
         buttons[ACTION] = art_button(ACTION_ART[active_view]);
         ShopLayout::pad_inside(*buttons[ACTION], ACTION_CELL);
+        static_cast<PanelButton&>(*buttons[CART_ACTION]).set_label(active_view == CART ? "Remove" : "Add to Cart");
         refresh_action();
     }
 
@@ -344,6 +350,12 @@ namespace jrc
         if (active_view == SALES) rebuild_rows();
     }
 
+    void UIMTS::set_cart(std::vector<MTSListing> listings)
+    {
+        cart = std::move(listings);
+        if (active_view == CART) rebuild_rows();
+    }
+
     void UIMTS::set_wallet(int32_t nx_prepaid, int32_t maple_points)
     {
         nx = nx_prepaid;
@@ -421,6 +433,10 @@ namespace jrc
         auto& action = *buttons[ACTION];
         action.set_active(open);
         buttons[SELLER]->set_active(open && active_view == BROWSE);
+        auto& cart_action = *buttons[CART_ACTION];
+        cart_action.set_active(open && (active_view == BROWSE || active_view == CART));
+        const auto* picked = selected_listing();
+        enable(cart_action, open && !pending && picked && (active_view == CART || cartable(*picked)));
         std::string line;
         bool problem = false;
         if (active_view == SELL)
@@ -436,8 +452,9 @@ namespace jrc
         {
             const auto name = stack_name(l->item_id, l->quantity);
             const int64_t total = static_cast<int64_t>(l->price) + l->fee;
-            problem = active_view == BROWSE && nx < total;
-            if (active_view == BROWSE)
+            const bool buying = active_view == BROWSE || active_view == CART;
+            problem = buying && nx < total;
+            if (buying)
                 line = problem ? "Not enough NX Prepaid: " + std::to_string(total) + " NX needed." :
                     name + " from " + l->seller + ": " + std::to_string(total) + " NX (price " + std::to_string(l->price) +
                     " + fee " + std::to_string(l->fee) + ")";
@@ -473,6 +490,7 @@ namespace jrc
     {
         if (active_view == TRANSFERS) return transfers;
         if (active_view == SALES) return sales;
+        if (active_view == CART) return cart;
         return current_page.listings;
     }
 
@@ -525,7 +543,7 @@ namespace jrc
         {
             sent(market::claim(l.id, l.item_id));
         }
-        else if (active_view == BROWSE)
+        else if (active_view == BROWSE || active_view == CART)
         {
             UI::get().emplace<UICashShopDialog>("Buy Listing", "Buy " + name + " from " + l.seller + " for " +
                 std::to_string(static_cast<int64_t>(l.price) + l.fee) + " NX Prepaid (price " + std::to_string(l.price) +
@@ -538,6 +556,20 @@ namespace jrc
                 " from sale? It moves to Transfers, where you can claim it.", Fields{}, false,
                 [this, l](const std::vector<std::string>&, int32_t) { return !pending && sent(market::cancel(l.id)); });
         }
+    }
+
+    void UIMTS::toggle_cart()
+    {
+        const auto* l = pending ? nullptr : selected_listing();
+        if (!l || (active_view != CART && (active_view != BROWSE || !cartable(*l)))) return;
+        listing = {InventoryType::NONE, 0};
+        sent(active_view == CART ? market::remove_from_cart(l->id) : market::add_to_cart(l->id));
+    }
+
+    bool UIMTS::cartable(const MTSListing& l) const
+    {
+        const auto same = [&](const MTSListing& other) { return other.id == l.id; };
+        return std::none_of(sales.begin(), sales.end(), same) && std::none_of(cart.begin(), cart.end(), same);
     }
 
     void UIMTS::search_seller()
@@ -563,10 +595,11 @@ namespace jrc
 
     Button::State UIMTS::button_pressed(uint16_t id)
     {
-        if (id == ACTION || id == SELLER)
+        if (id == ACTION || id == SELLER || id == CART_ACTION)
         {
             if (id == ACTION) act();
-            else search_seller();
+            else if (id == SELLER) search_seller();
+            else toggle_cart();
             return Button::NORMAL;
         }
         if (id >= ROW_FIRST && id < ROW_FIRST + rows.size())

@@ -16,9 +16,9 @@
 namespace jrc
 {
     // Maple Trading System: listing pages by category, the owner's transfers and unsold sales. The typed build
-    // adds Buy, Claim and Cancel on the selected row, a seller search, and a Sell view listing a bag stack.
-    // One listing action is pending at a time. Controls sit in the classic artwork's right panel, its currency
-    // fields and its EXIT button.
+    // adds Buy, Claim and Cancel on the selected row, a seller search, the v83 Cart (add from Browse, buy or
+    // remove in Cart), and a Sell view listing a bag stack. One listing action is pending at a time. Controls
+    // sit in the classic artwork's right panel, its currency fields and its EXIT button.
     class UIMTS : public UIElement
     {
     public:
@@ -26,7 +26,7 @@ namespace jrc
         static constexpr bool FOCUSED = true;
         static constexpr bool TOGGLED = false;
 
-        enum View : uint8_t { BROWSE, TRANSFERS, SALES, SELL };
+        enum View : uint8_t { BROWSE, TRANSFERS, SALES, CART, SELL };
 
         explicit UIMTS(const Inventory& inventory);
         void draw(float alpha) const override;
@@ -39,13 +39,14 @@ namespace jrc
         void set_page(MTSPage page);
         void set_transfers(std::vector<MTSListing> listings);
         void set_sales(std::vector<MTSListing> listings);
+        void set_cart(std::vector<MTSListing> listings);
         void set_wallet(int32_t nx, int32_t maple_points);
         // The reply to a request: the pending action ends, an accepted listing marks its slot, a refusal shows red.
         void result(uint64_t request, const std::string& text, bool refused);
 
     protected:
-        enum ButtonId : uint16_t { EXIT = 1, PREVIOUS, NEXT, ACTION, SELLER, VIEW_FIRST = 10, CATEGORY_FIRST = 20,
-            ROW_FIRST = 40 };
+        enum ButtonId : uint16_t { EXIT = 1, PREVIOUS, NEXT, ACTION, SELLER, CART_ACTION, VIEW_FIRST = 10,
+            CATEGORY_FIRST = 20, ROW_FIRST = 40 };
 
         Button::State button_pressed(uint16_t id) override;
 
@@ -77,6 +78,10 @@ namespace jrc
         // The selected bag stack's sell problem, or empty when it can be listed.
         std::string sell_problem() const;
         void act();
+        // Adds the selected Browse listing to the cart, or removes the selected Cart listing.
+        void toggle_cart();
+        // Whether a Browse listing can go in the cart: another seller's and not in it yet.
+        bool cartable(const MTSListing& listing) const;
         void search_seller();
         bool sent(uint64_t request);
 
@@ -84,7 +89,7 @@ namespace jrc
         Texture background, list;
         std::array<Row, 16> rows;
         std::array<Text, 6> categories;
-        std::array<Text, 4> views;
+        std::array<Text, 5> views;
         Text page_label;
         // NX Prepaid, Maple Points and mesos, in the artwork's three currency fields.
         std::array<Text, 3> balances;
@@ -97,6 +102,7 @@ namespace jrc
         int selected = -1;
         std::vector<MTSListing> transfers;
         std::vector<MTSListing> sales;
+        std::vector<MTSListing> cart;
         int32_t nx = 0;
         BagPane bag;
         SegmentedControl tabs;

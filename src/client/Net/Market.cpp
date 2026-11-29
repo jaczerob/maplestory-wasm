@@ -68,6 +68,24 @@ namespace jrc::market
         return TypedField::get().market(cmd);
     }
 
+    uint64_t add_to_cart(int32_t listing_id)
+    {
+        if (listing_id <= 0) return 0;
+        ClientEnvelope cmd{};
+        cmd.which_body = kitty_game_v1_ClientEnvelope_add_to_market_cart_tag;
+        cmd.body.add_to_market_cart.listing_id = listing_id;
+        return TypedField::get().market(cmd);
+    }
+
+    uint64_t remove_from_cart(int32_t listing_id)
+    {
+        if (listing_id <= 0) return 0;
+        ClientEnvelope cmd{};
+        cmd.which_body = kitty_game_v1_ClientEnvelope_remove_from_market_cart_tag;
+        cmd.body.remove_from_market_cart.listing_id = listing_id;
+        return TypedField::get().market(cmd);
+    }
+
     std::string success_text(pb_size_t which_body)
     {
         switch (which_body) {
@@ -75,6 +93,8 @@ namespace jrc::market
         case kitty_game_v1_ClientEnvelope_cancel_market_listing_tag: return "Your listing was cancelled. Claim the item from Transfers.";
         case kitty_game_v1_ClientEnvelope_buy_market_listing_tag: return "You bought the item. Claim it from Transfers.";
         case kitty_game_v1_ClientEnvelope_claim_market_item_tag: return "The item was moved to your bag.";
+        case kitty_game_v1_ClientEnvelope_add_to_market_cart_tag: return "The listing is in your cart.";
+        case kitty_game_v1_ClientEnvelope_remove_from_market_cart_tag: return "The listing left your cart.";
         default: return "MTS listings loaded.";
         }
     }
@@ -84,7 +104,9 @@ namespace jrc::market
         const bool action = which_body == kitty_game_v1_ClientEnvelope_list_market_item_tag ||
             which_body == kitty_game_v1_ClientEnvelope_cancel_market_listing_tag ||
             which_body == kitty_game_v1_ClientEnvelope_buy_market_listing_tag ||
-            which_body == kitty_game_v1_ClientEnvelope_claim_market_item_tag;
+            which_body == kitty_game_v1_ClientEnvelope_claim_market_item_tag ||
+            which_body == kitty_game_v1_ClientEnvelope_add_to_market_cart_tag ||
+            which_body == kitty_game_v1_ClientEnvelope_remove_from_market_cart_tag;
         if (!action) return "The Maple Trading System could not complete the request.";
         switch (reason) {
         case kitty_game_v1_MarketRejection_MARKET_REJECTION_STALE_LISTING: return "That listing is no longer available.";
@@ -100,6 +122,8 @@ namespace jrc::market
         case kitty_game_v1_ClientEnvelope_list_market_item_tag: return "That item cannot be listed.";
         case kitty_game_v1_ClientEnvelope_cancel_market_listing_tag: return "That listing cannot be cancelled.";
         case kitty_game_v1_ClientEnvelope_buy_market_listing_tag: return "That listing cannot be bought.";
+        case kitty_game_v1_ClientEnvelope_add_to_market_cart_tag: return "Your cart is full, or that listing is yours.";
+        case kitty_game_v1_ClientEnvelope_remove_from_market_cart_tag: return "That listing could not leave your cart.";
         default: return "That item cannot be claimed.";
         }
     }
@@ -111,6 +135,8 @@ namespace jrc::market
     uint64_t cancel(int32_t) { return 0; }
     uint64_t buy(int32_t, int32_t) { return 0; }
     uint64_t claim(int32_t, int32_t) { return 0; }
+    uint64_t add_to_cart(int32_t) { return 0; }
+    uint64_t remove_from_cart(int32_t) { return 0; }
 #endif
 }
 
@@ -145,12 +171,13 @@ namespace jrc::game
         }
     }
 
+    // The entry is recorded as pending, so a reply after CashShop's entry timeout still reaches market_result.
     void TypedField::enter_market()
     {
         if (!active_) return;
         ClientEnvelope cmd{};
         cmd.which_body = kitty_game_v1_ClientEnvelope_enter_market_tag;
-        send(cmd);
+        if (const auto sequence = send(cmd)) market_[sequence] = cmd.which_body;
     }
 
     void TypedField::search_market(int32_t kind, int32_t page, const std::string& seller)
@@ -180,7 +207,9 @@ namespace jrc::game
     {
         if (!active_) return 0;
         PB_BYTES_ARRAY_T(16) operation{};
-        if (cmd.which_body != kitty_game_v1_ClientEnvelope_cancel_market_listing_tag)
+        if (cmd.which_body == kitty_game_v1_ClientEnvelope_list_market_item_tag ||
+            cmd.which_body == kitty_game_v1_ClientEnvelope_buy_market_listing_tag ||
+            cmd.which_body == kitty_game_v1_ClientEnvelope_claim_market_item_tag)
         {
             operation.size = 16;
             if (!random_operation_id(operation.bytes)) return 0;
@@ -201,6 +230,13 @@ namespace jrc::game
             market_.erase(pending);
         }
         auto& shop = CashShop::get();
+        const bool entry = body == kitty_game_v1_ClientEnvelope_enter_market_tag;
+        if (entry && result.has_view && (!shop.trading || shop.state == CashShop::State::CLOSED)) {
+            // The client gave up waiting and kept the field, but the server opened the market: leave it, so the
+            // return snapshot resynchronizes both sides.
+            leave_market();
+            return;
+        }
         if (!shop.trading) return;
         if (shop.state == CashShop::State::ENTERING) {
             if (!result.has_view) {
@@ -225,6 +261,7 @@ namespace jrc::game
                            listings(view.listings, view.listings_count)});
             mts->set_transfers(listings(view.transfers, view.transfers_count));
             mts->set_sales(listings(view.sales, view.sales_count));
+            mts->set_cart(listings(view.cart, view.cart_count));
         }
         if (mts) mts->result(request, text, !result.has_view);
     }

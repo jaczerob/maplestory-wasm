@@ -27,6 +27,12 @@ PB_BIND(kitty_game_v1_BuyMarketListing, kitty_game_v1_BuyMarketListing, AUTO)
 PB_BIND(kitty_game_v1_ClaimMarketItem, kitty_game_v1_ClaimMarketItem, AUTO)
 
 
+PB_BIND(kitty_game_v1_AddToMarketCart, kitty_game_v1_AddToMarketCart, AUTO)
+
+
+PB_BIND(kitty_game_v1_RemoveFromMarketCart, kitty_game_v1_RemoveFromMarketCart, AUTO)
+
+
 PB_BIND(kitty_game_v1_MarketListing, kitty_game_v1_MarketListing, AUTO)
 
 

@@ -2025,7 +2025,7 @@ void TypedField::buy(int16_t offer, int32_t item_id, int32_t quantity)
     ClientEnvelope cmd{};
     cmd.which_body = kitty_game_v1_ClientEnvelope_buy_shop_item_tag;
     cmd.body.buy_shop_item = {offer, item_id, quantity};
-    send(cmd);
+    send_operation(cmd);
 }
 
 void TypedField::sell(int16_t slot, int32_t item_id, int32_t quantity)
@@ -2035,7 +2035,7 @@ void TypedField::sell(int16_t slot, int32_t item_id, int32_t quantity)
     ClientEnvelope cmd{};
     cmd.which_body = kitty_game_v1_ClientEnvelope_sell_shop_item_tag;
     cmd.body.sell_shop_item = {true, wire_slot(type, slot), item_id, quantity};
-    send(cmd);
+    send_operation(cmd);
 }
 
 void TypedField::recharge(int16_t slot)
@@ -2088,13 +2088,13 @@ void TypedField::storage_result(const kitty_game_v1_StorageCommandResult& result
     UI::get().enable();
 }
 
-void TypedField::send_storage(ClientEnvelope& cmd)
+uint64_t TypedField::send_operation(ClientEnvelope& cmd)
 {
     PB_BYTES_ARRAY_T(16) operation{};
     operation.size = 16;
-    if (!active_ || !random_operation_id(operation.bytes)) return;
+    if (!active_ || !random_operation_id(operation.bytes)) return 0;
     cmd.operation_id = reinterpret_cast<pb_bytes_array_t*>(&operation);
-    send(cmd);
+    return send(cmd);
 }
 
 void TypedField::withdraw(InventoryType::Id tab, uint8_t index)
@@ -2104,7 +2104,7 @@ void TypedField::withdraw(InventoryType::Id tab, uint8_t index)
     ClientEnvelope cmd{};
     cmd.which_body = kitty_game_v1_ClientEnvelope_withdraw_storage_item_tag;
     cmd.body.withdraw_storage_item = {true, {inventory_kind(tab), stored.slot}, stored.item_id};
-    send_storage(cmd);
+    send_operation(cmd);
 }
 
 void TypedField::deposit(int16_t slot, int32_t item_id, int32_t quantity)
@@ -2114,7 +2114,7 @@ void TypedField::deposit(int16_t slot, int32_t item_id, int32_t quantity)
     ClientEnvelope cmd{};
     cmd.which_body = kitty_game_v1_ClientEnvelope_deposit_storage_item_tag;
     cmd.body.deposit_storage_item = {true, wire_slot(type, slot), item_id, quantity};
-    send_storage(cmd);
+    send_operation(cmd);
 }
 
 void TypedField::transfer_meso(int32_t amount)
@@ -2123,14 +2123,14 @@ void TypedField::transfer_meso(int32_t amount)
     ClientEnvelope cmd{};
     cmd.which_body = kitty_game_v1_ClientEnvelope_transfer_storage_meso_tag;
     cmd.body.transfer_storage_meso.amount = amount;
-    send_storage(cmd);
+    send_operation(cmd);
 }
 
 void TypedField::arrange_storage()
 {
     ClientEnvelope cmd{};
     cmd.which_body = kitty_game_v1_ClientEnvelope_arrange_storage_tag;
-    send_storage(cmd);
+    send_operation(cmd);
 }
 
 void TypedField::close_storage()

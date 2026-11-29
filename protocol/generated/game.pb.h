@@ -151,6 +151,8 @@ typedef struct _kitty_game_v1_ClientEnvelope {
         kitty_game_v1_CancelMarketListing cancel_market_listing;
         kitty_game_v1_BuyMarketListing buy_market_listing;
         kitty_game_v1_ClaimMarketItem claim_market_item;
+        kitty_game_v1_AddToMarketCart add_to_market_cart;
+        kitty_game_v1_RemoveFromMarketCart remove_from_market_cart;
         kitty_game_v1_TradeCommand trade_command;
         kitty_game_v1_PlayerShopCommand player_shop_command;
         kitty_game_v1_MerchantCommand merchant_command;
@@ -432,6 +434,8 @@ extern "C" {
 #define kitty_game_v1_ClientEnvelope_cancel_market_listing_tag 304
 #define kitty_game_v1_ClientEnvelope_buy_market_listing_tag 305
 #define kitty_game_v1_ClientEnvelope_claim_market_item_tag 306
+#define kitty_game_v1_ClientEnvelope_add_to_market_cart_tag 307
+#define kitty_game_v1_ClientEnvelope_remove_from_market_cart_tag 308
 #define kitty_game_v1_ClientEnvelope_trade_command_tag 320
 #define kitty_game_v1_ClientEnvelope_player_shop_command_tag 321
 #define kitty_game_v1_ClientEnvelope_merchant_command_tag 322
@@ -695,6 +699,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,list_market_item,body.list_market_item)
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,cancel_market_listing,body.cancel_market_listing), 304) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,buy_market_listing,body.buy_market_listing), 305) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,claim_market_item,body.claim_market_item), 306) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,add_to_market_cart,body.add_to_market_cart), 307) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,remove_from_market_cart,body.remove_from_market_cart), 308) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,trade_command,body.trade_command), 320) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,player_shop_command,body.player_shop_command), 321) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,merchant_command,body.merchant_command), 322) \
@@ -837,6 +843,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,find_character,body.find_character), 74
 #define kitty_game_v1_ClientEnvelope_body_cancel_market_listing_MSGTYPE kitty_game_v1_CancelMarketListing
 #define kitty_game_v1_ClientEnvelope_body_buy_market_listing_MSGTYPE kitty_game_v1_BuyMarketListing
 #define kitty_game_v1_ClientEnvelope_body_claim_market_item_MSGTYPE kitty_game_v1_ClaimMarketItem
+#define kitty_game_v1_ClientEnvelope_body_add_to_market_cart_MSGTYPE kitty_game_v1_AddToMarketCart
+#define kitty_game_v1_ClientEnvelope_body_remove_from_market_cart_MSGTYPE kitty_game_v1_RemoveFromMarketCart
 #define kitty_game_v1_ClientEnvelope_body_trade_command_MSGTYPE kitty_game_v1_TradeCommand
 #define kitty_game_v1_ClientEnvelope_body_player_shop_command_MSGTYPE kitty_game_v1_PlayerShopCommand
 #define kitty_game_v1_ClientEnvelope_body_merchant_command_MSGTYPE kitty_game_v1_MerchantCommand
