@@ -101,7 +101,7 @@ namespace jrc
         if (cash_shop)
         {
             if (CashShop::get().trading)
-                emplace<UIMTS>();
+                emplace<UIMTS>(Stage::get().get_player().get_inventory());
             else
                 emplace<UICashShop>();
             return;

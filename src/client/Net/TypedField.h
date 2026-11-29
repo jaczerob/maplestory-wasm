@@ -117,8 +117,10 @@ public:
     int64_t cash_id(const std::string& instance_id);
     // Maple Trading System commands (Net/Market.cpp); leaving answers with the field snapshot.
     void enter_market();
-    void search_market(int32_t category, int32_t page);
+    void search_market(int32_t category, int32_t page, const std::string& seller = {});
     void leave_market();
+    // Sends a listing action, recorded as pending; list, buy and claim carry a fresh operation ID.
+    uint64_t market(ClientEnvelope& cmd);
     // Requests a move to a 1-based channel (Net/Channel.cpp); false while one is pending or the field is inactive.
     bool change_channel(int32_t channel_id);
     // Buddy commands (Net/Buddy.cpp): the request sequence, zero when nothing was sent.
@@ -219,7 +221,7 @@ private:
     bool cash_result(uint64_t request, const kitty_game_v1_CashShopCommandResult& result);
     void open_cash_shop(const kitty_game_v1_CashShopState& state);
     void show_cash(const kitty_game_v1_CashShopState& state);
-    void market_result(const kitty_game_v1_MarketCommandResult& result);
+    void market_result(uint64_t request, const kitty_game_v1_MarketCommandResult& result);
     void channel_rejected(kitty_game_v1_ChannelChangeRefusal reason);
     uint64_t send_buddy(ClientEnvelope& cmd);
     void buddy_result(uint64_t request, kitty_game_v1_BuddyOutcome outcome);
@@ -301,6 +303,8 @@ private:
     std::unordered_map<uint64_t, pb_size_t> shop_;
     // Pending mail commands by sequence, with the ClientEnvelope tag their result text names.
     std::unordered_map<uint64_t, pb_size_t> mail_;
+    // Pending market listing actions by sequence, with the ClientEnvelope tag their result text names.
+    std::unordered_map<uint64_t, pb_size_t> market_;
     // Pending settings requests by sequence; kept across snapshots so late replies still present.
     std::unordered_map<uint64_t, kitty_game_v1_SettingsGroup> settings_;
     // Pet IDs last shown per actor slot.

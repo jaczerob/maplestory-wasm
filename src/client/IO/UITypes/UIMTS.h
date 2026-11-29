@@ -1,15 +1,23 @@
 #pragma once
 
 #include "../UIElement.h"
+#include "../Components/BagPane.h"
+#include "../Components/PanelControls.h"
 #include "../../Graphics/Text.h"
 #include "../../Graphics/Texture.h"
 #include "../../Net/Handlers/Helpers/MTSParser.h"
 
 #include <array>
+#include <set>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace jrc
 {
+    // Maple Trading System: listing pages by category, the owner's transfers and unsold sales. The typed build
+    // adds Buy, Claim and Cancel on the selected row, a seller search, and a Sell view listing a bag stack.
+    // One listing action is pending at a time.
     class UIMTS : public UIElement
     {
     public:
@@ -17,18 +25,37 @@ namespace jrc
         static constexpr bool FOCUSED = true;
         static constexpr bool TOGGLED = false;
 
-        UIMTS();
+        enum View : uint8_t { BROWSE, TRANSFERS, SALES, SELL };
+
+        explicit UIMTS(const Inventory& inventory);
         void draw(float alpha) const override;
         void update() override;
         void update_screen(int16_t width, int16_t height) override;
         void send_key(int32_t key, bool pressed, bool escape) override;
+        CursorResult send_cursor(bool down, Point<int16_t> pos) override;
+        bool remove_cursor(bool down, Point<int16_t> pos) override;
+        void send_scroll(double yoffset) override;
         void set_page(MTSPage page);
         void set_transfers(std::vector<MTSListing> listings);
         void set_sales(std::vector<MTSListing> listings);
         void set_wallet(int32_t nx, int32_t maple_points);
+        // The reply to a request: the pending action ends, an accepted listing marks its slot, a refusal shows red.
+        void result(uint64_t request, const std::string& text, bool refused);
 
     protected:
+        enum ButtonId : uint16_t { EXIT = 1, PREVIOUS, NEXT, ACTION, SELLER, VIEW_FIRST = 10, CATEGORY_FIRST = 20,
+            ROW_FIRST = 40 };
+
         Button::State button_pressed(uint16_t id) override;
+
+        uint8_t view() const { return active_view; }
+        int selected_row() const { return selected; }
+        uint64_t pending_request() const { return pending; }
+        const std::string& seller_filter() const { return seller; }
+        // The line above the actions: the selection, its cost, or why the action is unavailable.
+        const Text& selection() const { return selection_line; }
+        BagPane& bag_pane() { return bag; }
+        const SegmentedControl& bag_tabs() const { return tabs; }
 
     private:
         struct Row
@@ -41,19 +68,39 @@ namespace jrc
         void request_page();
         void rebuild_rows();
         void update_page_controls();
+        void refresh_action();
+        void show_view(uint8_t view);
         const std::vector<MTSListing>& active_listings() const;
+        const MTSListing* selected_listing() const;
+        // The selected bag stack's sell problem, or empty when it can be listed.
+        std::string sell_problem() const;
+        void act();
+        void search_seller();
+        bool sent(uint64_t request);
 
+        const Inventory& inventory;
         Texture background;
         std::array<Row, 16> rows;
         std::array<Text, 6> categories;
-        std::array<Text, 3> views;
+        std::array<Text, 4> views;
         Text page_label;
         Text balance_label;
         Text status;
+        Text selection_line;
+        Text seller_label;
         MTSPage current_page;
         int16_t local_page = 0;
-        uint8_t active_view = 0;
+        uint8_t active_view = BROWSE;
+        int selected = -1;
         std::vector<MTSListing> transfers;
         std::vector<MTSListing> sales;
+        int32_t nx = 0;
+        BagPane bag;
+        SegmentedControl tabs;
+        uint64_t pending = 0, slot_press = 0;
+        std::string seller, refusal;
+        // Bag stacks listed this visit; the bag shows them until the return snapshot.
+        std::set<std::pair<InventoryType::Id, int16_t>> listed;
+        std::pair<InventoryType::Id, int16_t> listing{InventoryType::NONE, 0};
     };
 }
