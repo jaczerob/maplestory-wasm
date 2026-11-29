@@ -258,6 +258,7 @@ namespace jrc
         {
             combat.use_move(0);
         }
+        combat.pulse_held();
     }
 
     void Stage::show_character_effect(int32_t cid, CharEffect::Id effect)
@@ -497,6 +498,8 @@ namespace jrc
         case KeyType::SKILL:
             if (down)
                 combat.use_move(action);
+            else
+                combat.release_move(action);
             break;
         case KeyType::ITEM:
             player.use_item(action);

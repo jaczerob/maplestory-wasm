@@ -27,6 +27,9 @@ PB_BIND(kitty_game_v1_PlayerAilment, kitty_game_v1_PlayerAilment, AUTO)
 PB_BIND(kitty_game_v1_UseSkill, kitty_game_v1_UseSkill, AUTO)
 
 
+PB_BIND(kitty_game_v1_TeleportDirection, kitty_game_v1_TeleportDirection, AUTO)
+
+
 PB_BIND(kitty_game_v1_SkillUseResult, kitty_game_v1_SkillUseResult, AUTO)
 
 

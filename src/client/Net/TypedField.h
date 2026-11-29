@@ -40,6 +40,13 @@ public:
     bool melee();
     // Requests a skill attack or a basic ranged attack (skill zero); the server resolves costs and hits.
     bool attack(int32_t skill_id);
+    // Held skills (Net/HeldSkills.cpp), one hold at a time. hold is true when it fired a continuous pulse whose pose
+    // the caller plays; pulse_due names the continuous skill to fire this update, or zero.
+    bool hold(int32_t skill_id);
+    void release_hold(int32_t skill_id);
+    int32_t pulse_due();
+    // Requests a teleport toward the held direction (each axis -1, 0 or 1), one at a time.
+    void teleport(int32_t skill_id, int32_t horizontal, int32_t vertical);
     // Reports touch damage the client predicted from one mob; PlayerHit confirms a landed hit.
     void contact(int32_t oid, int32_t mob_id, int32_t damage, bool from_left);
     // Asks the server to return the dead owner to town.
@@ -209,7 +216,11 @@ private:
     void activate(FieldSnapshot snapshot);
     void populate(const kitty_game_v1_FieldSnapshot& snapshot);
     bool delta(const kitty_game_v1_FieldDelta& delta);
-    bool reset(const kitty_game_v1_MovementReset& reset);
+    bool reset(const kitty_game_v1_MovementReset& reset, uint64_t request);
+    void send_release();
+    void held_result(uint64_t request, const kitty_game_v1_HeldSkillResult& result);
+    bool teleported(uint64_t request);
+    void teleport_result(uint64_t request);
     void show(const kitty_game_v1_DialoguePrompt& prompt);
     void control(const kitty_game_v1_FieldMob& mob);
     bool mob_results(uint64_t request, const kitty_game_v1_MobMovementBatchResult& result);
@@ -329,6 +340,12 @@ private:
     size_t idle_ = 0;
     bool active_ = false, loading_ = false, failed_ = false, entered_ = false, standing_ = false, feeding_ = false;
     bool catching_ = false;
+    // The open hold: its begin and release requests, server nonce, key release and updates until the next pulse.
+    struct Hold { int32_t skill = 0; uint64_t begin = 0, release = 0, nonce = 0; bool released = false; int wait = 0; };
+    Hold hold_;
+    // The pending teleport request and its skill.
+    uint64_t teleport_ = 0;
+    int32_t teleport_skill_ = 0;
     Point<int16_t> endpoint_;
     kitty_game_v1_MotionState last_state_{};
     std::unordered_set<uint64_t> reports_;

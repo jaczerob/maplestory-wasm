@@ -99,6 +99,8 @@ typedef struct _kitty_game_v1_ClientEnvelope {
         kitty_game_v1_BeginAttack begin_attack;
         kitty_game_v1_ReportMobContact report_mob_contact;
         kitty_game_v1_Revive revive;
+        kitty_game_v1_BeginHeldSkill begin_held_skill;
+        kitty_game_v1_ReleaseHeldSkill release_held_skill;
         kitty_game_v1_StartQuest start_quest;
         kitty_game_v1_CompleteQuest complete_quest;
         kitty_game_v1_ForfeitQuest forfeit_quest;
@@ -258,6 +260,7 @@ typedef struct _kitty_game_v1_ServerEnvelope {
         kitty_game_v1_ProjectileChanged projectile_changed;
         kitty_game_v1_MobContactResult mob_contact_result;
         kitty_game_v1_ReviveResult revive_result;
+        kitty_game_v1_HeldSkillResult held_skill_result;
         kitty_game_v1_QuestCommandResult quest_command_result;
         kitty_game_v1_ShopOpened shop_opened;
         kitty_game_v1_ShopCommandResult shop_command_result;
@@ -375,6 +378,8 @@ extern "C" {
 #define kitty_game_v1_ClientEnvelope_begin_attack_tag 120
 #define kitty_game_v1_ClientEnvelope_report_mob_contact_tag 121
 #define kitty_game_v1_ClientEnvelope_revive_tag  122
+#define kitty_game_v1_ClientEnvelope_begin_held_skill_tag 123
+#define kitty_game_v1_ClientEnvelope_release_held_skill_tag 124
 #define kitty_game_v1_ClientEnvelope_start_quest_tag 140
 #define kitty_game_v1_ClientEnvelope_complete_quest_tag 141
 #define kitty_game_v1_ClientEnvelope_forfeit_quest_tag 142
@@ -528,6 +533,7 @@ extern "C" {
 #define kitty_game_v1_ServerEnvelope_projectile_changed_tag 133
 #define kitty_game_v1_ServerEnvelope_mob_contact_result_tag 134
 #define kitty_game_v1_ServerEnvelope_revive_result_tag 135
+#define kitty_game_v1_ServerEnvelope_held_skill_result_tag 136
 #define kitty_game_v1_ServerEnvelope_quest_command_result_tag 150
 #define kitty_game_v1_ServerEnvelope_shop_opened_tag 170
 #define kitty_game_v1_ServerEnvelope_shop_command_result_tag 171
@@ -633,6 +639,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,change_expression,body.change_expressio
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,begin_attack,body.begin_attack), 120) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,report_mob_contact,body.report_mob_contact), 121) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,revive,body.revive), 122) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,begin_held_skill,body.begin_held_skill), 123) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,release_held_skill,body.release_held_skill), 124) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,start_quest,body.start_quest), 140) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,complete_quest,body.complete_quest), 141) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,forfeit_quest,body.forfeit_quest), 142) \
@@ -772,6 +780,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,refresh_cash_balance,body.refresh_cash_
 #define kitty_game_v1_ClientEnvelope_body_begin_attack_MSGTYPE kitty_game_v1_BeginAttack
 #define kitty_game_v1_ClientEnvelope_body_report_mob_contact_MSGTYPE kitty_game_v1_ReportMobContact
 #define kitty_game_v1_ClientEnvelope_body_revive_MSGTYPE kitty_game_v1_Revive
+#define kitty_game_v1_ClientEnvelope_body_begin_held_skill_MSGTYPE kitty_game_v1_BeginHeldSkill
+#define kitty_game_v1_ClientEnvelope_body_release_held_skill_MSGTYPE kitty_game_v1_ReleaseHeldSkill
 #define kitty_game_v1_ClientEnvelope_body_start_quest_MSGTYPE kitty_game_v1_StartQuest
 #define kitty_game_v1_ClientEnvelope_body_complete_quest_MSGTYPE kitty_game_v1_CompleteQuest
 #define kitty_game_v1_ClientEnvelope_body_forfeit_quest_MSGTYPE kitty_game_v1_ForfeitQuest
@@ -927,6 +937,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,attack_flight_changed,body.attack_fligh
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,projectile_changed,body.projectile_changed), 133) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,mob_contact_result,body.mob_contact_result), 134) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,revive_result,body.revive_result), 135) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,held_skill_result,body.held_skill_result), 136) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,quest_command_result,body.quest_command_result), 150) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,shop_opened,body.shop_opened), 170) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,shop_command_result,body.shop_command_result), 171) \
@@ -1040,6 +1051,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,cash_balance_result,body.cash_balance_r
 #define kitty_game_v1_ServerEnvelope_body_projectile_changed_MSGTYPE kitty_game_v1_ProjectileChanged
 #define kitty_game_v1_ServerEnvelope_body_mob_contact_result_MSGTYPE kitty_game_v1_MobContactResult
 #define kitty_game_v1_ServerEnvelope_body_revive_result_MSGTYPE kitty_game_v1_ReviveResult
+#define kitty_game_v1_ServerEnvelope_body_held_skill_result_MSGTYPE kitty_game_v1_HeldSkillResult
 #define kitty_game_v1_ServerEnvelope_body_quest_command_result_MSGTYPE kitty_game_v1_QuestCommandResult
 #define kitty_game_v1_ServerEnvelope_body_shop_opened_MSGTYPE kitty_game_v1_ShopOpened
 #define kitty_game_v1_ServerEnvelope_body_shop_command_result_MSGTYPE kitty_game_v1_ShopCommandResult

@@ -14,11 +14,27 @@
 /* Struct definitions */
 typedef struct _kitty_game_v1_BeginAttack {
     int32_t skill_id;
+    uint64_t held_nonce;
 } kitty_game_v1_BeginAttack;
 
 typedef struct _kitty_game_v1_AttackResult {
     bool accepted;
 } kitty_game_v1_AttackResult;
+
+typedef struct _kitty_game_v1_BeginHeldSkill {
+    int32_t skill_id;
+} kitty_game_v1_BeginHeldSkill;
+
+typedef struct _kitty_game_v1_ReleaseHeldSkill {
+    int32_t skill_id;
+    uint64_t nonce;
+} kitty_game_v1_ReleaseHeldSkill;
+
+typedef struct _kitty_game_v1_HeldSkillResult {
+    bool accepted;
+    uint64_t nonce;
+    uint32_t charge_ms;
+} kitty_game_v1_HeldSkillResult;
 
 typedef struct _kitty_game_v1_AttackStarted {
     bool has_action;
@@ -107,8 +123,11 @@ extern "C" {
 #endif
 
 /* Initializer values for message structs */
-#define kitty_game_v1_BeginAttack_init_default   {0}
+#define kitty_game_v1_BeginAttack_init_default   {0, 0}
 #define kitty_game_v1_AttackResult_init_default  {0}
+#define kitty_game_v1_BeginHeldSkill_init_default {0}
+#define kitty_game_v1_ReleaseHeldSkill_init_default {0, 0}
+#define kitty_game_v1_HeldSkillResult_init_default {0, 0, 0}
 #define kitty_game_v1_AttackStarted_init_default {false, kitty_game_v1_MeleeAttackState_init_default, 0, 0}
 #define kitty_game_v1_AttackFlight_init_default  {0, 0, 0, 0, 0, 0, 0, false, kitty_game_v1_MotionPosition_init_default, false, kitty_game_v1_MotionPosition_init_default, 0, 0, 0, 0}
 #define kitty_game_v1_AttackFlightChanged_init_default {0, {kitty_game_v1_AttackFlight_init_default}}
@@ -119,8 +138,11 @@ extern "C" {
 #define kitty_game_v1_MobContactResult_init_default {0}
 #define kitty_game_v1_Revive_init_default        {0}
 #define kitty_game_v1_ReviveResult_init_default  {0}
-#define kitty_game_v1_BeginAttack_init_zero      {0}
+#define kitty_game_v1_BeginAttack_init_zero      {0, 0}
 #define kitty_game_v1_AttackResult_init_zero     {0}
+#define kitty_game_v1_BeginHeldSkill_init_zero   {0}
+#define kitty_game_v1_ReleaseHeldSkill_init_zero {0, 0}
+#define kitty_game_v1_HeldSkillResult_init_zero  {0, 0, 0}
 #define kitty_game_v1_AttackStarted_init_zero    {false, kitty_game_v1_MeleeAttackState_init_zero, 0, 0}
 #define kitty_game_v1_AttackFlight_init_zero     {0, 0, 0, 0, 0, 0, 0, false, kitty_game_v1_MotionPosition_init_zero, false, kitty_game_v1_MotionPosition_init_zero, 0, 0, 0, 0}
 #define kitty_game_v1_AttackFlightChanged_init_zero {0, {kitty_game_v1_AttackFlight_init_zero}}
@@ -134,7 +156,14 @@ extern "C" {
 
 /* Field tags (for use in manual encoding/decoding) */
 #define kitty_game_v1_BeginAttack_skill_id_tag   1
+#define kitty_game_v1_BeginAttack_held_nonce_tag 2
 #define kitty_game_v1_AttackResult_accepted_tag  1
+#define kitty_game_v1_BeginHeldSkill_skill_id_tag 1
+#define kitty_game_v1_ReleaseHeldSkill_skill_id_tag 1
+#define kitty_game_v1_ReleaseHeldSkill_nonce_tag 2
+#define kitty_game_v1_HeldSkillResult_accepted_tag 1
+#define kitty_game_v1_HeldSkillResult_nonce_tag  2
+#define kitty_game_v1_HeldSkillResult_charge_ms_tag 3
 #define kitty_game_v1_AttackStarted_action_tag   1
 #define kitty_game_v1_AttackStarted_skill_id_tag 2
 #define kitty_game_v1_AttackStarted_level_tag    3
@@ -178,7 +207,8 @@ extern "C" {
 
 /* Struct field encoding specification for nanopb */
 #define kitty_game_v1_BeginAttack_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, INT32,    skill_id,          1)
+X(a, STATIC,   SINGULAR, INT32,    skill_id,          1) \
+X(a, STATIC,   SINGULAR, UINT64,   held_nonce,        2)
 #define kitty_game_v1_BeginAttack_CALLBACK NULL
 #define kitty_game_v1_BeginAttack_DEFAULT NULL
 
@@ -186,6 +216,24 @@ X(a, STATIC,   SINGULAR, INT32,    skill_id,          1)
 X(a, STATIC,   SINGULAR, BOOL,     accepted,          1)
 #define kitty_game_v1_AttackResult_CALLBACK NULL
 #define kitty_game_v1_AttackResult_DEFAULT NULL
+
+#define kitty_game_v1_BeginHeldSkill_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    skill_id,          1)
+#define kitty_game_v1_BeginHeldSkill_CALLBACK NULL
+#define kitty_game_v1_BeginHeldSkill_DEFAULT NULL
+
+#define kitty_game_v1_ReleaseHeldSkill_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    skill_id,          1) \
+X(a, STATIC,   SINGULAR, UINT64,   nonce,             2)
+#define kitty_game_v1_ReleaseHeldSkill_CALLBACK NULL
+#define kitty_game_v1_ReleaseHeldSkill_DEFAULT NULL
+
+#define kitty_game_v1_HeldSkillResult_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, BOOL,     accepted,          1) \
+X(a, STATIC,   SINGULAR, UINT64,   nonce,             2) \
+X(a, STATIC,   SINGULAR, UINT32,   charge_ms,         3)
+#define kitty_game_v1_HeldSkillResult_CALLBACK NULL
+#define kitty_game_v1_HeldSkillResult_DEFAULT NULL
 
 #define kitty_game_v1_AttackStarted_FIELDLIST(X, a) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  action,            1) \
@@ -277,6 +325,9 @@ X(a, STATIC,   SINGULAR, BOOL,     accepted,          1)
 
 extern const pb_msgdesc_t kitty_game_v1_BeginAttack_msg;
 extern const pb_msgdesc_t kitty_game_v1_AttackResult_msg;
+extern const pb_msgdesc_t kitty_game_v1_BeginHeldSkill_msg;
+extern const pb_msgdesc_t kitty_game_v1_ReleaseHeldSkill_msg;
+extern const pb_msgdesc_t kitty_game_v1_HeldSkillResult_msg;
 extern const pb_msgdesc_t kitty_game_v1_AttackStarted_msg;
 extern const pb_msgdesc_t kitty_game_v1_AttackFlight_msg;
 extern const pb_msgdesc_t kitty_game_v1_AttackFlightChanged_msg;
@@ -291,6 +342,9 @@ extern const pb_msgdesc_t kitty_game_v1_ReviveResult_msg;
 /* Defines for backwards compatibility with code written before nanopb-0.4.0 */
 #define kitty_game_v1_BeginAttack_fields &kitty_game_v1_BeginAttack_msg
 #define kitty_game_v1_AttackResult_fields &kitty_game_v1_AttackResult_msg
+#define kitty_game_v1_BeginHeldSkill_fields &kitty_game_v1_BeginHeldSkill_msg
+#define kitty_game_v1_ReleaseHeldSkill_fields &kitty_game_v1_ReleaseHeldSkill_msg
+#define kitty_game_v1_HeldSkillResult_fields &kitty_game_v1_HeldSkillResult_msg
 #define kitty_game_v1_AttackStarted_fields &kitty_game_v1_AttackStarted_msg
 #define kitty_game_v1_AttackFlight_fields &kitty_game_v1_AttackFlight_msg
 #define kitty_game_v1_AttackFlightChanged_fields &kitty_game_v1_AttackFlightChanged_msg
@@ -308,10 +362,13 @@ extern const pb_msgdesc_t kitty_game_v1_ReviveResult_msg;
 #define kitty_game_v1_AttackFlight_size          125
 #define kitty_game_v1_AttackImpact_size          35
 #define kitty_game_v1_AttackResult_size          2
-#define kitty_game_v1_BeginAttack_size           11
+#define kitty_game_v1_BeginAttack_size           22
+#define kitty_game_v1_BeginHeldSkill_size        11
 #define kitty_game_v1_FieldProjectile_size       78
+#define kitty_game_v1_HeldSkillResult_size       19
 #define kitty_game_v1_MobContactResult_size      2
 #define kitty_game_v1_ProjectileChanged_size     80
+#define kitty_game_v1_ReleaseHeldSkill_size      22
 #define kitty_game_v1_ReportMobContact_size      35
 #define kitty_game_v1_ReviveResult_size          2
 #define kitty_game_v1_Revive_size                0

@@ -18,7 +18,7 @@ PB_BIND(kitty_game_v1_FieldBounds, kitty_game_v1_FieldBounds, AUTO)
 PB_BIND(kitty_game_v1_FieldPortal, kitty_game_v1_FieldPortal, AUTO)
 
 
-PB_BIND(kitty_game_v1_FieldActor, kitty_game_v1_FieldActor, AUTO)
+PB_BIND(kitty_game_v1_FieldActor, kitty_game_v1_FieldActor, 2)
 
 
 PB_BIND(kitty_game_v1_FieldNpc, kitty_game_v1_FieldNpc, AUTO)
@@ -84,7 +84,7 @@ PB_BIND(kitty_game_v1_OwnerMovementStats, kitty_game_v1_OwnerMovementStats, AUTO
 PB_BIND(kitty_game_v1_OwnerDrops, kitty_game_v1_OwnerDrops, AUTO)
 
 
-PB_BIND(kitty_game_v1_FieldDelta, kitty_game_v1_FieldDelta, AUTO)
+PB_BIND(kitty_game_v1_FieldDelta, kitty_game_v1_FieldDelta, 2)
 
 
 PB_BIND(kitty_game_v1_ActorRemoved, kitty_game_v1_ActorRemoved, AUTO)

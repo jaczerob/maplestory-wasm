@@ -22,6 +22,7 @@
 #include "../../Data/WeaponData.h"
 #include "../../IO/KeyAction.h"
 #include "../../IO/Messages.h"
+#include "../../Net/HeldSkills.h"
 #include "../../Net/Mounts.h"
 #include "../../Net/Packets/AttackAndSkillPackets.h"
 #include "../../Net/PlayerSkills.h"
@@ -241,7 +242,8 @@ namespace jrc
             // The server resolves targets, costs and damage; basic close swings keep their melee intent.
             std::printf("Typed attack move %d type %d\n", move.get_id(), static_cast<int>(attack.type));
             auto& field = game::TypedField::get();
-            if (!(move.get_id() == 0 && attack.type == Attack::CLOSE ? field.melee() : field.attack(move.get_id())))
+            if (held_skills::held(move.get_id()) ? !field.hold(move.get_id())
+                : !(move.get_id() == 0 && attack.type == Attack::CLOSE ? field.melee() : field.attack(move.get_id())))
                 return;
             move.apply_useeffects(player);
             move.apply_actions(player, attack.type);
@@ -268,6 +270,11 @@ namespace jrc
         }
         else if (is_teleport_skill(move.get_id()))
         {
+#ifdef KITTY_TYPED_GAME
+            const auto [horizontal, vertical] = teleport_direction();
+            game::TypedField::get().teleport(move.get_id(), horizontal, vertical);
+            return;
+#endif
             if (apply_teleport(move))
             {
                 move.apply_useeffects(player);
@@ -327,6 +334,12 @@ namespace jrc
         if (target == current)
             return false;
 
+        place_teleport(target);
+        return true;
+    }
+
+    void Combat::place_teleport(Point<int16_t> target)
+    {
         static Animation tp_effect(
             nl::nx::effect["BasicEff.img"]["Teleport"]
         );
@@ -339,7 +352,51 @@ namespace jrc
         phobj.fhid = 0;
 
         teleport_cooldown = TELEPORT_COOLDOWN_TICKS;
-        return true;
+    }
+
+    void Combat::teleported(int32_t skill_id, Point<int16_t> target)
+    {
+        const SpecialMove& move = get_move(skill_id);
+        place_teleport(target);
+        move.apply_useeffects(player);
+        move.apply_actions(player, Attack::MAGIC);
+    }
+
+    std::pair<int32_t, int32_t> Combat::teleport_direction() const
+    {
+        const bool left = player.is_key_down(KeyAction::LEFT), right = player.is_key_down(KeyAction::RIGHT);
+        const bool up = player.is_key_down(KeyAction::UP), down = player.is_key_down(KeyAction::DOWN);
+        if (left || right || !(up || down))
+            return {left ? -1 : right ? 1 : player.getflip() ? 1 : -1, 0};
+        return {0, up ? -1 : 1};
+    }
+
+    void Combat::release_move(int32_t move_id)
+    {
+#ifdef KITTY_TYPED_GAME
+        if (held_skills::held(move_id))
+            game::TypedField::get().release_hold(move_id);
+#else
+        (void)move_id;
+#endif
+    }
+
+    void Combat::pulse_held()
+    {
+#ifdef KITTY_TYPED_GAME
+        auto& field = game::TypedField::get();
+        const int32_t skill = field.pulse_due();
+        if (skill && player.can_attack() && !use_move(skill)) // Pulses wait out the previous pose.
+            field.release_hold(skill);
+#endif
+    }
+
+    void Combat::show_release(int32_t skill_id)
+    {
+        const SpecialMove& move = get_move(skill_id);
+        move.apply_useeffects(player);
+        move.apply_actions(player, player.prepare_attack(true).type);
+        player.set_afterimage(skill_id);
     }
 
     Point<int16_t> Combat::find_teleport_target(int16_t range)

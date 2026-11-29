@@ -12,6 +12,15 @@ PB_BIND(kitty_game_v1_BeginAttack, kitty_game_v1_BeginAttack, AUTO)
 PB_BIND(kitty_game_v1_AttackResult, kitty_game_v1_AttackResult, AUTO)
 
 
+PB_BIND(kitty_game_v1_BeginHeldSkill, kitty_game_v1_BeginHeldSkill, AUTO)
+
+
+PB_BIND(kitty_game_v1_ReleaseHeldSkill, kitty_game_v1_ReleaseHeldSkill, AUTO)
+
+
+PB_BIND(kitty_game_v1_HeldSkillResult, kitty_game_v1_HeldSkillResult, AUTO)
+
+
 PB_BIND(kitty_game_v1_AttackStarted, kitty_game_v1_AttackStarted, AUTO)
 
 
