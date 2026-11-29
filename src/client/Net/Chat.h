@@ -14,6 +14,8 @@ namespace jrc::chat
     void guild(const std::string& text);
     void alliance(const std::string& text);
 #ifdef KITTY_TYPED_GAME
+    // Spouse chat is typed only; the v83 build has no Spouse target.
+    void spouse(const std::string& text);
     constexpr bool group_echoed = true;
 #else
     constexpr bool group_echoed = false;

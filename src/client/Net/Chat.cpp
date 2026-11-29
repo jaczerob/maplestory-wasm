@@ -17,6 +17,7 @@ namespace jrc::chat
     void buddy(const std::string& text) { TypedField::get().say(text, kitty_game_v1_ChatChannel_CHAT_CHANNEL_BUDDY); }
     void guild(const std::string& text) { TypedField::get().say(text, kitty_game_v1_ChatChannel_CHAT_CHANNEL_GUILD); }
     void alliance(const std::string& text) { TypedField::get().say(text, kitty_game_v1_ChatChannel_CHAT_CHANNEL_ALLIANCE); }
+    void spouse(const std::string& text) { TypedField::get().say(text, kitty_game_v1_ChatChannel_CHAT_CHANNEL_SPOUSE); }
     void express(int32_t expression) { TypedField::get().express(expression); }
 #else
     void say(const std::string& text) { GeneralChatPacket(text, true).dispatch(); }
