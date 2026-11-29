@@ -818,6 +818,9 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_guild_bbs_result_tag:
         guild_board(event.in_reply_to, event.body.guild_bbs_result);
         return true;
+    case kitty_game_v1_ServerEnvelope_guild_notice_tag:
+        guild_notice(event.body.guild_notice);
+        return true;
     case kitty_game_v1_ServerEnvelope_seat_result_tag:
         seat_result(event.in_reply_to, event.body.seat_result.accepted);
         return true;

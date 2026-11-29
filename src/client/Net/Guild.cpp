@@ -435,6 +435,14 @@ namespace jrc::game
             kitty_game_v1_GuildOutcome_GUILD_OUTCOME_REJECTED);
     }
 
+    // Mirrors the v83 GUILD_OPERATION 0x37 line: the invited character declined the owner's invitation.
+    void TypedField::guild_notice(const kitty_game_v1_GuildNotice& notice)
+    {
+        if (notice.kind != kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_INVITE_DECLINED) return;
+        if (auto statusbar = UI::get().get_element<UIStatusbar>())
+            statusbar->send_chatline(str(notice.character_name) + " declined your guild invitation.", UIChatbar::WHITE);
+    }
+
     // Asks once per new invitation (guild and inviter); with prompt false it only records the pending one,
     // which the Guild window lists.
     void TypedField::guild_invited(bool prompt)

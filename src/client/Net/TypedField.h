@@ -268,6 +268,7 @@ private:
     void guild_result(uint64_t request, kitty_game_v1_GuildOutcome outcome);
     void guild_board(uint64_t request, const kitty_game_v1_GuildBbsResult& result);
     void guild_invited(bool prompt);
+    void guild_notice(const kitty_game_v1_GuildNotice& notice);
     struct MessengerCommand { std::string accepted, refused; };
     uint64_t send_messenger(ClientEnvelope& cmd, MessengerCommand texts);
     void messenger_result(uint64_t request, bool accepted);
