@@ -28,6 +28,8 @@
 #include "../../Character/Player.h"
 #include "../../Template/TimedQueue.h"
 
+#include <utility>
+
 namespace jrc
 {
     class Combat
@@ -43,6 +45,14 @@ namespace jrc
 
         // Make the player use a special move. Returns true if the move was used.
         bool use_move(int32_t move_id);
+        // A skill key release ends its typed hold.
+        void release_move(int32_t move_id);
+        // Fires the due pulse of an open typed continuous hold; a pulse the player cannot use ends the hold.
+        void pulse_held();
+        // Plays the owner's pose for a typed charge the server released.
+        void show_release(int32_t skill_id);
+        // Moves the owner to a typed teleport's destination with the v83 teleport presentation.
+        void teleported(int32_t skill_id, Point<int16_t> target);
         /// Present server-resolved damage lines on one mob with the skill's hit effect.
         void show_hit(int32_t attacker, int32_t oid, const std::vector<std::pair<int32_t, bool>>& lines, bool toleft, int32_t skill = 0);
         /// Present another character's server-timed skill attack pose.
@@ -97,6 +107,9 @@ namespace jrc
 
         static bool is_teleport_skill(int32_t skillid);
         bool apply_teleport(const SpecialMove& move);
+        void place_teleport(Point<int16_t> target);
+        // The held teleport direction as find_teleport_target reads it: horizontal first, else vertical, else facing.
+        std::pair<int32_t, int32_t> teleport_direction() const;
         Point<int16_t> find_teleport_target(int16_t range);
         Point<int16_t> find_teleport_target_vertical(bool up, int16_t range);
         Point<int16_t> find_teleport_target_horizontal(int16_t range);

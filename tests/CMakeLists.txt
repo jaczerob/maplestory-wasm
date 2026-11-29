@@ -426,6 +426,12 @@ client_test(chair_test unit kitty_game_protocol)
 target_compile_definitions(chair_test PRIVATE KITTY_TYPED_GAME=1)
 target_sources(chair_test PRIVATE "${CLIENT}/Net/Seating.cpp")
 
+# Held skills and teleport (typed only): hold, pulse, release and teleport envelopes and their results against a
+# TypedField send double.
+client_test(held_skill_test unit kitty_game_protocol)
+target_compile_definitions(held_skill_test PRIVATE KITTY_TYPED_GAME=1)
+target_sources(held_skill_test PRIVATE "${CLIENT}/Net/HeldSkills.cpp")
+
 # Mounts and morphs (typed only): the mount seam's envelopes and results against a TypedField send double, actor
 # mounts, and the mount and morph art read from a synthetic NX tree.
 client_test(mount_test unit test_nx kitty_game_protocol)

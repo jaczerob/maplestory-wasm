@@ -4,6 +4,7 @@
 #include "InventoryWire.h"
 #include "PlayerCombat.h"
 #include "Mounts.h"
+#include "HeldSkills.h"
 #include "Seating.h"
 #include "SocialState.h"
 #include "Trade.h"
@@ -354,7 +355,8 @@ bool TypedField::receive(Received event, DirectSession& session, uint8_t channel
     switch (event->which_body) {
     case kitty_game_v1_ServerEnvelope_snapshot_begin_tag:
         active_ = false;
-        portal_ = dialogue_ = step_ = melee_ = attack_ = revive_ = visit_ = mount_ = special_ = 0;
+        portal_ = dialogue_ = step_ = melee_ = attack_ = revive_ = visit_ = mount_ = special_ = teleport_ = 0;
+        hold_ = {};
         controlled_.clear();
         mob_reports_.clear();
         mob_batches_.clear();
@@ -491,6 +493,9 @@ void TypedField::populate(const kitty_game_v1_FieldSnapshot& field)
         seat(field.actors[i]);
         mount(field.actors[i].character.character_id, mounts::look_of(field.actors[i]));
     }
+    // Like SPAWN_SUMMON, only the owner's summons are tracked; the stage load has cleared the old ones.
+    for (pb_size_t i = 0; i < field.summons_count; ++i)
+        if (field.summons[i].owner_actor_id == owner_) player.add_summon(field.summons[i].object_id, field.summons[i].skill_id);
     for (pb_size_t i = 0; i < field.npcs_count; ++i) spawn_npc(field.npcs[i]);
     for (pb_size_t i = 0; i < field.mobs_count; ++i) {
         spawn_mob(field.mobs[i]);
@@ -551,6 +556,9 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_attack_result_tag:
         if (event.in_reply_to != attack_) return false;
         attack_ = 0;
+        return true;
+    case kitty_game_v1_ServerEnvelope_held_skill_result_tag:
+        held_result(event.in_reply_to, event.body.held_skill_result);
         return true;
     case kitty_game_v1_ServerEnvelope_revive_result_tag:
         if (event.in_reply_to != revive_) return false;
@@ -672,6 +680,7 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_owner_skills_changed_tag:
         return apply_skills(event.body.owner_skills_changed.skills);
     case kitty_game_v1_ServerEnvelope_skill_use_result_tag:
+        teleport_result(event.in_reply_to);
         return true;
     case kitty_game_v1_ServerEnvelope_ability_point_result_tag:
     case kitty_game_v1_ServerEnvelope_skill_point_result_tag:
@@ -842,13 +851,15 @@ bool TypedField::apply(const ServerEnvelope& event)
         return true;
     case kitty_game_v1_ServerEnvelope_movement_reset_tag:
         if (event.in_reply_to && event.in_reply_to == portal_) portal_ = 0; // An in-map portal moved the owner.
-        return reset(event.body.movement_reset);
+        return reset(event.body.movement_reset, event.in_reply_to);
     case kitty_game_v1_ServerEnvelope_error_tag:
         std::printf("Typed field error %d: %s\n", static_cast<int>(event.body.error.code), event.body.error.safe_message ? event.body.error.safe_message : "");
         if (event.in_reply_to && event.in_reply_to == melee_) melee_ = 0;
         if (event.in_reply_to && event.in_reply_to == pickup_) pickup_ = 0;
         if (event.in_reply_to && event.in_reply_to == attack_) attack_ = 0;
         if (event.in_reply_to && event.in_reply_to == revive_) revive_refused();
+        held_result(event.in_reply_to, {});
+        teleport_result(event.in_reply_to);
         if (event.in_reply_to && event.in_reply_to == channel_change_)
             channel_rejected(kitty_game_v1_ChannelChangeRefusal_CHANNEL_CHANGE_REFUSAL_UNAVAILABLE);
         if (event.in_reply_to && event.in_reply_to == info_) character_info({});
@@ -897,7 +908,7 @@ void TypedField::shop_changed(const kitty_game_v1_PlayerShopChanged& change)
     player_shop::changed(change, Stage::get().get_player().get_inventory(), owner_);
 }
 
-bool TypedField::reset(const kitty_game_v1_MovementReset& reset)
+bool TypedField::reset(const kitty_game_v1_MovementReset& reset, uint64_t request)
 {
     const auto& baseline = reset.baseline;
     if (!reset.has_baseline || !baseline.has_state || baseline.movement_revision <= motion_revision_) return false;
@@ -913,6 +924,7 @@ bool TypedField::reset(const kitty_game_v1_MovementReset& reset)
         return true;
     }
     player_combat::set_dead(player, false); // A revival in place closes the death prompt.
+    if (teleported(request)) return true;
     player.respawn(endpoint_, player.is_underwater());
     // A server seat places the player like v83 Player::set_seat.
     if (baseline.state.pose == kitty_game_v1_MotionPose_MOTION_POSE_SIT) player.set_state(Char::SIT);
@@ -1251,6 +1263,15 @@ void TypedField::effect(const kitty_game_v1_ActorEffect& e)
 {
     if (e.which_effect == kitty_game_v1_ActorEffect_enhancement_tag) return enhanced(e.actor_id, e.effect.enhancement);
     if (e.which_effect == kitty_game_v1_ActorEffect_mount_tag) return mount(e.actor_id, mounts::look_of(e.effect.mount));
+    if (e.which_effect == kitty_game_v1_ActorEffect_charged_skill_tag) {
+        // Like a v83 attack broadcast, another actor's released charge shows its pose; the v83 client has no hold
+        // presenter, and continuous pulses arrive as skill casts.
+        const auto& charged = e.effect.charged_skill;
+        if (e.actor_id != owner_ && charged.phase == kitty_game_v1_ChargedSkillPhase_CHARGED_SKILL_PHASE_RELEASED &&
+            !held_skills::continuous(charged.skill_id))
+            Stage::get().get_combat().show_buff(e.actor_id, charged.skill_id, static_cast<int8_t>(charged.level));
+        return;
+    }
     // The v83 client presents only skill-use effects; attack actions own their pose.
     if (e.which_effect != kitty_game_v1_ActorEffect_skill_cast_tag || e.effect.skill_cast.action_id) return;
     const auto& cast = e.effect.skill_cast;

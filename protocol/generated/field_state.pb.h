@@ -115,6 +115,12 @@ typedef struct _kitty_game_v1_FieldActor {
     kitty_game_v1_ActorSeat seat;
     bool has_mount;
     kitty_game_v1_ActorMount mount;
+    pb_size_t ailments_count;
+    struct _kitty_game_v1_PlayerAilment *ailments;
+    bool has_combo;
+    kitty_game_v1_ComboSkillState combo;
+    bool has_energy_charge;
+    kitty_game_v1_EnergyChargeState energy_charge;
 } kitty_game_v1_FieldActor;
 
 typedef struct _kitty_game_v1_FieldNpcSpeech {
@@ -448,6 +454,10 @@ typedef struct _kitty_game_v1_FieldSnapshot {
     bool has_owner_monster_book;
     kitty_game_v1_OwnerMonsterBook owner_monster_book;
     int32_t owner_gm_level;
+    pb_size_t summons_count;
+    struct _kitty_game_v1_SummonState *summons;
+    pb_size_t player_areas_count;
+    struct _kitty_game_v1_PlayerArea *player_areas;
 } kitty_game_v1_FieldSnapshot;
 
 typedef struct _kitty_game_v1_ChangeKeyBindings {
@@ -530,11 +540,11 @@ extern "C" {
 
 
 /* Initializer values for message structs */
-#define kitty_game_v1_FieldSnapshot_init_default {0, 0, false, kitty_game_v1_FieldMap_init_default, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, false, kitty_game_v1_OwnerProfile_init_default, false, kitty_game_v1_OwnerCore_init_default, false, kitty_game_v1_OwnerMovementStats_init_default, false, kitty_game_v1_OwnerDrops_init_default, false, kitty_game_v1_MotionBaseline_init_default, 0, false, kitty_game_v1_OwnerControls_init_default, false, kitty_game_v1_OwnerSkills_init_default, false, kitty_game_v1_OwnerSocial_init_default, false, kitty_game_v1_OwnerMonsterBook_init_default, 0}
+#define kitty_game_v1_FieldSnapshot_init_default {0, 0, false, kitty_game_v1_FieldMap_init_default, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, false, kitty_game_v1_OwnerProfile_init_default, false, kitty_game_v1_OwnerCore_init_default, false, kitty_game_v1_OwnerMovementStats_init_default, false, kitty_game_v1_OwnerDrops_init_default, false, kitty_game_v1_MotionBaseline_init_default, 0, false, kitty_game_v1_OwnerControls_init_default, false, kitty_game_v1_OwnerSkills_init_default, false, kitty_game_v1_OwnerSocial_init_default, false, kitty_game_v1_OwnerMonsterBook_init_default, 0, 0, NULL, 0, NULL}
 #define kitty_game_v1_FieldMap_init_default      {0, 0, 0, 0, 0, false, kitty_game_v1_FieldBounds_init_default, 0, NULL}
 #define kitty_game_v1_FieldBounds_init_default   {0, 0, 0, 0}
 #define kitty_game_v1_FieldPortal_init_default   {0, 0, NULL, NULL, 0, false, kitty_game_v1_MotionPosition_init_default}
-#define kitty_game_v1_FieldActor_init_default    {false, kitty_game_v1_CharacterSummary_init_default, false, kitty_game_v1_MotionPosition_init_default, _kitty_game_v1_ActorPose_MIN, 0, false, kitty_game_v1_MeleeAttackState_init_default, 0, NULL, false, kitty_game_v1_ActorSeat_init_default, false, kitty_game_v1_ActorMount_init_default}
+#define kitty_game_v1_FieldActor_init_default    {false, kitty_game_v1_CharacterSummary_init_default, false, kitty_game_v1_MotionPosition_init_default, _kitty_game_v1_ActorPose_MIN, 0, false, kitty_game_v1_MeleeAttackState_init_default, 0, NULL, false, kitty_game_v1_ActorSeat_init_default, false, kitty_game_v1_ActorMount_init_default, 0, NULL, false, kitty_game_v1_ComboSkillState_init_default, false, kitty_game_v1_EnergyChargeState_init_default}
 #define kitty_game_v1_FieldNpc_init_default      {0, 0, false, kitty_game_v1_MotionPosition_init_default, false, 0, 0, NULL, 0, false, kitty_game_v1_FieldNpcSpeech_init_default}
 #define kitty_game_v1_FieldNpcSpeech_init_default {0, 0, NULL, 0}
 #define kitty_game_v1_FieldMob_init_default      {0, 0, false, kitty_game_v1_MotionPosition_init_default, _kitty_game_v1_MobPose_MIN, 0, false, 0, 0, 0, 0, 0, NULL, false, 0, false, 0, 0, 0, 0, 0, NULL, 0}
@@ -566,11 +576,11 @@ extern "C" {
 #define kitty_game_v1_OwnerControls_init_default {0, 0, NULL}
 #define kitty_game_v1_ChangeKeyBindings_init_default {0, NULL}
 #define kitty_game_v1_KeyBindingsChanged_init_default {false, kitty_game_v1_OwnerControls_init_default}
-#define kitty_game_v1_FieldSnapshot_init_zero    {0, 0, false, kitty_game_v1_FieldMap_init_zero, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, false, kitty_game_v1_OwnerProfile_init_zero, false, kitty_game_v1_OwnerCore_init_zero, false, kitty_game_v1_OwnerMovementStats_init_zero, false, kitty_game_v1_OwnerDrops_init_zero, false, kitty_game_v1_MotionBaseline_init_zero, 0, false, kitty_game_v1_OwnerControls_init_zero, false, kitty_game_v1_OwnerSkills_init_zero, false, kitty_game_v1_OwnerSocial_init_zero, false, kitty_game_v1_OwnerMonsterBook_init_zero, 0}
+#define kitty_game_v1_FieldSnapshot_init_zero    {0, 0, false, kitty_game_v1_FieldMap_init_zero, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, false, kitty_game_v1_OwnerProfile_init_zero, false, kitty_game_v1_OwnerCore_init_zero, false, kitty_game_v1_OwnerMovementStats_init_zero, false, kitty_game_v1_OwnerDrops_init_zero, false, kitty_game_v1_MotionBaseline_init_zero, 0, false, kitty_game_v1_OwnerControls_init_zero, false, kitty_game_v1_OwnerSkills_init_zero, false, kitty_game_v1_OwnerSocial_init_zero, false, kitty_game_v1_OwnerMonsterBook_init_zero, 0, 0, NULL, 0, NULL}
 #define kitty_game_v1_FieldMap_init_zero         {0, 0, 0, 0, 0, false, kitty_game_v1_FieldBounds_init_zero, 0, NULL}
 #define kitty_game_v1_FieldBounds_init_zero      {0, 0, 0, 0}
 #define kitty_game_v1_FieldPortal_init_zero      {0, 0, NULL, NULL, 0, false, kitty_game_v1_MotionPosition_init_zero}
-#define kitty_game_v1_FieldActor_init_zero       {false, kitty_game_v1_CharacterSummary_init_zero, false, kitty_game_v1_MotionPosition_init_zero, _kitty_game_v1_ActorPose_MIN, 0, false, kitty_game_v1_MeleeAttackState_init_zero, 0, NULL, false, kitty_game_v1_ActorSeat_init_zero, false, kitty_game_v1_ActorMount_init_zero}
+#define kitty_game_v1_FieldActor_init_zero       {false, kitty_game_v1_CharacterSummary_init_zero, false, kitty_game_v1_MotionPosition_init_zero, _kitty_game_v1_ActorPose_MIN, 0, false, kitty_game_v1_MeleeAttackState_init_zero, 0, NULL, false, kitty_game_v1_ActorSeat_init_zero, false, kitty_game_v1_ActorMount_init_zero, 0, NULL, false, kitty_game_v1_ComboSkillState_init_zero, false, kitty_game_v1_EnergyChargeState_init_zero}
 #define kitty_game_v1_FieldNpc_init_zero         {0, 0, false, kitty_game_v1_MotionPosition_init_zero, false, 0, 0, NULL, 0, false, kitty_game_v1_FieldNpcSpeech_init_zero}
 #define kitty_game_v1_FieldNpcSpeech_init_zero   {0, 0, NULL, 0}
 #define kitty_game_v1_FieldMob_init_zero         {0, 0, false, kitty_game_v1_MotionPosition_init_zero, _kitty_game_v1_MobPose_MIN, 0, false, 0, 0, 0, 0, 0, NULL, false, 0, false, 0, 0, 0, 0, 0, NULL, 0}
@@ -629,6 +639,9 @@ extern "C" {
 #define kitty_game_v1_FieldActor_pets_tag        6
 #define kitty_game_v1_FieldActor_seat_tag        7
 #define kitty_game_v1_FieldActor_mount_tag       8
+#define kitty_game_v1_FieldActor_ailments_tag    9
+#define kitty_game_v1_FieldActor_combo_tag       10
+#define kitty_game_v1_FieldActor_energy_charge_tag 11
 #define kitty_game_v1_FieldNpcSpeech_action_index_tag 1
 #define kitty_game_v1_FieldNpcSpeech_line_index_tag 2
 #define kitty_game_v1_FieldNpcSpeech_text_tag    3
@@ -819,6 +832,8 @@ extern "C" {
 #define kitty_game_v1_FieldSnapshot_owner_social_tag 17
 #define kitty_game_v1_FieldSnapshot_owner_monster_book_tag 18
 #define kitty_game_v1_FieldSnapshot_owner_gm_level_tag 19
+#define kitty_game_v1_FieldSnapshot_summons_tag  20
+#define kitty_game_v1_FieldSnapshot_player_areas_tag 21
 #define kitty_game_v1_ChangeKeyBindings_bindings_tag 1
 #define kitty_game_v1_KeyBindingsChanged_controls_tag 1
 
@@ -842,7 +857,9 @@ X(a, STATIC,   OPTIONAL, MESSAGE,  owner_controls,   15) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  owner_skills,     16) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  owner_social,     17) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  owner_monster_book,  18) \
-X(a, STATIC,   SINGULAR, INT32,    owner_gm_level,   19)
+X(a, STATIC,   SINGULAR, INT32,    owner_gm_level,   19) \
+X(a, POINTER,  REPEATED, MESSAGE,  summons,          20) \
+X(a, POINTER,  REPEATED, MESSAGE,  player_areas,     21)
 #define kitty_game_v1_FieldSnapshot_CALLBACK NULL
 #define kitty_game_v1_FieldSnapshot_DEFAULT NULL
 #define kitty_game_v1_FieldSnapshot_map_MSGTYPE kitty_game_v1_FieldMap
@@ -860,6 +877,8 @@ X(a, STATIC,   SINGULAR, INT32,    owner_gm_level,   19)
 #define kitty_game_v1_FieldSnapshot_owner_skills_MSGTYPE kitty_game_v1_OwnerSkills
 #define kitty_game_v1_FieldSnapshot_owner_social_MSGTYPE kitty_game_v1_OwnerSocial
 #define kitty_game_v1_FieldSnapshot_owner_monster_book_MSGTYPE kitty_game_v1_OwnerMonsterBook
+#define kitty_game_v1_FieldSnapshot_summons_MSGTYPE kitty_game_v1_SummonState
+#define kitty_game_v1_FieldSnapshot_player_areas_MSGTYPE kitty_game_v1_PlayerArea
 
 #define kitty_game_v1_FieldMap_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, INT32,    map_id,            1) \
@@ -901,7 +920,10 @@ X(a, STATIC,   SINGULAR, BOOL,     facing_right,      4) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  melee_attack,      5) \
 X(a, POINTER,  REPEATED, MESSAGE,  pets,              6) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  seat,              7) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  mount,             8)
+X(a, STATIC,   OPTIONAL, MESSAGE,  mount,             8) \
+X(a, POINTER,  REPEATED, MESSAGE,  ailments,          9) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  combo,            10) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  energy_charge,    11)
 #define kitty_game_v1_FieldActor_CALLBACK NULL
 #define kitty_game_v1_FieldActor_DEFAULT NULL
 #define kitty_game_v1_FieldActor_character_MSGTYPE kitty_game_v1_CharacterSummary
@@ -910,6 +932,9 @@ X(a, STATIC,   OPTIONAL, MESSAGE,  mount,             8)
 #define kitty_game_v1_FieldActor_pets_MSGTYPE kitty_game_v1_FieldPet
 #define kitty_game_v1_FieldActor_seat_MSGTYPE kitty_game_v1_ActorSeat
 #define kitty_game_v1_FieldActor_mount_MSGTYPE kitty_game_v1_ActorMount
+#define kitty_game_v1_FieldActor_ailments_MSGTYPE kitty_game_v1_PlayerAilment
+#define kitty_game_v1_FieldActor_combo_MSGTYPE kitty_game_v1_ComboSkillState
+#define kitty_game_v1_FieldActor_energy_charge_MSGTYPE kitty_game_v1_EnergyChargeState
 
 #define kitty_game_v1_FieldNpc_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, INT32,    object_id,         1) \

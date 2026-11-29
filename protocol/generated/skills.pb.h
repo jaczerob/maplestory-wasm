@@ -125,8 +125,15 @@ typedef struct _kitty_game_v1_PlayerAilment {
     uint32_t remaining_ms;
 } kitty_game_v1_PlayerAilment;
 
+typedef struct _kitty_game_v1_TeleportDirection {
+    int32_t horizontal;
+    int32_t vertical;
+} kitty_game_v1_TeleportDirection;
+
 typedef struct _kitty_game_v1_UseSkill {
     int32_t skill_id;
+    bool has_teleport;
+    kitty_game_v1_TeleportDirection teleport;
 } kitty_game_v1_UseSkill;
 
 typedef struct _kitty_game_v1_SkillUseResult {
@@ -329,6 +336,7 @@ extern "C" {
 
 
 
+
 #define kitty_game_v1_SpendAbilityPoint_stat_ENUMTYPE kitty_game_v1_AbilityStat
 
 
@@ -360,7 +368,8 @@ extern "C" {
 #define kitty_game_v1_BuffStatValue_init_default {_kitty_game_v1_BuffStat_MIN, 0}
 #define kitty_game_v1_OwnerBuff_init_default     {0, 0, 0, 0, NULL}
 #define kitty_game_v1_PlayerAilment_init_default {_kitty_game_v1_AilmentKind_MIN, 0, 0, false, 0, 0}
-#define kitty_game_v1_UseSkill_init_default      {0}
+#define kitty_game_v1_UseSkill_init_default      {0, false, kitty_game_v1_TeleportDirection_init_default}
+#define kitty_game_v1_TeleportDirection_init_default {0, 0}
 #define kitty_game_v1_SkillUseResult_init_default {0}
 #define kitty_game_v1_SpendAbilityPoint_init_default {_kitty_game_v1_AbilityStat_MIN}
 #define kitty_game_v1_AbilityPointResult_init_default {0}
@@ -387,7 +396,8 @@ extern "C" {
 #define kitty_game_v1_BuffStatValue_init_zero    {_kitty_game_v1_BuffStat_MIN, 0}
 #define kitty_game_v1_OwnerBuff_init_zero        {0, 0, 0, 0, NULL}
 #define kitty_game_v1_PlayerAilment_init_zero    {_kitty_game_v1_AilmentKind_MIN, 0, 0, false, 0, 0}
-#define kitty_game_v1_UseSkill_init_zero         {0}
+#define kitty_game_v1_UseSkill_init_zero         {0, false, kitty_game_v1_TeleportDirection_init_zero}
+#define kitty_game_v1_TeleportDirection_init_zero {0, 0}
 #define kitty_game_v1_SkillUseResult_init_zero   {0}
 #define kitty_game_v1_SpendAbilityPoint_init_zero {_kitty_game_v1_AbilityStat_MIN}
 #define kitty_game_v1_AbilityPointResult_init_zero {0}
@@ -432,7 +442,10 @@ extern "C" {
 #define kitty_game_v1_PlayerAilment_mob_skill_level_tag 3
 #define kitty_game_v1_PlayerAilment_value_tag    4
 #define kitty_game_v1_PlayerAilment_remaining_ms_tag 5
+#define kitty_game_v1_TeleportDirection_horizontal_tag 1
+#define kitty_game_v1_TeleportDirection_vertical_tag 2
 #define kitty_game_v1_UseSkill_skill_id_tag      1
+#define kitty_game_v1_UseSkill_teleport_tag      2
 #define kitty_game_v1_SkillUseResult_accepted_tag 1
 #define kitty_game_v1_SpendAbilityPoint_stat_tag 1
 #define kitty_game_v1_AbilityPointResult_accepted_tag 1
@@ -567,9 +580,17 @@ X(a, STATIC,   SINGULAR, UINT32,   remaining_ms,      5)
 #define kitty_game_v1_PlayerAilment_DEFAULT NULL
 
 #define kitty_game_v1_UseSkill_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, INT32,    skill_id,          1)
+X(a, STATIC,   SINGULAR, INT32,    skill_id,          1) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  teleport,          2)
 #define kitty_game_v1_UseSkill_CALLBACK NULL
 #define kitty_game_v1_UseSkill_DEFAULT NULL
+#define kitty_game_v1_UseSkill_teleport_MSGTYPE kitty_game_v1_TeleportDirection
+
+#define kitty_game_v1_TeleportDirection_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, SINT32,   horizontal,        1) \
+X(a, STATIC,   SINGULAR, SINT32,   vertical,          2)
+#define kitty_game_v1_TeleportDirection_CALLBACK NULL
+#define kitty_game_v1_TeleportDirection_DEFAULT NULL
 
 #define kitty_game_v1_SkillUseResult_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, BOOL,     accepted,          1)
@@ -759,6 +780,7 @@ extern const pb_msgdesc_t kitty_game_v1_BuffStatValue_msg;
 extern const pb_msgdesc_t kitty_game_v1_OwnerBuff_msg;
 extern const pb_msgdesc_t kitty_game_v1_PlayerAilment_msg;
 extern const pb_msgdesc_t kitty_game_v1_UseSkill_msg;
+extern const pb_msgdesc_t kitty_game_v1_TeleportDirection_msg;
 extern const pb_msgdesc_t kitty_game_v1_SkillUseResult_msg;
 extern const pb_msgdesc_t kitty_game_v1_SpendAbilityPoint_msg;
 extern const pb_msgdesc_t kitty_game_v1_AbilityPointResult_msg;
@@ -788,6 +810,7 @@ extern const pb_msgdesc_t kitty_game_v1_PlayerAreaChanged_msg;
 #define kitty_game_v1_OwnerBuff_fields &kitty_game_v1_OwnerBuff_msg
 #define kitty_game_v1_PlayerAilment_fields &kitty_game_v1_PlayerAilment_msg
 #define kitty_game_v1_UseSkill_fields &kitty_game_v1_UseSkill_msg
+#define kitty_game_v1_TeleportDirection_fields &kitty_game_v1_TeleportDirection_msg
 #define kitty_game_v1_SkillUseResult_fields &kitty_game_v1_SkillUseResult_msg
 #define kitty_game_v1_SpendAbilityPoint_fields &kitty_game_v1_SpendAbilityPoint_msg
 #define kitty_game_v1_AbilityPointResult_fields &kitty_game_v1_AbilityPointResult_msg
@@ -837,7 +860,8 @@ extern const pb_msgdesc_t kitty_game_v1_PlayerAreaChanged_msg;
 #define kitty_game_v1_SpendSkillPoint_size       11
 #define kitty_game_v1_SummonChanged_size         87
 #define kitty_game_v1_SummonState_size           79
-#define kitty_game_v1_UseSkill_size              11
+#define kitty_game_v1_TeleportDirection_size     12
+#define kitty_game_v1_UseSkill_size              25
 
 #ifdef __cplusplus
 } /* extern "C" */

@@ -4,6 +4,7 @@
 #include "../Character/Player.h"
 #include "../Data/SkillData.h"
 #include "../Data/ItemData.h"
+#include "../Net/HeldSkills.h"
 
 #include <algorithm>
 #include <cctype>
@@ -185,7 +186,7 @@ namespace jrc
             const size_t index = (next_skill + i) % selected.size();
             const int32_t skill = selected[index];
             const auto& data = SkillData::get(skill);
-            if (data.is_passive() || healing_skill(skill) || now < retry_at[skill] ||
+            if (data.is_passive() || healing_skill(skill) || held_skills::held(skill) || now < retry_at[skill] ||
                 (!data.is_attack() && player.has_active_skill(skill)) || !combat.can_use_move(skill))
                 continue;
             if (data.is_attack() && (!target || !combat.can_hit(skill, target)))
@@ -226,7 +227,7 @@ namespace jrc
         if (combat.can_use_move(0))
             available_moves.push_back(0);
         for (const int32_t skill : selected)
-            if (combat.can_use_move(skill))
+            if (!held_skills::held(skill) && combat.can_use_move(skill))
                 available_moves.push_back(skill);
         if (!navigation.matches(player.get_walkforce(), player.get_jumpforce()))
         {
