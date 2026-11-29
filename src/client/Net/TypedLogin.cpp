@@ -182,12 +182,10 @@ void TypedLogin::update()
         char build[] = "kitty-browser";
         cmd.body.hello.client_build = build;
         cmd.body.hello.content_source_hash = reinterpret_cast<pb_bytes_array_t*>(&content);
-        char challenges[] = "login.challenges";
-        char* features[] = {challenges};
-        if (phase_ == Phase::LoginHello) {
-            cmd.body.hello.supported_features = features;
-            cmd.body.hello.supported_features_count = 1;
-        }
+        char challenges[] = "login.challenges", owner_echo[] = "movement.owner_echo_omitted";
+        char* features[] = {phase_ == Phase::LoginHello ? challenges : owner_echo};
+        cmd.body.hello.supported_features = features;
+        cmd.body.hello.supported_features_count = 1;
         send(cmd);
     }
     while (phase_ != Phase::Idle && phase_ != Phase::Field) {
