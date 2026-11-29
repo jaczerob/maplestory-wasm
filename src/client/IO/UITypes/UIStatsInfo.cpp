@@ -26,6 +26,7 @@
 #include "../../Character/Look/CharLook.h"
 #include "../../Net/PlayerInfo.h"
 #include "../../Net/PlayerSkills.h"
+#include "../../Net/SpecialItems.h"
 
 #include <algorithm>
 
@@ -122,6 +123,8 @@ namespace jrc
 
         if (player_info::SUPPORTED)
             buttons[BT_INFO] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Info", PanelButton::SECONDARY);
+        if (special_items::SUPPORTED)
+            buttons[BT_REDEEM] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Redeem EXP", PanelButton::SECONDARY);
 
         select_category(ABILITIES);
         update_all_stats();
@@ -188,14 +191,16 @@ namespace jrc
             row_top += height;
         }
         update_ap();
-        if (buttons.count(BT_INFO))
-        {
-            // Info sits left of the AP chip in the header.
-            const auto strip = header_actions();
-            const int right = ap_chip().l() - gap;
-            const int width = static_cast<PanelButton&>(*buttons.at(BT_INFO)).natural_width();
-            place_button(BT_INFO, make_rect(std::max<int>(strip.l(), right - width), right, strip.t(), strip.b()));
-        }
+        // Info, then Redeem EXP, sit left of the AP chip in the header.
+        const auto strip = header_actions();
+        int right = ap_chip().l() - gap;
+        for (const uint16_t id : {BT_INFO, BT_REDEEM})
+            if (buttons.count(id))
+            {
+                const int left = std::max<int>(strip.l(), right - static_cast<PanelButton&>(*buttons.at(id)).natural_width());
+                place_button(id, make_rect(left, right, strip.t(), strip.b()));
+                right = left - gap;
+            }
     }
 
     Rectangle<int16_t> UIStatsinfo::row_bounds(size_t row) const
@@ -342,6 +347,9 @@ namespace jrc
             break;
         case BT_INFO:
             player_info::request_self();
+            break;
+        case BT_REDEEM:
+            special_items::redeem();
             break;
         default:
             select_category(static_cast<Category>(id - BT_CATEGORY));

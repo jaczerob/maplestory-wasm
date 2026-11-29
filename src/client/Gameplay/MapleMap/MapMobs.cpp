@@ -200,6 +200,14 @@ namespace jrc
         return find_closest({-32768, 32767, -32768, 32767}, origin, mobs.size());
     }
 
+    int32_t MapMobs::closest_of(int32_t mob_id, Rectangle<int16_t> range, Point<int16_t> origin) const
+    {
+        for (const int32_t oid : find_closest(range, origin, mobs.size()))
+            if (auto mob = mobs.get(oid); mob && static_cast<const Mob&>(*mob).get_mob_id() == mob_id)
+                return oid;
+        return 0;
+    }
+
     int32_t MapMobs::find_colliding(const MovingObject& moveobj) const
     {
         Range<int16_t> horizontal{ moveobj.get_last_x(), moveobj.get_x() };

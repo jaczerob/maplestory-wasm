@@ -71,8 +71,11 @@ public:
     void move_item(InventoryType::Id from, int16_t source, InventoryType::Id to, int16_t destination);
     void drop_item(InventoryType::Id type, int16_t slot, int32_t quantity);
     void use_item(int16_t slot, int32_t item_id);
-    // Scrolls the worn item in client slot `worn`; the outcome arrives as an actor effect.
-    void enhance_equipment(int16_t scroll_slot, int16_t worn);
+    // Special item commands (Net/SpecialItems.cpp). A scroll's outcome arrives as an actor effect; one catch or
+    // redemption is pending at a time.
+    void enhance_equipment(int16_t scroll_slot, InventoryType::Id tab, int16_t target, bool white_scroll);
+    void use_catch_item(int32_t item_id, int32_t oid);
+    void redeem_gacha_exp();
     void arrange(InventoryType::Id type, bool sort);
     // Chat commands; the server echoes delivered lines and refuses text the wire would reject.
     void say(const std::string& text, kitty_game_v1_ChatChannel channel = kitty_game_v1_ChatChannel_CHAT_CHANNEL_FIELD);
@@ -282,6 +285,8 @@ private:
     void seat(const kitty_game_v1_FieldActor& actor);
     void send_mount(ClientEnvelope& cmd);
     void mount_result(uint64_t request, bool accepted);
+    void send_special(ClientEnvelope& cmd);
+    void special_item_result(uint64_t request, kitty_game_v1_SpecialItemOutcome outcome);
     // Shows or clears the actor's mount and morph.
     void mount(int32_t actor_id, const MountLook& ride);
     // Presents mount growth (Net/PlayerInfo.cpp).
@@ -304,11 +309,12 @@ private:
     uint64_t revision_ = 0, core_revision_ = 0, drop_revision_ = 0, profile_revision_ = 0, stats_revision_ = 0;
     uint64_t motion_revision_ = 0, next_report_ = 1, generation_ = 0, portal_ = 0, dialogue_ = 0, step_ = 0, melee_ = 0;
     uint64_t skills_revision_ = 0, points_ = 0, pickup_ = 0, attack_ = 0, revive_ = 0, channel_change_ = 0;
-    uint64_t info_ = 0, fame_ = 0, seat_ = 0, visit_ = 0, mount_ = 0;
+    uint64_t info_ = 0, fame_ = 0, seat_ = 0, visit_ = 0, mount_ = 0, special_ = 0;
     // The owner's MONSTER_RIDING buff source, or zero while not riding.
     int32_t owner_ = 0, riding_skill_ = 0;
     size_t idle_ = 0;
     bool active_ = false, loading_ = false, failed_ = false, entered_ = false, standing_ = false, feeding_ = false;
+    bool catching_ = false;
     Point<int16_t> endpoint_;
     kitty_game_v1_MotionState last_state_{};
     std::unordered_set<uint64_t> reports_;

@@ -31,14 +31,14 @@ namespace test_support
         return {std::to_string(id), 0, {{"x", x}, {"y1", top}, {"y2", bottom}, {"l", ladder}}};
     }
 
-    class MapFixture
+    // A temporary NX file holding a tree of integer leaves.
+    class NxFixture
     {
     public:
-        MapFixture(std::vector<MapNode> floors, std::vector<MapNode> ropes = {}, int layer = 0)
+        explicit NxFixture(MapNode root)
         {
             struct Record { MapNode node; uint32_t first = 0; };
-            std::vector<Record> records{{{"", 0, {{"foothold", 0, {{std::to_string(layer), 0, {{"0", 0, std::move(floors)}}}}},
-                {"ladderRope", 0, std::move(ropes)}}}}};
+            std::vector<Record> records{{std::move(root)}};
             for (size_t index = 0; index < records.size(); ++index)
             {
                 auto children = records[index].node.children;
@@ -75,11 +75,20 @@ namespace test_support
             file = std::make_unique<nl::file>(path.string());
         }
 
-        ~MapFixture() { file.reset(); std::filesystem::remove(path); }
+        ~NxFixture() { file.reset(); std::filesystem::remove(path); }
         nl::node root() const { return file->root(); }
 
     private:
         std::filesystem::path path;
         std::unique_ptr<nl::file> file;
+    };
+
+    // A map's footholds (in one layer) and ropes.
+    class MapFixture : public NxFixture
+    {
+    public:
+        MapFixture(std::vector<MapNode> floors, std::vector<MapNode> ropes = {}, int layer = 0)
+            : NxFixture({"", 0, {{"foothold", 0, {{std::to_string(layer), 0, {{"0", 0, std::move(floors)}}}}},
+                {"ladderRope", 0, std::move(ropes)}}}) {}
     };
 }
