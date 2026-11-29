@@ -17,6 +17,7 @@
 #include "client/Net/TypedField.h"
 #undef private
 #include "client/Character/SkillId.h"
+#include "client/Data/ItemData.h"
 #include "client/Gameplay/Stage.h"
 #include "client/IO/KeyAction.h"
 #include "client/IO/UITypes/UINotice.h"
@@ -102,6 +103,9 @@ namespace jrc
     void UI::focus_textfield(Textfield*) {}
     void UI::blur_textfield(Textfield*) {}
     void UI::remove_textfield() {}
+    // UINotice and Textfield link these; the White Scroll question never measures text or names items.
+    uint16_t Text::advance(size_t position) const { return static_cast<uint16_t>(position * 6); }
+    const std::string& ItemData::get_name() const { return name; }
 
     Stage& Stage::get() { return stand_in<Stage>(); }
     Player& Stage::get_player() { return stand_in<Player>(); }
