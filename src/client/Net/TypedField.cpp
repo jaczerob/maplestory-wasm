@@ -427,6 +427,7 @@ void TypedField::activate(FieldSnapshot snapshot)
 void TypedField::populate(const kitty_game_v1_FieldSnapshot& field)
 {
     owner_ = field.owner_actor_id;
+    gm_level_ = field.owner_gm_level;
     revision_ = field.field_revision;
     core_revision_ = field.owner_core.revision;
     drop_revision_ = field.owner_drops.revision;
@@ -729,7 +730,11 @@ bool TypedField::apply(const ServerEnvelope& event)
         return true;
     case kitty_game_v1_ServerEnvelope_chat_command_result_tag:
         // Replies arrive as server-message notices; like the v83 @dispose EnableActions, unlock the UI.
+        admin_result(event.in_reply_to, event.body.chat_command_result.outcome);
         UI::get().enable();
+        return true;
+    case kitty_game_v1_ServerEnvelope_report_result_tag:
+        report_result(event.in_reply_to, event.body.report_result.outcome);
         return true;
     case kitty_game_v1_ServerEnvelope_expression_result_tag:
         return true;

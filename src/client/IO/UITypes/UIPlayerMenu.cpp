@@ -7,7 +7,12 @@
 #include "../../Net/Guild.h"
 #include "../../Net/Party.h"
 #include "../../Net/PlayerInfo.h"
+#include "../../Net/Report.h"
 #include "../../Net/Trade.h"
+#ifdef KITTY_TYPED_GAME
+#include "UIReport.h"
+#include "../UI.h"
+#endif
 
 #include <algorithm>
 #include <iterator>
@@ -23,7 +28,8 @@ namespace jrc
         // Indexed by UIPlayerMenu::Entry. Later cards set available when their window lands.
         constexpr EntrySpec ENTRIES[] = {
             {"Info", true}, {"Fame Up", true}, {"Fame Down", true}, {"Whisper", true}, {"Party Invite", true},
-            {"Trade", trade::SUPPORTED}, {"Add Buddy", false}, {"Report", false}, {"Guild Invite", guild::SUPPORTED}};
+            {"Trade", trade::SUPPORTED}, {"Add Buddy", false}, {"Report", report::SUPPORTED},
+            {"Guild Invite", guild::SUPPORTED}};
         static_assert(std::size(ENTRIES) == UIPlayerMenu::NUM_ENTRIES);
 
         // CSS pixel metrics.
@@ -108,6 +114,10 @@ namespace jrc
             refused = !trade::invite(name);
             if (refused) message = "The trade invitation could not be sent.";
             else active = false;
+            break;
+        case REPORT:
+            active = false;
+            UI::get().emplace<UIReport>(name);
             break;
 #endif
         default:

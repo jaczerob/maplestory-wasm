@@ -13,15 +13,16 @@
 
 #include "support/hud_doubles.h"
 
-// Tests arm the field and read its pending commands directly.
+// Tests arm the field, read its pending commands and swap the UI state directly.
 #define private public
 #include "client/Net/TypedField.h"
+#include "client/IO/UI.h"
 #undef private
 #include "client/Constants.h"
 #include "client/Data/ItemData.h"
 #include "client/Gameplay/MapleMap/MapChars.h"
-#include "client/IO/UI.h"
 #include "client/IO/UITypes/UIPlayerMenu.h"
+#include "client/IO/UITypes/UIReport.h"
 #include "client/IO/UITypes/UIStatusBar.h"
 #include "client/Net/Guild.h"
 #include "client/Net/Handlers/MessagingHandlers.h"
@@ -142,8 +143,18 @@ namespace
     };
 
     constexpr UIPlayerMenu::Entry SHOWN[] = {UIPlayerMenu::INFO, UIPlayerMenu::FAME_UP, UIPlayerMenu::FAME_DOWN,
-        UIPlayerMenu::WHISPER, UIPlayerMenu::PARTY, UIPlayerMenu::TRADE, UIPlayerMenu::GUILD};
-    constexpr UIPlayerMenu::Entry HIDDEN[] = {UIPlayerMenu::BUDDY, UIPlayerMenu::REPORT};
+        UIPlayerMenu::WHISPER, UIPlayerMenu::PARTY, UIPlayerMenu::TRADE, UIPlayerMenu::REPORT, UIPlayerMenu::GUILD};
+    constexpr UIPlayerMenu::Entry HIDDEN[] = {UIPlayerMenu::BUDDY};
+
+    // Keeps the elements it is given, so a dialog the menu opens can be read.
+    class KeepState : public UIStateNull
+    {
+        Iterator pre_add(UIElement::Type type, bool, bool) override { return elements.find(type); }
+        UIElement* get(UIElement::Type type) override { return elements[type].get(); }
+
+    public:
+        EnumMap<UIElement::Type, std::unique_ptr<UIElement>, UIElement::NUM_TYPES> elements;
+    };
 
     struct Fixture
     {
@@ -236,7 +247,7 @@ TEST_CASE("Each character is found at its own body, a gap, a departed character 
     CHECK(chars.find({300, 180}, {}) == 0);
 }
 
-TEST_CASE("The menu is titled with the name and shows seven entries, Add Buddy and Report stay hidden")
+TEST_CASE("The menu is titled with the name and shows eight entries, Add Buddy stays hidden")
 {
     Fixture fixture;
     ProbeMenu menu(TARGET, "Friend");
@@ -248,7 +259,7 @@ TEST_CASE("The menu is titled with the name and shows seven entries, Add Buddy a
         CHECK(menu.shown(entry));
         CHECK(menu.enabled(entry));
     }
-    for (const auto label : {"Info", "Fame Up", "Fame Down", "Whisper", "Party Invite", "Trade", "Guild Invite"})
+    for (const auto label : {"Info", "Fame Up", "Fame Down", "Whisper", "Party Invite", "Trade", "Report", "Guild Invite"})
         CHECK(menu.drew(label));
     for (const auto entry : HIDDEN)
     {
@@ -256,7 +267,7 @@ TEST_CASE("The menu is titled with the name and shows seven entries, Add Buddy a
         CHECK_FALSE(menu.shown(entry));
         menu.tap(entry);
     }
-    for (const auto label : {"Add Buddy", "Report"}) CHECK_FALSE(menu.drew(label));
+    CHECK_FALSE(menu.drew("Add Buddy"));
     CHECK(commands.empty());
     CHECK(invites.empty());
     CHECK(trades.empty());
@@ -292,11 +303,13 @@ TEST_CASE("Entries fill two columns inside the card at desktop and phone sizes, 
         CHECK(menu.area(UIPlayerMenu::FAME_DOWN).l() == menu.area(UIPlayerMenu::INFO).l());
         CHECK(menu.area(UIPlayerMenu::FAME_DOWN).t() > menu.area(UIPlayerMenu::INFO).b());
         CHECK(menu.area(UIPlayerMenu::PARTY).t() > menu.area(UIPlayerMenu::WHISPER).t());
-        // Trade follows Party Invite on its row; Guild Invite starts the next.
+        // Trade follows Party Invite on its row; Report starts the next, and Guild Invite follows it.
         CHECK(menu.area(UIPlayerMenu::TRADE).t() == menu.area(UIPlayerMenu::PARTY).t());
         CHECK(menu.area(UIPlayerMenu::TRADE).l() > menu.area(UIPlayerMenu::PARTY).r());
-        CHECK(menu.area(UIPlayerMenu::GUILD).l() == menu.area(UIPlayerMenu::PARTY).l());
-        CHECK(menu.area(UIPlayerMenu::GUILD).t() > menu.area(UIPlayerMenu::PARTY).b());
+        CHECK(menu.area(UIPlayerMenu::REPORT).l() == menu.area(UIPlayerMenu::PARTY).l());
+        CHECK(menu.area(UIPlayerMenu::REPORT).t() > menu.area(UIPlayerMenu::PARTY).b());
+        CHECK(menu.area(UIPlayerMenu::GUILD).t() == menu.area(UIPlayerMenu::REPORT).t());
+        CHECK(menu.area(UIPlayerMenu::GUILD).l() > menu.area(UIPlayerMenu::REPORT).r());
 
         menu.tap(UIPlayerMenu::FAME_UP);
         REQUIRE(menu.drew("Giving fame..."));
@@ -448,6 +461,21 @@ TEST_CASE("Trade invites by name and closes, an unsent invite keeps the menu ope
     CHECK(unsent.status() == "The trade invitation could not be sent.");
     CHECK(unsent.drew("The trade invitation could not be sent."));
     CHECK(unsent.enabled(UIPlayerMenu::TRADE));
+}
+
+TEST_CASE("Report closes the menu and opens the report dialog for the name without sending")
+{
+    Fixture fixture;
+    UI::get().state = std::make_unique<KeepState>();
+    ProbeMenu menu(TARGET, "Friend");
+    menu.tap(UIPlayerMenu::REPORT);
+    CHECK_FALSE(menu.is_active());
+    auto dialog = UI::get().get_element<UIReport>();
+    REQUIRE(dialog);
+    CHECK(dialog->is_active());
+    CHECK(dialog->target() == "Friend");
+    CHECK(commands.empty());
+    UI::get().state = std::make_unique<UIStateNull>();
 }
 
 TEST_CASE("Close and Escape dismiss the menu without sending, other keys and releases do nothing")

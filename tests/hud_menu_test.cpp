@@ -16,6 +16,7 @@
 #include "client/Net/Buddy.h"
 #include "client/Net/Channel.h"
 #include "client/Net/Family.h"
+#include "client/Net/GmTools.h"
 #include "client/Net/Guild.h"
 #include "client/Net/Messenger.h"
 #include "client/Net/Mailbox.h"
@@ -210,7 +211,8 @@ namespace
         return (id == UIMainMenu::CHANNEL && !channel::SUPPORTED) || (id == UIMainMenu::BUDDIES && !buddy::SUPPORTED) ||
             (id == UIMainMenu::GUILD && !guild::SUPPORTED) || (id == UIMainMenu::MESSENGER && !messenger::SUPPORTED) ||
             (id == UIMainMenu::MONSTER_BOOK && !monster_book::SUPPORTED) ||
-            (id == UIMainMenu::MAILBOX && !mailbox::SUPPORTED) || (id == UIMainMenu::FAMILY && !family::SUPPORTED);
+            (id == UIMainMenu::MAILBOX && !mailbox::SUPPORTED) || (id == UIMainMenu::FAMILY && !family::SUPPORTED) ||
+            (id == UIMainMenu::GM_TOOLS && !gm_tools::shown());
     }
 }
 
@@ -367,6 +369,8 @@ TEST_CASE("Menu drawer holds every action as a 44 px target at the right of the 
         CHECK(menu.button_active(UIMainMenu::MONSTER_BOOK) == monster_book::SUPPORTED);
         CHECK(menu.button_active(UIMainMenu::MAILBOX) == mailbox::SUPPORTED);
         CHECK(menu.button_active(UIMainMenu::FAMILY) == family::SUPPORTED);
+        // GM Tools needs a GM level, which only a typed field carries.
+        CHECK(menu.button_active(UIMainMenu::GM_TOOLS) == gm_tools::shown());
         const int16_t target = Constants::ui_pixels(44);
         for (uint16_t id = 0; id < UIMainMenu::ENTRY_COUNT; ++id)
         {
@@ -412,7 +416,7 @@ TEST_CASE("Menu drawer holds every action as a 44 px target at the right of the 
             UIIcons::Glyph::PARTY, UIIcons::Glyph::KEY_CONFIG, UIIcons::Glyph::QUICK_SLOTS,
             UIIcons::Glyph::OPTIONS, UIIcons::Glyph::CASH_SHOP, UIIcons::Glyph::TRADE, UIIcons::Glyph::QUIT,
             UIIcons::Glyph::CHANNEL, UIIcons::Glyph::BUDDY, UIIcons::Glyph::GUILD, UIIcons::Glyph::TALK,
-            UIIcons::Glyph::BOOK, UIIcons::Glyph::MAIL, UIIcons::Glyph::FAMILY};
+            UIIcons::Glyph::BOOK, UIIcons::Glyph::MAIL, UIIcons::Glyph::FAMILY, UIIcons::Glyph::SHIELD};
         static_assert(std::size(glyphs) == UIMainMenu::ENTRY_COUNT);
         for (uint16_t id = 0; id < UIMainMenu::ENTRY_COUNT; ++id)
         {

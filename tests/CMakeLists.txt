@@ -487,6 +487,7 @@ add_library(test_char_info_data OBJECT support/char_info_data_stub.cpp)
 target_link_libraries(test_char_info_data PUBLIC test_options)
 set(PLAYER_INFO_SOURCES ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/IO/UITypes/UIPlayerMenu.cpp"
     "${CLIENT}/IO/UITypes/UICharInfo.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/Net/PlayerInfo.cpp"
+    "${CLIENT}/IO/UITypes/UIReport.cpp" "${CLIENT}/Net/Report.cpp"
     "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp"
     "${CLIENT}/IO/Components/PanelControls.cpp" "${CLIENT}/IO/Components/Textfield.cpp")
 client_test(player_menu_test unit test_hud_doubles test_inventory_stub test_char_info_data kitty_game_protocol)
@@ -515,6 +516,16 @@ target_sources(guild_board_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} 
     "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/IO/UITypes/UIChatBar.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
     "${CLIENT}/IO/Components/PanelControls.cpp" "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp"
     "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Button.cpp")
+
+# Report and GM tools (typed only): the report dialog and the GM panel, their seams' envelopes and gates against a
+# TypedField send double, and every result and refusal they present.
+client_test(report_gm_tools_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
+target_compile_definitions(report_gm_tools_test PRIVATE KITTY_TYPED_GAME=1)
+target_sources(report_gm_tools_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/Report.cpp"
+    "${CLIENT}/Net/GmTools.cpp" "${CLIENT}/IO/UITypes/UIReport.cpp" "${CLIENT}/IO/UITypes/UIGmTools.cpp"
+    "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
+    "${CLIENT}/IO/Components/PanelControls.cpp" "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp"
+    "${CLIENT}/IO/Components/Button.cpp")
 
 # Messenger (typed only): the messenger section of the social model, the seam's envelopes and results against a
 # TypedField send double, the invitation dialog, the room's chat log and the window.
