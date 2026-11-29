@@ -114,7 +114,7 @@ client_test(textfield_test unit)
 target_sources(textfield_test PRIVATE "${CLIENT}/IO/Components/Textfield.cpp")
 client_test(ui_login_order_test unit)
 target_sources(ui_login_order_test PRIVATE "${CLIENT}/IO/UIStateLogin.cpp" "${CLIENT}/IO/Components/Textfield.cpp")
-client_test(login_flow_test unit)
+client_test(login_flow_test unit kitty_game_protocol)
 target_sources(login_flow_test PRIVATE "${CLIENT}/Net/LoginChannels.cpp"
     "${CLIENT}/Net/Handlers/Helpers/LoginParser.cpp" "${CLIENT}/Configuration.cpp")
 client_test(job_requirements_test unit)
