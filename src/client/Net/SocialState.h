@@ -4,6 +4,7 @@
 #include "pb_decode.h"
 
 #include <cstdint>
+#include <utility>
 
 namespace jrc::game
 {
@@ -19,6 +20,17 @@ namespace jrc::game
         ~OwnedMessage() { pb_release(fields, &value); }
         OwnedMessage(const OwnedMessage&) = delete;
         OwnedMessage& operator=(const OwnedMessage&) = delete;
+        // Moving hands over the allocations, so a reset owner (TypedField::clear) frees each copy once.
+        OwnedMessage(OwnedMessage&& other) noexcept : fields(other.fields), value(std::exchange(other.value, T{})) {}
+        OwnedMessage& operator=(OwnedMessage&& other) noexcept
+        {
+            if (this != &other) {
+                pb_release(fields, &value);
+                fields = other.fields;
+                value = std::exchange(other.value, T{});
+            }
+            return *this;
+        }
 
         // Replaces the copy; false keeps the previous one.
         bool assign(const T& source)
