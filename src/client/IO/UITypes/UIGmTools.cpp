@@ -69,6 +69,8 @@ namespace jrc
 
     void UIGmTools::choose(size_t command)
     {
+        // Another command's arguments do not carry over; reselecting the same command keeps them.
+        if (command != commands.selected()) arguments.set_text({});
         commands.select(command);
         const auto& chosen = gm_tools::COMMANDS[commands.selected()];
         arguments.hint.change_text(std::string(chosen.name) + " " + chosen.usage);

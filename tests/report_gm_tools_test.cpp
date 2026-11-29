@@ -595,6 +595,13 @@ TEST_CASE("The command grid shows only the commands the GM level allows")
     panel.toggle_active();
     CHECK(panel.command_grid().selected() == 0);
     CHECK_FALSE(panel.shown(panel.command_id(panel.command_index("ban"))));
+
+    // Switching commands clears the argument field; pressing the chosen command again keeps it.
+    panel.type_arguments("100000000");
+    panel.choose("warp");
+    CHECK(panel.arguments.input.get_text() == "100000000");
+    panel.choose("level");
+    CHECK(panel.arguments.input.get_text().empty());
 }
 
 TEST_CASE("Run sends every listed command with its trimmed arguments and waits with Run disabled")
