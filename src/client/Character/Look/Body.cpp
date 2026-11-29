@@ -82,16 +82,9 @@ namespace jrc
             }
         }
 
-        constexpr size_t NUM_SKINTYPES = 12;
-        constexpr char const* skintypes[NUM_SKINTYPES] =
-        {
-            "Light", "Tan",   "Dark", "Pale",
-            "Blue",  "Green", "",     "",
-            "",      "Grey",  "Pink", "Red"
-        };
-        size_t index = skin;
-        name = (index < NUM_SKINTYPES) ? skintypes[index] : "";
+        name = skin_name(skin);
     }
+
 
     void Body::draw(Stance::Id stance, Layer layer, uint8_t frame, const DrawArgument& args) const
     {

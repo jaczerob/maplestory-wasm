@@ -433,6 +433,11 @@ target_compile_definitions(mount_test PRIVATE KITTY_TYPED_GAME=1)
 target_sources(mount_test PRIVATE "${CLIENT}/Net/Mounts.cpp" "${CLIENT}/Net/InventoryCommands.cpp"
     "${CLIENT}/Character/Mount.cpp" "${CLIENT}/Character/Morph.cpp" "${CLIENT}/Character/Look/Stance.cpp")
 
+# Appearance style menus (typed only): option order, duplicates, skin names and the ID fallback.
+client_test(dialogue_style_test unit test_nx kitty_game_protocol)
+target_compile_definitions(dialogue_style_test PRIVATE KITTY_TYPED_GAME=1)
+target_sources(dialogue_style_test PRIVATE "${CLIENT}/Net/DialogueStyle.cpp")
+
 # Special items (typed only), against a TypedField send double: catch-item routing and target choice, the White
 # Scroll question and scroll envelopes, stored EXP redemption, and catch and redeem results.
 client_test(special_items_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
