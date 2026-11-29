@@ -26,6 +26,7 @@
 #include "client/Net/Handlers/MessagingHandlers.h"
 #include "client/Net/InventoryCommands.h"
 #include "client/Net/Mounts.h"
+#include "client/Net/SpecialItems.h"
 #include "nlnx/file.hpp"
 #include "nlnx/nx.hpp"
 
@@ -71,9 +72,11 @@ namespace jrc
         void TypedField::use_item(int16_t slot, int32_t item_id) { used.emplace_back(slot, item_id); }
         void TypedField::move_item(InventoryType::Id, int16_t, InventoryType::Id, int16_t) {}
         void TypedField::drop_item(InventoryType::Id, int16_t, int32_t) {}
-        void TypedField::enhance_equipment(int16_t, int16_t) {}
         void TypedField::arrange(InventoryType::Id, bool) {}
     }
+
+    void special_items::throw_item(int32_t) {}
+    void special_items::enhance(int16_t, InventoryType::Id, int16_t) {}
 
     void messaging::show_status(Text::Color color, const std::string& message) { statuses.emplace_back(color, message); }
 

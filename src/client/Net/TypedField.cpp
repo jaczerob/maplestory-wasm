@@ -354,7 +354,7 @@ bool TypedField::receive(Received event, DirectSession& session, uint8_t channel
     switch (event->which_body) {
     case kitty_game_v1_ServerEnvelope_snapshot_begin_tag:
         active_ = false;
-        portal_ = dialogue_ = step_ = melee_ = attack_ = revive_ = visit_ = mount_ = 0;
+        portal_ = dialogue_ = step_ = melee_ = attack_ = revive_ = visit_ = mount_ = special_ = 0;
         controlled_.clear();
         mob_reports_.clear();
         mob_batches_.clear();
@@ -808,6 +808,9 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_mount_command_result_tag:
         mount_result(event.in_reply_to, event.body.mount_command_result.accepted);
         return true;
+    case kitty_game_v1_ServerEnvelope_special_item_result_tag:
+        special_item_result(event.in_reply_to, event.body.special_item_result.outcome);
+        return true;
     case kitty_game_v1_ServerEnvelope_actor_mount_stats_tag:
         mount_stats(event.body.actor_mount_stats);
         return true;
@@ -846,6 +849,7 @@ bool TypedField::apply(const ServerEnvelope& event)
         if (event.in_reply_to && event.in_reply_to == fame_) fame_result({});
         seat_result(event.in_reply_to, false);
         mount_result(event.in_reply_to, false);
+        special_item_result(event.in_reply_to, kitty_game_v1_SpecialItemOutcome_SPECIAL_ITEM_OUTCOME_REFUSED);
         inventory_.erase(event.in_reply_to);
         reactor_hits_.erase(event.in_reply_to);
         buddy_result(event.in_reply_to, kitty_game_v1_BuddyOutcome_BUDDY_OUTCOME_REJECTED);
@@ -1649,18 +1653,6 @@ void TypedField::use_item(int16_t slot, int32_t item_id)
     ClientEnvelope cmd{};
     cmd.which_body = kitty_game_v1_ClientEnvelope_use_inventory_item_tag;
     cmd.body.use_inventory_item = {slot, item_id};
-    send_inventory(cmd, kitty_game_v1_InventoryArrangement_INVENTORY_ARRANGEMENT_UNSPECIFIED);
-}
-
-void TypedField::enhance_equipment(int16_t scroll_slot, int16_t worn)
-{
-    const auto& inventory = Stage::get().get_player().get_inventory();
-    const auto scroll_id = inventory.get_item_id(InventoryType::USE, scroll_slot);
-    const auto target_id = inventory.get_item_id(InventoryType::EQUIPPED, worn);
-    if (scroll_slot <= 0 || worn <= 0 || !scroll_id || !target_id) return;
-    ClientEnvelope cmd{};
-    cmd.which_body = kitty_game_v1_ClientEnvelope_enhance_equipment_tag;
-    cmd.body.enhance_equipment = {scroll_slot, scroll_id, true, wire_slot(InventoryType::EQUIPPED, worn), target_id, false};
     send_inventory(cmd, kitty_game_v1_InventoryArrangement_INVENTORY_ARRANGEMENT_UNSPECIFIED);
 }
 

@@ -61,6 +61,8 @@ namespace jrc
         bool is_alive(int32_t oid) const;
         bool in_range(int32_t oid, const Attack& attack) const;
         std::vector<int32_t> alive_by_distance(Point<int16_t> origin) const;
+        // The oid of the live `mob_id` monster overlapping range closest to origin, or 0.
+        int32_t closest_of(int32_t mob_id, Rectangle<int16_t> range, Point<int16_t> origin) const;
         // Return the id of the first mob who collides with the object.
         int32_t find_colliding(const MovingObject& moveobj) const;
         // Create an attack by the specified mob.

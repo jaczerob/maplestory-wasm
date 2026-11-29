@@ -225,6 +225,7 @@ if(TEST_ASSETS)
         "${CLIENT}/IO/Components/Slider.cpp" "${CLIENT}/IO/Components/NpcText.cpp"
         "${CLIENT}/IO/Components/QuestText.cpp" "${CLIENT}/IO/UIElement.cpp"
         "${CLIENT}/IO/UITypes/UIStatsInfo.cpp" "${CLIENT}/Net/PlayerSkills.cpp" "${CLIENT}/Net/PlayerInfo.cpp"
+        "${CLIENT}/Net/SpecialItems.cpp"
         "${CLIENT}/Graphics/Texture.cpp" "${CLIENT}/Graphics/Text.cpp"
         "${CLIENT}/Graphics/Sprite.cpp" "${CLIENT}/Graphics/Animation.cpp"
         "${CLIENT}/Util/Misc.cpp")
@@ -428,6 +429,18 @@ client_test(mount_test unit test_nx kitty_game_protocol)
 target_compile_definitions(mount_test PRIVATE KITTY_TYPED_GAME=1)
 target_sources(mount_test PRIVATE "${CLIENT}/Net/Mounts.cpp" "${CLIENT}/Net/InventoryCommands.cpp"
     "${CLIENT}/Character/Mount.cpp" "${CLIENT}/Character/Morph.cpp" "${CLIENT}/Character/Look/Stance.cpp")
+
+# Special items (typed only), against a TypedField send double: catch-item routing and target choice, the White
+# Scroll question and scroll envelopes, stored EXP redemption, and catch and redeem results.
+client_test(special_items_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
+target_compile_definitions(special_items_test PRIVATE KITTY_TYPED_GAME=1)
+target_sources(special_items_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/SpecialItems.cpp"
+    "${CLIENT}/Net/InventoryCommands.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
+    "${CLIENT}/IO/Components/PanelControls.cpp" "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp"
+    "${CLIENT}/IO/Components/Button.cpp")
+# Catch item data read from a synthetic Item tree.
+client_test(catch_info_test unit test_nx)
+target_sources(catch_info_test PRIVATE "${CLIENT}/Net/CatchInfo.cpp")
 
 # Mini-room balloons (typed only): the code-drawn balloon, the field layer's presence, updates, removal and hit tests,
 # the balloon events, and the visit seam's envelopes and refusals against a TypedField send double.

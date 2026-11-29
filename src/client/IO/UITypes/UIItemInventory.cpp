@@ -35,6 +35,7 @@
 #include "../../Net/MiniGame.h"
 #include "../../Net/PlayerShop.h"
 #include "../../Net/Seating.h"
+#include "../../Net/SpecialItems.h"
 #include "../../Util/Misc.h"
 
 #include "nlnx/nx.hpp"
@@ -501,14 +502,17 @@ namespace jrc
         action = action_for(selected);
         auto& button = static_cast<PanelButton&>(*buttons.at(BT_ACTION));
         button.set_label(action == Action::EQUIP ? "Equip" : action == Action::USE ? "Use" : action == Action::SIT ? "Sit" :
-            action == Action::SET_UP_SHOP ? "Set up" : action == Action::PLAY ? "Play" : "Unequip");
+            action == Action::SET_UP_SHOP ? "Set up" : action == Action::PLAY ? "Play" :
+            action == Action::SCROLL ? "Scroll" : "Unequip");
         button.set_enabled(action != Action::UNEQUIP || inventory.find_free_slot(InventoryType::EQUIP) > 0);
         layout_popup();
         sync_buttons();
     }
 
+    // Also cancels a scroll waiting for its target.
     void UIItemInventory::close_popup()
     {
+        scrolling = 0;
         selected = {};
         shown_id = 0;
         compare_id = 0;
@@ -540,7 +544,12 @@ namespace jrc
         case InventoryType::EQUIP:
             return Action::EQUIP;
         case InventoryType::USE:
-            return usable(inventory.get_item_id(slot.tab, slot.slot)) ? Action::USE : Action::NONE;
+        {
+            const int32_t item_id = inventory.get_item_id(slot.tab, slot.slot);
+            if (special_items::scroll(item_id) && special_items::spirit())
+                return Action::SCROLL;
+            return usable(item_id) ? Action::USE : Action::NONE;
+        }
         case InventoryType::SETUP:
             return seating::usable_chair(inventory.get_item_id(slot.tab, slot.slot)) ? Action::SIT : Action::NONE;
         case InventoryType::CASH:
@@ -573,6 +582,11 @@ namespace jrc
             break;
         case Action::PLAY:
             mini_game::play(item_id);
+            break;
+        case Action::SCROLL:
+            show_tab(0);
+            scrolling = slot.slot;
+            special_items::ask_target();
             break;
         case Action::UNEQUIP:
             if (int16_t freeslot = inventory.find_free_slot(InventoryType::EQUIP))
@@ -662,6 +676,16 @@ namespace jrc
             return {pressed ? Cursor::CLICKING : Cursor::IDLE, true};
         }
 
+        // A waiting scroll goes to the equipment pressed next; any other press cancels it.
+        if (scrolling && pressed)
+        {
+            const Selection target = selection_at(cursorpos);
+            if (target.tab == InventoryType::EQUIP || target.tab == InventoryType::EQUIPPED)
+                special_items::enhance(scrolling, target.tab, target.slot);
+            scrolling = 0;
+            return {Cursor::CLICKING, true};
+        }
+
         hovered = {};
         if (scroll.cursor(cursorpos, pressed))
         {
@@ -727,7 +751,7 @@ namespace jrc
 
     void UIItemInventory::send_key(int32_t keycode, bool pressed, bool escape)
     {
-        if (popup_open() && pressed && escape)
+        if ((popup_open() || scrolling) && pressed && escape)
             close_popup();
         else
             UIPanel::send_key(keycode, pressed, escape);

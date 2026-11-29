@@ -116,7 +116,8 @@ namespace jrc
         const ItemCard& compare_card() const { return compare; }
 
     private:
-        enum class Action { NONE, EQUIP, USE, UNEQUIP, SIT, SET_UP_SHOP, PLAY };
+        // SCROLL waits for a Legendary Spirit target: the next press on equipment applies the scroll.
+        enum class Action { NONE, EQUIP, USE, UNEQUIP, SIT, SET_UP_SHOP, PLAY, SCROLL };
 
         struct GridItem
         {
@@ -201,6 +202,8 @@ namespace jrc
         int32_t shown_count = 0;
         int32_t compare_id = 0;
         Action action = Action::NONE;
+        // USE slot of the scroll waiting for its target, or 0.
+        int16_t scrolling = 0;
         uint64_t opened_press = 0;
         Point<int16_t> opened_at;
 

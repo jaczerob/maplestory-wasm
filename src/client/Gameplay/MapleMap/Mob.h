@@ -89,6 +89,8 @@ namespace jrc
         bool is_in_range(const Rectangle<int16_t>& range) const;
         /// Check if this mob is still alive.
         bool is_alive() const;
+        /// Return the Mob.wz template id.
+        int32_t get_mob_id() const { return id; }
         /// Return the body center used for combat targeting.
         Point<int16_t> get_body_position() const;
         /// Return the head position.
