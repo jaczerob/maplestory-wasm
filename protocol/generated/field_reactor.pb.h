@@ -4,6 +4,7 @@
 #ifndef PB_KITTY_GAME_V1_FIELD_REACTOR_PB_H_INCLUDED
 #define PB_KITTY_GAME_V1_FIELD_REACTOR_PB_H_INCLUDED
 #include <pb.h>
+#include "field_state.pb.h"
 
 #if PB_PROTO_HEADER_VERSION != 40
 #error Regenerate this file with the current version of nanopb generator.
@@ -14,7 +15,8 @@ typedef enum _kitty_game_v1_ReactorRejection {
     kitty_game_v1_ReactorRejection_REACTOR_REJECTION_UNSPECIFIED = 0,
     kitty_game_v1_ReactorRejection_REACTOR_REJECTION_UNAVAILABLE = 1,
     kitty_game_v1_ReactorRejection_REACTOR_REJECTION_OUT_OF_RANGE = 2,
-    kitty_game_v1_ReactorRejection_REACTOR_REJECTION_NO_TRANSITION = 3
+    kitty_game_v1_ReactorRejection_REACTOR_REJECTION_NO_TRANSITION = 3,
+    kitty_game_v1_ReactorRejection_REACTOR_REJECTION_STALE_ITEM = 4
 } kitty_game_v1_ReactorRejection;
 
 typedef enum _kitty_game_v1_FieldEffectKind {
@@ -37,6 +39,15 @@ typedef struct _kitty_game_v1_HitReactor {
 typedef struct _kitty_game_v1_TouchReactor {
     int32_t object_id;
 } kitty_game_v1_TouchReactor;
+
+typedef struct _kitty_game_v1_OfferReactor {
+    int32_t object_id;
+    int32_t expected_state;
+    int32_t transition_id;
+    bool has_source;
+    kitty_game_v1_InventorySlot source;
+    int32_t item_id;
+} kitty_game_v1_OfferReactor;
 
 typedef struct _kitty_game_v1_ReactorCommandAccepted {
     char dummy_field;
@@ -68,12 +79,13 @@ extern "C" {
 
 /* Helper constants for enums */
 #define _kitty_game_v1_ReactorRejection_MIN kitty_game_v1_ReactorRejection_REACTOR_REJECTION_UNSPECIFIED
-#define _kitty_game_v1_ReactorRejection_MAX kitty_game_v1_ReactorRejection_REACTOR_REJECTION_NO_TRANSITION
-#define _kitty_game_v1_ReactorRejection_ARRAYSIZE ((kitty_game_v1_ReactorRejection)(kitty_game_v1_ReactorRejection_REACTOR_REJECTION_NO_TRANSITION+1))
+#define _kitty_game_v1_ReactorRejection_MAX kitty_game_v1_ReactorRejection_REACTOR_REJECTION_STALE_ITEM
+#define _kitty_game_v1_ReactorRejection_ARRAYSIZE ((kitty_game_v1_ReactorRejection)(kitty_game_v1_ReactorRejection_REACTOR_REJECTION_STALE_ITEM+1))
 
 #define _kitty_game_v1_FieldEffectKind_MIN kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_UNSPECIFIED
 #define _kitty_game_v1_FieldEffectKind_MAX kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_INFO
 #define _kitty_game_v1_FieldEffectKind_ARRAYSIZE ((kitty_game_v1_FieldEffectKind)(kitty_game_v1_FieldEffectKind_FIELD_EFFECT_KIND_INFO+1))
+
 
 
 
@@ -88,6 +100,7 @@ extern "C" {
 /* Initializer values for message structs */
 #define kitty_game_v1_HitReactor_init_default    {0, 0, 0}
 #define kitty_game_v1_TouchReactor_init_default  {0}
+#define kitty_game_v1_OfferReactor_init_default  {0, 0, 0, false, kitty_game_v1_InventorySlot_init_default, 0}
 #define kitty_game_v1_ReactorCommandAccepted_init_default {0}
 #define kitty_game_v1_ReactorCommandRejected_init_default {_kitty_game_v1_ReactorRejection_MIN}
 #define kitty_game_v1_FieldEffectShown_init_default {_kitty_game_v1_FieldEffectKind_MIN, NULL}
@@ -95,6 +108,7 @@ extern "C" {
 #define kitty_game_v1_EventTimerChanged_init_default {0}
 #define kitty_game_v1_HitReactor_init_zero       {0, 0, 0}
 #define kitty_game_v1_TouchReactor_init_zero     {0}
+#define kitty_game_v1_OfferReactor_init_zero     {0, 0, 0, false, kitty_game_v1_InventorySlot_init_zero, 0}
 #define kitty_game_v1_ReactorCommandAccepted_init_zero {0}
 #define kitty_game_v1_ReactorCommandRejected_init_zero {_kitty_game_v1_ReactorRejection_MIN}
 #define kitty_game_v1_FieldEffectShown_init_zero {_kitty_game_v1_FieldEffectKind_MIN, NULL}
@@ -106,6 +120,11 @@ extern "C" {
 #define kitty_game_v1_HitReactor_skill_id_tag    2
 #define kitty_game_v1_HitReactor_stance_tag      3
 #define kitty_game_v1_TouchReactor_object_id_tag 1
+#define kitty_game_v1_OfferReactor_object_id_tag 1
+#define kitty_game_v1_OfferReactor_expected_state_tag 2
+#define kitty_game_v1_OfferReactor_transition_id_tag 3
+#define kitty_game_v1_OfferReactor_source_tag    4
+#define kitty_game_v1_OfferReactor_item_id_tag   5
 #define kitty_game_v1_ReactorCommandRejected_reason_tag 1
 #define kitty_game_v1_FieldEffectShown_kind_tag  1
 #define kitty_game_v1_FieldEffectShown_path_tag  2
@@ -126,6 +145,16 @@ X(a, STATIC,   SINGULAR, UINT32,   stance,            3)
 X(a, STATIC,   SINGULAR, INT32,    object_id,         1)
 #define kitty_game_v1_TouchReactor_CALLBACK NULL
 #define kitty_game_v1_TouchReactor_DEFAULT NULL
+
+#define kitty_game_v1_OfferReactor_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    object_id,         1) \
+X(a, STATIC,   SINGULAR, INT32,    expected_state,    2) \
+X(a, STATIC,   SINGULAR, INT32,    transition_id,     3) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  source,            4) \
+X(a, STATIC,   SINGULAR, INT32,    item_id,           5)
+#define kitty_game_v1_OfferReactor_CALLBACK NULL
+#define kitty_game_v1_OfferReactor_DEFAULT NULL
+#define kitty_game_v1_OfferReactor_source_MSGTYPE kitty_game_v1_InventorySlot
 
 #define kitty_game_v1_ReactorCommandAccepted_FIELDLIST(X, a) \
 
@@ -157,6 +186,7 @@ X(a, STATIC,   SINGULAR, UINT32,   remaining_seconds,   1)
 
 extern const pb_msgdesc_t kitty_game_v1_HitReactor_msg;
 extern const pb_msgdesc_t kitty_game_v1_TouchReactor_msg;
+extern const pb_msgdesc_t kitty_game_v1_OfferReactor_msg;
 extern const pb_msgdesc_t kitty_game_v1_ReactorCommandAccepted_msg;
 extern const pb_msgdesc_t kitty_game_v1_ReactorCommandRejected_msg;
 extern const pb_msgdesc_t kitty_game_v1_FieldEffectShown_msg;
@@ -166,6 +196,7 @@ extern const pb_msgdesc_t kitty_game_v1_EventTimerChanged_msg;
 /* Defines for backwards compatibility with code written before nanopb-0.4.0 */
 #define kitty_game_v1_HitReactor_fields &kitty_game_v1_HitReactor_msg
 #define kitty_game_v1_TouchReactor_fields &kitty_game_v1_TouchReactor_msg
+#define kitty_game_v1_OfferReactor_fields &kitty_game_v1_OfferReactor_msg
 #define kitty_game_v1_ReactorCommandAccepted_fields &kitty_game_v1_ReactorCommandAccepted_msg
 #define kitty_game_v1_ReactorCommandRejected_fields &kitty_game_v1_ReactorCommandRejected_msg
 #define kitty_game_v1_FieldEffectShown_fields &kitty_game_v1_FieldEffectShown_msg
@@ -175,9 +206,10 @@ extern const pb_msgdesc_t kitty_game_v1_EventTimerChanged_msg;
 /* Maximum encoded size of messages (where known) */
 /* kitty_game_v1_FieldEffectShown_size depends on runtime parameters */
 /* kitty_game_v1_FieldWeatherChanged_size depends on runtime parameters */
-#define KITTY_GAME_V1_FIELD_REACTOR_PB_H_MAX_SIZE kitty_game_v1_HitReactor_size
+#define KITTY_GAME_V1_FIELD_REACTOR_PB_H_MAX_SIZE kitty_game_v1_OfferReactor_size
 #define kitty_game_v1_EventTimerChanged_size     6
 #define kitty_game_v1_HitReactor_size            28
+#define kitty_game_v1_OfferReactor_size          54
 #define kitty_game_v1_ReactorCommandAccepted_size 0
 #define kitty_game_v1_ReactorCommandRejected_size 2
 #define kitty_game_v1_TouchReactor_size          11

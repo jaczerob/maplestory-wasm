@@ -206,7 +206,19 @@ typedef struct _kitty_game_v1_FieldReactor {
     kitty_game_v1_MotionPosition position;
     int32_t state;
     bool broken;
+    pb_size_t offers_count;
+    struct _kitty_game_v1_FieldReactorOffer *offers;
 } kitty_game_v1_FieldReactor;
+
+typedef struct _kitty_game_v1_FieldReactorOffer {
+    int32_t transition_id;
+    int32_t item_id;
+    int32_t quantity;
+    int32_t left;
+    int32_t top;
+    int32_t right;
+    int32_t bottom;
+} kitty_game_v1_FieldReactorOffer;
 
 typedef struct _kitty_game_v1_FieldDrop {
     int32_t object_id;
@@ -515,6 +527,7 @@ extern "C" {
 
 
 
+
 #define kitty_game_v1_InventorySlot_inventory_kind_ENUMTYPE kitty_game_v1_InventoryKind
 
 
@@ -552,7 +565,8 @@ extern "C" {
 #define kitty_game_v1_MobHealthPercent_init_default {0, 0}
 #define kitty_game_v1_MobDamaged_init_default    {0, false, kitty_game_v1_MotionPosition_init_default, 0, NULL, 0, false, kitty_game_v1_MeleeImpact_init_default, false, kitty_game_v1_AttackImpact_init_default}
 #define kitty_game_v1_MobDamageLine_init_default {0, 0}
-#define kitty_game_v1_FieldReactor_init_default  {0, 0, false, kitty_game_v1_MotionPosition_init_default, 0, 0}
+#define kitty_game_v1_FieldReactor_init_default  {0, 0, false, kitty_game_v1_MotionPosition_init_default, 0, 0, 0, NULL}
+#define kitty_game_v1_FieldReactorOffer_init_default {0, 0, 0, 0, 0, 0, 0}
 #define kitty_game_v1_FieldDrop_init_default     {0, 0, 0, false, kitty_game_v1_MotionPosition_init_default, false, kitty_game_v1_MotionPosition_init_default, 0, 0}
 #define kitty_game_v1_OwnerProfile_init_default  {0, 0, NULL, 0, NULL}
 #define kitty_game_v1_OwnerProfilePatch_init_default {0, 0, 0, NULL, 0, NULL}
@@ -588,7 +602,8 @@ extern "C" {
 #define kitty_game_v1_MobHealthPercent_init_zero {0, 0}
 #define kitty_game_v1_MobDamaged_init_zero       {0, false, kitty_game_v1_MotionPosition_init_zero, 0, NULL, 0, false, kitty_game_v1_MeleeImpact_init_zero, false, kitty_game_v1_AttackImpact_init_zero}
 #define kitty_game_v1_MobDamageLine_init_zero    {0, 0}
-#define kitty_game_v1_FieldReactor_init_zero     {0, 0, false, kitty_game_v1_MotionPosition_init_zero, 0, 0}
+#define kitty_game_v1_FieldReactor_init_zero     {0, 0, false, kitty_game_v1_MotionPosition_init_zero, 0, 0, 0, NULL}
+#define kitty_game_v1_FieldReactorOffer_init_zero {0, 0, 0, 0, 0, 0, 0}
 #define kitty_game_v1_FieldDrop_init_zero        {0, 0, 0, false, kitty_game_v1_MotionPosition_init_zero, false, kitty_game_v1_MotionPosition_init_zero, 0, 0}
 #define kitty_game_v1_OwnerProfile_init_zero     {0, 0, NULL, 0, NULL}
 #define kitty_game_v1_OwnerProfilePatch_init_zero {0, 0, 0, NULL, 0, NULL}
@@ -690,6 +705,14 @@ extern "C" {
 #define kitty_game_v1_FieldReactor_position_tag  3
 #define kitty_game_v1_FieldReactor_state_tag     4
 #define kitty_game_v1_FieldReactor_broken_tag    5
+#define kitty_game_v1_FieldReactor_offers_tag    6
+#define kitty_game_v1_FieldReactorOffer_transition_id_tag 1
+#define kitty_game_v1_FieldReactorOffer_item_id_tag 2
+#define kitty_game_v1_FieldReactorOffer_quantity_tag 3
+#define kitty_game_v1_FieldReactorOffer_left_tag 4
+#define kitty_game_v1_FieldReactorOffer_top_tag  5
+#define kitty_game_v1_FieldReactorOffer_right_tag 6
+#define kitty_game_v1_FieldReactorOffer_bottom_tag 7
 #define kitty_game_v1_FieldDrop_object_id_tag    1
 #define kitty_game_v1_FieldDrop_item_id_tag      2
 #define kitty_game_v1_FieldDrop_meso_tag         3
@@ -1020,10 +1043,23 @@ X(a, STATIC,   SINGULAR, INT32,    object_id,         1) \
 X(a, STATIC,   SINGULAR, INT32,    template_id,       2) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  position,          3) \
 X(a, STATIC,   SINGULAR, INT32,    state,             4) \
-X(a, STATIC,   SINGULAR, BOOL,     broken,            5)
+X(a, STATIC,   SINGULAR, BOOL,     broken,            5) \
+X(a, POINTER,  REPEATED, MESSAGE,  offers,            6)
 #define kitty_game_v1_FieldReactor_CALLBACK NULL
 #define kitty_game_v1_FieldReactor_DEFAULT NULL
 #define kitty_game_v1_FieldReactor_position_MSGTYPE kitty_game_v1_MotionPosition
+#define kitty_game_v1_FieldReactor_offers_MSGTYPE kitty_game_v1_FieldReactorOffer
+
+#define kitty_game_v1_FieldReactorOffer_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    transition_id,     1) \
+X(a, STATIC,   SINGULAR, INT32,    item_id,           2) \
+X(a, STATIC,   SINGULAR, INT32,    quantity,          3) \
+X(a, STATIC,   SINGULAR, SINT32,   left,              4) \
+X(a, STATIC,   SINGULAR, SINT32,   top,               5) \
+X(a, STATIC,   SINGULAR, SINT32,   right,             6) \
+X(a, STATIC,   SINGULAR, SINT32,   bottom,            7)
+#define kitty_game_v1_FieldReactorOffer_CALLBACK NULL
+#define kitty_game_v1_FieldReactorOffer_DEFAULT NULL
 
 #define kitty_game_v1_FieldDrop_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, INT32,    object_id,         1) \
@@ -1293,6 +1329,7 @@ extern const pb_msgdesc_t kitty_game_v1_MobHealthPercent_msg;
 extern const pb_msgdesc_t kitty_game_v1_MobDamaged_msg;
 extern const pb_msgdesc_t kitty_game_v1_MobDamageLine_msg;
 extern const pb_msgdesc_t kitty_game_v1_FieldReactor_msg;
+extern const pb_msgdesc_t kitty_game_v1_FieldReactorOffer_msg;
 extern const pb_msgdesc_t kitty_game_v1_FieldDrop_msg;
 extern const pb_msgdesc_t kitty_game_v1_OwnerProfile_msg;
 extern const pb_msgdesc_t kitty_game_v1_OwnerProfilePatch_msg;
@@ -1331,6 +1368,7 @@ extern const pb_msgdesc_t kitty_game_v1_KeyBindingsChanged_msg;
 #define kitty_game_v1_MobDamaged_fields &kitty_game_v1_MobDamaged_msg
 #define kitty_game_v1_MobDamageLine_fields &kitty_game_v1_MobDamageLine_msg
 #define kitty_game_v1_FieldReactor_fields &kitty_game_v1_FieldReactor_msg
+#define kitty_game_v1_FieldReactorOffer_fields &kitty_game_v1_FieldReactorOffer_msg
 #define kitty_game_v1_FieldDrop_fields &kitty_game_v1_FieldDrop_msg
 #define kitty_game_v1_OwnerProfile_fields &kitty_game_v1_OwnerProfile_msg
 #define kitty_game_v1_OwnerProfilePatch_fields &kitty_game_v1_OwnerProfilePatch_msg
@@ -1364,6 +1402,7 @@ extern const pb_msgdesc_t kitty_game_v1_KeyBindingsChanged_msg;
 /* kitty_game_v1_FieldNpcSpeech_size depends on runtime parameters */
 /* kitty_game_v1_FieldMob_size depends on runtime parameters */
 /* kitty_game_v1_MobDamaged_size depends on runtime parameters */
+/* kitty_game_v1_FieldReactor_size depends on runtime parameters */
 /* kitty_game_v1_OwnerProfile_size depends on runtime parameters */
 /* kitty_game_v1_OwnerProfilePatch_size depends on runtime parameters */
 /* kitty_game_v1_InventoryChange_size depends on runtime parameters */
@@ -1384,7 +1423,7 @@ extern const pb_msgdesc_t kitty_game_v1_KeyBindingsChanged_msg;
 #define kitty_game_v1_FieldBounds_size           24
 #define kitty_game_v1_FieldDrop_size             78
 #define kitty_game_v1_FieldObjectRemoved_size    22
-#define kitty_game_v1_FieldReactor_size          49
+#define kitty_game_v1_FieldReactorOffer_size     57
 #define kitty_game_v1_InventorySlot_size         8
 #define kitty_game_v1_KeyBinding_size            33
 #define kitty_game_v1_MobDamageLine_size         13

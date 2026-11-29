@@ -12,6 +12,9 @@ PB_BIND(kitty_game_v1_HitReactor, kitty_game_v1_HitReactor, AUTO)
 PB_BIND(kitty_game_v1_TouchReactor, kitty_game_v1_TouchReactor, AUTO)
 
 
+PB_BIND(kitty_game_v1_OfferReactor, kitty_game_v1_OfferReactor, AUTO)
+
+
 PB_BIND(kitty_game_v1_ReactorCommandAccepted, kitty_game_v1_ReactorCommandAccepted, AUTO)
 
 

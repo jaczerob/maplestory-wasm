@@ -42,6 +42,9 @@ PB_BIND(kitty_game_v1_DisbandGuild, kitty_game_v1_DisbandGuild, AUTO)
 PB_BIND(kitty_game_v1_GuildCommandResult, kitty_game_v1_GuildCommandResult, AUTO)
 
 
+PB_BIND(kitty_game_v1_GuildNotice, kitty_game_v1_GuildNotice, AUTO)
+
+
 PB_BIND(kitty_game_v1_GuildMember, kitty_game_v1_GuildMember, AUTO)
 
 
@@ -88,6 +91,8 @@ PB_BIND(kitty_game_v1_GuildBoard, kitty_game_v1_GuildBoard, AUTO)
 
 
 PB_BIND(kitty_game_v1_GuildBbsResult, kitty_game_v1_GuildBbsResult, AUTO)
+
+
 
 
 
