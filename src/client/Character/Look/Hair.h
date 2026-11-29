@@ -20,6 +20,8 @@
 
 #include "../../Graphics/Texture.h"
 
+#include "nlnx/nx.hpp"
+
 namespace jrc
 {
     class Hair
@@ -38,6 +40,11 @@ namespace jrc
 
         const std::string& get_name() const;
         const std::string& getcolor() const;
+        // String.wz name of hairid, empty when unnamed.
+        static std::string name_of(int32_t hairid)
+        {
+            return nl::nx::string["Eqp.img"]["Eqp"]["Hair"][std::to_string(hairid)]["name"].get_string();
+        }
 
     private:
         std::unordered_map<uint8_t, Texture> stances[Stance::LENGTH][Layer::NUM_LAYERS];

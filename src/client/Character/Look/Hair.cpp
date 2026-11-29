@@ -60,7 +60,7 @@ namespace jrc
             }
         }
 
-        name = nl::nx::string["Eqp.img"]["Eqp"]["Hair"][std::to_string(hairid)]["name"].get_string();
+        name = name_of(hairid);
 
         constexpr size_t NUM_COLORS = 8;
         constexpr char const* haircolors[NUM_COLORS] =

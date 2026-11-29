@@ -69,7 +69,7 @@ namespace jrc
             }
         }
 
-        name = nl::nx::string["Eqp.img"]["Eqp"]["Face"][std::to_string(faceid)]["name"].get_string();
+        name = name_of(faceid);
     }
 
     void Face::draw(Expression::Id expression, uint8_t frame, const DrawArgument& args) const

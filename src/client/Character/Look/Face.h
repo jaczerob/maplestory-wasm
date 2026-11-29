@@ -19,6 +19,8 @@
 #include "BodyDrawInfo.h"
 
 #include "../../Graphics/Texture.h"
+
+#include "nlnx/nx.hpp"
 #include "../../Template/EnumMap.h"
 
 namespace jrc
@@ -51,6 +53,11 @@ namespace jrc
         uint8_t nextframe(Expression::Id expression, uint8_t frame) const;
         int16_t get_delay(Expression::Id expression, uint8_t frame) const;
         const std::string& get_name() const;
+        // String.wz name of faceid, empty when unnamed.
+        static std::string name_of(int32_t faceid)
+        {
+            return nl::nx::string["Eqp.img"]["Eqp"]["Face"][std::to_string(faceid)]["name"].get_string();
+        }
 
     private:
         struct Frame

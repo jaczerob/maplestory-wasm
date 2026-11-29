@@ -33,6 +33,7 @@
 #include "../IO/UITypes/UIBuffList.h"
 #include "../IO/UITypes/UISkillBook.h"
 #include "../IO/UITypes/UINpcTalk.h"
+#include "DialogueStyle.h"
 #include "../IO/Window.h"
 #include "../Timer.h"
 #include "nlnx/nx.hpp"
@@ -1494,6 +1495,7 @@ void TypedField::show(const kitty_game_v1_DialoguePrompt& p)
     const std::string text = p.text ? p.text : "";
     const int8_t speaker = p.show_speaker ? 0 : 1;
     const int32_t npc = p.npc_template_id;
+    style_ = p.which_kind == kitty_game_v1_DialoguePrompt_appearance_style_tag;
     // The v83 dialogue types drive the existing buttons and layout.
     switch (p.which_kind) {
     case kitty_game_v1_DialoguePrompt_text_prompt_tag: {
@@ -1516,7 +1518,10 @@ void TypedField::show(const kitty_game_v1_DialoguePrompt& p)
         talk->show_input_prompt(npc, speaker, text, UINpcTalk::NumberPrompt{n.default_value, n.min_value, n.max_value});
         break;
     }
-    default: // Appearance styles need the style picker presenter.
+    case kitty_game_v1_DialoguePrompt_appearance_style_tag:
+        talk->change_text(npc, 4, 0, false, speaker, text + dialogue_style::menu(p.kind.appearance_style));
+        break;
+    default:
         talk->change_text(npc, 0, 0, true, speaker, text);
         break;
     }
@@ -1598,8 +1603,14 @@ void TypedField::answer(bool accepted)
 void TypedField::select(int32_t option)
 {
     ClientEnvelope cmd{};
-    cmd.which_body = kitty_game_v1_ClientEnvelope_select_dialogue_option_tag;
-    cmd.body.select_dialogue_option = {dialogue_, step_, option};
+    if (style_) {
+        if (option < 0) return;
+        cmd.which_body = kitty_game_v1_ClientEnvelope_select_dialogue_style_tag;
+        cmd.body.select_dialogue_style = {dialogue_, step_, static_cast<uint32_t>(option)};
+    } else {
+        cmd.which_body = kitty_game_v1_ClientEnvelope_select_dialogue_option_tag;
+        cmd.body.select_dialogue_option = {dialogue_, step_, option};
+    }
     reply(cmd);
 }
 

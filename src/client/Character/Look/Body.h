@@ -39,6 +39,19 @@ namespace jrc
         void draw(Stance::Id stance, Layer layer, uint8_t frame, const DrawArgument& args) const;
 
         const std::string& get_name() const;
+        // Skin colour name, empty for an unnamed index.
+        static std::string skin_name(int32_t skin)
+        {
+            constexpr size_t NUM_SKINTYPES = 12;
+            constexpr char const* skintypes[NUM_SKINTYPES] =
+            {
+                "Light", "Tan",   "Dark", "Pale",
+                "Blue",  "Green", "",     "",
+                "",      "Grey",  "Pink", "Red"
+            };
+            size_t index = skin;
+            return (index < NUM_SKINTYPES) ? skintypes[index] : "";
+        }
 
 
         static Layer layer_by_name(const std::string& name);
