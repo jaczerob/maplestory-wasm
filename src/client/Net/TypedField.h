@@ -107,7 +107,8 @@ public:
     void pick_up(int32_t oid);
     // Requests a reactor hit; reactor_updated deltas carry the outcome.
     void hit_reactor(int32_t oid, int16_t stance, int32_t skill);
-    // NPC shop commands; profile patches and owner core carry the result, refusals change nothing.
+    // NPC shop commands; profile patches and owner core carry the result, refusals change nothing. Buy and sell
+    // carry a fresh operation ID; none is retried.
     void buy(int16_t offer, int32_t item_id, int32_t quantity);
     void sell(int16_t slot, int32_t item_id, int32_t quantity);
     void recharge(int16_t slot);
@@ -247,7 +248,8 @@ private:
     void party_result(kitty_game_v1_PartyOutcome outcome);
     void send_party(ClientEnvelope& cmd);
     void open_shop(const kitty_game_v1_ShopOpened& shop);
-    void send_storage(ClientEnvelope& cmd);
+    // Sends cmd with a fresh 16-byte operation ID: the request sequence, zero when nothing was sent.
+    uint64_t send_operation(ClientEnvelope& cmd);
     void show_storage(const kitty_game_v1_OwnerStorage& storage);
     void storage_result(const kitty_game_v1_StorageCommandResult& result);
     bool send_cash(ClientEnvelope& cmd, bool durable, std::string success);

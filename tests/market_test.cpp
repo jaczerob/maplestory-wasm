@@ -61,7 +61,11 @@ namespace
         LIST = kitty_game_v1_ClientEnvelope_list_market_item_tag,
         CANCEL = kitty_game_v1_ClientEnvelope_cancel_market_listing_tag,
         BUY = kitty_game_v1_ClientEnvelope_buy_market_listing_tag,
-        CLAIM = kitty_game_v1_ClientEnvelope_claim_market_item_tag;
+        CLAIM = kitty_game_v1_ClientEnvelope_claim_market_item_tag,
+        ADD = kitty_game_v1_ClientEnvelope_add_to_market_cart_tag,
+        REMOVE = kitty_game_v1_ClientEnvelope_remove_from_market_cart_tag,
+        ENTER = kitty_game_v1_ClientEnvelope_enter_market_tag,
+        LEAVE = kitty_game_v1_ClientEnvelope_leave_market_tag;
     constexpr auto ACCEPTED = kitty_game_v1_MarketRejection_MARKET_REJECTION_UNSPECIFIED;
     constexpr auto REFUSED = kitty_game_v1_MarketRejection_MARKET_REJECTION_REFUSED;
     constexpr auto STALE_LISTING = kitty_game_v1_MarketRejection_MARKET_REJECTION_STALE_LISTING;
@@ -120,6 +124,8 @@ namespace jrc::game
             copy.listing_id = cmd.body.claim_market_item.listing_id;
             copy.item_id = cmd.body.claim_market_item.item_id;
             break;
+        case ADD: copy.listing_id = cmd.body.add_to_market_cart.listing_id; break;
+        case REMOVE: copy.listing_id = cmd.body.remove_from_market_cart.listing_id; break;
         default: break;
         }
         sent.push_back(copy);
@@ -193,7 +199,7 @@ namespace
     class ProbeMTS : public UIMTS
     {
     public:
-        static constexpr uint16_t ACTION_BUTTON = ACTION, SELLER_BUTTON = SELLER, EXIT_BUTTON = EXIT,
+        static constexpr uint16_t ACTION_BUTTON = ACTION, SELLER_BUTTON = SELLER, CART_BUTTON = CART_ACTION, EXIT_BUTTON = EXIT,
             PREVIOUS_BUTTON = PREVIOUS, NEXT_BUTTON = NEXT, VIEW = VIEW_FIRST, CATEGORY = CATEGORY_FIRST, ROW = ROW_FIRST;
 
         using UIMTS::bag_pane;
@@ -258,7 +264,7 @@ namespace
     // Wire listings: the nanopb view points into these vectors.
     struct WireView
     {
-        std::vector<kitty_game_v1_MarketListing> listings, sales, transfers;
+        std::vector<kitty_game_v1_MarketListing> listings, sales, transfers, cart;
         int32_t nx = 5000;
         uint32_t page = 0, total = 0;
         kitty_game_v1_InventoryKind category = kitty_game_v1_InventoryKind_INVENTORY_KIND_UNSPECIFIED;
@@ -284,18 +290,27 @@ namespace
             v.sales = sales.data();
             v.transfers_count = static_cast<pb_size_t>(transfers.size());
             v.transfers = transfers.data();
+            v.cart_count = static_cast<pb_size_t>(cart.size());
+            v.cart = cart.data();
             return result;
         }
     };
 
-    // A page of two listings, one unsold sale and one claimable transfer.
+    // A page of two listings, one unsold sale, one claimable transfer and one cart listing.
     WireView market_view()
     {
         WireView view;
         view.listings = {WireView::listing(41, POTION, 5, 1000, "Seller"), WireView::listing(43, ORE, 10, 4000, "Other")};
         view.sales = {WireView::listing(42, SWORD, 1, 110, "Player")};
         view.transfers = {WireView::listing(40, ORE, 10, 500, "Other")};
+        view.cart = {WireView::listing(44, ORE, 2, 300, "Third")};
         return view;
+    }
+
+    std::string label_of(const Button& button)
+    {
+        const auto* panel = dynamic_cast<const PanelButton*>(&button);
+        return panel ? panel->label.get_text() : "";
     }
 
     kitty_game_v1_MarketCommandResult refused(kitty_game_v1_MarketRejection reason)
@@ -980,7 +995,7 @@ TEST_CASE("Controls and labels sit in the matching artwork regions without overl
         {568, 320, true}};
     for (const auto& viewport : viewports)
     {
-        for (const uint8_t view : {UIMTS::BROWSE, UIMTS::TRANSFERS, UIMTS::SALES, UIMTS::SELL})
+        for (const uint8_t view : {UIMTS::BROWSE, UIMTS::TRANSFERS, UIMTS::SALES, UIMTS::CART, UIMTS::SELL})
         {
             CAPTURE(viewport.width);
             CAPTURE(viewport.height);
@@ -1064,8 +1079,8 @@ TEST_CASE("Each view shows its own action art while Claim keeps a code-drawn but
 {
     Fixture fixture;
     auto& mts = fixture.opened();
-    const std::pair<uint8_t, bool> views[] = {{UIMTS::TRANSFERS, true}, {UIMTS::SALES, false}, {UIMTS::SELL, false},
-        {UIMTS::BROWSE, false}};
+    const std::pair<uint8_t, bool> views[] = {{UIMTS::TRANSFERS, true}, {UIMTS::SALES, false}, {UIMTS::CART, false},
+        {UIMTS::SELL, false}, {UIMTS::BROWSE, false}};
     for (const auto& [view, code_drawn] : views)
     {
         CAPTURE(static_cast<int>(view));
@@ -1077,8 +1092,154 @@ TEST_CASE("Each view shows its own action art while Claim keeps a code-drawn but
         CHECK(mts.shows(ProbeMTS::ACTION_BUTTON));
         CHECK_FALSE(mts.enabled(ProbeMTS::ACTION_BUTTON)); // Nothing is picked in a fresh view.
         CHECK(mts.shows(ProbeMTS::SELLER_BUTTON) == (view == UIMTS::BROWSE));
+        // The skin has no cart art: Browse adds and Cart removes with a code-drawn button.
+        const bool carting = view == UIMTS::BROWSE || view == UIMTS::CART;
+        CHECK(mts.shows(ProbeMTS::CART_BUTTON) == carting);
+        CHECK_FALSE(mts.enabled(ProbeMTS::CART_BUTTON));
+        if (carting) CHECK(label_of(mts.button(ProbeMTS::CART_BUTTON)) == (view == UIMTS::CART ? "Remove" : "Add to Cart"));
     }
     CHECK(dynamic_cast<MapleButton*>(&mts.button(ProbeMTS::EXIT_BUTTON)));
     mts.press(ProbeMTS::EXIT_BUTTON);
     CHECK(leaves == 1);
+}
+
+TEST_CASE("Cart actions carry no operation ID and non-positive listings send nothing")
+{
+    Fixture fixture;
+    const auto add = market::add_to_cart(41);
+    CHECK(add != 0);
+    CHECK(only(ADD).listing_id == 41);
+    CHECK(field().market_.at(add) == ADD);
+    sent.clear();
+    const auto remove = market::remove_from_cart(44);
+    CHECK(only(REMOVE).listing_id == 44);
+    CHECK(field().market_.at(remove) == REMOVE);
+    sent.clear();
+    CHECK(market::add_to_cart(0) == 0);
+    CHECK(market::add_to_cart(-1) == 0);
+    CHECK(market::remove_from_cart(0) == 0);
+    field().active_ = false;
+    CHECK(market::add_to_cart(41) == 0);
+    CHECK(sent.empty());
+
+    CHECK(market::success_text(ADD) == "The listing is in your cart.");
+    CHECK(market::success_text(REMOVE) == "The listing left your cart.");
+    CHECK(market::refusal_text(ADD, STALE_LISTING) == "That listing is no longer available.");
+    CHECK(market::refusal_text(ADD, REFUSED) == "Your cart is full, or that listing is yours.");
+    CHECK(market::refusal_text(REMOVE, REFUSED) == "That listing could not leave your cart.");
+}
+
+TEST_CASE("Browse adds another seller's listing to the cart once and the reply updates the Cart view")
+{
+    Fixture fixture;
+    WireView wire = market_view();
+    wire.listings.push_back(WireView::listing(42, SWORD, 1, 110, "Player")); // The owner's own sale.
+    wire.listings.push_back(WireView::listing(44, ORE, 2, 300, "Third"));    // Already in the cart.
+    auto& mts = fixture.opened(UIMTS::BROWSE, wire);
+    CHECK_FALSE(mts.enabled(ProbeMTS::CART_BUTTON));
+    for (const size_t row : {2u, 3u})
+    {
+        CAPTURE(row);
+        mts.pick_row(row);
+        CHECK_FALSE(mts.enabled(ProbeMTS::CART_BUTTON));
+        mts.press(ProbeMTS::CART_BUTTON);
+        CHECK(sent.empty());
+    }
+    mts.pick_row(0);
+    REQUIRE(mts.enabled(ProbeMTS::CART_BUTTON));
+    mts.press(ProbeMTS::CART_BUTTON);
+    CHECK(only(ADD).listing_id == 41);
+    const auto request = mts.pending_request();
+    CHECK(request != 0);
+    CHECK_FALSE(mts.enabled(ProbeMTS::CART_BUTTON)); // One action at a time.
+    CHECK_FALSE(mts.enabled(ProbeMTS::ACTION_BUTTON));
+
+    wire.cart.insert(wire.cart.begin(), WireView::listing(41, POTION, 5, 1000, "Seller"));
+    reply(request, wire.accepted());
+    CHECK(mts.pending_request() == 0);
+    CHECK(CashShop::get().message == "The listing is in your cart.");
+    mts.pick_row(0);
+    CHECK_FALSE(mts.enabled(ProbeMTS::CART_BUTTON));
+    mts.pick_view(UIMTS::CART);
+    CHECK(mts.shows(ProbeMTS::ROW));
+    CHECK(mts.shows(ProbeMTS::ROW + 1));
+    CHECK_FALSE(mts.shows(ProbeMTS::ROW + 2));
+}
+
+TEST_CASE("The Cart view buys the selected listing after confirming and removes it without asking")
+{
+    Fixture fixture;
+    WireView wire = market_view();
+    wire.cart = {WireView::listing(43, ORE, 10, 4000, "Other"), WireView::listing(41, POTION, 5, 1000, "Seller")};
+    wire.nx = 1200;
+    auto& mts = fixture.opened(UIMTS::CART, wire);
+    mts.pick_row(0); // 4000 + 500 is more than 1200.
+    CHECK(mts.line() == "Not enough NX Prepaid: 4500 NX needed.");
+    CHECK(mts.line_red());
+    CHECK_FALSE(mts.enabled(ProbeMTS::ACTION_BUTTON));
+    CHECK(mts.enabled(ProbeMTS::CART_BUTTON)); // Removing needs no NX.
+
+    mts.pick_row(1);
+    CHECK(mts.line() == "Red Potion x5 from Seller: 1200 NX (price 1000 + fee 200)");
+    mts.press(ProbeMTS::ACTION_BUTTON);
+    REQUIRE(dialog());
+    CHECK(sent.empty());
+    confirm();
+    const auto& bought = only(BUY);
+    CHECK(bought.listing_id == 41);
+    CHECK(bought.price == 1000);
+    const auto request = mts.pending_request();
+    wire.cart.pop_back(); // A sold listing leaves the cart.
+    reply(request, wire.accepted());
+    CHECK(mts.view() == UIMTS::CART);
+    CHECK_FALSE(mts.shows(ProbeMTS::ROW + 1));
+
+    sent.clear();
+    mts.pick_row(0);
+    mts.press(ProbeMTS::CART_BUTTON);
+    CHECK_FALSE(dialog());
+    CHECK(only(REMOVE).listing_id == 43);
+    reply(mts.pending_request(), refused(UNAVAILABLE));
+    CHECK(mts.pending_request() == 0);
+    CHECK(CashShop::get().message == "The Maple Trading System is unavailable right now.");
+    CHECK(mts.selected_row() == 0); // A refusal keeps the cart and the selection.
+}
+
+TEST_CASE("An entry accepted after the client gave up leaves the market and a late refusal changes nothing")
+{
+    Fixture fixture;
+    auto& shop = CashShop::get();
+    for (const bool accepted : {true, false})
+    {
+        CAPTURE(accepted);
+        sent.clear();
+        field().market_.clear();
+        shop.trading = true;
+        shop.state = CashShop::State::ENTERING;
+        field().enter_market();
+        REQUIRE(sent.size() == 1);
+        CHECK(sent[0].body == ENTER);
+        const uint64_t request = next_sequence - 1;
+        CHECK(field().market_.at(request) == ENTER);
+        shop.state = CashShop::State::CLOSED; // CashShop::update timed the entry out and kept the field.
+        shop.trading = false;
+        sent.clear();
+        reply(request, accepted ? market_view().accepted() : refused(UNAVAILABLE));
+        if (accepted)
+        {
+            REQUIRE(sent.size() == 1);
+            CHECK(sent[0].body == LEAVE);
+        }
+        else
+        {
+            CHECK(sent.empty());
+        }
+        CHECK(shop.state == CashShop::State::CLOSED);
+        CHECK(field().market_.empty());
+    }
+    // A page or action reply after leaving is still dropped.
+    sent.clear();
+    reply(market::buy(41, 1000), market_view().accepted());
+    CHECK(sent.size() == 1);
+    CHECK(sent[0].body == BUY);
 }

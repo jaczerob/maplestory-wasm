@@ -37,6 +37,9 @@ namespace jrc::market
     uint64_t cancel(int32_t listing_id);
     uint64_t buy(int32_t listing_id, int32_t price);
     uint64_t claim(int32_t listing_id, int32_t item_id);
+    // Cart actions carry no operation ID; repeating one leaves the same cart.
+    uint64_t add_to_cart(int32_t listing_id);
+    uint64_t remove_from_cart(int32_t listing_id);
 
 #ifdef KITTY_TYPED_GAME
     // Player-facing result texts; which_body is a ClientEnvelope listing-action tag, 0 for entry and pages.

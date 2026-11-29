@@ -16,7 +16,9 @@ typedef enum _kitty_game_v1_ShopRejection {
     kitty_game_v1_ShopRejection_SHOP_REJECTION_REFUSED = 1,
     kitty_game_v1_ShopRejection_SHOP_REJECTION_NOT_ENOUGH_MESO = 2,
     kitty_game_v1_ShopRejection_SHOP_REJECTION_INVENTORY_FULL = 3,
-    kitty_game_v1_ShopRejection_SHOP_REJECTION_STALE_ITEM = 4
+    kitty_game_v1_ShopRejection_SHOP_REJECTION_STALE_ITEM = 4,
+    kitty_game_v1_ShopRejection_SHOP_REJECTION_OPERATION_CONFLICT = 5,
+    kitty_game_v1_ShopRejection_SHOP_REJECTION_UNAVAILABLE = 6
 } kitty_game_v1_ShopRejection;
 
 typedef enum _kitty_game_v1_StorageRejection {
@@ -122,8 +124,8 @@ extern "C" {
 
 /* Helper constants for enums */
 #define _kitty_game_v1_ShopRejection_MIN kitty_game_v1_ShopRejection_SHOP_REJECTION_UNSPECIFIED
-#define _kitty_game_v1_ShopRejection_MAX kitty_game_v1_ShopRejection_SHOP_REJECTION_STALE_ITEM
-#define _kitty_game_v1_ShopRejection_ARRAYSIZE ((kitty_game_v1_ShopRejection)(kitty_game_v1_ShopRejection_SHOP_REJECTION_STALE_ITEM+1))
+#define _kitty_game_v1_ShopRejection_MAX kitty_game_v1_ShopRejection_SHOP_REJECTION_UNAVAILABLE
+#define _kitty_game_v1_ShopRejection_ARRAYSIZE ((kitty_game_v1_ShopRejection)(kitty_game_v1_ShopRejection_SHOP_REJECTION_UNAVAILABLE+1))
 
 #define _kitty_game_v1_StorageRejection_MIN kitty_game_v1_StorageRejection_STORAGE_REJECTION_UNSPECIFIED
 #define _kitty_game_v1_StorageRejection_MAX kitty_game_v1_StorageRejection_STORAGE_REJECTION_UNAVAILABLE
