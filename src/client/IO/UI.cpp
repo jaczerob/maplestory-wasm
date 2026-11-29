@@ -402,6 +402,8 @@ namespace jrc
             UIElement::MONSTERBOOK,
             UIElement::MAILBOX,
             UIElement::FAMILY,
+            UIElement::REPORT,
+            UIElement::GMTOOLS,
             UIElement::PLAYERMENU,
             UIElement::CHARINFO,
             UIElement::STATSINFO,

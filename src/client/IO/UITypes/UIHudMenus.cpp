@@ -12,12 +12,14 @@
 #include "../../Net/Buddy.h"
 #include "../../Net/Channel.h"
 #include "../../Net/Family.h"
+#include "../../Net/GmTools.h"
 #include "../../Net/Guild.h"
 #include "../../Net/Messenger.h"
 #include "../../Net/Mailbox.h"
 #include "../../Net/MonsterBook.h"
 #ifdef KITTY_TYPED_GAME
 #include "UIChannel.h"
+#include "UIGmTools.h"
 #include "../../Gameplay/Stage.h"
 #include "../../Net/LoginChannels.h"
 #endif
@@ -72,11 +74,12 @@ namespace jrc
             {"Messenger", KeyAction::MESSAGE, UIIcons::Glyph::TALK, GRID},
             {"Monster Book", KeyAction::MONSTERBOOK, UIIcons::Glyph::BOOK, GRID},
             {"Mailbox", KeyAction::NOACTION, UIIcons::Glyph::MAIL, GRID},
-            {"Family", KeyAction::FAMILY, UIIcons::Glyph::FAMILY, GRID}
+            {"Family", KeyAction::FAMILY, UIIcons::Glyph::FAMILY, GRID},
+            {"GM Tools", KeyAction::NOACTION, UIIcons::Glyph::SHIELD, GRID}
         }};
 
-        // Grid tiles this build offers; Channel, Buddies, Guild, Messenger, Monster Book, Mailbox and Family need the
-        // typed wire.
+        // Grid tiles offered now; Channel, Buddies, Guild, Messenger, Monster Book, Mailbox and Family need the typed
+        // wire, GM Tools also the owner's GM level.
         bool offered(uint16_t id)
         {
             if (ENTRIES[id].place != GRID) return false;
@@ -89,6 +92,7 @@ namespace jrc
             case UIMainMenu::MONSTER_BOOK: return monster_book::SUPPORTED;
             case UIMainMenu::MAILBOX: return mailbox::SUPPORTED;
             case UIMainMenu::FAMILY: return family::SUPPORTED;
+            case UIMainMenu::GM_TOOLS: return gm_tools::shown();
             default: return true;
             }
         }
@@ -159,7 +163,6 @@ namespace jrc
             if (ENTRIES[id].place == GRID) buttons[id] = std::make_unique<MenuTile>(ENTRIES[id].glyph, ENTRIES[id].label);
             else buttons[id] = std::make_unique<GlyphButton>(ENTRIES[id].glyph);
         }
-        for (const uint16_t id : {CHANNEL, BUDDIES, GUILD, MESSENGER, MONSTER_BOOK, MAILBOX, FAMILY}) buttons.at(id)->set_active(offered(id));
         refresh_keys();
         update_screen(Constants::viewwidth(), Constants::viewheight());
     }
@@ -167,7 +170,9 @@ namespace jrc
     void UIMainMenu::toggle_active()
     {
         UIPanel::toggle_active();
-        if (active) refresh_keys();
+        if (!active) return;
+        refresh_keys();
+        layout_content(); // The GM level arrives with the field.
     }
 
     std::string UIMainMenu::key_name(uint16_t id) const
@@ -225,7 +230,11 @@ namespace jrc
         int index = 0;
         for (uint16_t id = 0; id < ENTRY_COUNT; ++id)
         {
-            if (!offered(id)) continue;
+            if (!offered(id))
+            {
+                if (ENTRIES[id].place == GRID) buttons.at(id)->set_active(false);
+                continue;
+            }
             const int row = index / COLUMNS, column = index++ % COLUMNS;
             const int left = drawer_area.l() + pad + column * (tile_width + gap), top = grid_top + row * (tile_height + gap);
             auto& tile = static_cast<MenuTile&>(*buttons.at(id));
@@ -267,6 +276,9 @@ namespace jrc
             break;
         case MAILBOX:
             mailbox::show(Stage::get().get_player().get_inventory());
+            break;
+        case GM_TOOLS:
+            UI::get().emplace<UIGmTools>();
             break;
 #endif
         case QUIT:

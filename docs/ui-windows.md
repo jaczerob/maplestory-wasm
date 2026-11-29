@@ -165,8 +165,10 @@ the member and generation counts in the header. A pending invitation shows as a 
 has Found outside a family, Add Junior while fewer than two juniors (a `UIEnterText` name), Precepts for the leader (a
 `UIEnterText` of up to 200 bytes) and Leave for any junior (after a `UIYesNo`). It reads the family section of
 `game::SocialState`. Commands go through `Net/Family.h`; `FamilyCommandResult` sets the panel's status line and prints a
-status line, red for a refusal or an outage. A newly arrived invitation also opens a `UIYesNo` (Join, Decline). The v83
-build hides the seven tiles and the entry. Options (`UIGameOptions`) and Key Config (`UIKeyConfig`) share the
+status line, red for a refusal or an outage. A newly arrived invitation also opens a `UIYesNo` (Join, Decline). A
+sixteenth typed tile, GM Tools (the shield glyph), shows only while the owner's GM level is at least 2 and opens
+`UIGmTools` (see the player menu below); the Menu re-lays its tiles on every open. The v83 build hides the eight tiles
+and the entry. Options (`UIGameOptions`) and Key Config (`UIKeyConfig`) share the
 navigation Game, Keys, Quick Slots, Hotkeys, Chat Keys, and Sound (`options_sections()`).
 Game and Sound are section bands with full-width slider and toggle rows. The four key groups
 are Key Config: two columns of action rows with key buttons. Select a key button, then press
@@ -212,8 +214,22 @@ Entries sit two to a row: Info sends `RequestCharacterInfo` and closes; Fame Up 
 `GiveFame` and disable both until `FameResult`, whose text replaces the menu's status line and
 prints as a status line, red for a refusal; Whisper opens the chat composer on `/w <name> `;
 Party Invite calls `party::invite`; Trade sends `InviteToTrade` through `Net/Trade.h` and closes.
-Add Buddy and Report entries exist hidden (`ENTRIES` in `UIPlayerMenu.cpp`). Escape and Close
-dismiss it. The v83 build has no click target.
+Report closes it and opens `UIReport` (below). The Add Buddy entry exists hidden (`ENTRIES` in
+`UIPlayerMenu.cpp`). Escape and Close dismiss it. The v83 build has no click target.
+
+`UIReport` (`DialogFrame`, "Report <name>") offers the six reasons as a `ChoiceGrid` (two rows of
+three, or one row of six where two do not fit, as at 568x320), an optional details field and a
+status line. Report sends `ReportPlayer` through `Net/Report.h` (no chat log: the server attaches
+map chat) and disables itself until `ReportResult`: acceptance closes the dialog, a refusal stays
+in red, and both print a status line. Cancel, Close and Escape dismiss it.
+
+`UIGmTools` ("GM Tools", typed only) opens from a Menu tile shown while the owner's
+`FieldSnapshot.owner_gm_level` is at least 2 (`gm_tools::shown()`; presentation only, the server
+authorizes every command). Commands: a `ChoiceGrid` of the commands the level allows
+(`gm_tools::COMMANDS`; item, meso and ban from level 3), an argument field hinted with the usage,
+and Run (`RunAdminCommand`). Notice: the audience (`SegmentedControl`), a style `ChoiceGrid`, the
+text field and Send (`SendAdminChat`). One command is pending at a time; `ChatCommandResult`
+fills the status line, red unless completed, and command replies arrive as chat notices.
 
 `trade::sync` follows `OwnerSocial.trade` whenever `TypedField` applies a trade section: a new
 invitation opens a `UIYesNo` (Accept, Decline, titled Trade) that answers it, a room opens

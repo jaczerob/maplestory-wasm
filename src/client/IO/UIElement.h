@@ -102,6 +102,8 @@ namespace jrc
             MAILBOX,
             MERCHANTCOLLECTION,
             FAMILY,
+            REPORT,
+            GMTOOLS,
             NUM_TYPES
         };
 

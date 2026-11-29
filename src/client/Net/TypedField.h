@@ -184,6 +184,15 @@ public:
     uint64_t merchant(kitty_game_v1_MerchantCommand& command);
     // Queues a controlled mob's AI transition for the next batch.
     void report_mob(int32_t oid, const PhysicsObject& body, uint8_t pose, bool facing_right);
+    // Player report (Net/Report.cpp), one at a time: the request sequence, zero when nothing was sent.
+    uint64_t report_player(const std::string& name, uint32_t reason, const std::string& description);
+    // GM commands (Net/GmTools.cpp), one at a time and only at gm_tools::MIN_LEVEL: the request sequence, zero when
+    // nothing was sent.
+    uint64_t run_admin_command(const std::string& text);
+    uint64_t send_admin_chat(kitty_game_v1_AdminChatScope scope, kitty_game_v1_ServerMessageStyle style,
+        const std::string& text);
+    // The owner's GM level from the field snapshot, for presentation only.
+    int32_t gm_level() const { return gm_level_; }
     bool active() const { return active_; }
     // The owner's character ID in the active field.
     int32_t owner() const { return owner_; }
@@ -284,6 +293,9 @@ private:
     bool social_changed(const kitty_game_v1_OwnerSocial& social);
     void monster_book(const kitty_game_v1_OwnerMonsterBook& book, bool notify);
     void monster_book_cover_result(uint64_t request, bool accepted);
+    void report_result(uint64_t request, kitty_game_v1_ReportOutcome outcome);
+    uint64_t send_admin(ClientEnvelope& cmd, bool notice);
+    void admin_result(uint64_t request, kitty_game_v1_ChatCommandOutcome outcome);
     void reply(ClientEnvelope& cmd);
     void open_dialogue(ClientEnvelope& cmd);
     void send_quest(ClientEnvelope& cmd);
@@ -359,6 +371,10 @@ private:
     // The pending cover command and the card it selects.
     uint64_t book_cover_ = 0;
     int32_t book_cover_card_ = 0;
+    // The pending report and GM command, whether that command is a notice, and the owner's GM level.
+    uint64_t player_report_ = 0, admin_ = 0;
+    bool admin_notice_ = false;
+    int32_t gm_level_ = 0;
 };
 }
 #endif
