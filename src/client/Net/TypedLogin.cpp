@@ -2,6 +2,7 @@
 #include "TypedLogin.h"
 #include "TypedField.h"
 #include "LoginChannels.h"
+#include "TypedLoginError.h"
 
 #include "../Configuration.h"
 #include "../IO/UI.h"
@@ -257,8 +258,7 @@ void TypedLogin::handle(Received event)
             fail("The field snapshot was rejected.");
         return;
     case kitty_game_v1_ServerEnvelope_error_tag:
-        error_ = value(event->body.error.safe_message);
-        if (error_.empty()) error_ = "The game service rejected the request.";
+        error_ = login_error_text(event->body.error);
         if (phase_ == Phase::Selection) refused();
         else fail(error_);
         return;

@@ -4,6 +4,7 @@
 #include "client/Configuration.h"
 #include "client/IO/Components/LoginLayout.h"
 #include "client/Net/LoginChannels.h"
+#include "client/Net/TypedLoginError.h"
 #include "client/Net/Handlers/Helpers/LoginParser.h"
 
 #include <cmath>
@@ -313,4 +314,33 @@ TEST_CASE("A refused channel frees the request and keeps the current channel")
     sent.clear();
     CHECK(LoginChannels::get().request(1));
     check_charlist_request(1);
+}
+
+TEST_CASE("A retryable rate limit asks to try again; other refusals keep their message")
+{
+    using jrc::game::login_error_text;
+    char throttled[] = "Too many sign-in attempts. Try again shortly.", denied[] = "Account admission was rejected", empty[] = "";
+    kitty_game_v1_ProtocolError error{};
+    error.code = kitty_game_v1_ErrorCode_ERROR_CODE_RATE_LIMITED;
+    error.retryable = true;
+    error.safe_message = throttled;
+    CHECK(login_error_text(error) == "Too many attempts. Try again shortly.");
+    error.safe_message = nullptr;
+    CHECK(login_error_text(error) == "Too many attempts. Try again shortly.");
+
+    // A rate limit the server does not mark retryable, and every other code, shows the server's message.
+    error.retryable = false;
+    error.safe_message = denied;
+    CHECK(login_error_text(error) == denied);
+    error.code = kitty_game_v1_ErrorCode_ERROR_CODE_UNAUTHENTICATED;
+    CHECK(login_error_text(error) == denied);
+    error.retryable = true;
+    error.code = kitty_game_v1_ErrorCode_ERROR_CODE_UNAVAILABLE;
+    CHECK(login_error_text(error) == denied);
+
+    // A missing or empty message falls back to a generic refusal.
+    for (char* message : {static_cast<char*>(nullptr), empty}) {
+        error.safe_message = message;
+        CHECK(login_error_text(error) == "The game service rejected the request.");
+    }
 }
