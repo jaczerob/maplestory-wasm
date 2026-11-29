@@ -728,11 +728,15 @@ bool TypedField::apply(const ServerEnvelope& event)
         if (dialogue_.close(event.body.dialogue_closed.dialogue_id)) UI::get().remove(UIElement::NPCTALK);
         UI::get().enable();
         return true;
-    case kitty_game_v1_ServerEnvelope_dialogue_reply_rejected_tag:
-        // The server keeps the page open: show it again so it can be answered or ended.
-        if (dialogue_.rejected(event.in_reply_to)) show();
+    case kitty_game_v1_ServerEnvelope_dialogue_reply_rejected_tag: {
+        // The server keeps the page open after a refused answer: show it again so it can be answered or ended.
+        // A refused End Chat means the server no longer holds the conversation, so the page closes here.
+        const auto rejection = dialogue_.rejected(event.in_reply_to);
+        if (rejection == TypedDialogue::Rejection::Show) show();
+        if (rejection == TypedDialogue::Rejection::Close) UI::get().remove(UIElement::NPCTALK);
         UI::get().enable();
         return true;
+    }
     case kitty_game_v1_ServerEnvelope_npc_interaction_rejected_tag:
         UI::get().enable();
         return true;
@@ -1539,7 +1543,7 @@ void TypedField::reply(ClientEnvelope& cmd)
 {
     if (!dialogue_.id()) return;
     if (const auto sequence = send(cmd)) {
-        dialogue_.sent(sequence);
+        dialogue_.sent(sequence, cmd.which_body == kitty_game_v1_ClientEnvelope_cancel_dialogue_tag);
         UI::get().disable();
     }
 }
