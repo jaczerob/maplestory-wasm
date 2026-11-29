@@ -502,6 +502,12 @@ namespace jrc
                     if (auto statusbar = UI::get().get_element<UIStatusbar>())
                         statusbar->set_chat_target(UIChatbar::CHT_SQUAD);
                     break;
+#ifdef KITTY_TYPED_GAME
+                case KeyAction::CHATSPOUSE:
+                    if (auto statusbar = UI::get().get_element<UIStatusbar>())
+                        statusbar->set_chat_target(UIChatbar::CHT_SPOUSE);
+                    break;
+#endif
                 case KeyAction::PARTY:
                     emplace<UIParty>();
                     break;

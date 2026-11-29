@@ -42,6 +42,9 @@ namespace jrc
             CHT_ALLIANCE,
             CHT_PARTY,
             CHT_SQUAD,
+#ifdef KITTY_TYPED_GAME
+            CHT_SPOUSE,
+#endif
             NUM_TARGETS
         };
 

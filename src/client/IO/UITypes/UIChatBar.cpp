@@ -27,9 +27,15 @@ namespace jrc
     {
         constexpr int16_t MIN_TEXT_WIDTH = 40;
         constexpr Color HUD_DIVIDER{0xFFFFFF4Du};
+#ifdef KITTY_TYPED_GAME
+        constexpr const char* TAB_LABELS[] = {"All", "Party", "Buddy", "Guild", "Ally", "Squad", "Spouse"};
+        constexpr UIChatbar::ChatTarget TAB_ORDER[] = {UIChatbar::CHT_ALL, UIChatbar::CHT_PARTY, UIChatbar::CHT_BUDDY,
+            UIChatbar::CHT_GUILD, UIChatbar::CHT_ALLIANCE, UIChatbar::CHT_SQUAD, UIChatbar::CHT_SPOUSE};
+#else
         constexpr const char* TAB_LABELS[] = {"All", "Party", "Buddy", "Guild", "Ally", "Squad"};
         constexpr UIChatbar::ChatTarget TAB_ORDER[] = {UIChatbar::CHT_ALL, UIChatbar::CHT_PARTY, UIChatbar::CHT_BUDDY,
             UIChatbar::CHT_GUILD, UIChatbar::CHT_ALLIANCE, UIChatbar::CHT_SQUAD};
+#endif
 
         Text::Color line_color(UIChatbar::LineType type)
         {
@@ -237,7 +243,9 @@ namespace jrc
         {
             const bool selected = TAB_ORDER[tab] == chattarget;
             UIStyle::draw_rounded(tabs[tab], UIStyle::SLOT_RADIUS, selected ? UIStyle::HUD_TAB : UIStyle::HUD_FILL);
-            draw_text_in(tab_labels[tab], tabs[tab], Text::CENTER);
+            // A label wider than its tab shrinks to fit.
+            draw_text_scaled_in(tab_labels[tab], tabs[tab], Color::WHITE,
+                std::min(1.0f, text_fit_scale(tab_labels[tab], tabs[tab])), Text::CENTER);
         }
 
         // Newest line sits at the bottom; older rows stack upward and are clipped at the top.
@@ -835,6 +843,11 @@ namespace jrc
         case CHT_ALLIANCE:
             send_group_message(chat::alliance, "Alliance", message);
             break;
+#ifdef KITTY_TYPED_GAME
+        case CHT_SPOUSE:
+            send_group_message(chat::spouse, "Spouse", message);
+            break;
+#endif
         case CHT_SQUAD:
             // Most v83 servers route squad chat through party chat.
             send_party_message(message);

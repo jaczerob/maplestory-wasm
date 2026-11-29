@@ -1850,12 +1850,14 @@ void TypedField::chat(const kitty_game_v1_ChatReceived& line)
     case kitty_game_v1_ChatChannel_CHAT_CHANNEL_GUILD: messaging::show_multi_chat(2, sender, text); return;
     case kitty_game_v1_ChatChannel_CHAT_CHANNEL_ALLIANCE: messaging::show_multi_chat(3, sender, text); return;
     case kitty_game_v1_ChatChannel_CHAT_CHANNEL_MESSENGER: messenger_chat(sender, text); return;
+    case kitty_game_v1_ChatChannel_CHAT_CHANNEL_SPOUSE: spouse_chat(sender, text); return;
     default: messaging::show_multi_chat(-1, sender, text); return;
     }
 }
 
 void TypedField::chat_result(const kitty_game_v1_ChatResult& result)
 {
+    if (result.channel == kitty_game_v1_ChatChannel_CHAT_CHANNEL_SPOUSE) return spouse_result(result.outcome);
     if (result.outcome != kitty_game_v1_ChatOutcome_CHAT_OUTCOME_RECIPIENT_NOT_FOUND) return;
     if (auto statusbar = UI::get().get_element<UIStatusbar>())
         statusbar->send_chatline("Unable to find " + std::string(result.target_name ? result.target_name : "") + ".", UIChatbar::RED);

@@ -512,14 +512,17 @@ target_sources(messenger_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "$
     "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/PanelControls.cpp"
     "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
 
-# Family chart (typed only): the family section of the social model, the relation and seat rules, the family seam's
-# envelopes and results against a TypedField send double, the invitation dialog, and the window with its dialogs.
+# Family (typed only): the family and marriage sections of the social model, the relation, seat and entitlement rules,
+# the family seam's envelopes and results against a TypedField send double, the invitation and summon dialogs, the
+# window's Chart and Entitlements tabs with their dialogs, and spouse chat through the chat bar.
 client_test(family_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
 target_compile_definitions(family_test PRIVATE KITTY_TYPED_GAME=1)
 target_sources(family_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/SocialState.cpp"
-    "${CLIENT}/Net/Family.cpp" "${CLIENT}/IO/UITypes/UIFamily.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp"
+    "${CLIENT}/Net/Family.cpp" "${CLIENT}/Net/Chat.cpp" "${CLIENT}/Net/Party.cpp" "${CLIENT}/IO/UITypes/UIFamily.cpp"
+    "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/IO/UITypes/UIChatBar.cpp" "${CLIENT}/IO/Components/PanelList.cpp"
     "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/PanelControls.cpp"
-    "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
+    "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/AreaButton.cpp"
+    "${CLIENT}/IO/Components/Button.cpp")
 
 # Monster book (typed only): the book model, the seam's book apply, card notices and cover command against a
 # TypedField send double, and the window.

@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <memory>
+#include <chrono>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -17,6 +19,7 @@
 #include "client/IO/UI.h"
 #include "client/IO/Components/UIIcons.h"
 #include "client/IO/Components/UIStyle.h"
+#include "client/IO/Components/UnifiedHudLayout.h"
 #include "client/IO/UITypes/UIChatBar.h"
 #include "client/IO/UITypes/UIFamily.h"
 #include "client/IO/UITypes/UINotice.h"
@@ -25,6 +28,7 @@
 #include "client/Net/Family.h"
 #include "client/Net/SocialState.h"
 #include "client/Net/TypedField.h"
+#include "client/Util/Misc.h"
 #undef private
 
 using namespace jrc;
@@ -34,20 +38,22 @@ using game::TypedField;
 
 namespace
 {
-    // One sent command, with its strings copied before the caller's buffers go away.
+    // One sent command, with its strings copied before the caller's buffers go away; id is the senior, entitlement
+    // or summoner.
     struct Command
     {
         pb_size_t body;
         std::string text;
-        int32_t senior = 0;
+        int32_t id = 0;
         bool accept = false;
         bool operator==(const Command& o) const
         {
-            return body == o.body && text == o.text && senior == o.senior && accept == o.accept;
+            return body == o.body && text == o.text && id == o.id && accept == o.accept;
         }
     };
 
     std::vector<Command> commands;
+    std::vector<std::pair<std::string, kitty_game_v1_ChatChannel>> said;
     std::vector<std::pair<std::string, UIChatbar::LineType>> status_lines;
     uint64_t next_sequence = 1;
     // False makes the session refuse every send, as a closed socket does.
@@ -59,6 +65,8 @@ namespace
     constexpr pb_size_t ANSWER = kitty_game_v1_ClientEnvelope_answer_family_invite_tag;
     constexpr pb_size_t LEAVE = kitty_game_v1_ClientEnvelope_leave_family_tag;
     constexpr pb_size_t PRECEPTS = kitty_game_v1_ClientEnvelope_set_family_precepts_tag;
+    constexpr pb_size_t USE = kitty_game_v1_ClientEnvelope_use_family_entitlement_tag;
+    constexpr pb_size_t SUMMON_ANSWER = kitty_game_v1_ClientEnvelope_answer_family_summon_tag;
     constexpr auto ACCEPTED = kitty_game_v1_FamilyOutcome_FAMILY_OUTCOME_ACCEPTED;
     constexpr auto REJECTED = kitty_game_v1_FamilyOutcome_FAMILY_OUTCOME_REJECTED;
     constexpr auto UNAVAILABLE = kitty_game_v1_FamilyOutcome_FAMILY_OUTCOME_UNAVAILABLE;
@@ -99,24 +107,51 @@ namespace jrc::game
         case INVITE: sent.text = cmd.body.invite_family_junior.name; break;
         case PRECEPTS: sent.text = cmd.body.set_family_precepts.precepts; break;
         case ANSWER:
-            sent.senior = cmd.body.answer_family_invite.senior_id;
+            sent.id = cmd.body.answer_family_invite.senior_id;
             sent.accept = cmd.body.answer_family_invite.accept;
+            break;
+        case USE:
+            sent.id = cmd.body.use_family_entitlement.entitlement_id;
+            sent.text = cmd.body.use_family_entitlement.target_name;
+            break;
+        case SUMMON_ANSWER:
+            sent.id = cmd.body.answer_family_summon.inviter_id;
+            sent.accept = cmd.body.answer_family_summon.accept;
             break;
         default: break;
         }
         commands.push_back(sent);
         return connected ? next_sequence++ : 0;
     }
+
+    void TypedField::say(const std::string& text, kitty_game_v1_ChatChannel channel) { said.emplace_back(text, channel); }
+    void TypedField::whisper(const std::string&, const std::string&) {}
+    void TypedField::express(int32_t) {}
+    void TypedField::create_party() {}
+    void TypedField::leave_party() {}
+    void TypedField::invite_party(const std::string&) {}
+    void TypedField::answer_party(int32_t, bool) {}
+    void TypedField::expel_party(int32_t) {}
+    void TypedField::make_party_leader(int32_t) {}
 }
 
 namespace jrc
 {
+    // PanelList links its inventory helper and mesos label; the entitlement list uses neither.
+    uint8_t Inventory::get_slotmax(InventoryType::Id) const { return 0; }
+    int32_t Inventory::get_item_id(InventoryType::Id, int16_t) const { return 0; }
+    int32_t Inventory::get_item_count(InventoryType::Id, int16_t) const { return 0; }
+    void string_format::split_number(std::string&) {}
     void UI::focus_textfield(Textfield*) {}
     void UI::blur_textfield(Textfield*) {}
     void UI::remove_textfield() {}
     const std::string& ItemData::get_name() const { return name; }
     uint16_t Text::advance(size_t position) const { return static_cast<uint16_t>(position * 6); }
+    bool AutoBattle::command(const std::string&) { return false; }
     Stage& Stage::get() { throw std::logic_error("unexpected stage access"); }
+    bool Stage::toggle_autobattle() { return false; }
+    void UIStatusMessenger::show_party_invite(int32_t, const std::string&) {}
+    void UIStatusMessenger::clear_party_invite() {}
     void UIStatusbar::send_chatline(const std::string& line, UIChatbar::LineType type) { status_lines.emplace_back(line, type); }
 }
 
@@ -139,7 +174,8 @@ namespace
     // The owner leads, with one junior.
     const std::vector<MemberSpec> LED{{OWNER, "Player", 0}, {FRIEND, "Friend", OWNER}};
 
-    // A family section built from temporaries, so the model must keep its own copy.
+    // A family section built from temporaries, so the model must keep its own copy. Rates with a zero expiry are
+    // absent; a nonzero reputation replaces the owner's.
     struct Section
     {
         std::vector<MemberSpec> members;
@@ -148,6 +184,11 @@ namespace
         int32_t invite = 0;
         const char* inviter = "Friend";
         int32_t total = 0, generations = 5;
+        int32_t reputation = 0;
+        std::vector<int32_t> used;
+        int32_t summoner = 0;
+        const char* summoner_name = "Leader";
+        kitty_game_v1_FamilyRate exp{}, drop{}, party_exp{}, party_drop{};
     };
 
     bool apply(const Section& section)
@@ -160,7 +201,7 @@ namespace
             member.name = const_cast<char*>(m.name);
             member.level = 20 + m.id;
             member.senior_id = m.senior;
-            member.reputation = m.id * 10;
+            member.reputation = m.id == OWNER && section.reputation ? section.reputation : m.id * 10;
             member.total_reputation = m.id * 100;
             member.today_reputation = m.id;
             member.online = m.online;
@@ -181,8 +222,40 @@ namespace
         owner.family.members = list.data();
         owner.has_invite = section.invite != 0;
         owner.invite = {section.invite, const_cast<char*>(section.inviter)};
+        auto used = section.used;
+        owner.family.used_entitlement_ids_count = static_cast<pb_size_t>(used.size());
+        owner.family.used_entitlement_ids = used.data();
+        owner.has_summon = section.summoner != 0;
+        owner.summon = {section.summoner, const_cast<char*>(section.summoner_name), const_cast<char*>("Leader")};
+        owner.family.has_exp_rate = section.exp.expires_unix_ms != 0;
+        owner.family.exp_rate = section.exp;
+        owner.family.has_drop_rate = section.drop.expires_unix_ms != 0;
+        owner.family.drop_rate = section.drop;
+        owner.has_party_exp_rate = section.party_exp.expires_unix_ms != 0;
+        owner.party_exp_rate = section.party_exp;
+        owner.has_party_drop_rate = section.party_drop.expires_unix_ms != 0;
+        owner.party_drop_rate = section.party_drop;
         return SocialState::get().apply(social);
     }
+
+    bool apply_marriage(int32_t partner, bool online = true)
+    {
+        kitty_game_v1_OwnerSocial social{};
+        social.has_marriage = true;
+        social.marriage = {partner, online, online ? 2 : 0};
+        return SocialState::get().apply(social);
+    }
+
+    // A section where the owner leads with one junior and holds reputation for every entitlement.
+    Section rich(std::vector<int32_t> used = {})
+    {
+        Section section{LED, OWNER};
+        section.reputation = 6000;
+        section.used = std::move(used);
+        return section;
+    }
+
+    int64_t from_now(int64_t ms) { return family::now_ms() + ms; }
 
     bool apply_chart() { return apply({CHART}); }
     bool apply_invite(int32_t senior, const char* name = "Friend") { return apply({{}, 0, "", senior, name}); }
@@ -227,12 +300,22 @@ namespace
     {
     public:
         static constexpr uint16_t FOUND = BT_FOUND, INVITE_BUTTON = BT_INVITE, PRECEPTS_BUTTON = BT_PRECEPTS,
-            LEAVE_BUTTON = BT_LEAVE, ACCEPT = BT_ACCEPT, DECLINE = BT_DECLINE;
-        static constexpr uint16_t ALL[] = {BT_FOUND, BT_INVITE, BT_PRECEPTS, BT_LEAVE, BT_ACCEPT, BT_DECLINE};
+            LEAVE_BUTTON = BT_LEAVE, ACCEPT = BT_ACCEPT, DECLINE = BT_DECLINE, GO = BT_GO, STAY = BT_STAY,
+            USE_BUTTON = BT_USE;
+        static constexpr uint16_t ALL[] = {BT_FOUND, BT_INVITE, BT_PRECEPTS, BT_LEAVE, BT_ACCEPT, BT_DECLINE, BT_GO,
+            BT_STAY, BT_USE};
+        static constexpr size_t CHART_TAB = CHART, PERKS_TAB = ENTITLEMENTS;
 
         using UIFamily::button_pressed;
         using UIFamily::content;
         using UIFamily::counts;
+        using UIFamily::entitlements;
+        using UIFamily::rates;
+        using UIFamily::select_tab;
+        using UIFamily::selected_tab;
+        using UIFamily::spouse;
+        using UIFamily::summoned;
+        using UIFamily::tab_bounds;
         using UIFamily::first_row;
         using UIFamily::in_family;
         using UIFamily::invited;
@@ -243,7 +326,15 @@ namespace
         using UIFamily::status;
         using UIFamily::visible_rows;
 
-        bool shown(uint16_t id) const { return buttons.at(id)->is_active(); }
+        bool shown(uint16_t id) const { return buttons.at(id)->is_visible(); }
+        bool enabled(uint16_t id) const { return buttons.at(id)->get_state() != Button::DISABLED; }
+        // Scrolls the entitlement row into view and taps it.
+        void pick(size_t row)
+        {
+            for (int i = 0; i < 20; ++i) send_scroll(1);
+            for (int i = 0; i < 20 && entitlements().row_bounds(row).empty(); ++i) send_scroll(-1);
+            tap(center(entitlements().row_bounds(row)));
+        }
         std::vector<uint16_t> shown_buttons() const
         {
             std::vector<uint16_t> ids;
@@ -296,6 +387,7 @@ namespace
             SocialState::get().clear();
             UI::get().state = std::make_unique<TestState>();
             commands.clear();
+            said.clear();
             status_lines.clear();
             next_sequence = 1;
             connected = true;
@@ -787,6 +879,507 @@ TEST_CASE("The window fits every viewport; cards scroll when the chart is taller
                 panel.send_scroll(1);
                 CHECK(panel.first_row() == panel.rows().size() - panel.visible_rows() - 1);
             }
+        }
+    }
+}
+
+TEST_CASE("Entitlement rules: a member spends current reputation on each entitlement once a day")
+{
+    Fixture fixture;
+    const auto& state = SocialState::get().family();
+    CHECK(family::ENTITLEMENTS.size() == 11);
+    const int32_t costs[] = {300, 500, 700, 800, 1000, 1200, 1500, 2000, 2500, 4000, 5000};
+    for (int32_t id = 0; id < 11; ++id)
+    {
+        CAPTURE(id);
+        CHECK(family::ENTITLEMENTS[id].cost == costs[id]);
+        CHECK(family::targeted(id) == (id <= 1));
+        CHECK_FALSE(family::may_use(state, OWNER, id));
+    }
+
+    REQUIRE(apply(rich({2, 9})));
+    CHECK(family::used_today(state.family, 2));
+    CHECK(family::used_today(state.family, 9));
+    CHECK_FALSE(family::used_today(state.family, 3));
+    CHECK(family::may_use(state, OWNER, 0));
+    CHECK(family::may_use(state, OWNER, 10));
+    CHECK_FALSE(family::may_use(state, OWNER, 2));
+    CHECK_FALSE(family::may_use(state, OWNER, 9));
+    CHECK_FALSE(family::may_use(state, OWNER, -1));
+    CHECK_FALSE(family::may_use(state, OWNER, 11));
+    // Another member's reputation does not count; a character outside the chart uses nothing.
+    CHECK_FALSE(family::may_use(state, FRIEND, 0));
+    CHECK_FALSE(family::may_use(state, 99, 0));
+
+    // Exactly the cost is enough; one short is not.
+    auto section = rich();
+    section.reputation = 800;
+    REQUIRE(apply(section));
+    CHECK(family::may_use(state, OWNER, 3));
+    CHECK_FALSE(family::may_use(state, OWNER, 4));
+}
+
+TEST_CASE("Entitlement commands send UseFamilyEntitlement with texts for each kind")
+{
+    Fixture fixture;
+    CHECK(family::use(family::REUNION, "Friend") == 1);
+    CHECK(family::use(family::SUMMON, "Friend") == 2);
+    CHECK(family::use(2) == 3);
+    CHECK(family::use(family::BONDING) == 4);
+    CHECK(family::use(9) == 5);
+    CHECK(family::use(10) == 6);
+    const std::vector<Command> expected{{USE, "Friend", 0}, {USE, "Friend", 1}, {USE, "", 2}, {USE, "", 4}, {USE, "", 9},
+        {USE, "", 10}};
+    CHECK(commands == expected);
+    const auto& pending = field().family_;
+    CHECK(pending.at(1).accepted == "Teleported to Friend.");
+    CHECK(pending.at(1).refused.rfind("Could not teleport to Friend.", 0) == 0);
+    CHECK(pending.at(2).accepted == "Asked Friend to come to your map. The reputation is spent when they accept.");
+    CHECK(pending.at(2).refused.rfind("Could not summon Friend.", 0) == 0);
+    CHECK(pending.at(3).accepted == "My Drop Rate 1.5x (15 min) is active.");
+    CHECK(pending.at(3).refused == "Could not use My Drop Rate 1.5x (15 min). It costs 700 reputation once a day.");
+    CHECK(pending.at(4).refused == "Family Bonding (30 min) needs six of your juniors online.");
+    CHECK(pending.at(5).refused == "My Party Drop Rate 2x (30 min) needs your party on your map.");
+    CHECK(pending.at(6).accepted == "My Party EXP 2x (30 min) is active.");
+    CHECK(pending.at(6).refused == "My Party EXP 2x (30 min) needs your party on your map.");
+}
+
+TEST_CASE("Entitlement commands outside the wire shape or the field send nothing")
+{
+    Fixture fixture;
+    CHECK(family::use(-1) == 0);
+    CHECK(family::use(11) == 0);
+    CHECK(family::use(family::REUNION) == 0);
+    CHECK(family::use(family::SUMMON, "FourteenChars!") == 0);
+    CHECK(family::use(2, "Friend") == 0);
+    CHECK(family::answer_summon(0, true) == 0);
+    CHECK(family::answer_summon(-1, false) == 0);
+    CHECK(commands.empty());
+
+    // Bounds: ids 0 and 10, 1- and 13-byte targets, summoner 1.
+    CHECK(family::use(family::REUNION, "A") != 0);
+    CHECK(family::use(family::SUMMON, "ThirteenChars") != 0);
+    CHECK(family::use(10) != 0);
+    CHECK(family::answer_summon(1, true) != 0);
+    CHECK(commands.size() == 4);
+
+    field().active_ = false;
+    CHECK(family::use(2) == 0);
+    CHECK(family::answer_summon(LEADER, true) == 0);
+    field().active_ = true;
+    connected = false;
+    CHECK(family::use(2) == 0);
+    CHECK(field().family_.size() == 4);
+}
+
+TEST_CASE("Summon answers send AnswerFamilySummon and name the listed summoner")
+{
+    Fixture fixture;
+    auto section = rich();
+    section.summoner = LEADER;
+    REQUIRE(apply(section));
+    CHECK(family::answer_summon(LEADER, true) == 1);
+    CHECK(family::answer_summon(LEADER, false) == 2);
+    // Another summoner than the listed one is not named.
+    CHECK(family::answer_summon(GRAND, true) == 3);
+    const std::vector<Command> expected{{SUMMON_ANSWER, {}, LEADER, true}, {SUMMON_ANSWER, {}, LEADER, false},
+        {SUMMON_ANSWER, {}, GRAND, true}};
+    CHECK(commands == expected);
+    const auto& pending = field().family_;
+    CHECK(pending.at(1).accepted == "You went to Leader's map.");
+    CHECK(pending.at(1).refused == "That summon can no longer be accepted.");
+    CHECK(pending.at(2).accepted == "Declined the family summon.");
+    CHECK(pending.at(2).refused == "That summon is no longer pending.");
+    CHECK(pending.at(3).accepted == "You answered the summon.");
+
+    // A refused summon answer is red in the window and the status line.
+    statusbar_present = true;
+    REQUIRE(UI::get().emplace<UIFamily>());
+    field().family_result(1, REJECTED);
+    REQUIRE(status_lines.size() == 1);
+    CHECK(status_lines[0] == std::make_pair(std::string("That summon can no longer be accepted."), UIChatbar::RED));
+    CHECK(window().status() == "That summon can no longer be accepted.");
+    field().family_result(2, ACCEPTED);
+    CHECK(status_lines[1] == std::make_pair(std::string("Declined the family summon."), UIChatbar::WHITE));
+}
+
+TEST_CASE("A new summon asks once: Go accepts, Stay and Escape decline; a snapshot only records it")
+{
+    Fixture fixture;
+    auto section = rich();
+    section.summoner = LEADER;
+    REQUIRE(apply(section));
+    field().family_synced(false);
+    CHECK_FALSE(question());
+    field().family_synced(true);
+    CHECK_FALSE(question());
+
+    section.summoner = FRIEND;
+    section.summoner_name = "Friend";
+    REQUIRE(apply(section));
+    field().family_synced(true);
+    REQUIRE(question());
+    CHECK(question()->message_text == "Friend summons you to their map.");
+    question()->send_key(KeyAction::RETURN, true, false);
+    REQUIRE(commands.size() == 1);
+    CHECK(commands[0] == Command{SUMMON_ANSWER, {}, FRIEND, true});
+
+    // A cleared summon forgets it, so the same one asks again; Escape declines; No declines.
+    close_dialog();
+    REQUIRE(apply(rich()));
+    field().family_synced(true);
+    CHECK_FALSE(question());
+    REQUIRE(apply(section));
+    field().family_synced(true);
+    REQUIRE(question());
+    question()->send_key(0, true, true);
+    CHECK(commands.back() == Command{SUMMON_ANSWER, {}, FRIEND, false});
+    close_dialog();
+    REQUIRE(UI::get().emplace<UIFamily>());
+    section.summoner = LEADER;
+    section.summoner_name = "";
+    REQUIRE(apply(section));
+    field().family_synced(true);
+    REQUIRE(question());
+    CHECK(question()->message_text == "A family member summons you to their map.");
+    question()->answer(false);
+    CHECK(commands.back() == Command{SUMMON_ANSWER, {}, LEADER, false});
+    CHECK(window().status() == "Sending...");
+    CHECK(commands.size() == 3);
+}
+
+TEST_CASE("An invitation and a summon in one change both register; the summon's question shows")
+{
+    Fixture fixture;
+    auto section = rich();
+    section.invite = SENIOR;
+    section.inviter = "Senior";
+    section.summoner = LEADER;
+    REQUIRE(apply(section));
+    field().family_synced(true);
+    REQUIRE(question());
+    CHECK(question()->message_text == "Leader summons you to their map.");
+    ProbeFamily panel;
+    CHECK(panel.invited());
+    CHECK(panel.summoned());
+    CHECK(panel.drew("Senior invited you to be their junior."));
+    CHECK(panel.drew("Leader summons you to their map."));
+}
+
+TEST_CASE("A pending summon shows on the chart with Go and Decline")
+{
+    Fixture fixture;
+    auto section = rich();
+    section.summoner = LEADER;
+    REQUIRE(apply(section));
+    ProbeFamily panel;
+    CHECK(panel.summoned());
+    CHECK_FALSE(panel.invited());
+    CHECK(panel.drew("Leader summons you to their map."));
+    CHECK(panel.shown(ProbeFamily::GO));
+    CHECK(panel.shown(ProbeFamily::STAY));
+    panel.press(ProbeFamily::STAY);
+    panel.press(ProbeFamily::GO);
+    const std::vector<Command> expected{{SUMMON_ANSWER, {}, LEADER, false}, {SUMMON_ANSWER, {}, LEADER, true}};
+    CHECK(commands == expected);
+
+    // Not on the Entitlements tab; a cleared summon hides the card.
+    panel.select_tab(ProbeFamily::PERKS_TAB);
+    CHECK_FALSE(panel.shown(ProbeFamily::GO));
+    panel.select_tab(ProbeFamily::CHART_TAB);
+    REQUIRE(apply(rich()));
+    panel.update();
+    CHECK_FALSE(panel.summoned());
+    CHECK_FALSE(panel.shown(ProbeFamily::GO));
+    panel.button_pressed(ProbeFamily::GO);
+    CHECK(commands.size() == 2);
+}
+
+TEST_CASE("The Entitlements tab shows in a family only and lists costs and today's use")
+{
+    Fixture fixture;
+    {
+        ProbeFamily outside;
+        CHECK(outside.tab_bounds(ProbeFamily::CHART_TAB).empty());
+        CHECK(outside.tab_bounds(ProbeFamily::PERKS_TAB).empty());
+        CHECK_FALSE(outside.shown(ProbeFamily::USE_BUTTON));
+    }
+
+    auto section = rich({3});
+    section.reputation = 1000;
+    REQUIRE(apply(section));
+    ProbeFamily panel;
+    CHECK_FALSE(panel.tab_bounds(ProbeFamily::PERKS_TAB).empty());
+    panel.tap(center(panel.tab_bounds(ProbeFamily::PERKS_TAB)));
+    REQUIRE(panel.selected_tab() == ProbeFamily::PERKS_TAB);
+    CHECK(panel.shown_buttons() == Buttons{ProbeFamily::USE_BUTTON});
+    CHECK_FALSE(panel.enabled(ProbeFamily::USE_BUTTON));
+    CHECK(panel.reputation() == "Reputation 1000 / 700 - 7 today");
+    CHECK(panel.rates() == "No active rates.");
+
+    const auto& rows = panel.entitlements().rows;
+    REQUIRE(rows.size() == 11);
+    CHECK(rows[0].name == "Family Reunion");
+    CHECK(rows[0].detail == "300 rep");
+    CHECK(rows[0].note == "Once a day");
+    CHECK(rows[3].note == "Used today");
+    CHECK(rows[4].note == "Once a day");
+    CHECK(rows[5].note == "Needs 200 more");
+    CHECK(rows[10].note == "Needs 4000 more");
+    CHECK(rows[4].description == family::ENTITLEMENTS[4].description);
+
+    // Leaving the family returns to the chart without tabs.
+    REQUIRE(clear_family());
+    panel.update();
+    CHECK(panel.selected_tab() == ProbeFamily::CHART_TAB);
+    CHECK(panel.tab_bounds(ProbeFamily::PERKS_TAB).empty());
+    CHECK(panel.shown_buttons() == Buttons{ProbeFamily::FOUND, ProbeFamily::INVITE_BUTTON});
+}
+
+TEST_CASE("Use spends on the selected entitlement after a confirmation; targeted ones ask for a name")
+{
+    Fixture fixture;
+    REQUIRE(apply(rich({5})));
+    REQUIRE(UI::get().emplace<UIFamily>());
+    auto& panel = window();
+    panel.select_tab(ProbeFamily::PERKS_TAB);
+    REQUIRE(panel.entitlements().visible() >= 1);
+
+    // A rate asks first; Cancel sends nothing, Use sends.
+    panel.send_scroll(-1);
+    panel.send_scroll(1);
+    panel.pick(2);
+    CHECK(panel.entitlements().selected() == 2);
+    REQUIRE(panel.enabled(ProbeFamily::USE_BUTTON));
+    panel.press(ProbeFamily::USE_BUTTON);
+    REQUIRE(question());
+    CHECK(question()->message_text == "Spend 700 reputation on My Drop Rate 1.5x (15 min)?");
+    question()->answer(false);
+    CHECK(commands.empty());
+    close_dialog();
+    panel.press(ProbeFamily::USE_BUTTON);
+    REQUIRE(question());
+    question()->answer(true);
+    REQUIRE(commands.size() == 1);
+    CHECK(commands[0] == Command{USE, "", 2});
+    CHECK(panel.status() == "Sending...");
+    close_dialog();
+
+    // Reunion and summon ask for the member's name, trimmed; blank and Cancel send nothing.
+    for (const int32_t id : {family::REUNION, family::SUMMON})
+    {
+        CAPTURE(id);
+        panel.pick(static_cast<size_t>(id));
+        panel.press(ProbeFamily::USE_BUTTON);
+        REQUIRE(prompt());
+        CHECK(prompt()->entry.get_limit() == family::NAME_LIMIT);
+        prompt()->entry.change_text("   ");
+        prompt()->submit();
+        panel.press(ProbeFamily::USE_BUTTON);
+        REQUIRE(prompt());
+        prompt()->send_key(0, true, true);
+        panel.press(ProbeFamily::USE_BUTTON);
+        REQUIRE(prompt());
+        prompt()->entry.change_text(" Friend  ");
+        prompt()->submit();
+        CHECK(commands.back() == Command{USE, "Friend", id});
+    }
+    CHECK(commands.size() == 3);
+
+    // A used entitlement disables Use, and pressing it anyway sends nothing.
+    panel.pick(5);
+    CHECK(panel.entitlements().selected() == 5);
+    CHECK_FALSE(panel.enabled(ProbeFamily::USE_BUTTON));
+    panel.button_pressed(ProbeFamily::USE_BUTTON);
+    CHECK_FALSE(question());
+    CHECK_FALSE(prompt());
+    CHECK(commands.size() == 3);
+
+    // Spending the reputation elsewhere disables the selection on the next update.
+    panel.pick(10);
+    CHECK(panel.enabled(ProbeFamily::USE_BUTTON));
+    auto poor = rich();
+    poor.reputation = 100;
+    REQUIRE(apply(poor));
+    panel.update();
+    CHECK_FALSE(panel.enabled(ProbeFamily::USE_BUTTON));
+
+    // A closed socket reports that nothing was sent.
+    REQUIRE(apply(rich()));
+    panel.update();
+    connected = false;
+    panel.press(ProbeFamily::USE_BUTTON);
+    REQUIRE(question());
+    question()->answer(true);
+    CHECK(panel.status() == "The family command could not be sent.");
+}
+
+TEST_CASE("Active rates list own and party rates until they lapse")
+{
+    Fixture fixture;
+    auto section = rich();
+    section.exp = {150, from_now(600000)};
+    section.drop = {200, from_now(-1000)};
+    section.party_exp = {200, from_now(900000)};
+    section.party_drop = {200, from_now(150)};
+    REQUIRE(apply(section));
+
+    const auto rates = family::active_rates(SocialState::get().family(), family::now_ms());
+    REQUIRE(rates.size() == 3);
+    CHECK(rates[0].label == "EXP 150%");
+    CHECK(rates[1].label == "Party EXP 200%");
+    CHECK(rates[2].label == "Party drop 200%");
+    CHECK(rates[0].expires_ms == section.exp.expires_unix_ms);
+    CHECK(family::active_rates(SocialState::get().family(), section.party_exp.expires_unix_ms).empty());
+
+    ProbeFamily panel;
+    panel.select_tab(ProbeFamily::PERKS_TAB);
+    CHECK(panel.rates().rfind("Active: EXP 150% until ", 0) == 0);
+    CHECK(panel.rates().find("Party drop 200% until ") != std::string::npos);
+    CHECK(panel.rates().find("Drop 200%") == std::string::npos);
+
+    // The panel refreshes itself when the earliest rate lapses.
+    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    panel.update();
+    CHECK(panel.rates().find("Party drop") == std::string::npos);
+    CHECK(panel.rates().find("Party EXP 200%") != std::string::npos);
+
+    // Outside a family the party rates still count; own rates need the family.
+    kitty_game_v1_OwnerSocial social{};
+    social.has_family = true;
+    social.family.has_party_exp_rate = true;
+    social.family.party_exp_rate = {200, from_now(60000)};
+    REQUIRE(SocialState::get().apply(social));
+    const auto party = family::active_rates(SocialState::get().family(), family::now_ms());
+    REQUIRE(party.size() == 1);
+    CHECK(party[0].label == "Party EXP 200%");
+}
+
+TEST_CASE("The chart band shows the spouse's presence while married")
+{
+    Fixture fixture;
+    REQUIRE(apply_chart());
+    {
+        ProbeFamily panel;
+        CHECK(panel.spouse().empty());
+    }
+
+    // A partner in the pedigree is named; others read as the spouse; offline shows.
+    REQUIRE(apply_marriage(FRIEND));
+    ProbeFamily panel;
+    CHECK(panel.spouse() == "Spouse Friend - Channel 2");
+    CHECK(panel.drew("Spouse Friend - Channel 2"));
+    REQUIRE(apply_marriage(99, false));
+    panel.update();
+    CHECK(panel.spouse() == "Spouse - Offline");
+
+    // Outside a family the band holds only the spouse line; divorce clears it.
+    REQUIRE(clear_family());
+    panel.update();
+    CHECK(panel.spouse() == "Spouse - Offline");
+    CHECK(panel.drew("Spouse - Offline"));
+    CHECK(panel.drew("You are not in a family."));
+    REQUIRE(apply_marriage(0));
+    panel.update();
+    CHECK(panel.spouse().empty());
+    CHECK_FALSE(panel.drew("Spouse - Offline"));
+}
+
+TEST_CASE("Spouse chat: the chat bar's Spouse tab sends typed spouse lines; lines and refusals print")
+{
+    Fixture fixture;
+    UIChatbar bar{Point<int16_t>{}};
+    bar.set_layout(UnifiedHudLayout::current());
+    bar.update();
+    bar.focus_chatfield();
+    const auto lines = bar.lines.size();
+    const auto submit = [&](const std::string& text) {
+        bar.chatfield.add_string(text);
+        bar.chatfield.send_key(KeyType::ACTION, KeyAction::RETURN, true);
+    };
+
+    bar.set_chat_target(UIChatbar::CHT_SPOUSE);
+    submit("hi dear");
+    REQUIRE(said.size() == 1);
+    CHECK(said[0] == std::make_pair(std::string("hi dear"), kitty_game_v1_ChatChannel_CHAT_CHANNEL_SPOUSE));
+    CHECK(bar.lines.size() == lines);
+    submit("   ");
+    CHECK(said.size() == 1);
+
+    // The last tab is Spouse.
+    CHECK(UIChatbar::NUM_TABS == 7);
+    CHECK(bar.tab_labels[6].get_text() == "Spouse");
+
+    // Received lines and refusals reach the status line.
+    statusbar_present = true;
+    field().spouse_chat("Friend", "hello");
+    REQUIRE(status_lines.size() == 1);
+    CHECK(status_lines[0] == std::make_pair(std::string("[Spouse] Friend: hello"), UIChatbar::WHITE));
+    field().spouse_result(kitty_game_v1_ChatOutcome_CHAT_OUTCOME_DELIVERED);
+    CHECK(status_lines.size() == 1);
+    field().spouse_result(kitty_game_v1_ChatOutcome_CHAT_OUTCOME_REJECTED);
+    REQUIRE(status_lines.size() == 2);
+    CHECK(status_lines[1] == std::make_pair(std::string("You are not married."), UIChatbar::RED));
+    REQUIRE(apply_marriage(FRIEND, false));
+    field().spouse_result(kitty_game_v1_ChatOutcome_CHAT_OUTCOME_REJECTED);
+    REQUIRE(status_lines.size() == 3);
+    CHECK(status_lines[2] == std::make_pair(std::string("Your spouse is not online on this channel."), UIChatbar::RED));
+
+    // Without the status bar nothing prints.
+    statusbar_present = false;
+    field().spouse_chat("Friend", "hello");
+    field().spouse_result(kitty_game_v1_ChatOutcome_CHAT_OUTCOME_REJECTED);
+    CHECK(status_lines.size() == 3);
+}
+
+TEST_CASE("Both tabs fit every viewport with prompts, the spouse line and the entitlement list")
+{
+    for (const auto& view : VIEWS)
+    {
+        CAPTURE(view.width);
+        Fixture fixture;
+        viewport(view.width, view.height, view.touch);
+        auto section = rich();
+        section.members = CHART;
+        section.invite = SENIOR;
+        section.summoner = LEADER;
+        REQUIRE(apply(section));
+        REQUIRE(apply_marriage(FRIEND));
+        ProbeFamily panel;
+        for (const auto tab : {ProbeFamily::CHART_TAB, ProbeFamily::PERKS_TAB})
+        {
+            CAPTURE(tab);
+            panel.select_tab(tab);
+            const auto area = panel.content();
+            for (const auto id : panel.shown_buttons())
+            {
+                CAPTURE(id);
+                CHECK(inside(area, panel.area(id)));
+                CHECK(panel.area(id).height() >= Constants::ui_pixels(44));
+                for (const auto other : panel.shown_buttons())
+                    if (other < id) CHECK_FALSE(panel.area(id).overlaps(panel.area(other)));
+            }
+            if (tab == ProbeFamily::CHART_TAB)
+            {
+                // The summon always shows; on short screens the band and then the invitation give way.
+                CHECK(panel.shown(ProbeFamily::GO));
+                if (view.height >= 720) CHECK(panel.shown(ProbeFamily::ACCEPT));
+                if (view.height >= 720) CHECK(panel.drew("Spouse Friend - Channel 2"));
+                REQUIRE(panel.visible_rows() >= 1);
+                CHECK(inside(area, panel.row_rect(0)));
+                for (const auto id : panel.shown_buttons()) CHECK_FALSE(panel.row_rect(0).overlaps(panel.area(id)));
+                continue;
+            }
+            const auto& list = panel.entitlements();
+            REQUIRE(list.visible() >= 1);
+            for (size_t row = 0; row < std::min(list.visible(), list.size()); ++row)
+            {
+                CAPTURE(row);
+                CHECK(inside(area, list.row_bounds(row)));
+                for (const auto id : panel.shown_buttons()) CHECK_FALSE(list.row_bounds(row).overlaps(panel.area(id)));
+            }
+            for (int i = 0; i < 20; ++i) panel.send_scroll(-1);
+            CHECK(list.first() == list.size() - std::min(list.visible(), list.size()));
         }
     }
 }

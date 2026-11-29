@@ -157,16 +157,25 @@ segmented control in its footer; the selected slot is the item (a second press t
 Commands go through `Net/Mailbox.h`, one at a time, each but `OpenMailbox` with a fresh operation ID; an accepted
 `MailCommandResult` replaces the list and a refusal keeps it, both shown in the header note and a status line.
 `MailArrived` prints a yellow status line and reloads an open mailbox. A fifteenth typed tile, Family (the tree glyph;
-also the `FAMILY` key), opens `UIFamily`. In a family it shows the family name, the owner's reputation
-("Reputation N / total - N today") and the precepts over the pedigree chart in the server's v83 order (leader, the
-owner's senior's senior and senior, the owner, co-junior, juniors and their juniors), each card indented by generation
-with "Relation - Lv. N - Rep N / total - Channel N" or "Offline", a crown on the leader and an outline on the owner, and
-the member and generation counts in the header. A pending invitation shows as a card with Accept and Decline. The footer
-has Found outside a family, Add Junior while fewer than two juniors (a `UIEnterText` name), Precepts for the leader (a
-`UIEnterText` of up to 200 bytes) and Leave for any junior (after a `UIYesNo`). It reads the family section of
-`game::SocialState`. Commands go through `Net/Family.h`; `FamilyCommandResult` sets the panel's status line and prints a
-status line, red for a refusal or an outage. A newly arrived invitation also opens a `UIYesNo` (Join, Decline). The v83
-build hides the seven tiles and the entry. Options (`UIGameOptions`) and Key Config (`UIKeyConfig`) share the
+also the `FAMILY` key), opens `UIFamily`. In a family it has Chart and Entitlements tabs (no tabs outside one). The
+Chart band shows the family name, the owner's reputation ("Reputation N / total - N today"), the precepts and, while
+married, the spouse ("Spouse Name - Channel N" or "Offline", named when the pedigree lists them) over the pedigree chart
+in the server's v83 order (leader, the owner's senior's senior and senior, the owner, co-junior, juniors and their
+juniors), each card indented by generation with "Relation - Lv. N - Rep N / total - Channel N" or "Offline", a crown on
+the leader and an outline on the owner, and the member and generation counts in the header. A pending invitation shows
+as a card with Accept and Decline and a pending summon with Go and Decline; while one chart card would not fit, the band
+and then the invitation card give way. The footer has Found outside a family, Add Junior while fewer than two juniors
+(a `UIEnterText` name), Precepts for the leader (a `UIEnterText` of up to 200 bytes) and Leave for any junior (after a
+`UIYesNo`). Entitlements lists the eleven F23 entitlements as `PanelList` cards (name, reputation cost, "Once a day",
+"Used today" or "Needs N more", description) under the reputation and the unexpired own and party rates ("Active: EXP
+150% until HH:MM"; the panel refreshes when one lapses). Use, enabled for an unused and affordable selection, asks a
+`UIYesNo` ("Spend N reputation on ...?") or, for Family Reunion and Summon Family, a `UIEnterText` member name. It
+reads the family and marriage sections of `game::SocialState`. Commands go through `Net/Family.h`;
+`FamilyCommandResult` sets the panel's status line and prints a status line, red for a refusal or an outage. A newly
+arrived invitation or summon also opens a `UIYesNo` (Join or Go, Decline or Stay). The chat bar's typed-only Spouse tab
+(also the `CHATSPOUSE` key) sends spouse chat; received lines print as "[Spouse] Name: text" and a refused line as
+"You are not married." or "Your spouse is not online on this channel." The v83 build hides the seven tiles, the entry
+and the Spouse tab. Options (`UIGameOptions`) and Key Config (`UIKeyConfig`) share the
 navigation Game, Keys, Quick Slots, Hotkeys, Chat Keys, and Sound (`options_sections()`).
 Game and Sound are section bands with full-width slider and toggle rows. The four key groups
 are Key Config: two columns of action rows with key buttons. Select a key button, then press
