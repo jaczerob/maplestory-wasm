@@ -356,8 +356,9 @@ bool TypedField::receive(Received event, DirectSession& session, uint8_t channel
     switch (event->which_body) {
     case kitty_game_v1_ServerEnvelope_snapshot_begin_tag:
         active_ = false;
-        portal_ = dialogue_ = step_ = melee_ = attack_ = revive_ = visit_ = mount_ = special_ = teleport_ = 0;
+        portal_ = melee_ = attack_ = revive_ = visit_ = mount_ = special_ = teleport_ = 0;
         hold_ = {};
+        dialogue_.reset();
         controlled_.clear();
         mob_reports_.clear();
         mob_batches_.clear();
@@ -716,20 +717,23 @@ bool TypedField::apply(const ServerEnvelope& event)
         if (event.in_reply_to && event.in_reply_to == fame_) fame_result(event.body.fame_result);
         return true;
     case kitty_game_v1_ServerEnvelope_dialogue_opened_tag:
-        show(event.body.dialogue_opened.prompt);
+        if (!dialogue_.open(event.body.dialogue_opened.prompt)) return false;
+        show();
         return true;
     case kitty_game_v1_ServerEnvelope_dialogue_changed_tag:
-        show(event.body.dialogue_changed.prompt);
+        if (!dialogue_.open(event.body.dialogue_changed.prompt)) return false;
+        show();
         return true;
     case kitty_game_v1_ServerEnvelope_dialogue_closed_tag:
-        if (event.body.dialogue_closed.dialogue_id == dialogue_) {
-            dialogue_ = step_ = 0;
-            UI::get().remove(UIElement::NPCTALK);
-        }
+        if (dialogue_.close(event.body.dialogue_closed.dialogue_id)) UI::get().remove(UIElement::NPCTALK);
+        UI::get().enable();
+        return true;
+    case kitty_game_v1_ServerEnvelope_dialogue_reply_rejected_tag:
+        // The server keeps the page open: show it again so it can be answered or ended.
+        if (dialogue_.rejected(event.in_reply_to)) show();
         UI::get().enable();
         return true;
     case kitty_game_v1_ServerEnvelope_npc_interaction_rejected_tag:
-    case kitty_game_v1_ServerEnvelope_dialogue_reply_rejected_tag:
         UI::get().enable();
         return true;
     case kitty_game_v1_ServerEnvelope_chat_received_tag:
@@ -1490,10 +1494,9 @@ bool TypedField::mob_results(uint64_t request, const kitty_game_v1_MobMovementBa
     return true;
 }
 
-void TypedField::show(const kitty_game_v1_DialoguePrompt& p)
+void TypedField::show()
 {
-    dialogue_ = p.dialogue_id;
-    step_ = p.step_revision;
+    const auto& p = dialogue_.prompt();
     UI::get().emplace<UINpcTalk>();
     UI::get().enable();
     auto talk = UI::get().get_element<UINpcTalk>();
@@ -1501,7 +1504,6 @@ void TypedField::show(const kitty_game_v1_DialoguePrompt& p)
     const std::string text = p.text ? p.text : "";
     const int8_t speaker = p.show_speaker ? 0 : 1;
     const int32_t npc = p.npc_template_id;
-    style_ = p.which_kind == kitty_game_v1_DialoguePrompt_appearance_style_tag;
     // The v83 dialogue types drive the existing buttons and layout.
     switch (p.which_kind) {
     case kitty_game_v1_DialoguePrompt_text_prompt_tag: {
@@ -1535,12 +1537,16 @@ void TypedField::show(const kitty_game_v1_DialoguePrompt& p)
 
 void TypedField::reply(ClientEnvelope& cmd)
 {
-    if (dialogue_ && send(cmd)) UI::get().disable();
+    if (!dialogue_.id()) return;
+    if (const auto sequence = send(cmd)) {
+        dialogue_.sent(sequence);
+        UI::get().disable();
+    }
 }
 
 void TypedField::open_dialogue(ClientEnvelope& cmd)
 {
-    if (active_ && !dialogue_ && send(cmd)) UI::get().disable();
+    if (active_ && !dialogue_.id() && send(cmd)) UI::get().disable();
 }
 
 void TypedField::talk(int32_t oid)
@@ -1593,8 +1599,9 @@ void TypedField::advance(bool forward)
 {
     ClientEnvelope cmd{};
     cmd.which_body = kitty_game_v1_ClientEnvelope_advance_dialogue_tag;
-    cmd.body.advance_dialogue = {dialogue_, step_, forward ? kitty_game_v1_DialogueDirection_DIALOGUE_DIRECTION_FORWARD
-                                                           : kitty_game_v1_DialogueDirection_DIALOGUE_DIRECTION_BACKWARD};
+    const auto direction = forward ? kitty_game_v1_DialogueDirection_DIALOGUE_DIRECTION_FORWARD
+                                   : kitty_game_v1_DialogueDirection_DIALOGUE_DIRECTION_BACKWARD;
+    cmd.body.advance_dialogue = {dialogue_.id(), dialogue_.step(), direction};
     reply(cmd);
 }
 
@@ -1602,20 +1609,20 @@ void TypedField::answer(bool accepted)
 {
     ClientEnvelope cmd{};
     cmd.which_body = kitty_game_v1_ClientEnvelope_answer_dialogue_tag;
-    cmd.body.answer_dialogue = {dialogue_, step_, accepted};
+    cmd.body.answer_dialogue = {dialogue_.id(), dialogue_.step(), accepted};
     reply(cmd);
 }
 
 void TypedField::select(int32_t option)
 {
     ClientEnvelope cmd{};
-    if (style_) {
+    if (dialogue_.style()) {
         if (option < 0) return;
         cmd.which_body = kitty_game_v1_ClientEnvelope_select_dialogue_style_tag;
-        cmd.body.select_dialogue_style = {dialogue_, step_, static_cast<uint32_t>(option)};
+        cmd.body.select_dialogue_style = {dialogue_.id(), dialogue_.step(), static_cast<uint32_t>(option)};
     } else {
         cmd.which_body = kitty_game_v1_ClientEnvelope_select_dialogue_option_tag;
-        cmd.body.select_dialogue_option = {dialogue_, step_, option};
+        cmd.body.select_dialogue_option = {dialogue_.id(), dialogue_.step(), option};
     }
     reply(cmd);
 }
@@ -1624,7 +1631,7 @@ void TypedField::number(int32_t value)
 {
     ClientEnvelope cmd{};
     cmd.which_body = kitty_game_v1_ClientEnvelope_submit_dialogue_number_tag;
-    cmd.body.submit_dialogue_number = {dialogue_, step_, value};
+    cmd.body.submit_dialogue_number = {dialogue_.id(), dialogue_.step(), value};
     reply(cmd);
 }
 
@@ -1632,7 +1639,7 @@ void TypedField::text(const std::string& value)
 {
     ClientEnvelope cmd{};
     cmd.which_body = kitty_game_v1_ClientEnvelope_submit_dialogue_text_tag;
-    cmd.body.submit_dialogue_text = {dialogue_, step_, const_cast<char*>(value.c_str())};
+    cmd.body.submit_dialogue_text = {dialogue_.id(), dialogue_.step(), const_cast<char*>(value.c_str())};
     reply(cmd);
 }
 
@@ -1640,7 +1647,7 @@ void TypedField::cancel_dialogue()
 {
     ClientEnvelope cmd{};
     cmd.which_body = kitty_game_v1_ClientEnvelope_cancel_dialogue_tag;
-    cmd.body.cancel_dialogue = {dialogue_, step_};
+    cmd.body.cancel_dialogue = {dialogue_.id(), dialogue_.step()};
     reply(cmd);
 }
 

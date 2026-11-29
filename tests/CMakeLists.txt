@@ -444,6 +444,11 @@ client_test(dialogue_style_test unit test_nx kitty_game_protocol)
 target_compile_definitions(dialogue_style_test PRIVATE KITTY_TYPED_GAME=1)
 target_sources(dialogue_style_test PRIVATE "${CLIENT}/Net/DialogueStyle.cpp")
 
+# Held NPC dialogue (typed only): a rejected reply shows the open page again; stale rejections show nothing.
+client_test(typed_dialogue_test unit kitty_game_protocol)
+target_compile_definitions(typed_dialogue_test PRIVATE KITTY_TYPED_GAME=1)
+target_sources(typed_dialogue_test PRIVATE "${CLIENT}/Net/TypedDialogue.cpp" "${CLIENT}/Net/SocialState.cpp")
+
 # Special items (typed only), against a TypedField send double: catch-item routing and target choice, the White
 # Scroll question and scroll envelopes, stored EXP redemption, and catch and redeem results.
 client_test(special_items_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
