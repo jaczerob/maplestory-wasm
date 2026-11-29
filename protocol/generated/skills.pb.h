@@ -63,6 +63,13 @@ typedef enum _kitty_game_v1_EnhancementOutcome {
     kitty_game_v1_EnhancementOutcome_ENHANCEMENT_OUTCOME_DESTROYED = 3
 } kitty_game_v1_EnhancementOutcome;
 
+typedef enum _kitty_game_v1_SkillBookOutcome {
+    kitty_game_v1_SkillBookOutcome_SKILL_BOOK_OUTCOME_UNSPECIFIED = 0,
+    kitty_game_v1_SkillBookOutcome_SKILL_BOOK_OUTCOME_LEARNED = 1,
+    kitty_game_v1_SkillBookOutcome_SKILL_BOOK_OUTCOME_FAILED = 2,
+    kitty_game_v1_SkillBookOutcome_SKILL_BOOK_OUTCOME_UNUSABLE = 3
+} kitty_game_v1_SkillBookOutcome;
+
 typedef enum _kitty_game_v1_ChargedSkillPhase {
     kitty_game_v1_ChargedSkillPhase_CHARGED_SKILL_PHASE_UNSPECIFIED = 0,
     kitty_game_v1_ChargedSkillPhase_CHARGED_SKILL_PHASE_HELD = 1,
@@ -234,6 +241,7 @@ typedef struct _kitty_game_v1_ActorEffect {
         kitty_game_v1_ComboSkill combo_skill;
         kitty_game_v1_EnergyCharge energy_charge;
         kitty_game_v1_ActorMount mount;
+        kitty_game_v1_SkillBookOutcome skill_book;
     } effect;
 } kitty_game_v1_ActorEffect;
 
@@ -318,6 +326,10 @@ extern "C" {
 #define _kitty_game_v1_EnhancementOutcome_MAX kitty_game_v1_EnhancementOutcome_ENHANCEMENT_OUTCOME_DESTROYED
 #define _kitty_game_v1_EnhancementOutcome_ARRAYSIZE ((kitty_game_v1_EnhancementOutcome)(kitty_game_v1_EnhancementOutcome_ENHANCEMENT_OUTCOME_DESTROYED+1))
 
+#define _kitty_game_v1_SkillBookOutcome_MIN kitty_game_v1_SkillBookOutcome_SKILL_BOOK_OUTCOME_UNSPECIFIED
+#define _kitty_game_v1_SkillBookOutcome_MAX kitty_game_v1_SkillBookOutcome_SKILL_BOOK_OUTCOME_UNUSABLE
+#define _kitty_game_v1_SkillBookOutcome_ARRAYSIZE ((kitty_game_v1_SkillBookOutcome)(kitty_game_v1_SkillBookOutcome_SKILL_BOOK_OUTCOME_UNUSABLE+1))
+
 #define _kitty_game_v1_ChargedSkillPhase_MIN kitty_game_v1_ChargedSkillPhase_CHARGED_SKILL_PHASE_UNSPECIFIED
 #define _kitty_game_v1_ChargedSkillPhase_MAX kitty_game_v1_ChargedSkillPhase_CHARGED_SKILL_PHASE_CANCELLED
 #define _kitty_game_v1_ChargedSkillPhase_ARRAYSIZE ((kitty_game_v1_ChargedSkillPhase)(kitty_game_v1_ChargedSkillPhase_CHARGED_SKILL_PHASE_CANCELLED+1))
@@ -344,6 +356,7 @@ extern "C" {
 
 
 #define kitty_game_v1_ActorEffect_effect_enhancement_ENUMTYPE kitty_game_v1_EnhancementOutcome
+#define kitty_game_v1_ActorEffect_effect_skill_book_ENUMTYPE kitty_game_v1_SkillBookOutcome
 
 
 
@@ -492,6 +505,7 @@ extern "C" {
 #define kitty_game_v1_ActorEffect_combo_skill_tag 6
 #define kitty_game_v1_ActorEffect_energy_charge_tag 7
 #define kitty_game_v1_ActorEffect_mount_tag      8
+#define kitty_game_v1_ActorEffect_skill_book_tag 20
 #define kitty_game_v1_PlayerHit_actor_id_tag     1
 #define kitty_game_v1_PlayerHit_damage_tag       2
 #define kitty_game_v1_PlayerHit_position_tag     3
@@ -631,7 +645,8 @@ X(a, STATIC,   ONEOF,    UENUM,    (effect,enhancement,effect.enhancement),   4)
 X(a, STATIC,   ONEOF,    MESSAGE,  (effect,charged_skill,effect.charged_skill),   5) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (effect,combo_skill,effect.combo_skill),   6) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (effect,energy_charge,effect.energy_charge),   7) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (effect,mount,effect.mount),   8)
+X(a, STATIC,   ONEOF,    MESSAGE,  (effect,mount,effect.mount),   8) \
+X(a, STATIC,   ONEOF,    UENUM,    (effect,skill_book,effect.skill_book),  20)
 #define kitty_game_v1_ActorEffect_CALLBACK NULL
 #define kitty_game_v1_ActorEffect_DEFAULT NULL
 #define kitty_game_v1_ActorEffect_effect_skill_cast_MSGTYPE kitty_game_v1_SkillCast

@@ -28,6 +28,13 @@ typedef enum _kitty_game_v1_ScriptMessageKind {
 } kitty_game_v1_ScriptMessageKind;
 
 /* Struct definitions */
+typedef struct _kitty_game_v1_GachaponNotice {
+    char *winner_name;
+    char *town;
+    int32_t item_id;
+    int32_t quantity;
+} kitty_game_v1_GachaponNotice;
+
 typedef struct _kitty_game_v1_ItemQuantityNotice {
     int32_t item_id;
     int32_t amount;
@@ -66,6 +73,7 @@ typedef struct _kitty_game_v1_GameplayNotice {
         kitty_game_v1_InventoryFullNotice inventory_full;
         kitty_game_v1_ServerMessageNotice server_message;
         kitty_game_v1_ScriptMessageNotice script_message;
+        kitty_game_v1_GachaponNotice gachapon;
     } notice;
 } kitty_game_v1_GameplayNotice;
 
@@ -88,6 +96,7 @@ extern "C" {
 
 
 
+
 #define kitty_game_v1_ServerMessageNotice_style_ENUMTYPE kitty_game_v1_ServerMessageStyle
 
 #define kitty_game_v1_ScriptMessageNotice_kind_ENUMTYPE kitty_game_v1_ScriptMessageKind
@@ -95,6 +104,7 @@ extern "C" {
 
 /* Initializer values for message structs */
 #define kitty_game_v1_GameplayNotice_init_default {0, {kitty_game_v1_ItemQuantityNotice_init_default}}
+#define kitty_game_v1_GachaponNotice_init_default {NULL, NULL, 0, 0}
 #define kitty_game_v1_ItemQuantityNotice_init_default {0, 0, 0}
 #define kitty_game_v1_MesoChangeNotice_init_default {0}
 #define kitty_game_v1_ExperienceNotice_init_default {0, 0}
@@ -102,6 +112,7 @@ extern "C" {
 #define kitty_game_v1_ServerMessageNotice_init_default {_kitty_game_v1_ServerMessageStyle_MIN, NULL}
 #define kitty_game_v1_ScriptMessageNotice_init_default {_kitty_game_v1_ScriptMessageKind_MIN, NULL}
 #define kitty_game_v1_GameplayNotice_init_zero   {0, {kitty_game_v1_ItemQuantityNotice_init_zero}}
+#define kitty_game_v1_GachaponNotice_init_zero   {NULL, NULL, 0, 0}
 #define kitty_game_v1_ItemQuantityNotice_init_zero {0, 0, 0}
 #define kitty_game_v1_MesoChangeNotice_init_zero {0}
 #define kitty_game_v1_ExperienceNotice_init_zero {0, 0}
@@ -110,6 +121,10 @@ extern "C" {
 #define kitty_game_v1_ScriptMessageNotice_init_zero {_kitty_game_v1_ScriptMessageKind_MIN, NULL}
 
 /* Field tags (for use in manual encoding/decoding) */
+#define kitty_game_v1_GachaponNotice_winner_name_tag 1
+#define kitty_game_v1_GachaponNotice_town_tag    2
+#define kitty_game_v1_GachaponNotice_item_id_tag 3
+#define kitty_game_v1_GachaponNotice_quantity_tag 4
 #define kitty_game_v1_ItemQuantityNotice_item_id_tag 1
 #define kitty_game_v1_ItemQuantityNotice_amount_tag 2
 #define kitty_game_v1_ItemQuantityNotice_in_chat_tag 3
@@ -126,6 +141,7 @@ extern "C" {
 #define kitty_game_v1_GameplayNotice_inventory_full_tag 4
 #define kitty_game_v1_GameplayNotice_server_message_tag 5
 #define kitty_game_v1_GameplayNotice_script_message_tag 6
+#define kitty_game_v1_GameplayNotice_gachapon_tag 7
 
 /* Struct field encoding specification for nanopb */
 #define kitty_game_v1_GameplayNotice_FIELDLIST(X, a) \
@@ -134,7 +150,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (notice,meso_change,notice.meso_change),   2)
 X(a, STATIC,   ONEOF,    MESSAGE,  (notice,experience,notice.experience),   3) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (notice,inventory_full,notice.inventory_full),   4) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (notice,server_message,notice.server_message),   5) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (notice,script_message,notice.script_message),   6)
+X(a, STATIC,   ONEOF,    MESSAGE,  (notice,script_message,notice.script_message),   6) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (notice,gachapon,notice.gachapon),   7)
 #define kitty_game_v1_GameplayNotice_CALLBACK NULL
 #define kitty_game_v1_GameplayNotice_DEFAULT NULL
 #define kitty_game_v1_GameplayNotice_notice_item_quantity_MSGTYPE kitty_game_v1_ItemQuantityNotice
@@ -143,6 +160,15 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (notice,script_message,notice.script_message)
 #define kitty_game_v1_GameplayNotice_notice_inventory_full_MSGTYPE kitty_game_v1_InventoryFullNotice
 #define kitty_game_v1_GameplayNotice_notice_server_message_MSGTYPE kitty_game_v1_ServerMessageNotice
 #define kitty_game_v1_GameplayNotice_notice_script_message_MSGTYPE kitty_game_v1_ScriptMessageNotice
+#define kitty_game_v1_GameplayNotice_notice_gachapon_MSGTYPE kitty_game_v1_GachaponNotice
+
+#define kitty_game_v1_GachaponNotice_FIELDLIST(X, a) \
+X(a, POINTER,  SINGULAR, STRING,   winner_name,       1) \
+X(a, POINTER,  SINGULAR, STRING,   town,              2) \
+X(a, STATIC,   SINGULAR, INT32,    item_id,           3) \
+X(a, STATIC,   SINGULAR, INT32,    quantity,          4)
+#define kitty_game_v1_GachaponNotice_CALLBACK NULL
+#define kitty_game_v1_GachaponNotice_DEFAULT NULL
 
 #define kitty_game_v1_ItemQuantityNotice_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, INT32,    item_id,           1) \
@@ -180,6 +206,7 @@ X(a, POINTER,  SINGULAR, STRING,   text,              2)
 #define kitty_game_v1_ScriptMessageNotice_DEFAULT NULL
 
 extern const pb_msgdesc_t kitty_game_v1_GameplayNotice_msg;
+extern const pb_msgdesc_t kitty_game_v1_GachaponNotice_msg;
 extern const pb_msgdesc_t kitty_game_v1_ItemQuantityNotice_msg;
 extern const pb_msgdesc_t kitty_game_v1_MesoChangeNotice_msg;
 extern const pb_msgdesc_t kitty_game_v1_ExperienceNotice_msg;
@@ -189,6 +216,7 @@ extern const pb_msgdesc_t kitty_game_v1_ScriptMessageNotice_msg;
 
 /* Defines for backwards compatibility with code written before nanopb-0.4.0 */
 #define kitty_game_v1_GameplayNotice_fields &kitty_game_v1_GameplayNotice_msg
+#define kitty_game_v1_GachaponNotice_fields &kitty_game_v1_GachaponNotice_msg
 #define kitty_game_v1_ItemQuantityNotice_fields &kitty_game_v1_ItemQuantityNotice_msg
 #define kitty_game_v1_MesoChangeNotice_fields &kitty_game_v1_MesoChangeNotice_msg
 #define kitty_game_v1_ExperienceNotice_fields &kitty_game_v1_ExperienceNotice_msg
@@ -198,6 +226,7 @@ extern const pb_msgdesc_t kitty_game_v1_ScriptMessageNotice_msg;
 
 /* Maximum encoded size of messages (where known) */
 /* kitty_game_v1_GameplayNotice_size depends on runtime parameters */
+/* kitty_game_v1_GachaponNotice_size depends on runtime parameters */
 /* kitty_game_v1_ServerMessageNotice_size depends on runtime parameters */
 /* kitty_game_v1_ScriptMessageNotice_size depends on runtime parameters */
 #define KITTY_GAME_V1_NOTICE_PB_H_MAX_SIZE       kitty_game_v1_ItemQuantityNotice_size

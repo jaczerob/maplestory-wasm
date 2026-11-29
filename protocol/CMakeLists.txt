@@ -10,6 +10,7 @@ add_library(kitty_game_protocol STATIC
     generated/owner_quest.pb.c
     generated/field_chat.pb.c
     generated/field_loot.pb.c
+    generated/field_character_find.pb.c
     generated/combat_attack.pb.c
     generated/field_reactor.pb.c
     generated/social_party.pb.c

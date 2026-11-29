@@ -9,6 +9,9 @@
 PB_BIND(kitty_game_v1_GameplayNotice, kitty_game_v1_GameplayNotice, AUTO)
 
 
+PB_BIND(kitty_game_v1_GachaponNotice, kitty_game_v1_GachaponNotice, AUTO)
+
+
 PB_BIND(kitty_game_v1_ItemQuantityNotice, kitty_game_v1_ItemQuantityNotice, AUTO)
 
 

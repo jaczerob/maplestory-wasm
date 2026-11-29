@@ -94,6 +94,14 @@ typedef struct _kitty_game_v1_PetLeveledUp {
     char dummy_field;
 } kitty_game_v1_PetLeveledUp;
 
+typedef struct _kitty_game_v1_PetFed {
+    bool enjoyed;
+} kitty_game_v1_PetFed;
+
+typedef struct _kitty_game_v1_PetStarved {
+    char dummy_field;
+} kitty_game_v1_PetStarved;
+
 typedef struct _kitty_game_v1_PetActed {
     int32_t actor_id;
     uint32_t pet_slot;
@@ -102,6 +110,8 @@ typedef struct _kitty_game_v1_PetActed {
         kitty_game_v1_PetSpoke spoke;
         kitty_game_v1_PetTrick trick;
         kitty_game_v1_PetLeveledUp leveled_up;
+        kitty_game_v1_PetFed fed;
+        kitty_game_v1_PetStarved starved;
     } action;
 } kitty_game_v1_PetActed;
 
@@ -132,6 +142,8 @@ extern "C" {
 
 
 
+
+
 /* Initializer values for message structs */
 #define kitty_game_v1_PickUpDrop_init_default    {0, 0}
 #define kitty_game_v1_DropPickedUp_init_default  {0}
@@ -148,6 +160,8 @@ extern "C" {
 #define kitty_game_v1_PetSpoke_init_default      {0, NULL}
 #define kitty_game_v1_PetTrick_init_default      {0, 0}
 #define kitty_game_v1_PetLeveledUp_init_default  {0}
+#define kitty_game_v1_PetFed_init_default        {0}
+#define kitty_game_v1_PetStarved_init_default    {0}
 #define kitty_game_v1_PickUpDrop_init_zero       {0, 0}
 #define kitty_game_v1_DropPickedUp_init_zero     {0}
 #define kitty_game_v1_PickupRejected_init_zero   {_kitty_game_v1_PickupRejection_MIN}
@@ -163,6 +177,8 @@ extern "C" {
 #define kitty_game_v1_PetSpoke_init_zero         {0, NULL}
 #define kitty_game_v1_PetTrick_init_zero         {0, 0}
 #define kitty_game_v1_PetLeveledUp_init_zero     {0}
+#define kitty_game_v1_PetFed_init_zero           {0}
+#define kitty_game_v1_PetStarved_init_zero       {0}
 
 /* Field tags (for use in manual encoding/decoding) */
 #define kitty_game_v1_PickUpDrop_object_id_tag   1
@@ -190,11 +206,14 @@ extern "C" {
 #define kitty_game_v1_PetSpoke_text_tag          2
 #define kitty_game_v1_PetTrick_command_tag       1
 #define kitty_game_v1_PetTrick_success_tag       2
+#define kitty_game_v1_PetFed_enjoyed_tag         1
 #define kitty_game_v1_PetActed_actor_id_tag      1
 #define kitty_game_v1_PetActed_pet_slot_tag      2
 #define kitty_game_v1_PetActed_spoke_tag         3
 #define kitty_game_v1_PetActed_trick_tag         4
 #define kitty_game_v1_PetActed_leveled_up_tag    5
+#define kitty_game_v1_PetActed_fed_tag           6
+#define kitty_game_v1_PetActed_starved_tag       7
 
 /* Struct field encoding specification for nanopb */
 #define kitty_game_v1_PickUpDrop_FIELDLIST(X, a) \
@@ -271,12 +290,16 @@ X(a, STATIC,   SINGULAR, INT32,    actor_id,          1) \
 X(a, STATIC,   SINGULAR, UINT32,   pet_slot,          2) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (action,spoke,action.spoke),   3) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (action,trick,action.trick),   4) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (action,leveled_up,action.leveled_up),   5)
+X(a, STATIC,   ONEOF,    MESSAGE,  (action,leveled_up,action.leveled_up),   5) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (action,fed,action.fed),   6) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (action,starved,action.starved),   7)
 #define kitty_game_v1_PetActed_CALLBACK NULL
 #define kitty_game_v1_PetActed_DEFAULT NULL
 #define kitty_game_v1_PetActed_action_spoke_MSGTYPE kitty_game_v1_PetSpoke
 #define kitty_game_v1_PetActed_action_trick_MSGTYPE kitty_game_v1_PetTrick
 #define kitty_game_v1_PetActed_action_leveled_up_MSGTYPE kitty_game_v1_PetLeveledUp
+#define kitty_game_v1_PetActed_action_fed_MSGTYPE kitty_game_v1_PetFed
+#define kitty_game_v1_PetActed_action_starved_MSGTYPE kitty_game_v1_PetStarved
 
 #define kitty_game_v1_PetSpoke_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, INT32,    action,            1) \
@@ -295,6 +318,16 @@ X(a, STATIC,   SINGULAR, BOOL,     success,           2)
 #define kitty_game_v1_PetLeveledUp_CALLBACK NULL
 #define kitty_game_v1_PetLeveledUp_DEFAULT NULL
 
+#define kitty_game_v1_PetFed_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, BOOL,     enjoyed,           1)
+#define kitty_game_v1_PetFed_CALLBACK NULL
+#define kitty_game_v1_PetFed_DEFAULT NULL
+
+#define kitty_game_v1_PetStarved_FIELDLIST(X, a) \
+
+#define kitty_game_v1_PetStarved_CALLBACK NULL
+#define kitty_game_v1_PetStarved_DEFAULT NULL
+
 extern const pb_msgdesc_t kitty_game_v1_PickUpDrop_msg;
 extern const pb_msgdesc_t kitty_game_v1_DropPickedUp_msg;
 extern const pb_msgdesc_t kitty_game_v1_PickupRejected_msg;
@@ -310,6 +343,8 @@ extern const pb_msgdesc_t kitty_game_v1_PetActed_msg;
 extern const pb_msgdesc_t kitty_game_v1_PetSpoke_msg;
 extern const pb_msgdesc_t kitty_game_v1_PetTrick_msg;
 extern const pb_msgdesc_t kitty_game_v1_PetLeveledUp_msg;
+extern const pb_msgdesc_t kitty_game_v1_PetFed_msg;
+extern const pb_msgdesc_t kitty_game_v1_PetStarved_msg;
 
 /* Defines for backwards compatibility with code written before nanopb-0.4.0 */
 #define kitty_game_v1_PickUpDrop_fields &kitty_game_v1_PickUpDrop_msg
@@ -327,6 +362,8 @@ extern const pb_msgdesc_t kitty_game_v1_PetLeveledUp_msg;
 #define kitty_game_v1_PetSpoke_fields &kitty_game_v1_PetSpoke_msg
 #define kitty_game_v1_PetTrick_fields &kitty_game_v1_PetTrick_msg
 #define kitty_game_v1_PetLeveledUp_fields &kitty_game_v1_PetLeveledUp_msg
+#define kitty_game_v1_PetFed_fields &kitty_game_v1_PetFed_msg
+#define kitty_game_v1_PetStarved_fields &kitty_game_v1_PetStarved_msg
 
 /* Maximum encoded size of messages (where known) */
 /* kitty_game_v1_SendPetChat_size depends on runtime parameters */
@@ -339,7 +376,9 @@ extern const pb_msgdesc_t kitty_game_v1_PetLeveledUp_msg;
 #define kitty_game_v1_DropPickedUp_size          0
 #define kitty_game_v1_PetCommandAccepted_size    0
 #define kitty_game_v1_PetCommandRejected_size    0
+#define kitty_game_v1_PetFed_size                2
 #define kitty_game_v1_PetLeveledUp_size          0
+#define kitty_game_v1_PetStarved_size            0
 #define kitty_game_v1_PetTrick_size              13
 #define kitty_game_v1_PickUpDrop_size            22
 #define kitty_game_v1_PickupRejected_size        2

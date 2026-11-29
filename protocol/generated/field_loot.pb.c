@@ -51,6 +51,12 @@ PB_BIND(kitty_game_v1_PetTrick, kitty_game_v1_PetTrick, AUTO)
 PB_BIND(kitty_game_v1_PetLeveledUp, kitty_game_v1_PetLeveledUp, AUTO)
 
 
+PB_BIND(kitty_game_v1_PetFed, kitty_game_v1_PetFed, AUTO)
+
+
+PB_BIND(kitty_game_v1_PetStarved, kitty_game_v1_PetStarved, AUTO)
+
+
 
 
 

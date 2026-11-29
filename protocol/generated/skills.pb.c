@@ -103,3 +103,5 @@ PB_BIND(kitty_game_v1_PlayerAreaChanged, kitty_game_v1_PlayerAreaChanged, AUTO)
 
 
 
+
+
