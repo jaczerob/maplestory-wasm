@@ -4,7 +4,7 @@
 
 ## Client boundaries
 
-The [candidate codec and session](../protocol/README.md) use the pinned 1.0 descriptor. Configure a separate Emscripten game build with `-DKITTY_TYPED_GAME=ON` to enable the [login presenter](../src/client/Net/TypedLogin.cpp). The default game build uses v83.
+The [candidate codec and session](../protocol/README.md) use the pinned 1.0 descriptor. Emscripten game builds enable the [login presenter](../src/client/Net/TypedLogin.cpp) by default (`KITTY_TYPED_GAME` is `ON`). Configure `-DKITTY_TYPED_GAME=OFF`, or run `KITTY_TYPED_GAME=OFF ./scripts/build_wasm.sh`, only for the v83 rollback client while D02 has not removed it. Native builds stay v83.
 
 The existing sign-in controls use the [HTTP account session, CSRF and ticket endpoints](../src/client/Net/game-login.js). Supplying a password establishes a session. Submitting without a password resumes the existing cookie session and checks any supplied account name. Hello carries the content hash from the asset server's verified manifest. Both sockets use the page origin. World, available channels, roster, creation options, PIC policy and character details come from the service. Character creation, deletion and code registration each use a new 16-byte operation ID. Connection loss requires a fresh sign-in and roster before issuing another mutation.
 
