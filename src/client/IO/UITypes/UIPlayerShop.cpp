@@ -39,7 +39,8 @@ namespace jrc
     }
 
     UIPlayerShop::UIPlayerShop(const Inventory& in_inventory, player_shop::Room room, bool is_owner)
-        : UIPanel(room.title, labels()), inventory(in_inventory), owner(is_owner), shown(std::move(room)), bag(in_inventory),
+        : UIPanel(room.title, labels()), inventory(in_inventory), owner(is_owner), tending(is_owner && room.merchant && room.open),
+          shown(std::move(room)), bag(in_inventory),
           heading(Text::A12B, Text::LEFT, Text::WHITE), visitors(Text::A11M, Text::LEFT, Text::WHITE),
           note(Text::A12M, Text::RIGHT, Text::WHITE), empty_text(Text::A11M, Text::CENTER, Text::WHITE, "No items listed yet")
     {
@@ -47,9 +48,14 @@ namespace jrc
         buttons[BT_OPEN] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Open");
         buttons[BT_BUY] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Buy");
         buttons[BT_EXIT] = std::make_unique<PanelButton>(PanelButton::BUTTON,
-            owner ? (shown.merchant ? "Cancel" : "Close shop") : "Leave", PanelButton::TERTIARY);
-        buttons[BT_LIST]->set_active(owner);
+            owner && !tending ? (shown.merchant ? "Cancel" : "Close shop") : "Leave", PanelButton::TERTIARY);
+        buttons[BT_CHAT] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Chat", PanelButton::TERTIARY);
+        buttons[BT_VISITORS] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Visitors");
+        buttons[BT_CLOSE] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Close merchant");
+        buttons[BT_LIST]->set_active(owner && !tending);
         buttons[BT_BUY]->set_active(!owner);
+        buttons[BT_VISITORS]->set_active(tending);
+        buttons[BT_CLOSE]->set_active(tending);
         refresh();
         update_screen(Constants::viewwidth(), Constants::viewheight());
     }
@@ -97,6 +103,8 @@ namespace jrc
         const int selected = listings.selected();
         button(BT_BUY).set_enabled(!owner && !pending && selected >= 0 && selected < static_cast<int>(shown.listings.size()) &&
             shown.listings[selected].bundles > 0);
+        button(BT_VISITORS).set_enabled(!pending);
+        button(BT_CLOSE).set_enabled(!pending);
 
         auto title = owner ? "Your " + noun(shown.merchant) + (shown.open ? " - Open" : " - Setting up") :
             shown.owner_name + "'s " + noun(shown.merchant);
@@ -139,14 +147,16 @@ namespace jrc
         const auto columns = panes({55, 45});
         pane = columns[0];
         bag.set_area(columns[1]);
-        PanelButton::place_row({button(BT_LIST)}, rel(bag.footer()));
+        PanelButton::place_row(owner && !tending ? std::vector<PanelButton*>{button(BT_LIST), button(BT_CHAT)} :
+            std::vector<PanelButton*>{button(BT_CHAT)}, rel(bag.footer()));
 
         // Heading and visitors over the listings, then the room's actions.
         const auto inner = make_rect(pane.l() + pad, pane.r() - pad, pane.t() + pad, pane.b() - pad);
         heading_row = make_rect(inner.l(), inner.r(), inner.t(), inner.t() + label);
         visitors_row = make_rect(inner.l(), inner.r(), heading_row.b(), heading_row.b() + label);
         const auto footer = make_rect(inner.l(), inner.r(), inner.b() - target, inner.b());
-        PanelButton::place_row(owner ? std::vector<PanelButton*>{button(BT_OPEN), button(BT_EXIT)} :
+        PanelButton::place_row(tending ? std::vector<PanelButton*>{button(BT_VISITORS), button(BT_CLOSE), button(BT_EXIT)} :
+            owner ? std::vector<PanelButton*>{button(BT_OPEN), button(BT_EXIT)} :
             std::vector<PanelButton*>{button(BT_BUY), button(BT_EXIT)}, rel(footer));
         listings.set_area(make_rect(inner.l(), inner.r(), visitors_row.b() + gap, footer.t() - gap));
         fit_labels();
@@ -231,6 +241,16 @@ namespace jrc
             break;
         case BT_EXIT:
             close();
+            break;
+        case BT_CHAT:
+            UI::get().emplace<UIEnterText>("Shop Chat", "Say something to everyone in the " + noun(shown.merchant) + ".",
+                [](const std::string& text) { player_shop::say(text); }, player_shop::MAX_CHAT, "Say");
+            break;
+        case BT_VISITORS:
+            sent(player_shop::view_visitors());
+            break;
+        case BT_CLOSE:
+            sent(player_shop::close(true));
             break;
         default:
             break;
@@ -345,13 +365,16 @@ namespace jrc
 
     std::string UIPlayerShop::exit_text(kitty_game_v1_PlayerShopExit exit) const
     {
+        if (tending)
+            return exit == kitty_game_v1_PlayerShopExit_PLAYER_SHOP_EXIT_LEFT ? "You stepped out of your merchant. It stays open." :
+                "You closed your merchant.";
         return player_shop::exit_text(owner, exit, shown.merchant, opening);
     }
 
     void UIPlayerShop::close()
     {
         const auto kind = noun(shown.merchant);
-        if (active && !(owner ? player_shop::close(shown.merchant) : player_shop::leave(shown.merchant)))
+        if (active && !(owner && !tending ? player_shop::close(shown.merchant) : player_shop::leave(shown.merchant)))
             messaging::show_status(Text::RED, owner ? "The " + kind + " could not be closed." :
                 "You cannot leave the " + kind + " right now.");
         hide();

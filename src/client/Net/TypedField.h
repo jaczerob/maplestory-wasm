@@ -179,7 +179,7 @@ public:
     // A trade command (Net/Trade.cpp): the request sequence, zero when nothing was sent.
     uint64_t trade(kitty_game_v1_TradeCommand& command);
     // Mini-room visits from a field balloon (Net/MiniRoom.cpp), one at a time; false when nothing was sent.
-    bool visit_shop(int32_t owner_id, bool merchant);
+    bool visit_shop(int32_t owner_id, bool merchant, const std::string& password = {});
     bool visit_mini_game(int32_t owner_id, const std::string& password = {});
     // True when a visit could be sent now.
     bool can_visit() const { return active_ && !visit_; }
@@ -279,6 +279,8 @@ private:
     struct FamilyCommand { std::string accepted, refused; };
     uint64_t send_family(ClientEnvelope& cmd, FamilyCommand texts);
     void family_result(uint64_t request, kitty_game_v1_FamilyOutcome outcome);
+    // The invited junior answered the owner's family invitation.
+    void family_answered(const kitty_game_v1_FamilyInviteAnswered& answered);
     void family_synced(bool prompt);
     static FamilyCommand entitlement_texts(int32_t id, const std::string& target);
     void spouse_chat(const std::string& sender, const std::string& text);
@@ -295,7 +297,8 @@ private:
     void game_balloon(const kitty_game_v1_MiniGameBalloonChanged& change);
     // Sends a shop or merchant envelope and records it as pending.
     uint64_t send_shop(ClientEnvelope& cmd, pb_size_t command);
-    void shop_result(uint64_t request, kitty_game_v1_PlayerShopCommandStatus status);
+    void shop_result(uint64_t request, kitty_game_v1_PlayerShopCommandStatus status,
+        const kitty_game_v1_PlayerShopCommandResult* reply = nullptr);
     void shop_changed(const kitty_game_v1_PlayerShopChanged& change);
     void mini_game_result(uint64_t request, kitty_game_v1_MiniGameCommandStatus status);
     void mini_game_changed(const kitty_game_v1_MiniGameRoomChanged& change);

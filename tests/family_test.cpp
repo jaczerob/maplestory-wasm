@@ -616,6 +616,31 @@ TEST_CASE("Results reach the window and the status line once: white when accepte
     CHECK(status_lines.size() == 3);
 }
 
+TEST_CASE("The senior learns how its invitation was answered in the window and the status line")
+{
+    Fixture fixture;
+    statusbar_present = true;
+    REQUIRE(apply_chart());
+    REQUIRE(UI::get().emplace<UIFamily>());
+    auto& panel = window();
+
+    field().family_answered({8, const_cast<char*>("Kid"), true});
+    REQUIRE(status_lines.size() == 1);
+    CHECK(status_lines[0] == std::make_pair(std::string("Kid joined your family."), UIChatbar::WHITE));
+    CHECK(panel.status() == "Kid joined your family.");
+
+    field().family_answered({9, const_cast<char*>("Pip"), false});
+    REQUIRE(status_lines.size() == 2);
+    CHECK(status_lines[1] == std::make_pair(std::string("Pip declined your family invitation."), UIChatbar::RED));
+    CHECK(panel.drew("Pip declined your family invitation."));
+
+    // Without the window or the status bar nothing breaks; a missing name reads empty.
+    ui_state().elements[UIElement::FAMILY].reset();
+    statusbar_present = false;
+    field().family_answered({10, nullptr, true});
+    CHECK(status_lines.size() == 2);
+}
+
 TEST_CASE("A new invitation asks once: Join accepts, Decline and Escape decline")
 {
     Fixture fixture;

@@ -24,6 +24,7 @@ add_library(kitty_game_protocol STATIC
     generated/field_market.pb.c
     generated/field_trade.pb.c
     generated/social_family.pb.c
+    generated/social_wedding.pb.c
     generated/owner_mail.pb.c
     generated/field_player_info.pb.c
     generated/field_seating.pb.c

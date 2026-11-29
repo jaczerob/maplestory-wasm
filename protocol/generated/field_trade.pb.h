@@ -37,7 +37,10 @@ typedef enum _kitty_game_v1_PlayerShopCommandStatus {
     kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_STALE_ITEM = 5,
     kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_NOT_ENOUGH_MESO = 6,
     kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_INVENTORY_FULL = 7,
-    kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_OPERATION_CONFLICT = 8
+    kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_OPERATION_CONFLICT = 8,
+    kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_WRONG_PASSWORD = 9,
+    kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_MERCHANT_PENDING = 10,
+    kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_OTHER_CHANNEL = 11
 } kitty_game_v1_PlayerShopCommandStatus;
 
 typedef enum _kitty_game_v1_PlayerShopKind {
@@ -104,6 +107,7 @@ typedef struct _kitty_game_v1_TradeNotice {
 typedef struct _kitty_game_v1_CreatePlayerShop {
     char *title;
     int32_t permit_item_id;
+    char *password;
 } kitty_game_v1_CreatePlayerShop;
 
 typedef struct _kitty_game_v1_ListPlayerShopItem {
@@ -121,6 +125,7 @@ typedef struct _kitty_game_v1_OpenPlayerShop {
 
 typedef struct _kitty_game_v1_VisitPlayerShop {
     int32_t owner_id;
+    char *password;
 } kitty_game_v1_VisitPlayerShop;
 
 typedef struct _kitty_game_v1_BuyPlayerShopItem {
@@ -154,6 +159,18 @@ typedef struct _kitty_game_v1_ClaimMerchantCollection {
     char dummy_field;
 } kitty_game_v1_ClaimMerchantCollection;
 
+typedef struct _kitty_game_v1_ManageMerchant {
+    char dummy_field;
+} kitty_game_v1_ManageMerchant;
+
+typedef struct _kitty_game_v1_ViewMerchantVisitors {
+    char dummy_field;
+} kitty_game_v1_ViewMerchantVisitors;
+
+typedef struct _kitty_game_v1_CheckMerchantPermit {
+    char dummy_field;
+} kitty_game_v1_CheckMerchantPermit;
+
 typedef struct _kitty_game_v1_MerchantCommand {
     pb_size_t which_command;
     union {
@@ -165,11 +182,22 @@ typedef struct _kitty_game_v1_MerchantCommand {
         kitty_game_v1_LeavePlayerShop leave;
         kitty_game_v1_ClosePlayerShop close;
         kitty_game_v1_ClaimMerchantCollection claim;
+        kitty_game_v1_ManageMerchant manage;
+        kitty_game_v1_ViewMerchantVisitors view_visitors;
+        kitty_game_v1_CheckMerchantPermit check_permit;
     } command;
 } kitty_game_v1_MerchantCommand;
 
+typedef struct _kitty_game_v1_MerchantVisit {
+    char *name;
+    uint32_t duration_ms;
+} kitty_game_v1_MerchantVisit;
+
 typedef struct _kitty_game_v1_PlayerShopCommandResult {
     kitty_game_v1_PlayerShopCommandStatus status;
+    pb_size_t visitors_count;
+    struct _kitty_game_v1_MerchantVisit *visitors;
+    int32_t channel_id;
 } kitty_game_v1_PlayerShopCommandResult;
 
 typedef struct _kitty_game_v1_PlayerShopListing {
@@ -197,7 +225,15 @@ typedef struct _kitty_game_v1_PlayerShopRoom {
     struct _kitty_game_v1_PlayerShopListing *listings;
     pb_size_t visitors_count;
     struct _kitty_game_v1_PlayerShopVisitor *visitors;
+    pb_size_t messages_count;
+    struct _kitty_game_v1_PlayerShopMessage *messages;
 } kitty_game_v1_PlayerShopRoom;
+
+typedef struct _kitty_game_v1_PlayerShopMessage {
+    uint32_t seat;
+    char *sender_name;
+    char *text;
+} kitty_game_v1_PlayerShopMessage;
 
 typedef struct _kitty_game_v1_PlayerShopChanged {
     bool has_room;
@@ -213,6 +249,7 @@ typedef struct _kitty_game_v1_PlayerShopBalloon {
     uint32_t visitors;
     bool has_position;
     kitty_game_v1_MotionPosition position;
+    bool password_protected;
 } kitty_game_v1_PlayerShopBalloon;
 
 typedef struct _kitty_game_v1_PlayerShopBalloonChanged {
@@ -242,8 +279,8 @@ extern "C" {
 #define _kitty_game_v1_TradeNoticeKind_ARRAYSIZE ((kitty_game_v1_TradeNoticeKind)(kitty_game_v1_TradeNoticeKind_TRADE_NOTICE_KIND_DECLINED+1))
 
 #define _kitty_game_v1_PlayerShopCommandStatus_MIN kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_UNSPECIFIED
-#define _kitty_game_v1_PlayerShopCommandStatus_MAX kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_OPERATION_CONFLICT
-#define _kitty_game_v1_PlayerShopCommandStatus_ARRAYSIZE ((kitty_game_v1_PlayerShopCommandStatus)(kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_OPERATION_CONFLICT+1))
+#define _kitty_game_v1_PlayerShopCommandStatus_MAX kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_OTHER_CHANNEL
+#define _kitty_game_v1_PlayerShopCommandStatus_ARRAYSIZE ((kitty_game_v1_PlayerShopCommandStatus)(kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_OTHER_CHANNEL+1))
 
 #define _kitty_game_v1_PlayerShopKind_MIN kitty_game_v1_PlayerShopKind_PLAYER_SHOP_KIND_UNSPECIFIED
 #define _kitty_game_v1_PlayerShopKind_MAX kitty_game_v1_PlayerShopKind_PLAYER_SHOP_KIND_HIRED_MERCHANT
@@ -274,11 +311,16 @@ extern "C" {
 
 
 
+
+
+
+
 #define kitty_game_v1_PlayerShopCommandResult_status_ENUMTYPE kitty_game_v1_PlayerShopCommandStatus
 
 
 
 #define kitty_game_v1_PlayerShopRoom_kind_ENUMTYPE kitty_game_v1_PlayerShopKind
+
 
 #define kitty_game_v1_PlayerShopChanged_exited_ENUMTYPE kitty_game_v1_PlayerShopExit
 
@@ -299,20 +341,25 @@ extern "C" {
 #define kitty_game_v1_TradeNotice_init_default   {_kitty_game_v1_TradeNoticeKind_MIN}
 #define kitty_game_v1_PlayerShopCommand_init_default {0, {kitty_game_v1_CreatePlayerShop_init_default}}
 #define kitty_game_v1_MerchantCommand_init_default {0, {kitty_game_v1_CreatePlayerShop_init_default}}
-#define kitty_game_v1_CreatePlayerShop_init_default {NULL, 0}
+#define kitty_game_v1_CreatePlayerShop_init_default {NULL, 0, NULL}
 #define kitty_game_v1_ListPlayerShopItem_init_default {false, kitty_game_v1_InventorySlot_init_default, 0, 0, 0, 0}
 #define kitty_game_v1_OpenPlayerShop_init_default {0}
-#define kitty_game_v1_VisitPlayerShop_init_default {0}
+#define kitty_game_v1_VisitPlayerShop_init_default {0, NULL}
 #define kitty_game_v1_BuyPlayerShopItem_init_default {0, 0, 0}
 #define kitty_game_v1_LeavePlayerShop_init_default {0}
 #define kitty_game_v1_ClosePlayerShop_init_default {0}
 #define kitty_game_v1_ClaimMerchantCollection_init_default {0}
-#define kitty_game_v1_PlayerShopCommandResult_init_default {_kitty_game_v1_PlayerShopCommandStatus_MIN}
+#define kitty_game_v1_ManageMerchant_init_default {0}
+#define kitty_game_v1_ViewMerchantVisitors_init_default {0}
+#define kitty_game_v1_CheckMerchantPermit_init_default {0}
+#define kitty_game_v1_MerchantVisit_init_default {NULL, 0}
+#define kitty_game_v1_PlayerShopCommandResult_init_default {_kitty_game_v1_PlayerShopCommandStatus_MIN, 0, NULL, 0}
 #define kitty_game_v1_PlayerShopListing_init_default {0, 0, 0, 0, false, kitty_game_v1_EquipmentAttributes_init_default}
 #define kitty_game_v1_PlayerShopVisitor_init_default {0, 0, NULL}
-#define kitty_game_v1_PlayerShopRoom_init_default {_kitty_game_v1_PlayerShopKind_MIN, 0, NULL, NULL, 0, 0, NULL, 0, NULL}
+#define kitty_game_v1_PlayerShopRoom_init_default {_kitty_game_v1_PlayerShopKind_MIN, 0, NULL, NULL, 0, 0, NULL, 0, NULL, 0, NULL}
+#define kitty_game_v1_PlayerShopMessage_init_default {0, NULL, NULL}
 #define kitty_game_v1_PlayerShopChanged_init_default {false, kitty_game_v1_PlayerShopRoom_init_default, _kitty_game_v1_PlayerShopExit_MIN}
-#define kitty_game_v1_PlayerShopBalloon_init_default {_kitty_game_v1_PlayerShopKind_MIN, NULL, NULL, 0, 0, false, kitty_game_v1_MotionPosition_init_default}
+#define kitty_game_v1_PlayerShopBalloon_init_default {_kitty_game_v1_PlayerShopKind_MIN, NULL, NULL, 0, 0, false, kitty_game_v1_MotionPosition_init_default, 0}
 #define kitty_game_v1_PlayerShopBalloonChanged_init_default {0, false, kitty_game_v1_PlayerShopBalloon_init_default}
 #define kitty_game_v1_MerchantCollectionOpened_init_default {0, 0, NULL}
 #define kitty_game_v1_TradeCommand_init_zero     {0, {kitty_game_v1_InviteToTrade_init_zero}}
@@ -326,20 +373,25 @@ extern "C" {
 #define kitty_game_v1_TradeNotice_init_zero      {_kitty_game_v1_TradeNoticeKind_MIN}
 #define kitty_game_v1_PlayerShopCommand_init_zero {0, {kitty_game_v1_CreatePlayerShop_init_zero}}
 #define kitty_game_v1_MerchantCommand_init_zero  {0, {kitty_game_v1_CreatePlayerShop_init_zero}}
-#define kitty_game_v1_CreatePlayerShop_init_zero {NULL, 0}
+#define kitty_game_v1_CreatePlayerShop_init_zero {NULL, 0, NULL}
 #define kitty_game_v1_ListPlayerShopItem_init_zero {false, kitty_game_v1_InventorySlot_init_zero, 0, 0, 0, 0}
 #define kitty_game_v1_OpenPlayerShop_init_zero   {0}
-#define kitty_game_v1_VisitPlayerShop_init_zero  {0}
+#define kitty_game_v1_VisitPlayerShop_init_zero  {0, NULL}
 #define kitty_game_v1_BuyPlayerShopItem_init_zero {0, 0, 0}
 #define kitty_game_v1_LeavePlayerShop_init_zero  {0}
 #define kitty_game_v1_ClosePlayerShop_init_zero  {0}
 #define kitty_game_v1_ClaimMerchantCollection_init_zero {0}
-#define kitty_game_v1_PlayerShopCommandResult_init_zero {_kitty_game_v1_PlayerShopCommandStatus_MIN}
+#define kitty_game_v1_ManageMerchant_init_zero   {0}
+#define kitty_game_v1_ViewMerchantVisitors_init_zero {0}
+#define kitty_game_v1_CheckMerchantPermit_init_zero {0}
+#define kitty_game_v1_MerchantVisit_init_zero    {NULL, 0}
+#define kitty_game_v1_PlayerShopCommandResult_init_zero {_kitty_game_v1_PlayerShopCommandStatus_MIN, 0, NULL, 0}
 #define kitty_game_v1_PlayerShopListing_init_zero {0, 0, 0, 0, false, kitty_game_v1_EquipmentAttributes_init_zero}
 #define kitty_game_v1_PlayerShopVisitor_init_zero {0, 0, NULL}
-#define kitty_game_v1_PlayerShopRoom_init_zero   {_kitty_game_v1_PlayerShopKind_MIN, 0, NULL, NULL, 0, 0, NULL, 0, NULL}
+#define kitty_game_v1_PlayerShopRoom_init_zero   {_kitty_game_v1_PlayerShopKind_MIN, 0, NULL, NULL, 0, 0, NULL, 0, NULL, 0, NULL}
+#define kitty_game_v1_PlayerShopMessage_init_zero {0, NULL, NULL}
 #define kitty_game_v1_PlayerShopChanged_init_zero {false, kitty_game_v1_PlayerShopRoom_init_zero, _kitty_game_v1_PlayerShopExit_MIN}
-#define kitty_game_v1_PlayerShopBalloon_init_zero {_kitty_game_v1_PlayerShopKind_MIN, NULL, NULL, 0, 0, false, kitty_game_v1_MotionPosition_init_zero}
+#define kitty_game_v1_PlayerShopBalloon_init_zero {_kitty_game_v1_PlayerShopKind_MIN, NULL, NULL, 0, 0, false, kitty_game_v1_MotionPosition_init_zero, 0}
 #define kitty_game_v1_PlayerShopBalloonChanged_init_zero {0, false, kitty_game_v1_PlayerShopBalloon_init_zero}
 #define kitty_game_v1_MerchantCollectionOpened_init_zero {0, 0, NULL}
 
@@ -361,12 +413,14 @@ extern "C" {
 #define kitty_game_v1_TradeNotice_kind_tag       1
 #define kitty_game_v1_CreatePlayerShop_title_tag 1
 #define kitty_game_v1_CreatePlayerShop_permit_item_id_tag 2
+#define kitty_game_v1_CreatePlayerShop_password_tag 3
 #define kitty_game_v1_ListPlayerShopItem_source_tag 1
 #define kitty_game_v1_ListPlayerShopItem_item_id_tag 2
 #define kitty_game_v1_ListPlayerShopItem_bundles_tag 3
 #define kitty_game_v1_ListPlayerShopItem_per_bundle_tag 4
 #define kitty_game_v1_ListPlayerShopItem_price_tag 5
 #define kitty_game_v1_VisitPlayerShop_owner_id_tag 1
+#define kitty_game_v1_VisitPlayerShop_password_tag 2
 #define kitty_game_v1_BuyPlayerShopItem_index_tag 1
 #define kitty_game_v1_BuyPlayerShopItem_item_id_tag 2
 #define kitty_game_v1_BuyPlayerShopItem_bundles_tag 3
@@ -385,7 +439,14 @@ extern "C" {
 #define kitty_game_v1_MerchantCommand_leave_tag  6
 #define kitty_game_v1_MerchantCommand_close_tag  7
 #define kitty_game_v1_MerchantCommand_claim_tag  8
+#define kitty_game_v1_MerchantCommand_manage_tag 9
+#define kitty_game_v1_MerchantCommand_view_visitors_tag 10
+#define kitty_game_v1_MerchantCommand_check_permit_tag 11
+#define kitty_game_v1_MerchantVisit_name_tag     1
+#define kitty_game_v1_MerchantVisit_duration_ms_tag 2
 #define kitty_game_v1_PlayerShopCommandResult_status_tag 1
+#define kitty_game_v1_PlayerShopCommandResult_visitors_tag 2
+#define kitty_game_v1_PlayerShopCommandResult_channel_id_tag 3
 #define kitty_game_v1_PlayerShopListing_item_id_tag 1
 #define kitty_game_v1_PlayerShopListing_per_bundle_tag 2
 #define kitty_game_v1_PlayerShopListing_bundles_tag 3
@@ -401,6 +462,10 @@ extern "C" {
 #define kitty_game_v1_PlayerShopRoom_open_tag    5
 #define kitty_game_v1_PlayerShopRoom_listings_tag 6
 #define kitty_game_v1_PlayerShopRoom_visitors_tag 7
+#define kitty_game_v1_PlayerShopRoom_messages_tag 8
+#define kitty_game_v1_PlayerShopMessage_seat_tag 1
+#define kitty_game_v1_PlayerShopMessage_sender_name_tag 2
+#define kitty_game_v1_PlayerShopMessage_text_tag 3
 #define kitty_game_v1_PlayerShopChanged_room_tag 1
 #define kitty_game_v1_PlayerShopChanged_exited_tag 2
 #define kitty_game_v1_PlayerShopBalloon_kind_tag 1
@@ -409,6 +474,7 @@ extern "C" {
 #define kitty_game_v1_PlayerShopBalloon_permit_item_id_tag 4
 #define kitty_game_v1_PlayerShopBalloon_visitors_tag 5
 #define kitty_game_v1_PlayerShopBalloon_position_tag 6
+#define kitty_game_v1_PlayerShopBalloon_password_protected_tag 7
 #define kitty_game_v1_PlayerShopBalloonChanged_owner_id_tag 1
 #define kitty_game_v1_PlayerShopBalloonChanged_balloon_tag 2
 #define kitty_game_v1_MerchantCollectionOpened_meso_tag 1
@@ -501,7 +567,10 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (command,visit,command.visit),   4) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (command,buy,command.buy),   5) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (command,leave,command.leave),   6) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (command,close,command.close),   7) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (command,claim,command.claim),   8)
+X(a, STATIC,   ONEOF,    MESSAGE,  (command,claim,command.claim),   8) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (command,manage,command.manage),   9) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (command,view_visitors,command.view_visitors),  10) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (command,check_permit,command.check_permit),  11)
 #define kitty_game_v1_MerchantCommand_CALLBACK NULL
 #define kitty_game_v1_MerchantCommand_DEFAULT NULL
 #define kitty_game_v1_MerchantCommand_command_create_MSGTYPE kitty_game_v1_CreatePlayerShop
@@ -512,10 +581,14 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (command,claim,command.claim),   8)
 #define kitty_game_v1_MerchantCommand_command_leave_MSGTYPE kitty_game_v1_LeavePlayerShop
 #define kitty_game_v1_MerchantCommand_command_close_MSGTYPE kitty_game_v1_ClosePlayerShop
 #define kitty_game_v1_MerchantCommand_command_claim_MSGTYPE kitty_game_v1_ClaimMerchantCollection
+#define kitty_game_v1_MerchantCommand_command_manage_MSGTYPE kitty_game_v1_ManageMerchant
+#define kitty_game_v1_MerchantCommand_command_view_visitors_MSGTYPE kitty_game_v1_ViewMerchantVisitors
+#define kitty_game_v1_MerchantCommand_command_check_permit_MSGTYPE kitty_game_v1_CheckMerchantPermit
 
 #define kitty_game_v1_CreatePlayerShop_FIELDLIST(X, a) \
 X(a, POINTER,  SINGULAR, STRING,   title,             1) \
-X(a, STATIC,   SINGULAR, INT32,    permit_item_id,    2)
+X(a, STATIC,   SINGULAR, INT32,    permit_item_id,    2) \
+X(a, POINTER,  SINGULAR, STRING,   password,          3)
 #define kitty_game_v1_CreatePlayerShop_CALLBACK NULL
 #define kitty_game_v1_CreatePlayerShop_DEFAULT NULL
 
@@ -535,7 +608,8 @@ X(a, STATIC,   SINGULAR, INT32,    price,             5)
 #define kitty_game_v1_OpenPlayerShop_DEFAULT NULL
 
 #define kitty_game_v1_VisitPlayerShop_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, INT32,    owner_id,          1)
+X(a, STATIC,   SINGULAR, INT32,    owner_id,          1) \
+X(a, POINTER,  SINGULAR, STRING,   password,          2)
 #define kitty_game_v1_VisitPlayerShop_CALLBACK NULL
 #define kitty_game_v1_VisitPlayerShop_DEFAULT NULL
 
@@ -561,10 +635,34 @@ X(a, STATIC,   SINGULAR, INT32,    bundles,           3)
 #define kitty_game_v1_ClaimMerchantCollection_CALLBACK NULL
 #define kitty_game_v1_ClaimMerchantCollection_DEFAULT NULL
 
+#define kitty_game_v1_ManageMerchant_FIELDLIST(X, a) \
+
+#define kitty_game_v1_ManageMerchant_CALLBACK NULL
+#define kitty_game_v1_ManageMerchant_DEFAULT NULL
+
+#define kitty_game_v1_ViewMerchantVisitors_FIELDLIST(X, a) \
+
+#define kitty_game_v1_ViewMerchantVisitors_CALLBACK NULL
+#define kitty_game_v1_ViewMerchantVisitors_DEFAULT NULL
+
+#define kitty_game_v1_CheckMerchantPermit_FIELDLIST(X, a) \
+
+#define kitty_game_v1_CheckMerchantPermit_CALLBACK NULL
+#define kitty_game_v1_CheckMerchantPermit_DEFAULT NULL
+
+#define kitty_game_v1_MerchantVisit_FIELDLIST(X, a) \
+X(a, POINTER,  SINGULAR, STRING,   name,              1) \
+X(a, STATIC,   SINGULAR, UINT32,   duration_ms,       2)
+#define kitty_game_v1_MerchantVisit_CALLBACK NULL
+#define kitty_game_v1_MerchantVisit_DEFAULT NULL
+
 #define kitty_game_v1_PlayerShopCommandResult_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, UENUM,    status,            1)
+X(a, STATIC,   SINGULAR, UENUM,    status,            1) \
+X(a, POINTER,  REPEATED, MESSAGE,  visitors,          2) \
+X(a, STATIC,   SINGULAR, INT32,    channel_id,        3)
 #define kitty_game_v1_PlayerShopCommandResult_CALLBACK NULL
 #define kitty_game_v1_PlayerShopCommandResult_DEFAULT NULL
+#define kitty_game_v1_PlayerShopCommandResult_visitors_MSGTYPE kitty_game_v1_MerchantVisit
 
 #define kitty_game_v1_PlayerShopListing_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, INT32,    item_id,           1) \
@@ -590,11 +688,20 @@ X(a, POINTER,  SINGULAR, STRING,   owner_name,        3) \
 X(a, POINTER,  SINGULAR, STRING,   title,             4) \
 X(a, STATIC,   SINGULAR, BOOL,     open,              5) \
 X(a, POINTER,  REPEATED, MESSAGE,  listings,          6) \
-X(a, POINTER,  REPEATED, MESSAGE,  visitors,          7)
+X(a, POINTER,  REPEATED, MESSAGE,  visitors,          7) \
+X(a, POINTER,  REPEATED, MESSAGE,  messages,          8)
 #define kitty_game_v1_PlayerShopRoom_CALLBACK NULL
 #define kitty_game_v1_PlayerShopRoom_DEFAULT NULL
 #define kitty_game_v1_PlayerShopRoom_listings_MSGTYPE kitty_game_v1_PlayerShopListing
 #define kitty_game_v1_PlayerShopRoom_visitors_MSGTYPE kitty_game_v1_PlayerShopVisitor
+#define kitty_game_v1_PlayerShopRoom_messages_MSGTYPE kitty_game_v1_PlayerShopMessage
+
+#define kitty_game_v1_PlayerShopMessage_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, UINT32,   seat,              1) \
+X(a, POINTER,  SINGULAR, STRING,   sender_name,       2) \
+X(a, POINTER,  SINGULAR, STRING,   text,              3)
+#define kitty_game_v1_PlayerShopMessage_CALLBACK NULL
+#define kitty_game_v1_PlayerShopMessage_DEFAULT NULL
 
 #define kitty_game_v1_PlayerShopChanged_FIELDLIST(X, a) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  room,              1) \
@@ -609,7 +716,8 @@ X(a, POINTER,  SINGULAR, STRING,   title,             2) \
 X(a, POINTER,  SINGULAR, STRING,   owner_name,        3) \
 X(a, STATIC,   SINGULAR, INT32,    permit_item_id,    4) \
 X(a, STATIC,   SINGULAR, UINT32,   visitors,          5) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  position,          6)
+X(a, STATIC,   OPTIONAL, MESSAGE,  position,          6) \
+X(a, STATIC,   SINGULAR, BOOL,     password_protected,   7)
 #define kitty_game_v1_PlayerShopBalloon_CALLBACK NULL
 #define kitty_game_v1_PlayerShopBalloon_DEFAULT NULL
 #define kitty_game_v1_PlayerShopBalloon_position_MSGTYPE kitty_game_v1_MotionPosition
@@ -647,10 +755,15 @@ extern const pb_msgdesc_t kitty_game_v1_BuyPlayerShopItem_msg;
 extern const pb_msgdesc_t kitty_game_v1_LeavePlayerShop_msg;
 extern const pb_msgdesc_t kitty_game_v1_ClosePlayerShop_msg;
 extern const pb_msgdesc_t kitty_game_v1_ClaimMerchantCollection_msg;
+extern const pb_msgdesc_t kitty_game_v1_ManageMerchant_msg;
+extern const pb_msgdesc_t kitty_game_v1_ViewMerchantVisitors_msg;
+extern const pb_msgdesc_t kitty_game_v1_CheckMerchantPermit_msg;
+extern const pb_msgdesc_t kitty_game_v1_MerchantVisit_msg;
 extern const pb_msgdesc_t kitty_game_v1_PlayerShopCommandResult_msg;
 extern const pb_msgdesc_t kitty_game_v1_PlayerShopListing_msg;
 extern const pb_msgdesc_t kitty_game_v1_PlayerShopVisitor_msg;
 extern const pb_msgdesc_t kitty_game_v1_PlayerShopRoom_msg;
+extern const pb_msgdesc_t kitty_game_v1_PlayerShopMessage_msg;
 extern const pb_msgdesc_t kitty_game_v1_PlayerShopChanged_msg;
 extern const pb_msgdesc_t kitty_game_v1_PlayerShopBalloon_msg;
 extern const pb_msgdesc_t kitty_game_v1_PlayerShopBalloonChanged_msg;
@@ -676,10 +789,15 @@ extern const pb_msgdesc_t kitty_game_v1_MerchantCollectionOpened_msg;
 #define kitty_game_v1_LeavePlayerShop_fields &kitty_game_v1_LeavePlayerShop_msg
 #define kitty_game_v1_ClosePlayerShop_fields &kitty_game_v1_ClosePlayerShop_msg
 #define kitty_game_v1_ClaimMerchantCollection_fields &kitty_game_v1_ClaimMerchantCollection_msg
+#define kitty_game_v1_ManageMerchant_fields &kitty_game_v1_ManageMerchant_msg
+#define kitty_game_v1_ViewMerchantVisitors_fields &kitty_game_v1_ViewMerchantVisitors_msg
+#define kitty_game_v1_CheckMerchantPermit_fields &kitty_game_v1_CheckMerchantPermit_msg
+#define kitty_game_v1_MerchantVisit_fields &kitty_game_v1_MerchantVisit_msg
 #define kitty_game_v1_PlayerShopCommandResult_fields &kitty_game_v1_PlayerShopCommandResult_msg
 #define kitty_game_v1_PlayerShopListing_fields &kitty_game_v1_PlayerShopListing_msg
 #define kitty_game_v1_PlayerShopVisitor_fields &kitty_game_v1_PlayerShopVisitor_msg
 #define kitty_game_v1_PlayerShopRoom_fields &kitty_game_v1_PlayerShopRoom_msg
+#define kitty_game_v1_PlayerShopMessage_fields &kitty_game_v1_PlayerShopMessage_msg
 #define kitty_game_v1_PlayerShopChanged_fields &kitty_game_v1_PlayerShopChanged_msg
 #define kitty_game_v1_PlayerShopBalloon_fields &kitty_game_v1_PlayerShopBalloon_msg
 #define kitty_game_v1_PlayerShopBalloonChanged_fields &kitty_game_v1_PlayerShopBalloonChanged_msg
@@ -691,8 +809,12 @@ extern const pb_msgdesc_t kitty_game_v1_MerchantCollectionOpened_msg;
 /* kitty_game_v1_PlayerShopCommand_size depends on runtime parameters */
 /* kitty_game_v1_MerchantCommand_size depends on runtime parameters */
 /* kitty_game_v1_CreatePlayerShop_size depends on runtime parameters */
+/* kitty_game_v1_VisitPlayerShop_size depends on runtime parameters */
+/* kitty_game_v1_MerchantVisit_size depends on runtime parameters */
+/* kitty_game_v1_PlayerShopCommandResult_size depends on runtime parameters */
 /* kitty_game_v1_PlayerShopVisitor_size depends on runtime parameters */
 /* kitty_game_v1_PlayerShopRoom_size depends on runtime parameters */
+/* kitty_game_v1_PlayerShopMessage_size depends on runtime parameters */
 /* kitty_game_v1_PlayerShopChanged_size depends on runtime parameters */
 /* kitty_game_v1_PlayerShopBalloon_size depends on runtime parameters */
 /* kitty_game_v1_PlayerShopBalloonChanged_size depends on runtime parameters */
@@ -701,19 +823,20 @@ extern const pb_msgdesc_t kitty_game_v1_MerchantCollectionOpened_msg;
 #define kitty_game_v1_AnswerTradeInvite_size     24
 #define kitty_game_v1_BuyPlayerShopItem_size     28
 #define kitty_game_v1_CancelTrade_size           0
+#define kitty_game_v1_CheckMerchantPermit_size   0
 #define kitty_game_v1_ClaimMerchantCollection_size 0
 #define kitty_game_v1_ClosePlayerShop_size       0
 #define kitty_game_v1_ConfirmTrade_size          0
 #define kitty_game_v1_LeavePlayerShop_size       0
 #define kitty_game_v1_ListPlayerShopItem_size    54
+#define kitty_game_v1_ManageMerchant_size        0
 #define kitty_game_v1_OfferTradeItem_size        21
 #define kitty_game_v1_OfferTradeMeso_size        11
 #define kitty_game_v1_OpenPlayerShop_size        0
-#define kitty_game_v1_PlayerShopCommandResult_size 2
 #define kitty_game_v1_PlayerShopListing_size     296
 #define kitty_game_v1_TradeCommandResult_size    2
 #define kitty_game_v1_TradeNotice_size           2
-#define kitty_game_v1_VisitPlayerShop_size       11
+#define kitty_game_v1_ViewMerchantVisitors_size  0
 
 #ifdef __cplusplus
 } /* extern "C" */

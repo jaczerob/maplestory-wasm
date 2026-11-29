@@ -20,6 +20,7 @@
 #include "client/Character/Inventory/Inventory.h"
 #include "client/IO/UI.h"
 #include "client/IO/UITypes/UINotice.h"
+#include "client/IO/UITypes/UIStatusBar.h"
 #include "client/Net/TypedField.h"
 #undef private
 #include "client/Constants.h"
@@ -40,7 +41,7 @@ namespace
     struct Sent
     {
         pb_size_t body = 0, command = 0;
-        std::string title;
+        std::string title, password;
         int32_t permit = 0;
         kitty_game_v1_ListPlayerShopItem listing{};
         kitty_game_v1_BuyPlayerShopItem buy{};
@@ -56,6 +57,10 @@ namespace
     bool connected = true;
     // False makes the operation ID source fail.
     bool random_ok = true;
+    // Shop chat lines sent, shop visits with their passwords, and chat log lines printed.
+    std::vector<std::pair<kitty_game_v1_ChatChannel, std::string>> said;
+    std::vector<std::pair<int32_t, std::string>> visits;
+    std::vector<std::string> chat_log;
 
     constexpr int32_t OWNER = 7, VISITOR = 8, PERMIT = 5140000, MERCHANT_PERMIT = 5030000, POTION = 2000000, ORE = 4010000,
         SWORD = 1302000;
@@ -63,7 +68,9 @@ namespace
     constexpr pb_size_t CREATE = kitty_game_v1_PlayerShopCommand_create_tag, LIST = kitty_game_v1_PlayerShopCommand_list_item_tag,
         OPEN = kitty_game_v1_PlayerShopCommand_open_tag, VISIT = kitty_game_v1_PlayerShopCommand_visit_tag,
         BUY = kitty_game_v1_PlayerShopCommand_buy_tag, LEAVE = kitty_game_v1_PlayerShopCommand_leave_tag,
-        CLOSE = kitty_game_v1_PlayerShopCommand_close_tag, CLAIM = kitty_game_v1_MerchantCommand_claim_tag;
+        CLOSE = kitty_game_v1_PlayerShopCommand_close_tag, CLAIM = kitty_game_v1_MerchantCommand_claim_tag,
+        MANAGE = kitty_game_v1_MerchantCommand_manage_tag, VISITORS = kitty_game_v1_MerchantCommand_view_visitors_tag,
+        PERMIT_CHECK = kitty_game_v1_MerchantCommand_check_permit_tag;
     constexpr pb_size_t SHOP_BODY = kitty_game_v1_ClientEnvelope_player_shop_command_tag,
         MERCHANT_BODY = kitty_game_v1_ClientEnvelope_merchant_command_tag;
     constexpr auto ACCEPTED = kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_ACCEPTED;
@@ -75,6 +82,9 @@ namespace
     constexpr auto FULL = kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_INVENTORY_FULL;
     constexpr auto CONFLICT = kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_OPERATION_CONFLICT;
     constexpr auto UNSPECIFIED = kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_UNSPECIFIED;
+    constexpr auto WRONG_PASSWORD = kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_WRONG_PASSWORD;
+    constexpr auto PENDING = kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_MERCHANT_PENDING;
+    constexpr auto OTHER_CHANNEL = kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_OTHER_CHANNEL;
     constexpr auto LEFT = kitty_game_v1_PlayerShopExit_PLAYER_SHOP_EXIT_LEFT;
     constexpr auto CLOSED = kitty_game_v1_PlayerShopExit_PLAYER_SHOP_EXIT_CLOSED;
 }
@@ -95,6 +105,7 @@ namespace jrc::game
         if (c.which_command == CREATE) {
             copy.title = c.command.create.title;
             copy.permit = c.command.create.permit_item_id;
+            copy.password = c.command.create.password ? c.command.create.password : "";
         }
         if (c.which_command == LIST) copy.listing = c.command.list_item;
         if (c.which_command == BUY) copy.buy = c.command.buy;
@@ -108,6 +119,14 @@ namespace jrc::game
         copy.operation = cmd.operation_id != nullptr && cmd.operation_id->size == 16;
         sent.push_back(copy);
         return connected ? next_sequence++ : 0;
+    }
+
+    void TypedField::say(const std::string& text, kitty_game_v1_ChatChannel channel) { said.emplace_back(channel, text); }
+
+    bool TypedField::visit_shop(int32_t owner_id, bool, const std::string& password)
+    {
+        visits.emplace_back(owner_id, password);
+        return connected;
     }
 
     bool random_operation_id(uint8_t* bytes)
@@ -133,6 +152,7 @@ namespace jrc
     }
 
     void messaging::show_status(Text::Color color, const std::string& message) { lines.emplace_back(color, message); }
+    void UIStatusbar::send_chatline(const std::string& line, UIChatbar::LineType) { chat_log.push_back(line); }
     void UI::focus_textfield(Textfield*) {}
     void UI::blur_textfield(Textfield*) {}
     void UI::remove_textfield() {}
@@ -151,7 +171,12 @@ namespace
     class KeepState : public UIStateNull
     {
         Iterator pre_add(UIElement::Type type, bool, bool) override { return elements.find(type); }
-        UIElement* get(UIElement::Type type) override { return elements[type].get(); }
+        UIElement* get(UIElement::Type type) override
+        {
+            // The status bar is an inert stand-in whose chat lines the test records.
+            alignas(UIStatusbar) static unsigned char statusbar[sizeof(UIStatusbar)];
+            return type == UIElement::STATUSBAR ? reinterpret_cast<UIStatusbar*>(statusbar) : elements[type].get();
+        }
 
         EnumMap<UIElement::Type, std::unique_ptr<UIElement>, UIElement::NUM_TYPES> elements;
     };
@@ -210,7 +235,8 @@ namespace
     class ProbeShop : public UIPlayerShop
     {
     public:
-        static constexpr uint16_t LIST_BUTTON = BT_LIST, OPEN_BUTTON = BT_OPEN, BUY_BUTTON = BT_BUY, EXIT_BUTTON = BT_EXIT;
+        static constexpr uint16_t LIST_BUTTON = BT_LIST, OPEN_BUTTON = BT_OPEN, BUY_BUTTON = BT_BUY, EXIT_BUTTON = BT_EXIT,
+            CHAT_BUTTON = BT_CHAT, VISITORS_BUTTON = BT_VISITORS, CLOSE_BUTTON = BT_CLOSE;
 
         using UIPlayerShop::bag_pane;
         using UIPlayerShop::listing_list;
@@ -275,6 +301,9 @@ namespace
             UI::get().state = std::make_unique<KeepState>();
             sent.clear();
             lines.clear();
+            said.clear();
+            visits.clear();
+            chat_log.clear();
             next_sequence = 1;
             connected = true;
             random_ok = true;
@@ -1129,6 +1158,9 @@ TEST_CASE("A merchant permit asks for the merchant's name and creates it with an
 {
     Fixture fixture;
     player_shop::start(MERCHANT_PERMIT);
+    only_merchant(PERMIT_CHECK, false);
+    TypedField::get().shop_result(1, ACCEPTED);
+    sent.clear();
     auto* title = title_dialog();
     REQUIRE(title);
     CHECK(title->message_text == "Name your merchant.");
@@ -1142,6 +1174,8 @@ TEST_CASE("A merchant permit asks for the merchant's name and creates it with an
     sent.clear();
     random_ok = false;
     player_shop::start(MERCHANT_PERMIT);
+    TypedField::get().shop_result(next_sequence - 1, ACCEPTED);
+    sent.clear();
     title = title_dialog();
     title->entry.change_text("Robot");
     title->send_key(KeyAction::RETURN, true, false);
@@ -1283,28 +1317,224 @@ TEST_CASE("A merchant visitor buys with an operation ID, leaves without one, and
     CHECK(lines == Lines{{Text::RED, "You cannot leave the merchant right now."}});
 }
 
-TEST_CASE("Clicking the owner's open merchant asks before closing it, and a refusal shows")
+TEST_CASE("Clicking the owner's open merchant re-enters it; a remote or missing merchant and an unsendable click show")
 {
     Fixture fixture;
-    player_shop::confirm_close_merchant();
-    auto confirm = UI::get().get_element<UIYesNo>();
-    REQUIRE(confirm);
-    CHECK(confirm->is_active());
-    CHECK(confirm->message_text == "Close your merchant? Its unsold items and mesos go to Fredrick.");
-    confirm->send_key(0, true, true);
-    CHECK(sent.empty());
+    player_shop::reenter_merchant();
+    only_merchant(MANAGE, false);
+    kitty_game_v1_PlayerShopCommandResult remote{OTHER_CHANNEL, 0, nullptr, 2};
+    TypedField::get().shop_result(1, OTHER_CHANNEL, &remote);
+    CHECK(lines == Lines{{Text::RED, "Your merchant is open on channel 2."}});
 
-    player_shop::confirm_close_merchant();
-    UI::get().get_element<UIYesNo>()->send_key(KeyAction::RETURN, true, false);
-    only_merchant(CLOSE, true);
-    TypedField::get().shop_result(1, UNAVAILABLE);
+    lines.clear();
+    player_shop::reenter_merchant();
+    TypedField::get().shop_result(2, UNAVAILABLE);
     CHECK(lines == Lines{{Text::RED, "That shop has closed."}});
 
     lines.clear();
     connected = false;
-    player_shop::confirm_close_merchant();
-    UI::get().get_element<UIYesNo>()->send_key(KeyAction::RETURN, true, false);
-    CHECK(lines == Lines{{Text::RED, "The merchant could not be closed."}});
+    player_shop::reenter_merchant();
+    CHECK(lines == Lines{{Text::RED, "You cannot enter your merchant right now."}});
+}
+
+TEST_CASE("Manage, visitors and the permit check are merchant commands without an operation ID")
+{
+    Fixture fixture;
+    for (const auto& [send, command] : std::vector<std::pair<uint64_t (*)(), pb_size_t>>{
+             {player_shop::manage, MANAGE}, {player_shop::view_visitors, VISITORS}, {player_shop::check_permit, PERMIT_CHECK}})
+    {
+        CAPTURE(command);
+        sent.clear();
+        random_ok = false;
+        CHECK(send() != 0);
+        only_merchant(command, false);
+        CHECK(TypedField::get().shop_.count(next_sequence - 1));
+    }
+    sent.clear();
+    TypedField::get().active_ = false;
+    CHECK(player_shop::manage() == 0);
+    CHECK(sent.empty());
+}
+
+TEST_CASE("A merchant permit waits for the permit check: a pending merchant or Fredrick's items stop the setup")
+{
+    Fixture fixture;
+    player_shop::start(MERCHANT_PERMIT);
+    only_merchant(PERMIT_CHECK, false);
+    CHECK_FALSE(title_dialog());
+    TypedField::get().shop_result(1, PENDING);
+    CHECK(lines == Lines{{Text::RED, "Close your open merchant and collect your items from Fredrick first."}});
+    CHECK_FALSE(title_dialog());
+
+    // A late or repeated acceptance asks nothing once the check was answered.
+    lines.clear();
+    player_shop::permit_checked(true);
+    CHECK_FALSE(title_dialog());
+
+    // An error reply refuses like REJECTED.
+    sent.clear();
+    player_shop::start(MERCHANT_PERMIT);
+    TypedField::get().shop_result(2, REJECTED);
+    CHECK(lines == Lines{{Text::RED, "The merchant could not be set up."}});
+    CHECK_FALSE(title_dialog());
+
+    lines.clear();
+    connected = false;
+    player_shop::start(MERCHANT_PERMIT);
+    CHECK(lines == Lines{{Text::RED, "The merchant could not be set up."}});
+    CHECK_FALSE(title_dialog());
+}
+
+TEST_CASE("A player shop may take an optional password; merchants and long passwords send nothing")
+{
+    Fixture fixture;
+    CHECK(player_shop::create("Secret", PERMIT, std::string(player_shop::MAX_PASSWORD, 'p')) != 0);
+    CHECK(only(CREATE).password == std::string(player_shop::MAX_PASSWORD, 'p'));
+    sent.clear();
+    CHECK(player_shop::create("Open", PERMIT) != 0);
+    CHECK(only(CREATE).password.empty());
+    sent.clear();
+    CHECK(player_shop::create("Secret", PERMIT, std::string(player_shop::MAX_PASSWORD + 1, 'p')) == 0);
+    CHECK(player_shop::create("Robot", MERCHANT_PERMIT, "p") == 0);
+    CHECK(sent.empty());
+
+    player_shop::start(PERMIT);
+    auto* title = title_dialog();
+    REQUIRE(title);
+    REQUIRE(title->secret);
+    title->entry.change_text("Secret");
+    title->secret->input.change_text("sesame");
+    title->send_key(KeyAction::RETURN, true, false);
+    CHECK(only(CREATE).password == "sesame");
+}
+
+TEST_CASE("A locked shop asks for its password and visits with it")
+{
+    Fixture fixture;
+    player_shop::prompt_password(OWNER);
+    auto* prompt = title_dialog();
+    REQUIRE(prompt);
+    CHECK(prompt->message_text == "This shop is locked. Enter its password to visit.");
+    prompt->entry.change_text("sesame");
+    prompt->send_key(KeyAction::RETURN, true, false);
+    CHECK(visits == std::vector<std::pair<int32_t, std::string>>{{OWNER, "sesame"}});
+
+    connected = false;
+    player_shop::prompt_password(OWNER);
+    title_dialog()->entry.change_text("sesame");
+    title_dialog()->send_key(KeyAction::RETURN, true, false);
+    CHECK(lines == Lines{{Text::RED, "You cannot enter that room right now."}});
+    CHECK(player_shop::refusal_text(VISIT, WRONG_PASSWORD) == "The password is incorrect.");
+}
+
+TEST_CASE("Shop chat sends lines on the player shop channel and prints received ones; empty or long lines send nothing")
+{
+    Fixture fixture;
+    player_shop::say("hello");
+    player_shop::say("");
+    player_shop::say(std::string(player_shop::MAX_CHAT + 1, 'a'));
+    CHECK(said == std::vector<std::pair<kitty_game_v1_ChatChannel, std::string>>{
+        {kitty_game_v1_ChatChannel_CHAT_CHANNEL_PLAYER_SHOP, "hello"}});
+    player_shop::chat_line("Ann", "how much?");
+    CHECK(chat_log == std::vector<std::string>{"[Shop] Ann: how much?"});
+
+    auto& shop = fixture.visiting();
+    REQUIRE(shop.shows(ProbeShop::CHAT_BUTTON));
+    shop.press(ProbeShop::CHAT_BUTTON);
+    auto* dialog = title_dialog();
+    REQUIRE(dialog);
+    CHECK(dialog->message_text == "Say something to everyone in the shop.");
+    dialog->entry.change_text("deal");
+    dialog->send_key(KeyAction::RETURN, true, false);
+    CHECK(said.back() == std::make_pair(kitty_game_v1_ChatChannel_CHAT_CHANNEL_PLAYER_SHOP, std::string("deal")));
+    CHECK(shop.is_active());
+}
+
+TEST_CASE("The owner back inside its open merchant reads the missed chat, views visitors, closes it or steps out")
+{
+    Fixture fixture;
+    kitty_game_v1_PlayerShopMessage log[2]{{1, const_cast<char*>("Ann"), const_cast<char*>("anyone here?")},
+        {0, const_cast<char*>("Bob"), const_cast<char*>("back soon")}};
+    auto spec = merchant(true, {{POTION, 5, 2, 100}});
+    present(fixture.inventory, spec, OWNER);
+    auto* first = window();
+    REQUIRE(first);
+    first->hide();
+    chat_log.clear();
+    kitty_game_v1_PlayerShopChanged change{};
+    change.has_room = true;
+    change.room = wire(spec);
+    change.room.messages_count = 2;
+    change.room.messages = log;
+    player_shop::changed(change, fixture.inventory, OWNER);
+    CHECK(chat_log == std::vector<std::string>{"[Shop] Ann: anyone here?", "[Shop] Bob: back soon"});
+    auto& shop = *window();
+    shop.update_screen(Constants::viewwidth(), Constants::viewheight());
+    shop.update();
+    CHECK(shop.is_tending());
+    CHECK(shop.shows(ProbeShop::VISITORS_BUTTON));
+    CHECK(shop.shows(ProbeShop::CLOSE_BUTTON));
+    CHECK_FALSE(shop.shows(ProbeShop::LIST_BUTTON));
+    CHECK_FALSE(shop.shows(ProbeShop::OPEN_BUTTON));
+    // A refresh does not print the log again.
+    player_shop::changed(change, fixture.inventory, OWNER);
+    CHECK(chat_log.size() == 2);
+
+    sent.clear();
+    shop.press(ProbeShop::VISITORS_BUTTON);
+    only_merchant(VISITORS, false);
+    CHECK_FALSE(shop.enabled(ProbeShop::CLOSE_BUTTON));
+    kitty_game_v1_MerchantVisit seen[2]{{const_cast<char*>("Cid"), 30000}, {const_cast<char*>("Ann"), 180000}};
+    kitty_game_v1_PlayerShopCommandResult history{ACCEPTED, 2, seen, 0};
+    TypedField::get().shop_result(shop.pending_request(), ACCEPTED, &history);
+    auto notice = UI::get().get_element<UIOk>();
+    REQUIRE(notice);
+    CHECK(notice->message_text == "Recent visitors:\nCid (under a minute)\nAnn (3 min)");
+    CHECK(shop.enabled(ProbeShop::CLOSE_BUTTON));
+    CHECK(player_shop::visitors_text({ACCEPTED, 0, nullptr, 0}) == "No one has visited your merchant yet.");
+
+    sent.clear();
+    shop.press(ProbeShop::CLOSE_BUTTON);
+    only_merchant(CLOSE, true);
+    TypedField::get().shop_result(shop.pending_request(), ACCEPTED);
+    lines.clear();
+    exited(fixture.inventory, CLOSED);
+    CHECK(lines == Lines{{Text::WHITE, "You closed your merchant."}});
+    CHECK_FALSE(shop.is_active());
+
+    sent.clear();
+    lines.clear();
+    auto& again = fixture.owned(merchant(true, {}));
+    REQUIRE(again.is_tending());
+    again.send_key(0, true, true);
+    only_merchant(LEAVE, false);
+    CHECK_FALSE(again.is_active());
+    exited(fixture.inventory, LEFT);
+    CHECK(lines == Lines{{Text::WHITE, "You stepped out of your merchant. It stays open."}});
+}
+
+TEST_CASE("The tending owner's buttons fit desktop and phone sizes")
+{
+    Fixture fixture;
+    for (const auto& view : VIEWS)
+    {
+        CAPTURE(view.width);
+        viewport(view.width, view.height, view.touch);
+        auto& shop = fixture.owned(merchant(true, {{POTION, 5, 2, 100}}));
+        const auto bounds = shop.get_bounds();
+        const uint16_t ids[] = {ProbeShop::VISITORS_BUTTON, ProbeShop::CLOSE_BUTTON, ProbeShop::EXIT_BUTTON};
+        for (const auto id : ids)
+        {
+            CAPTURE(id);
+            CHECK(inside(bounds, shop.area(id)));
+            CHECK(shop.area(id).height() >= Constants::ui_pixels(44));
+            CHECK(shop.area(id).r() <= shop.bag_pane().area().l());
+        }
+        CHECK_FALSE(shop.area(ids[0]).overlaps(shop.area(ids[1])));
+        CHECK_FALSE(shop.area(ids[1]).overlaps(shop.area(ids[2])));
+        CHECK(inside(shop.bag_pane().area(), shop.area(ProbeShop::CHAT_BUTTON)));
+        shop.hide();
+    }
 }
 
 TEST_CASE("The wire collection copies the mesos and stacks")

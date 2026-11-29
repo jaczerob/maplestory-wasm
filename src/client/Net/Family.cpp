@@ -240,6 +240,16 @@ namespace jrc::game
             statusbar->send_chatline(text, accepted ? UIChatbar::WHITE : UIChatbar::RED);
     }
 
+    // Tells the senior in the Family window and as a status line, red when declined (the v83 server sends a join result).
+    void TypedField::family_answered(const kitty_game_v1_FamilyInviteAnswered& answered)
+    {
+        const auto name = str(answered.junior_name);
+        const auto text = answered.accepted ? name + " joined your family." : name + " declined your family invitation.";
+        if (auto window = UI::get().get_element<UIFamily>()) window->result(text, !answered.accepted);
+        if (auto statusbar = UI::get().get_element<UIStatusbar>())
+            statusbar->send_chatline(text, answered.accepted ? UIChatbar::WHITE : UIChatbar::RED);
+    }
+
     // Asks once per new invitation (senior) and per new summon (inviter); with prompt false it only records the
     // pending ones, which the Family window lists. A summon's question replaces an invitation's in the same sync.
     void TypedField::family_synced(bool prompt)

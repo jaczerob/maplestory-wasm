@@ -7,9 +7,12 @@
 #include "../IO/UITypes/UIMerchantCollection.h"
 #include "../IO/UITypes/UINotice.h"
 #include "../IO/UITypes/UIPlayerShop.h"
+#include "../IO/UITypes/UIStatusBar.h"
 #include "Handlers/MessagingHandlers.h"
+#include "MiniRoom.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace jrc::player_shop
 {
@@ -69,6 +72,8 @@ namespace jrc::player_shop
         }
         for (pb_size_t i = 0; i < wire.visitors_count; ++i)
             copy.visitors.push_back({wire.visitors[i].character_id, str(wire.visitors[i].name)});
+        for (pb_size_t i = 0; i < wire.messages_count; ++i)
+            copy.messages.emplace_back(str(wire.messages[i].sender_name), str(wire.messages[i].text));
         return copy;
     }
 
@@ -79,14 +84,17 @@ namespace jrc::player_shop
         return copy;
     }
 
-    // The title is 1-40 printable ASCII bytes, as the text field accepts.
-    uint64_t create(const std::string& title, int32_t permit_item_id)
+    // The title is 1-40 printable ASCII bytes, as the text field accepts; only a player shop takes a password.
+    uint64_t create(const std::string& title, int32_t permit_item_id, const std::string& password)
     {
-        if (title.empty() || title.size() > MAX_TITLE || !permit(permit_item_id) ||
+        const bool merchant = merchant_permit(permit_item_id);
+        if (title.empty() || title.size() > MAX_TITLE || !permit(permit_item_id) || password.size() > MAX_PASSWORD ||
+            (merchant && !password.empty()) ||
             std::any_of(title.begin(), title.end(), [](unsigned char c) { return c < 32 || c > 126; }))
             return 0;
-        return send(merchant_permit(permit_item_id), kitty_game_v1_PlayerShopCommand_create_tag, [&](auto& body) {
-            body.create = {const_cast<char*>(title.c_str()), permit_item_id};
+        return send(merchant, kitty_game_v1_PlayerShopCommand_create_tag, [&](auto& body) {
+            body.create = {const_cast<char*>(title.c_str()), permit_item_id,
+                password.empty() ? nullptr : const_cast<char*>(password.c_str())};
         });
     }
 
@@ -115,21 +123,83 @@ namespace jrc::player_shop
 
     uint64_t claim() { return send(true, kitty_game_v1_MerchantCommand_claim_tag); }
 
-    void start(int32_t permit_item_id)
+    uint64_t manage() { return send(true, kitty_game_v1_MerchantCommand_manage_tag); }
+
+    uint64_t view_visitors() { return send(true, kitty_game_v1_MerchantCommand_view_visitors_tag); }
+
+    uint64_t check_permit() { return send(true, kitty_game_v1_MerchantCommand_check_permit_tag); }
+
+    void say(const std::string& text)
     {
-        const bool merchant = merchant_permit(permit_item_id);
-        UI::get().emplace<UIEnterText>(merchant ? "Hired Merchant" : "Player Shop",
-            std::string("Name your ") + noun(merchant) + ".", [permit_item_id, merchant](const std::string& title) {
-                if (!create(title, permit_item_id))
-                    messaging::show_status(Text::RED, std::string("The ") + noun(merchant) + " could not be set up.");
-            }, MAX_TITLE, "Set up");
+        if (!text.empty() && text.size() <= MAX_CHAT) game::TypedField::get().say(text, kitty_game_v1_ChatChannel_CHAT_CHANNEL_PLAYER_SHOP);
     }
 
-    void confirm_close_merchant()
+    void chat_line(const std::string& sender, const std::string& text)
     {
-        UI::get().emplace<UIYesNo>("Close your merchant? Its unsold items and mesos go to Fredrick.", [](bool yes) {
-            if (yes && !close(true)) messaging::show_status(Text::RED, "The merchant could not be closed.");
-        }, "Close", "Keep open", "Hired Merchant");
+        if (auto statusbar = UI::get().get_element<UIStatusbar>()) statusbar->send_chatline("[Shop] " + sender + ": " + text, UIChatbar::WHITE);
+    }
+
+    namespace
+    {
+        // The merchant permit whose check is pending; start sends one check at a time.
+        int32_t checking_permit = 0;
+
+        void ask_title(int32_t permit_item_id)
+        {
+            const bool merchant = merchant_permit(permit_item_id);
+            const auto failed = [merchant] {
+                messaging::show_status(Text::RED, std::string("The ") + noun(merchant) + " could not be set up.");
+            };
+            const auto title = std::string("Name your ") + noun(merchant) + ".";
+            if (merchant)
+                UI::get().emplace<UIEnterText>("Hired Merchant", title, [permit_item_id, failed](const std::string& name) {
+                    if (!create(name, permit_item_id)) failed();
+                }, MAX_TITLE, "Set up");
+            else
+                UI::get().emplace<UIEnterText>("Player Shop", title,
+                    [permit_item_id, failed](const std::string& name, const std::string& password) {
+                        if (!create(name, permit_item_id, password)) failed();
+                    }, MAX_TITLE, UIEnterText::Secret{"Password (optional)", MAX_PASSWORD}, "Set up");
+        }
+    }
+
+    void start(int32_t permit_item_id)
+    {
+        if (!merchant_permit(permit_item_id)) return ask_title(permit_item_id);
+        checking_permit = check_permit() ? permit_item_id : 0;
+        if (!checking_permit) messaging::show_status(Text::RED, "The merchant could not be set up.");
+    }
+
+    void permit_checked(bool accepted)
+    {
+        const int32_t permit_item_id = std::exchange(checking_permit, 0);
+        if (accepted && permit_item_id) ask_title(permit_item_id);
+    }
+
+    void reenter_merchant()
+    {
+        if (!manage()) messaging::show_status(Text::RED, "You cannot enter your merchant right now.");
+    }
+
+    void prompt_password(int32_t owner_id)
+    {
+        UI::get().emplace<UIEnterText>("Password", "This shop is locked. Enter its password to visit.",
+            [owner_id](const std::string& password) {
+                if (!game::TypedField::get().visit_shop(owner_id, false, password))
+                    messaging::show_status(Text::RED, mini_room::REFUSED);
+            }, MAX_PASSWORD, "Visit", UIEnterText::Entry::PASSWORD);
+    }
+
+    std::string visitors_text(const kitty_game_v1_PlayerShopCommandResult& result)
+    {
+        if (!result.visitors_count) return "No one has visited your merchant yet.";
+        std::string text = "Recent visitors:";
+        for (pb_size_t i = 0; i < result.visitors_count; ++i)
+        {
+            const uint32_t minutes = result.visitors[i].duration_ms / 60000;
+            text += "\n" + str(result.visitors[i].name) + " (" + (minutes ? std::to_string(minutes) + " min" : "under a minute") + ")";
+        }
+        return text;
     }
 
     void changed(const kitty_game_v1_PlayerShopChanged& change, const Inventory& inventory, int32_t own_id)
@@ -149,7 +219,10 @@ namespace jrc::player_shop
         if (window && window->is_active()) window->set_room(std::move(shown));
         else
         {
+            // An owner back inside its merchant reads the chat it missed.
             const bool owner = shown.owner_id == own_id;
+            if (owner)
+                for (const auto& [sender, text] : shown.messages) chat_line(sender, text);
             UI::get().emplace<UIPlayerShop>(inventory, std::move(shown), owner);
         }
     }
@@ -159,10 +232,16 @@ namespace jrc::player_shop
         UI::get().emplace<UIMerchantCollection>(collection(opened));
     }
 
-    std::string refusal_text(pb_size_t which_command, kitty_game_v1_PlayerShopCommandStatus status)
+    std::string refusal_text(pb_size_t which_command, kitty_game_v1_PlayerShopCommandStatus status, int32_t channel)
     {
         const bool create = which_command == kitty_game_v1_PlayerShopCommand_create_tag;
         switch (status) {
+        case kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_WRONG_PASSWORD:
+            return "The password is incorrect.";
+        case kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_MERCHANT_PENDING:
+            return "Close your open merchant and collect your items from Fredrick first.";
+        case kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_OTHER_CHANNEL:
+            return "Your merchant is open on channel " + std::to_string(channel) + ".";
         case kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_NOT_ALLOWED:
             return "You cannot set up a shop here.";
         case kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_ROOM_UNAVAILABLE:
@@ -184,6 +263,9 @@ namespace jrc::player_shop
         case kitty_game_v1_PlayerShopCommand_buy_tag: return "That item cannot be bought.";
         case kitty_game_v1_PlayerShopCommand_leave_tag: return "You cannot leave the shop right now.";
         case kitty_game_v1_MerchantCommand_claim_tag: return "Fredrick could not hand over your items. Make room in your inventory.";
+        case kitty_game_v1_MerchantCommand_manage_tag: return "You cannot enter your merchant right now.";
+        case kitty_game_v1_MerchantCommand_view_visitors_tag: return "The visitor list is not available.";
+        case kitty_game_v1_MerchantCommand_check_permit_tag: return "The merchant could not be set up.";
         default: return "The shop could not be closed.";
         }
     }
@@ -220,8 +302,9 @@ namespace jrc::game
         cmd.body.merchant_command = command;
         const auto which = command.which_command;
         PB_BYTES_ARRAY_T(16) operation{};
-        if (which != kitty_game_v1_MerchantCommand_list_item_tag && which != kitty_game_v1_MerchantCommand_visit_tag &&
-            which != kitty_game_v1_MerchantCommand_leave_tag) {
+        if (which == kitty_game_v1_MerchantCommand_create_tag || which == kitty_game_v1_MerchantCommand_open_tag ||
+            which == kitty_game_v1_MerchantCommand_buy_tag || which == kitty_game_v1_MerchantCommand_close_tag ||
+            which == kitty_game_v1_MerchantCommand_claim_tag) {
             operation.size = 16;
             if (!active_ || !random_operation_id(operation.bytes)) return 0;
             cmd.operation_id = reinterpret_cast<pb_bytes_array_t*>(&operation);
@@ -238,15 +321,20 @@ namespace jrc::game
     }
 
     // A refusal prints a red status line; the room and Fredrick's windows also learn the outcome of their own command.
-    void TypedField::shop_result(uint64_t request, kitty_game_v1_PlayerShopCommandStatus status)
+    // An accepted visitor list shows in a dialog and an accepted permit check asks for the merchant's title.
+    void TypedField::shop_result(uint64_t request, kitty_game_v1_PlayerShopCommandStatus status,
+        const kitty_game_v1_PlayerShopCommandResult* reply)
     {
         const auto pending = shop_.find(request);
         if (pending == shop_.end()) return;
         const auto command = pending->second;
         shop_.erase(pending);
         const bool accepted = status == kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_ACCEPTED;
-        const auto text = accepted ? std::string() : player_shop::refusal_text(command, status);
+        const auto text = accepted ? std::string() : player_shop::refusal_text(command, status, reply ? reply->channel_id : 0);
         if (!accepted) messaging::show_status(Text::RED, text);
+        if (command == kitty_game_v1_MerchantCommand_check_permit_tag) player_shop::permit_checked(accepted);
+        if (accepted && reply && command == kitty_game_v1_MerchantCommand_view_visitors_tag)
+            UI::get().emplace<UIOk>(player_shop::visitors_text(*reply), [] {}, "Hired Merchant");
         if (auto window = UI::get().get_element<UIPlayerShop>()) window->result(request, text);
         if (auto window = UI::get().get_element<UIMerchantCollection>()) window->result(request, text);
     }

@@ -523,8 +523,8 @@ namespace jrc
             if (pressed) mini_room::visit(*room);
             return pressed ? Cursor::IDLE : Cursor::CANCLICK;
         }
-        if (room && room->kind == MapMiniRooms::HIRED_MERCHANT) { // The owner closes its open merchant.
-            if (pressed) player_shop::confirm_close_merchant();
+        if (room && room->kind == MapMiniRooms::HIRED_MERCHANT) { // The owner re-enters its open merchant.
+            if (pressed) player_shop::reenter_merchant();
             return pressed ? Cursor::IDLE : Cursor::CANCLICK;
         }
         if (!player_info::SUPPORTED || npcs.send_cursor(false, cursor, view) != Cursor::IDLE)
