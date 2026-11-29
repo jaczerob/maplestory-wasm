@@ -12,7 +12,8 @@ namespace jrc
 {
     // Player shop or hired merchant room for its owner and visitors: the listings, the seated visitors and the room's
     // actions beside the shared Bag pane. The owner lists bag items (per bundle, bundles, price), opens and closes the
-    // shop (a merchant only before opening: it then runs without its owner); a visitor buys bundles and leaves.
+    // shop (a merchant before opening: it then runs without its owner); a visitor buys bundles and leaves. An owner back
+    // inside its open merchant views the last visitors, closes it or steps out. Everyone in the room can chat.
     // player_shop::changed opens, refreshes and hides it; closing it leaves or closes.
     class UIPlayerShop : public UIPanel
     {
@@ -27,6 +28,8 @@ namespace jrc
         void send_scroll(double yoffset) override;
 
         bool is_owner() const { return owner; }
+        // The owner is back inside its open merchant.
+        bool is_tending() const { return tending; }
         // Status line for leaving the room.
         std::string exit_text(kitty_game_v1_PlayerShopExit exit) const;
         void set_room(player_shop::Room room);
@@ -39,9 +42,9 @@ namespace jrc
         void buy(size_t index, int32_t item_id, int32_t bundles);
 
     protected:
-        enum Buttons : uint16_t { BT_LIST, BT_OPEN, BT_BUY, BT_EXIT };
+        enum Buttons : uint16_t { BT_LIST, BT_OPEN, BT_BUY, BT_EXIT, BT_CHAT, BT_VISITORS, BT_CLOSE };
 
-        // Sends LeavePlayerShop, or ClosePlayerShop for the owner, then hides.
+        // Sends LeavePlayerShop, or ClosePlayerShop for the owner (leave again when tending), then hides.
         void close() override;
         void layout_content() override;
         void draw_content(float alpha) const override;
@@ -78,7 +81,7 @@ namespace jrc
         void start_buy();
 
         const Inventory& inventory;
-        const bool owner;
+        const bool owner, tending;
         player_shop::Room shown;
         BagPane bag;
         PanelList listings;

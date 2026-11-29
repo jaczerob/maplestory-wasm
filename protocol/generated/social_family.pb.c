@@ -30,6 +30,9 @@ PB_BIND(kitty_game_v1_AnswerFamilySummon, kitty_game_v1_AnswerFamilySummon, AUTO
 PB_BIND(kitty_game_v1_FamilyCommandResult, kitty_game_v1_FamilyCommandResult, AUTO)
 
 
+PB_BIND(kitty_game_v1_FamilyInviteAnswered, kitty_game_v1_FamilyInviteAnswered, AUTO)
+
+
 PB_BIND(kitty_game_v1_FamilyRate, kitty_game_v1_FamilyRate, AUTO)
 
 

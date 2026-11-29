@@ -2,6 +2,7 @@
 
 #ifdef KITTY_TYPED_GAME
 #include "MiniGame.h"
+#include "PlayerShop.h"
 #include "TypedField.h"
 #include "Handlers/MessagingHandlers.h"
 #include "../Gameplay/Stage.h"
@@ -12,9 +13,10 @@ namespace jrc::mini_room
     {
         if (target.owner <= 0) return false;
         auto& field = game::TypedField::get();
-        if (MapMiniRooms::game(target.kind) && target.locked) {
+        if (target.locked && target.kind != MapMiniRooms::HIRED_MERCHANT) {
             if (!field.can_visit()) return false;
-            mini_game::prompt_password(target.owner);
+            if (MapMiniRooms::game(target.kind)) mini_game::prompt_password(target.owner);
+            else player_shop::prompt_password(target.owner);
             return true;
         }
         if (MapMiniRooms::game(target.kind)) return field.visit_mini_game(target.owner);
@@ -25,6 +27,7 @@ namespace jrc::mini_room
     {
         MapMiniRooms::Room room{MapMiniRooms::PLAYER_SHOP, balloon.title ? balloon.title : ""};
         room.seated = balloon.visitors;
+        room.locked = balloon.password_protected;
         switch (balloon.kind) {
         case kitty_game_v1_PlayerShopKind_PLAYER_SHOP_KIND_PLAYER_SHOP:
             return room;
@@ -63,6 +66,8 @@ namespace jrc::mini_room
         case kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_ACCEPTED: return {};
         case kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_ROOM_UNAVAILABLE:
             return "That shop is full or has closed.";
+        case kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_WRONG_PASSWORD:
+            return "The password is incorrect.";
         default: return "You cannot visit that shop right now.";
         }
     }
@@ -86,8 +91,10 @@ namespace jrc::mini_room
 
 namespace jrc::game
 {
-    bool TypedField::visit_shop(int32_t owner_id, bool merchant)
+    // A locked player shop takes its password of up to 20 bytes; an empty one is omitted.
+    bool TypedField::visit_shop(int32_t owner_id, bool merchant, const std::string& password)
     {
+        if (password.size() > player_shop::MAX_PASSWORD || (merchant && !password.empty())) return false;
         ClientEnvelope cmd{};
         if (merchant) {
             cmd.which_body = kitty_game_v1_ClientEnvelope_merchant_command_tag;
@@ -97,6 +104,7 @@ namespace jrc::game
             cmd.which_body = kitty_game_v1_ClientEnvelope_player_shop_command_tag;
             cmd.body.player_shop_command.which_command = kitty_game_v1_PlayerShopCommand_visit_tag;
             cmd.body.player_shop_command.command.visit.owner_id = owner_id;
+            if (!password.empty()) cmd.body.player_shop_command.command.visit.password = const_cast<char*>(password.c_str());
         }
         return send_visit(cmd);
     }

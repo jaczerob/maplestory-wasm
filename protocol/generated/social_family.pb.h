@@ -53,6 +53,12 @@ typedef struct _kitty_game_v1_FamilyCommandResult {
     kitty_game_v1_FamilyOutcome outcome;
 } kitty_game_v1_FamilyCommandResult;
 
+typedef struct _kitty_game_v1_FamilyInviteAnswered {
+    int32_t junior_id;
+    char *junior_name;
+    bool accepted;
+} kitty_game_v1_FamilyInviteAnswered;
+
 typedef struct _kitty_game_v1_FamilyRate {
     int32_t rate_percent;
     int64_t expires_unix_ms;
@@ -145,6 +151,7 @@ extern "C" {
 
 
 
+
 /* Initializer values for message structs */
 #define kitty_game_v1_CreateFamily_init_default  {0}
 #define kitty_game_v1_InviteFamilyJunior_init_default {NULL}
@@ -154,6 +161,7 @@ extern "C" {
 #define kitty_game_v1_UseFamilyEntitlement_init_default {0, NULL}
 #define kitty_game_v1_AnswerFamilySummon_init_default {0, 0}
 #define kitty_game_v1_FamilyCommandResult_init_default {_kitty_game_v1_FamilyOutcome_MIN}
+#define kitty_game_v1_FamilyInviteAnswered_init_default {0, NULL, 0}
 #define kitty_game_v1_FamilyRate_init_default    {0, 0}
 #define kitty_game_v1_FamilyMember_init_default  {0, NULL, 0, 0, 0, 0, 0, 0, 0, 0}
 #define kitty_game_v1_FamilyState_init_default   {0, NULL, 0, NULL, 0, 0, 0, NULL, 0, NULL, false, kitty_game_v1_FamilyRate_init_default, false, kitty_game_v1_FamilyRate_init_default}
@@ -169,6 +177,7 @@ extern "C" {
 #define kitty_game_v1_UseFamilyEntitlement_init_zero {0, NULL}
 #define kitty_game_v1_AnswerFamilySummon_init_zero {0, 0}
 #define kitty_game_v1_FamilyCommandResult_init_zero {_kitty_game_v1_FamilyOutcome_MIN}
+#define kitty_game_v1_FamilyInviteAnswered_init_zero {0, NULL, 0}
 #define kitty_game_v1_FamilyRate_init_zero       {0, 0}
 #define kitty_game_v1_FamilyMember_init_zero     {0, NULL, 0, 0, 0, 0, 0, 0, 0, 0}
 #define kitty_game_v1_FamilyState_init_zero      {0, NULL, 0, NULL, 0, 0, 0, NULL, 0, NULL, false, kitty_game_v1_FamilyRate_init_zero, false, kitty_game_v1_FamilyRate_init_zero}
@@ -187,6 +196,9 @@ extern "C" {
 #define kitty_game_v1_AnswerFamilySummon_inviter_id_tag 1
 #define kitty_game_v1_AnswerFamilySummon_accept_tag 2
 #define kitty_game_v1_FamilyCommandResult_outcome_tag 1
+#define kitty_game_v1_FamilyInviteAnswered_junior_id_tag 1
+#define kitty_game_v1_FamilyInviteAnswered_junior_name_tag 2
+#define kitty_game_v1_FamilyInviteAnswered_accepted_tag 3
 #define kitty_game_v1_FamilyRate_rate_percent_tag 1
 #define kitty_game_v1_FamilyRate_expires_unix_ms_tag 2
 #define kitty_game_v1_FamilyMember_character_id_tag 1
@@ -267,6 +279,13 @@ X(a, STATIC,   SINGULAR, UENUM,    outcome,           1)
 #define kitty_game_v1_FamilyCommandResult_CALLBACK NULL
 #define kitty_game_v1_FamilyCommandResult_DEFAULT NULL
 
+#define kitty_game_v1_FamilyInviteAnswered_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    junior_id,         1) \
+X(a, POINTER,  SINGULAR, STRING,   junior_name,       2) \
+X(a, STATIC,   SINGULAR, BOOL,     accepted,          3)
+#define kitty_game_v1_FamilyInviteAnswered_CALLBACK NULL
+#define kitty_game_v1_FamilyInviteAnswered_DEFAULT NULL
+
 #define kitty_game_v1_FamilyRate_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, INT32,    rate_percent,      1) \
 X(a, STATIC,   SINGULAR, INT64,    expires_unix_ms,   2)
@@ -346,6 +365,7 @@ extern const pb_msgdesc_t kitty_game_v1_SetFamilyPrecepts_msg;
 extern const pb_msgdesc_t kitty_game_v1_UseFamilyEntitlement_msg;
 extern const pb_msgdesc_t kitty_game_v1_AnswerFamilySummon_msg;
 extern const pb_msgdesc_t kitty_game_v1_FamilyCommandResult_msg;
+extern const pb_msgdesc_t kitty_game_v1_FamilyInviteAnswered_msg;
 extern const pb_msgdesc_t kitty_game_v1_FamilyRate_msg;
 extern const pb_msgdesc_t kitty_game_v1_FamilyMember_msg;
 extern const pb_msgdesc_t kitty_game_v1_FamilyState_msg;
@@ -363,6 +383,7 @@ extern const pb_msgdesc_t kitty_game_v1_OwnerMarriage_msg;
 #define kitty_game_v1_UseFamilyEntitlement_fields &kitty_game_v1_UseFamilyEntitlement_msg
 #define kitty_game_v1_AnswerFamilySummon_fields &kitty_game_v1_AnswerFamilySummon_msg
 #define kitty_game_v1_FamilyCommandResult_fields &kitty_game_v1_FamilyCommandResult_msg
+#define kitty_game_v1_FamilyInviteAnswered_fields &kitty_game_v1_FamilyInviteAnswered_msg
 #define kitty_game_v1_FamilyRate_fields &kitty_game_v1_FamilyRate_msg
 #define kitty_game_v1_FamilyMember_fields &kitty_game_v1_FamilyMember_msg
 #define kitty_game_v1_FamilyState_fields &kitty_game_v1_FamilyState_msg
@@ -375,6 +396,7 @@ extern const pb_msgdesc_t kitty_game_v1_OwnerMarriage_msg;
 /* kitty_game_v1_InviteFamilyJunior_size depends on runtime parameters */
 /* kitty_game_v1_SetFamilyPrecepts_size depends on runtime parameters */
 /* kitty_game_v1_UseFamilyEntitlement_size depends on runtime parameters */
+/* kitty_game_v1_FamilyInviteAnswered_size depends on runtime parameters */
 /* kitty_game_v1_FamilyMember_size depends on runtime parameters */
 /* kitty_game_v1_FamilyState_size depends on runtime parameters */
 /* kitty_game_v1_FamilyInvite_size depends on runtime parameters */

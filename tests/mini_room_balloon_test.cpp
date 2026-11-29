@@ -27,6 +27,7 @@
 #include "client/Net/Handlers/MessagingHandlers.h"
 #include "client/Net/MiniGame.h"
 #include "client/Net/MiniRoom.h"
+#include "client/Net/PlayerShop.h"
 
 using namespace jrc;
 using game::ClientEnvelope;
@@ -43,8 +44,8 @@ namespace
     uint64_t next_sequence = 0;
     bool send_ok = true;
     MapMiniRooms* stage_rooms = nullptr;
-    // Owners whose password prompt opened (mini_game_test covers the prompt itself).
-    std::vector<int32_t> password_prompts;
+    // Owners whose game or shop password prompt opened (mini_game_test and player_shop_room_test cover the prompts).
+    std::vector<int32_t> password_prompts, shop_prompts;
     // Where the merchants' employee animations were drawn, and how often they were updated.
     std::vector<Point<int16_t>> employee_draws;
     int employee_updates = 0;
@@ -75,6 +76,7 @@ namespace jrc
 
     void messaging::show_status(Text::Color color, const std::string& message) { statuses.emplace_back(color, message); }
     void mini_game::prompt_password(int32_t owner_id) { password_prompts.push_back(owner_id); }
+    void player_shop::prompt_password(int32_t owner_id) { shop_prompts.push_back(owner_id); }
 
     Stage& Stage::get()
     {
@@ -108,6 +110,7 @@ namespace
             send_ok = true;
             stage_rooms = &rooms;
             password_prompts.clear();
+            shop_prompts.clear();
             employee_draws.clear();
             employee_updates = 0;
             auto& field = TypedField::get();
@@ -426,6 +429,10 @@ TEST_CASE("Wire shop balloons become player shop and merchant rooms")
     auto untitled = shop_balloon(SHOP);
     untitled.title = nullptr;
     CHECK(mini_room::room(untitled)->title.empty());
+
+    auto secret = shop_balloon(SHOP);
+    secret.password_protected = true;
+    CHECK(mini_room::room(secret)->locked);
 }
 
 TEST_CASE("Wire game balloons become Omok and Match Cards rooms")
@@ -572,7 +579,7 @@ TEST_CASE_FIXTURE(Fixture, "Nothing is sent for a bad owner, an inactive field, 
     CHECK(commands.size() == 2);
 }
 
-TEST_CASE_FIXTURE(Fixture, "A locked game balloon asks for its password instead of visiting; locked shops visit")
+TEST_CASE_FIXTURE(Fixture, "A locked game or player shop balloon asks for its password instead of visiting")
 {
     auto& field = TypedField::get();
     for (const Kind kind : {MapMiniRooms::OMOK, MapMiniRooms::MATCH_CARDS}) {
@@ -600,10 +607,33 @@ TEST_CASE_FIXTURE(Fixture, "A locked game balloon asks for its password instead 
     field.active_ = false;
     CHECK_FALSE(mini_room::visit({MapMiniRooms::OMOK, OTHER, true}));
     field.active_ = true;
-    REQUIRE(mini_room::visit({MapMiniRooms::PLAYER_SHOP, OWNER, true}));
+    CHECK(mini_room::visit({MapMiniRooms::PLAYER_SHOP, OTHER, true}));
+    CHECK(shop_prompts == std::vector<int32_t>{OTHER});
+    CHECK(commands.empty());
+    // A merchant has no password, whatever its balloon says.
+    REQUIRE(mini_room::visit({MapMiniRooms::HIRED_MERCHANT, OWNER, true}));
     CHECK(commands.size() == 1);
     CHECK_FALSE(mini_room::visit({MapMiniRooms::OMOK, OTHER, true}));
+    CHECK_FALSE(mini_room::visit({MapMiniRooms::PLAYER_SHOP, OTHER, true}));
     CHECK(password_prompts.empty());
+    CHECK(shop_prompts.size() == 1);
+}
+
+TEST_CASE_FIXTURE(Fixture, "A shop visit carries its password within the wire limit; merchants take none")
+{
+    auto& field = TypedField::get();
+    REQUIRE(field.visit_shop(OTHER, false, std::string(player_shop::MAX_PASSWORD, 'p')));
+    REQUIRE(commands.size() == 1);
+    CHECK(commands[0].body.player_shop_command.command.visit.owner_id == OTHER);
+    CHECK(commands[0].body.player_shop_command.command.visit.password != nullptr);
+    field.visit_ = 0;
+    CHECK_FALSE(field.visit_shop(OTHER, false, std::string(player_shop::MAX_PASSWORD + 1, 'p')));
+    CHECK_FALSE(field.visit_shop(OTHER, true, "p"));
+    CHECK(commands.size() == 1);
+    REQUIRE(field.visit_shop(OTHER, false));
+    CHECK(commands[1].body.player_shop_command.command.visit.password == nullptr);
+    TypedField::get().visit_result(field.visit_, mini_room::refusal_text(kitty_game_v1_PlayerShopCommandStatus_PLAYER_SHOP_COMMAND_STATUS_WRONG_PASSWORD));
+    CHECK(statuses == std::vector<std::pair<Text::Color, std::string>>{{Text::RED, "The password is incorrect."}});
 }
 
 TEST_CASE_FIXTURE(Fixture, "A failed send leaves no visit pending")

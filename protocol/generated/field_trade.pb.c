@@ -63,6 +63,18 @@ PB_BIND(kitty_game_v1_ClosePlayerShop, kitty_game_v1_ClosePlayerShop, AUTO)
 PB_BIND(kitty_game_v1_ClaimMerchantCollection, kitty_game_v1_ClaimMerchantCollection, AUTO)
 
 
+PB_BIND(kitty_game_v1_ManageMerchant, kitty_game_v1_ManageMerchant, AUTO)
+
+
+PB_BIND(kitty_game_v1_ViewMerchantVisitors, kitty_game_v1_ViewMerchantVisitors, AUTO)
+
+
+PB_BIND(kitty_game_v1_CheckMerchantPermit, kitty_game_v1_CheckMerchantPermit, AUTO)
+
+
+PB_BIND(kitty_game_v1_MerchantVisit, kitty_game_v1_MerchantVisit, AUTO)
+
+
 PB_BIND(kitty_game_v1_PlayerShopCommandResult, kitty_game_v1_PlayerShopCommandResult, AUTO)
 
 
@@ -73,6 +85,9 @@ PB_BIND(kitty_game_v1_PlayerShopVisitor, kitty_game_v1_PlayerShopVisitor, AUTO)
 
 
 PB_BIND(kitty_game_v1_PlayerShopRoom, kitty_game_v1_PlayerShopRoom, AUTO)
+
+
+PB_BIND(kitty_game_v1_PlayerShopMessage, kitty_game_v1_PlayerShopMessage, AUTO)
 
 
 PB_BIND(kitty_game_v1_PlayerShopChanged, kitty_game_v1_PlayerShopChanged, AUTO)
