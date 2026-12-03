@@ -286,7 +286,7 @@ TEST_CASE("Character select keys, double-click, taps and back")
     CHECK(inside(selection.button_bounds(BT_DELETE)));
     sent.clear();
     CHECK(selection.tap(BT_BACK));
-    CHECK(sent == Calls{"return"});
+    CHECK(sent == Calls{"leave"});
     CHECK_FALSE(selection.is_active());
 }
 

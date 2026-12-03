@@ -48,5 +48,5 @@ namespace jrc::game
         return test_support::login_creation_options[female];
     }
     bool TypedLogin::can_create() const { return test_support::login_can_create; }
-    void return_to_login() { login_commands.push_back("return"); }
+    void TypedLogin::leave() { login_commands.push_back("leave"); }
 }

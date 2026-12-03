@@ -109,12 +109,12 @@ void TypedLogin::show_error(const std::string& message)
     UI::get().enable();
 }
 
-void TypedLogin::fail(const std::string& message)
+void TypedLogin::fail(std::string message)
 {
     socket_.close();
     phase_ = Phase::Idle;
     deadline_ = 0;
-    deferred_failure_.clear();
+    deferred_end_.reset();
     pin_prompted_ = false;
     ticket_.clear();
     roster_.reset();
@@ -127,13 +127,12 @@ void TypedLogin::fail(const std::string& message)
     for (const auto type : {UIElement::CHARSELECT, UIElement::CHARCREATION, UIElement::SOFTKEYBOARD})
         UI::get().remove(type);
     if (!UI::get().get_element<UILogin>()) UI::get().emplace<UILogin>();
-    show_error(message);
+    if (!message.empty()) show_error(message);
 }
 
-void return_to_login()
+void TypedLogin::leave()
 {
-    LoginChannels::get().clear();
-    UI::get().emplace<UILogin>();
+    if (phase_ == Phase::Selection) deferred_end_.emplace();
 }
 
 bool random_operation_id(uint8_t* bytes)
@@ -158,7 +157,7 @@ void TypedLogin::send(ClientEnvelope cmd, bool durable)
     }
     error_.clear();
     if (!socket_.session().send(cmd)) {
-        deferred_failure_ = "The game request could not be sent."; // Unwind the active UI callback first.
+        deferred_end_ = "The game request could not be sent."; // Unwind the active UI callback first.
         return;
     }
     deadline_ = emscripten_get_now() + timeout_ms;
@@ -169,7 +168,7 @@ void TypedLogin::update()
 {
     if (phase_ == Phase::Field) { field(socket_.session()); return; }
     if (phase_ == Phase::Idle) return;
-    if (!deferred_failure_.empty()) { fail(deferred_failure_); return; }
+    if (deferred_end_) { fail(*deferred_end_); return; }
     if (phase_ == Phase::Ticket && !error_.empty()) { fail(error_); return; }
     if (deadline_ && emscripten_get_now() >= deadline_) {
         fail("The game service timed out. Sign in again.");
@@ -294,7 +293,7 @@ void TypedLogin::challenge(kitty_game_v1_AdmissionRequirement requirement)
         submit.which_body = kitty_game_v1_ClientEnvelope_submit_login_pin_tag;
         submit.body.submit_login_pin.pin = const_cast<char*>(pin.c_str());
         send(submit);
-    }, [this] { deferred_failure_ = "Sign-in was cancelled."; });
+    }, [this] { deferred_end_ = "Sign-in was cancelled."; });
     if (retry) UI::get().emplace<UILoginNotice>(std::string("The PIN is incorrect."));
     UI::get().enable();
 }
