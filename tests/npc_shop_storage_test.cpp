@@ -10,7 +10,7 @@
 #include "client/IO/UITypes/UINotice.h"
 #include "client/IO/UITypes/UIShop.h"
 #include "client/IO/UITypes/UIStorage.h"
-#include "client/Net/Packets/NpcInteractionPackets.h"
+#include "client/Net/ShopStorage.h"
 #include "nlnx/nx.hpp"
 
 #include <algorithm>
@@ -157,13 +157,27 @@ namespace
         void press(Stepper::Control control) { tap(*this, center(stepper().control_bounds(control))); }
     };
 
-    std::vector<int8_t> leave_shop() { return NpcShopActionPacket().data(); }
-
     void check_inside(const Rectangle<int16_t>& outer, const Rectangle<int16_t>& inner)
     {
         CHECK(outer.contains(inner.getlt()));
         CHECK(outer.contains(inner.getrb()));
     }
+}
+
+namespace jrc::shop_storage
+{
+    using test_support::call;
+    using test_support::commands;
+
+    void buy(int16_t offer, int32_t item_id, int32_t quantity) { commands.push_back(call("buy", offer, item_id, quantity)); }
+    void sell(int16_t slot, int32_t item_id, int32_t quantity) { commands.push_back(call("sell", slot, item_id, quantity)); }
+    void recharge(int16_t slot) { commands.push_back(call("recharge", slot)); }
+    void close_shop() { commands.push_back(call("close_shop")); }
+    void withdraw(InventoryType::Id tab, uint8_t index) { commands.push_back(call("withdraw", tab, index)); }
+    void deposit(int16_t slot, int32_t item_id, int32_t quantity) { commands.push_back(call("deposit", slot, item_id, quantity)); }
+    void transfer_meso(int32_t amount) { commands.push_back(call("transfer_meso", amount)); }
+    void arrange() { commands.push_back(call("arrange")); }
+    void close_storage() { commands.push_back(call("close_storage")); }
 }
 
 TEST_CASE("Shop packets open and fill the shop without loading art until the next update")
@@ -197,7 +211,7 @@ TEST_CASE("Shop packets open and fill the shop without loading art until the nex
     CHECK(drawn("50 mesos"));
     CHECK(drawn("1,000 mesos"));
     CHECK(drawn("Buy"));
-    CHECK(packets.empty());
+    CHECK(commands.empty());
 }
 
 TEST_CASE("Shop panes pair merchant cards with Buy and the Bag grid at 568x320, 1280x720, and 1920x1080")
@@ -271,7 +285,7 @@ TEST_CASE("Touch shop buys from a card's Buy and rejects out of range quantities
     shop.select_row(shop.merchant, 0);
     CHECK(shop.merchant.selected() == 0);
     CHECK_FALSE(UI::get().get_element<UIEnterNumber>());
-    CHECK(packets.empty());
+    CHECK(commands.empty());
 
     shop.press(Shop::BUY0);
     auto dialog = UI::get().get_element<UIEnterNumber>();
@@ -283,10 +297,10 @@ TEST_CASE("Touch shop buys from a card's Buy and rejects out of range quantities
         dialog->send_key(KeyAction::RETURN, true, false);
         CHECK(dialog->is_active());
     }
-    CHECK(packets.empty());
+    CHECK(commands.empty());
     dialog->send_key(0, true, true);
     CHECK_FALSE(dialog->is_active());
-    CHECK(packets.empty());
+    CHECK(commands.empty());
 
     shop.press(Shop::BUY0);
     dialog = UI::get().get_element<UIEnterNumber>();
@@ -295,8 +309,8 @@ TEST_CASE("Touch shop buys from a card's Buy and rejects out of range quantities
     focused_field->change_text("5");
     dialog->send_key(KeyAction::RETURN, true, false);
     CHECK_FALSE(dialog->is_active());
-    REQUIRE(packets.size() == 1);
-    CHECK(packets.front() == NpcShopActionPacket(0, RED_POTION, 5, true).data());
+    REQUIRE(commands.size() == 1);
+    CHECK(commands.front() == call("buy", 0, RED_POTION, 5));
 }
 
 TEST_CASE("Shop single items confirm with Yes or No and buy exactly once")
@@ -323,15 +337,15 @@ TEST_CASE("Shop single items confirm with Yes or No and buy exactly once")
     CHECK(shop.merchant.selected() == 1);
     Controls::press(*confirm, 1);
     CHECK_FALSE(confirm->is_active());
-    CHECK(packets.empty());
+    CHECK(commands.empty());
 
     shop.press(Shop::BUY0 + 1);
     confirm = UI::get().get_element<UIYesNo>();
     REQUIRE(confirm);
     Controls::press(*confirm, 0);
     CHECK_FALSE(confirm->is_active());
-    REQUIRE(packets.size() == 1);
-    CHECK(packets.front() == NpcShopActionPacket(1, TOP, 1, true).data());
+    REQUIRE(commands.size() == 1);
+    CHECK(commands.front() == call("buy", 1, TOP, 1));
 }
 
 TEST_CASE("Desktop shop buys on a second click and sells on right click")
@@ -351,16 +365,16 @@ TEST_CASE("Desktop shop buys on a second click and sells on right click")
     shop.select_row(shop.merchant, 0);
     REQUIRE(UI::get().get_element<UIYesNo>());
     UI::get().get_element<UIYesNo>()->send_key(KeyAction::RETURN, true, false);
-    REQUIRE(packets.size() == 1);
+    REQUIRE(commands.size() == 1);
 
     // Right click on the Equip tab item sells it after a confirmation.
-    packets.clear();
+    commands.clear();
     shop.rightclick(center(shop.owned.slot_bounds(0)));
     auto confirm = UI::get().get_element<UIYesNo>();
     REQUIRE(confirm);
     confirm->send_key(KeyAction::RETURN, true, false);
-    REQUIRE(packets.size() == 1);
-    CHECK(packets.front() == NpcShopActionPacket(3, TOP, 1, false).data());
+    REQUIRE(commands.size() == 1);
+    CHECK(commands.front() == call("sell", 3, TOP, 1));
 
     // Hovering shows the stock tooltip and an equipment tooltip by inventory slot; empty grid space shows none.
     tooltips.clear();
@@ -397,22 +411,22 @@ TEST_CASE("Shop sells stacks by quantity, single items by confirmation, and swit
     REQUIRE(focused_field);
     focused_field->change_text(std::to_string(STACK + 1));
     amount->send_key(KeyAction::RETURN, true, false);
-    CHECK(packets.empty());
+    CHECK(commands.empty());
     focused_field->change_text("20");
     amount->send_key(KeyAction::RETURN, true, false);
-    REQUIRE(packets.size() == 1);
-    CHECK(packets.back() == NpcShopActionPacket(1, RED_POTION, 20, false).data());
+    REQUIRE(commands.size() == 1);
+    CHECK(commands.back() == call("sell", 1, RED_POTION, 20));
 
     shop.select_slot(1);
     shop.press(Shop::SELL);
     auto confirm = UI::get().get_element<UIYesNo>();
     REQUIRE(confirm);
     confirm->send_key(0, true, true);
-    CHECK(packets.size() == 1);
+    CHECK(commands.size() == 1);
     shop.press(Shop::SELL);
     UI::get().get_element<UIYesNo>()->send_key(KeyAction::RETURN, true, false);
-    REQUIRE(packets.size() == 2);
-    CHECK(packets.back() == NpcShopActionPacket(2, SINGLE_POTION, 1, false).data());
+    REQUIRE(commands.size() == 2);
+    CHECK(commands.back() == call("sell", 2, SINGLE_POTION, 1));
 
     // An inventory change on the shown tab refreshes the grid and clears the selection.
     inventory.modify(InventoryType::USE, 2, Inventory::REMOVE, 0, Inventory::MOVE_INTERNAL);
@@ -442,8 +456,8 @@ TEST_CASE("Recharge appears only for stars and bullets on the Use tab and sends 
     REQUIRE(shop.control(Shop::RECHARGE).is_active());
     CHECK_FALSE(shop.action(Shop::RECHARGE).overlaps(shop.action(Shop::SELL)));
     shop.press(Shop::RECHARGE);
-    REQUIRE(packets.size() == 1);
-    CHECK(packets.front() == NpcShopActionPacket(5).data());
+    REQUIRE(commands.size() == 1);
+    CHECK(commands.front() == call("recharge", 5));
     CHECK_FALSE(UI::get().get_element<UIEnterNumber>());
 }
 
@@ -460,24 +474,24 @@ TEST_CASE("Shop leaves once through the close button, Escape, or another panel o
     shop.update();
     shop.send_key(0, true, true);
     CHECK_FALSE(shop.is_active());
-    REQUIRE(packets.size() == 1);
-    CHECK(packets.back() == leave_shop());
+    REQUIRE(commands.size() == 1);
+    CHECK(commands.back() == call("close_shop"));
     shop.send_key(0, true, true);
-    CHECK(packets.size() == 1);
+    CHECK(commands.size() == 1);
 
     shop.reset(0);
     const auto bounds = jrc::PanelFrame::compute(jrc::Constants::usable_ui(), jrc::Constants::ui_per_css(), false, false, jrc::Constants::touch_first()).card;
     tap(shop, {static_cast<int16_t>(bounds.r() - Constants::ui_pixels(24)),
         static_cast<int16_t>(bounds.t() + Constants::ui_pixels(24))});
     CHECK_FALSE(shop.is_active());
-    REQUIRE(packets.size() == 2);
-    CHECK(packets.back() == leave_shop());
+    REQUIRE(commands.size() == 2);
+    CHECK(commands.back() == call("close_shop"));
 
     shop.reset(0);
     OtherPanel other;
     CHECK_FALSE(shop.is_active());
-    REQUIRE(packets.size() == 3);
-    CHECK(packets.back() == leave_shop());
+    REQUIRE(commands.size() == 3);
+    CHECK(commands.back() == call("close_shop"));
 }
 
 TEST_CASE("Storage takes and stores the selected item and moves mesos within limits")
@@ -506,20 +520,20 @@ TEST_CASE("Storage takes and stores the selected item and moves mesos within lim
         CHECK(storage.control(id).get_state() == Button::DISABLED);
         storage.press(id);
     }
-    CHECK(packets.empty());
+    CHECK(commands.empty());
     CHECK_FALSE(UI::get().get_element<UIEnterNumber>());
 
     storage.select_slot(storage.stored, 0);
     storage.press(Storage::TAKE);
     storage.press(Storage::TAKE);
-    REQUIRE(packets.size() == 1);
-    CHECK(packets.back() == StorageActionPacket(InventoryType::EQUIP, 0).data());
+    REQUIRE(commands.size() == 1);
+    CHECK(commands.back() == call("withdraw", InventoryType::EQUIP, 0));
 
     storage.select_slot(storage.bag.grid(), 0);
     CHECK(storage.stored.selected() == -1);
     storage.press(Storage::STORE);
-    REQUIRE(packets.size() == 2);
-    CHECK(packets.back() == StorageActionPacket(3, TOP, 1).data());
+    REQUIRE(commands.size() == 2);
+    CHECK(commands.back() == call("deposit", 3, TOP, 1));
 
     // Stacks ask for a quantity.
     storage.select_tab(1);
@@ -534,11 +548,11 @@ TEST_CASE("Storage takes and stores the selected item and moves mesos within lim
     REQUIRE(focused_field);
     focused_field->change_text(std::to_string(STACK + 1));
     amount->send_key(KeyAction::RETURN, true, false);
-    CHECK(packets.size() == 2);
+    CHECK(commands.size() == 2);
     focused_field->change_text("7");
     amount->send_key(KeyAction::RETURN, true, false);
-    REQUIRE(packets.size() == 3);
-    CHECK(packets.back() == StorageActionPacket(1, RED_POTION, 7).data());
+    REQUIRE(commands.size() == 3);
+    CHECK(commands.back() == call("deposit", 1, RED_POTION, 7));
 
     // Mesos: deposit up to the carried amount, sent as a negative change.
     storage.press(Storage::STORE_MESOS);
@@ -546,11 +560,11 @@ TEST_CASE("Storage takes and stores the selected item and moves mesos within lim
     REQUIRE(amount);
     focused_field->change_text("1001");
     amount->send_key(KeyAction::RETURN, true, false);
-    CHECK(packets.size() == 3);
+    CHECK(commands.size() == 3);
     focused_field->change_text("400");
     amount->send_key(KeyAction::RETURN, true, false);
-    REQUIRE(packets.size() == 4);
-    CHECK(packets.back() == StorageActionPacket(-400).data());
+    REQUIRE(commands.size() == 4);
+    CHECK(commands.back() == call("transfer_meso", -400));
 
     storage.set_meso(250);
     storage.update();
@@ -559,12 +573,12 @@ TEST_CASE("Storage takes and stores the selected item and moves mesos within lim
     REQUIRE(amount);
     focused_field->change_text("250");
     amount->send_key(KeyAction::RETURN, true, false);
-    REQUIRE(packets.size() == 5);
-    CHECK(packets.back() == StorageActionPacket(250).data());
+    REQUIRE(commands.size() == 5);
+    CHECK(commands.back() == call("transfer_meso", 250));
 
     storage.press(Storage::SORT);
-    REQUIRE(packets.size() == 6);
-    CHECK(packets.back() == StorageActionPacket::sort().data());
+    REQUIRE(commands.size() == 6);
+    CHECK(commands.back() == call("arrange"));
 }
 
 TEST_CASE("Storage without carried mesos offers no deposit and shows its slot use and mesos")
@@ -592,17 +606,17 @@ TEST_CASE("Storage without carried mesos offers no deposit and shows its slot us
     // Full storage is the server's to reject: Store still sends one request.
     storage.select_slot(storage.bag.grid(), 0);
     storage.press(Storage::STORE);
-    REQUIRE(packets.size() == 1);
-    CHECK(packets.back() == StorageActionPacket(3, TOP, 1).data());
+    REQUIRE(commands.size() == 1);
+    CHECK(commands.back() == call("deposit", 3, TOP, 1));
 
     // Desktop: a second click takes the item, right click stores.
     storage.select_slot(storage.stored, 0);
     storage.select_slot(storage.stored, 0);
-    REQUIRE(packets.size() == 2);
-    CHECK(packets.back() == StorageActionPacket(InventoryType::EQUIP, 0).data());
+    REQUIRE(commands.size() == 2);
+    CHECK(commands.back() == call("withdraw", InventoryType::EQUIP, 0));
     storage.rightclick(center(storage.bag.grid().slot_bounds(0)));
-    REQUIRE(packets.size() == 3);
-    CHECK(packets.back() == StorageActionPacket(3, TOP, 1).data());
+    REQUIRE(commands.size() == 3);
+    CHECK(commands.back() == call("deposit", 3, TOP, 1));
 }
 
 TEST_CASE("Storage panes, scrolling, and selection fit 568x320, 1280x720, and 1920x1080")
@@ -644,8 +658,8 @@ TEST_CASE("Storage panes, scrolling, and selection fit 568x320, 1280x720, and 19
         CHECK(storage.stored.selected() == 0);
         CHECK(storage.stored.slot_bounds(0).empty());
         storage.press(Storage::TAKE);
-        REQUIRE(packets.size() == 1);
-        CHECK(packets.back() == StorageActionPacket(InventoryType::EQUIP, 0).data());
+        REQUIRE(commands.size() == 1);
+        CHECK(commands.back() == call("withdraw", InventoryType::EQUIP, 0));
         // Touch clears the selection after a request.
         CHECK(storage.stored.selected() == -1);
     }
@@ -662,16 +676,16 @@ TEST_CASE("Storage leaves once through Escape or the close button")
     storage.update();
     storage.send_key(0, true, true);
     CHECK_FALSE(storage.is_active());
-    REQUIRE(packets.size() == 1);
-    CHECK(packets.back() == StorageActionPacket::leave().data());
+    REQUIRE(commands.size() == 1);
+    CHECK(commands.back() == call("close_storage"));
 
     storage.open(0, 4, 0);
     const auto bounds = jrc::PanelFrame::compute(jrc::Constants::usable_ui(), jrc::Constants::ui_per_css(), false, false, jrc::Constants::touch_first()).card;
     tap(storage, {static_cast<int16_t>(bounds.r() - Constants::ui_pixels(24)),
         static_cast<int16_t>(bounds.t() + Constants::ui_pixels(24))});
     CHECK_FALSE(storage.is_active());
-    REQUIRE(packets.size() == 2);
-    CHECK(packets.back() == StorageActionPacket::leave().data());
+    REQUIRE(commands.size() == 2);
+    CHECK(commands.back() == call("close_storage"));
 }
 
 TEST_CASE("Yes/No and OK notices call back exactly once per choice")

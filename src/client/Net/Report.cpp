@@ -1,15 +1,12 @@
 #include "Report.h"
 
-#ifdef KITTY_TYPED_GAME
 #include "TypedField.h"
 #include "../IO/UI.h"
 #include "../IO/UITypes/UIReport.h"
 #include "../IO/UITypes/UIStatusBar.h"
-#endif
 
 namespace jrc::report
 {
-#ifdef KITTY_TYPED_GAME
     uint64_t send(const std::string& name, uint32_t reason, const std::string& description)
     {
         return game::TypedField::get().report_player(name, reason, description);
@@ -28,10 +25,8 @@ namespace jrc::report
             return "Reports are unavailable right now. Nothing was charged.";
         }
     }
-#endif
 }
 
-#ifdef KITTY_TYPED_GAME
 namespace jrc::game
 {
     uint64_t TypedField::report_player(const std::string& name, uint32_t reason, const std::string& description)
@@ -60,4 +55,3 @@ namespace jrc::game
             statusbar->send_chatline(text, accepted ? UIChatbar::WHITE : UIChatbar::RED);
     }
 }
-#endif

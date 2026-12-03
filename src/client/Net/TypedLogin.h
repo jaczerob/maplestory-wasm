@@ -1,5 +1,4 @@
 #pragma once
-#ifdef KITTY_TYPED_GAME
 #include "BrowserConnection.h"
 #include "Login.h"
 #include <array>
@@ -9,6 +8,8 @@ namespace jrc::game {
 CharEntry character_entry(const kitty_game_v1_CharacterSummary& summary);
 // Fills a 16-byte operation ID from the browser's secure random source; false when unavailable.
 bool random_operation_id(uint8_t* bytes);
+// Leaves character selection for the login screen.
+void return_to_login();
 
 class TypedLogin {
 public:
@@ -54,5 +55,4 @@ private:
     Received roster_;
 };
 }
-#endif
 

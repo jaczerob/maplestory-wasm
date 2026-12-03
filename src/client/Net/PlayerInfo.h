@@ -4,19 +4,10 @@
 #include <string>
 #include <vector>
 
-#ifdef KITTY_TYPED_GAME
 #include "field_player_info.pb.h"
-#endif
 
 namespace jrc::player_info
 {
-    // Character inspection and fame exist on the typed wire only; the v83 build has no player menu.
-#ifdef KITTY_TYPED_GAME
-    inline constexpr bool SUPPORTED = true;
-#else
-    inline constexpr bool SUPPORTED = false;
-#endif
-
     // Owned copy of a public CharacterInfo; the decoded strings and arrays end with their envelope.
     struct Profile
     {
@@ -45,9 +36,7 @@ namespace jrc::player_info
     // Raises or drops a same-field character's fame; false when nothing was sent or one is pending.
     bool give_fame(int32_t character_id, bool raise);
 
-#ifdef KITTY_TYPED_GAME
     // Player-facing text for a FameResult.
     std::string fame_text(const kitty_game_v1_FameResult& result);
     Profile profile(const kitty_game_v1_CharacterInfo& info);
-#endif
 }

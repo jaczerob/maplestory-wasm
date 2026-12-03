@@ -1,6 +1,5 @@
 #include "Family.h"
 
-#ifdef KITTY_TYPED_GAME
 #include "SocialState.h"
 #include "TypedField.h"
 #include "../IO/UI.h"
@@ -291,4 +290,3 @@ namespace jrc::game
                 UIChatbar::RED);
     }
 }
-#endif

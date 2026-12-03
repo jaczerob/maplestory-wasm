@@ -1,6 +1,5 @@
 #include "Buddy.h"
 
-#ifdef KITTY_TYPED_GAME
 #include "TypedField.h"
 #include "../IO/UI.h"
 #include "../IO/UITypes/UIBuddyList.h"
@@ -66,4 +65,3 @@ namespace jrc::game
         if (auto list = UI::get().get_element<UIBuddyList>()) list->result(request, outcome);
     }
 }
-#endif

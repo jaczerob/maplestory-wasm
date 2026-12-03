@@ -1,21 +1,14 @@
 #include "Mounts.h"
 
-#ifdef KITTY_TYPED_GAME
 #include "TypedField.h"
-#include "Handlers/MessagingHandlers.h"
+#include "Messaging.h"
 #include "../Gameplay/Stage.h"
-#endif
 
 namespace jrc::mounts
 {
-#ifdef KITTY_TYPED_GAME
     bool dismount(int32_t skill_id) { return game::TypedField::get().dismount(skill_id); }
-#else
-    bool dismount(int32_t) { return false; }
-#endif
 }
 
-#ifdef KITTY_TYPED_GAME
 namespace jrc::game
 {
     // Using the riding skill again ends the ride, as in v83; any other skill is used as usual.
@@ -59,4 +52,3 @@ namespace jrc::game
         if (auto character = Stage::get().get_character(actor_id)) character->set_mount(ride);
     }
 }
-#endif

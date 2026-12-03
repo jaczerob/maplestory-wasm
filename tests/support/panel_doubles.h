@@ -17,11 +17,13 @@ namespace jrc
 }
 
 // Doubles for the asset-backed Character and Inventory panel tests: graphics,
-// the UI singleton, packets, and the player. The UI state keeps real elements
+// the UI singleton, the typed field's sender, and the player. The UI state keeps real elements
 // so prompts such as UIEnterNumber can be driven like in the client.
 namespace test_support
 {
-    inline std::vector<std::vector<int8_t>> packets;
+    // Server commands the panels sent, as call("use", 1, 2000000). Each test doubles the seams it
+    // drives; any other TypedField send records call("send", which_body).
+    inline std::vector<std::string> commands;
     inline uint64_t press_id = 0;
     // Tooltip requests as "item:<id>", "equip:<slot>", "text:<text>", or "clear".
     inline std::vector<std::string> tooltips;
@@ -46,7 +48,7 @@ namespace test_support
 
     inline void reset_doubles()
     {
-        packets.clear();
+        commands.clear();
         tooltips.clear();
         dragged.clear();
         cancelled_drags = 0;
@@ -59,16 +61,12 @@ namespace test_support
         bindings.clear();
     }
 
-    // Opcode of a recorded packet.
-    inline uint16_t opcode(const std::vector<int8_t>& packet)
+    // A command's name, then its arguments, space separated.
+    template <typename... Args>
+    std::string call(std::string text, Args... args)
     {
-        return static_cast<uint16_t>(static_cast<uint8_t>(packet.at(0)) | (static_cast<uint8_t>(packet.at(1)) << 8));
-    }
-
-    // Little-endian 16-bit field at an offset from the start of the packet.
-    inline int16_t short_at(const std::vector<int8_t>& packet, size_t offset)
-    {
-        return static_cast<int16_t>(static_cast<uint8_t>(packet.at(offset)) | (static_cast<uint8_t>(packet.at(offset + 1)) << 8));
+        ((text += " " + std::to_string(static_cast<int>(args))), ...);
+        return text;
     }
 
     inline bool drawn(const std::string& text)

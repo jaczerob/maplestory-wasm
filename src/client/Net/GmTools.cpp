@@ -1,14 +1,11 @@
 #include "GmTools.h"
 
-#ifdef KITTY_TYPED_GAME
 #include "TypedField.h"
 #include "../IO/UI.h"
 #include "../IO/UITypes/UIGmTools.h"
-#endif
 
 namespace jrc::gm_tools
 {
-#ifdef KITTY_TYPED_GAME
     int32_t level() { return game::TypedField::get().gm_level(); }
 
     uint64_t run(const std::string& name, const std::string& arguments)
@@ -36,10 +33,8 @@ namespace jrc::gm_tools
             return notice ? "The notice failed." : "The command failed.";
         }
     }
-#endif
 }
 
-#ifdef KITTY_TYPED_GAME
 namespace jrc::game
 {
     uint64_t TypedField::run_admin_command(const std::string& text)
@@ -81,4 +76,3 @@ namespace jrc::game
         if (auto panel = UI::get().get_element<UIGmTools>()) panel->answered(gm_tools::result_text(outcome, admin_notice_), completed);
     }
 }
-#endif

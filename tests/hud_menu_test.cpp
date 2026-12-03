@@ -13,18 +13,11 @@
 #include "client/IO/UITypes/UIQuickSlot.h"
 #include "client/IO/UITypes/UIStatusBar.h"
 #include "client/Graphics/RgbaTexture.h"
-#include "client/Net/Buddy.h"
+#include "client/Net/AccountSettings.h"
 #include "client/Net/Channel.h"
-#include "client/Net/Family.h"
 #include "client/Net/GmTools.h"
-#include "client/Net/Guild.h"
-#include "client/Net/Messenger.h"
 #include "client/Net/Mailbox.h"
-#include "client/Net/MonsterBook.h"
-#include "client/Net/Handlers/PlayerHandlers.h"
-#include "client/Net/Packets/GameSettingsPackets.h"
-#include "client/Net/OutPacket.h"
-#include "client/Net/InPacket.h"
+#include "client/Net/TypedField.h"
 #include "client/IO/UITypes/UIWorldMap.h"
 #include "client/IO/UITypes/UIQuestLog.h"
 #include "client/Gameplay/Stage.h"
@@ -48,7 +41,9 @@ namespace
 {
     using namespace jrc;
     std::vector<KeyAction::Id> actions;
-    std::vector<std::vector<int8_t>> settings_packets;
+    // TypedField settings requests: loaded groups and saved options.
+    std::vector<kitty_game_v1_SettingsGroup> settings_loads;
+    std::vector<GameSettings> settings_saves;
     uint64_t press_id = 0;
     Textfield* focused_field = nullptr;
     UIGameOptions* shown_options = nullptr;
@@ -95,25 +90,10 @@ namespace
         return {area.get_horizontal().center(), area.get_vertical().center()};
     }
 
-    void receive_settings(const std::vector<int8_t>& bytes)
+    void clear_settings_requests()
     {
-        InPacket packet(bytes.data(), bytes.size());
-        const GameSettingsHandler handler;
-        static_cast<const PacketHandler&>(handler).handle(packet);
-    }
-
-    void receive_legacy_quickslots(const std::vector<int8_t>& bytes)
-    {
-        InPacket packet(bytes.data(), bytes.size());
-        const QuickslotInitHandler handler;
-        static_cast<const PacketHandler&>(handler).handle(packet);
-    }
-
-    void receive_extended_quickslots(const std::vector<int8_t>& bytes)
-    {
-        InPacket packet(bytes.data(), bytes.size());
-        const ExtendedQuickslotHandler handler;
-        static_cast<const PacketHandler&>(handler).handle(packet);
+        settings_loads.clear();
+        settings_saves.clear();
     }
 
     // One press: a new press ID, down, then release at the same point.
@@ -205,14 +185,10 @@ namespace
         return found == test_support::draws.end() ? nullptr : &*found;
     }
 
-    // Menu entries this build hides because they need the typed wire.
-    bool typed_only(uint16_t id)
+    // GM Tools shows only for a GM; the test player is not one.
+    bool hidden(uint16_t id)
     {
-        return (id == UIMainMenu::CHANNEL && !channel::SUPPORTED) || (id == UIMainMenu::BUDDIES && !buddy::SUPPORTED) ||
-            (id == UIMainMenu::GUILD && !guild::SUPPORTED) || (id == UIMainMenu::MESSENGER && !messenger::SUPPORTED) ||
-            (id == UIMainMenu::MONSTER_BOOK && !monster_book::SUPPORTED) ||
-            (id == UIMainMenu::MAILBOX && !mailbox::SUPPORTED) || (id == UIMainMenu::FAMILY && !family::SUPPORTED) ||
-            (id == UIMainMenu::GM_TOOLS && !gm_tools::shown());
+        return id == UIMainMenu::GM_TOOLS && !gm_tools::shown();
     }
 }
 
@@ -306,7 +282,20 @@ namespace jrc
     void UIQuestLog::refresh() {}
     void UIQuestLog::show_quest(int16_t qid) { opened_quest = qid; }
     Button::State UIQuestLog::button_pressed(uint16_t) { return Button::NORMAL; }
-    void OutPacket::dispatch() { settings_packets.push_back(data()); }
+    game::TypedField& game::TypedField::get()
+    {
+        static game::TypedField field;
+        return field;
+    }
+    void game::TypedField::load_settings(kitty_game_v1_SettingsGroup group) { settings_loads.push_back(group); }
+    void game::TypedField::save_options(const GameSettings& settings) { settings_saves.push_back(settings); }
+    void game::TypedField::save_quickslots(const std::vector<uint8_t>&) {}
+    // The Channel, GM Tools and Mailbox windows never open here.
+    void mailbox::show(const Inventory&) { throw std::logic_error("unexpected mailbox"); }
+    bool channel::change(uint8_t) { throw std::logic_error("unexpected channel change"); }
+    uint64_t gm_tools::run(const std::string&, const std::string&) { throw std::logic_error("unexpected GM command"); }
+    uint64_t gm_tools::notice(size_t, size_t, const std::string&) { throw std::logic_error("unexpected GM notice"); }
+    int32_t gm_tools::level() { return 0; }
     // Quick Slot editor dependencies.
     bool Keyboard::is_bindable_key(uint8_t) { return false; }
     std::string Keyboard::display_name(uint8_t key) { return menu_keys.count(key) ? "K" + std::to_string(key) : ""; }
@@ -343,7 +332,9 @@ TEST_CASE("Menu drawer holds every action as a 44 px target at the right of the 
     test_support::NxFile ui("UI.nx", nl::nx::ui);
     struct Size { int16_t width; int16_t height; bool touch; const char* capture; };
     const std::vector<uint16_t> tiles{UIMainMenu::CHARACTER, UIMainMenu::INVENTORY, UIMainMenu::EQUIPMENT,
-        UIMainMenu::SKILLS, UIMainMenu::QUESTS, UIMainMenu::WORLD_MAP, UIMainMenu::PARTY, UIMainMenu::QUICK_SLOTS};
+        UIMainMenu::SKILLS, UIMainMenu::QUESTS, UIMainMenu::WORLD_MAP, UIMainMenu::PARTY, UIMainMenu::QUICK_SLOTS,
+        UIMainMenu::CHANNEL, UIMainMenu::BUDDIES, UIMainMenu::GUILD, UIMainMenu::MESSENGER, UIMainMenu::MONSTER_BOOK,
+        UIMainMenu::MAILBOX, UIMainMenu::FAMILY};
     for (const auto& size : {Size{568, 320, true, "menu-panel-touch.ppm"}, Size{1280, 720, false, "menu-panel.ppm"},
          Size{1920, 1080, false, nullptr}, Size{2560, 1440, false, nullptr}})
     {
@@ -361,21 +352,19 @@ TEST_CASE("Menu drawer holds every action as a 44 px target at the right of the 
         CHECK(drawer.t() == usable.t());
         CHECK(drawer.b() == usable.b());
 
-        // The Channel, Buddies, Guild, Messenger, Monster Book, Mailbox and Family tiles show only in the typed build.
-        CHECK(menu.button_active(UIMainMenu::CHANNEL) == channel::SUPPORTED);
-        CHECK(menu.button_active(UIMainMenu::BUDDIES) == buddy::SUPPORTED);
-        CHECK(menu.button_active(UIMainMenu::GUILD) == guild::SUPPORTED);
-        CHECK(menu.button_active(UIMainMenu::MESSENGER) == messenger::SUPPORTED);
-        CHECK(menu.button_active(UIMainMenu::MONSTER_BOOK) == monster_book::SUPPORTED);
-        CHECK(menu.button_active(UIMainMenu::MAILBOX) == mailbox::SUPPORTED);
-        CHECK(menu.button_active(UIMainMenu::FAMILY) == family::SUPPORTED);
-        // GM Tools needs a GM level, which only a typed field carries.
-        CHECK(menu.button_active(UIMainMenu::GM_TOOLS) == gm_tools::shown());
+        // GM Tools needs a GM level from the field.
+        CHECK_FALSE(menu.button_active(UIMainMenu::GM_TOOLS));
         const int16_t target = Constants::ui_pixels(44);
         for (uint16_t id = 0; id < UIMainMenu::ENTRY_COUNT; ++id)
         {
             CAPTURE(id);
-            if (typed_only(id)) continue;
+            if (hidden(id)) continue;
+            // On a short phone the grid rows that do not fit at the minimum tile height hide.
+            if (size.touch && !menu.button_active(id))
+            {
+                CHECK(id >= UIMainMenu::MONSTER_BOOK);
+                continue;
+            }
             REQUIRE(menu.button_active(id));
             const auto bounds = menu.button_bounds(id);
             CHECK(bounds.width() >= target);
@@ -390,6 +379,7 @@ TEST_CASE("Menu drawer holds every action as a 44 px target at the right of the 
         for (size_t i = 0; i < tiles.size(); ++i)
         {
             CAPTURE(i);
+            if (!menu.button_active(tiles[i])) continue;
             const auto tile = menu.button_bounds(tiles[i]);
             CHECK(tile.t() > menu.button_bounds(UIMainMenu::CASH_SHOP).b());
             CHECK(tile.b() < menu.button_bounds(UIMainMenu::OPTIONS).t());
@@ -456,14 +446,16 @@ TEST_CASE("Menu entries dispatch their action exactly once and close the menu")
 
     const std::vector<KeyAction::Id> expected_actions{KeyAction::CHARSTATS, KeyAction::INVENTORY, KeyAction::EQUIPS,
         KeyAction::SKILLBOOK, KeyAction::QUESTLOG, KeyAction::WORLDMAP, KeyAction::PARTY, KeyAction::KEYCONFIG,
-        KeyAction::CASHSHOP, KeyAction::MTS};
+        KeyAction::CASHSHOP, KeyAction::MTS, KeyAction::BUDDYLIST, KeyAction::GUILD, KeyAction::MESSAGE,
+        KeyAction::MONSTERBOOK, KeyAction::FAMILY};
     const std::vector<UIElement::Type> expected_panels{UIElement::QUICKSLOTCONFIG, UIElement::GAMEOPTIONS,
         UIElement::NOTICE};
     ProbeMainMenu menu;
     for (uint16_t id = 0; id < UIMainMenu::ENTRY_COUNT; ++id)
     {
         CAPTURE(id);
-        if (typed_only(id)) continue;
+        // Channel and Mailbox read the field's player, which this test has none of.
+        if (hidden(id) || id == UIMainMenu::CHANNEL || id == UIMainMenu::MAILBOX) continue;
         menu.makeactive();
         const auto before = actions.size() + opened_panels.size();
         ++press_id;
@@ -604,7 +596,7 @@ TEST_CASE("Game options apply edits immediately and submit once without waiting 
     Constants::set_viewsize(800, 600);
     GameSettings{}.store();
     GameSettings::ready = true;
-    settings_packets.clear();
+    clear_settings_requests();
     UIGameOptions options(OptionsSection::SOUND);
     test_support::draws.clear();
     options.draw(1.0f);
@@ -614,30 +606,26 @@ TEST_CASE("Game options apply edits immediately and submit once without waiting 
     CHECK(Setting<BGMVolume>::get().load() == 51);
     CHECK(audio_updates == previous_audio_updates + 1);
     options.send_key(KeyAction::RETURN, true, false);
-    REQUIRE(settings_packets.size() == 1);
-    InPacket packet(settings_packets[0].data(), settings_packets[0].size());
-    CHECK(packet.read_short() == 480);
-    CHECK(packet.read_byte() == 1);
-    CHECK(packet.read_byte() == 51);
+    REQUIRE(settings_saves.size() == 1);
+    CHECK(settings_saves[0].percent[GameSettings::BGM] == 51);
     CHECK(Setting<BGMVolume>::get().load() == 51);
     CHECK(audio_updates == previous_audio_updates + 1);
     CHECK_FALSE(options.is_active());
     options.send_key(KeyAction::RETURN, true, false);
-    CHECK(settings_packets.size() == 1);
+    CHECK(settings_saves.size() == 1);
 }
 
-TEST_CASE("Late save responses cannot undo newer settings or close a reopened options panel")
+TEST_CASE("A settings failure cannot undo newer settings or close a reopened options panel")
 {
     using namespace jrc;
     test_support::NxFile ui("UI.nx", nl::nx::ui);
     GameSettings{}.store();
     GameSettings::ready = true;
-    settings_packets.clear();
+    clear_settings_requests();
     UIGameOptions first(OptionsSection::SOUND);
     first.send_key(KeyAction::RIGHT, true, false);
     first.send_key(KeyAction::RETURN, true, false);
-    REQUIRE(settings_packets.size() == 1);
-    const auto old_save = settings_packets.front();
+    REQUIRE(settings_saves.size() == 1);
     UIGameOptions second(OptionsSection::SOUND);
     second.send_key(KeyAction::RIGHT, true, false);
     second.send_key(KeyAction::RETURN, true, false);
@@ -646,13 +634,10 @@ TEST_CASE("Late save responses cannot undo newer settings or close a reopened op
     shown_options = &reopened;
     reopened.send_key(KeyAction::RIGHT, true, false);
     const auto previous_audio_updates = audio_updates;
-    receive_settings({old_save.begin() + 2, old_save.end()});
+    game_settings_failed();
     CHECK(reopened.is_active());
     CHECK(Setting<BGMVolume>::get().load() == 53);
     CHECK(audio_updates == previous_audio_updates);
-    receive_settings({2});
-    CHECK(reopened.is_active());
-    CHECK(Setting<BGMVolume>::get().load() == 53);
     reopened.send_key(KeyAction::RETURN, true, false);
     CHECK_FALSE(reopened.is_active());
     CHECK(Setting<BGMVolume>::get().load() == 53);
@@ -665,7 +650,7 @@ TEST_CASE("Game options discard cancelled edits and clamp keyboard percentages")
     test_support::NxFile ui("UI.nx", nl::nx::ui);
     GameSettings{{0, 100, 50, 50}, true, false}.store();
     GameSettings::ready = true;
-    settings_packets.clear();
+    clear_settings_requests();
     UIGameOptions cancelled(OptionsSection::SOUND);
     const auto previous_audio_updates = audio_updates;
     cancelled.send_key(KeyAction::RIGHT, true, false);
@@ -675,7 +660,7 @@ TEST_CASE("Game options discard cancelled edits and clamp keyboard percentages")
     CHECK(audio_updates == previous_audio_updates + 2);
     cancelled.send_key(0, true, true);
     CHECK_FALSE(cancelled.is_active());
-    CHECK(settings_packets.empty());
+    CHECK(settings_saves.empty());
     CHECK(Setting<BGMVolume>::get().load() == 0);
     CHECK(Setting<BGMMuted>::get().load());
     CHECK(audio_updates == previous_audio_updates + 3);
@@ -687,17 +672,17 @@ TEST_CASE("Game options discard cancelled edits and clamp keyboard percentages")
     CHECK(Setting<PetHPThreshold>::get().load() == 51);
     threshold.send_key(0, true, true);
     CHECK(Setting<PetHPThreshold>::get().load() == 50);
-    CHECK(settings_packets.empty());
+    CHECK(settings_saves.empty());
 
     UIGameOptions options(OptionsSection::SOUND);
     options.send_key(KeyAction::LEFT, true, false);
     options.send_key(KeyAction::TAB, true, false);
     options.send_key(KeyAction::RIGHT, true, false);
     options.send_key(KeyAction::RETURN, true, false);
-    REQUIRE(settings_packets.size() == 1);
-    CHECK(settings_packets[0][3] == 0);
-    CHECK(settings_packets[0][4] == 100);
-    CHECK(settings_packets[0][5] == 1);
+    REQUIRE(settings_saves.size() == 1);
+    CHECK(settings_saves[0].percent[GameSettings::BGM] == 0);
+    CHECK(settings_saves[0].percent[GameSettings::SFX] == 100);
+    CHECK(settings_saves[0].bgm_muted);
     GameSettings{}.store();
 }
 
@@ -717,7 +702,7 @@ TEST_CASE("Compact game options keep touch slider edits and cancel after resize"
     Constants::set_usable_ui(18, 5, 550, 316, true, false);
     GameSettings{{50, 50, 50, 50}, false, false}.store();
     GameSettings::ready = true;
-    settings_packets.clear();
+    clear_settings_requests();
     ProbeGameOptions options(OptionsSection::SOUND);
 
     // The whole 44 px row grabs the slider, not just the thin groove.
@@ -742,7 +727,7 @@ TEST_CASE("Compact game options keep touch slider edits and cancel after resize"
     CHECK(options.send_cursor(true, cancel).handled);
     CHECK_FALSE(options.is_active());
     CHECK(Setting<BGMVolume>::get().load() == 50);
-    CHECK(settings_packets.empty());
+    CHECK(settings_saves.empty());
 }
 
 TEST_CASE("Game options roll back on destruction without undoing later settings")
@@ -772,38 +757,39 @@ TEST_CASE("Game options keep the volume when muted and let users close after a l
     test_support::NxFile ui("UI.nx", nl::nx::ui);
     GameSettings{}.store();
     GameSettings::ready = true;
-    settings_packets.clear();
+    clear_settings_requests();
     UIGameOptions options(OptionsSection::SOUND);
     for (int i = 0; i < 2; ++i) options.send_key(KeyAction::TAB, true, false);
     options.send_key(KeyAction::SPACE, true, false);
     options.send_key(KeyAction::RETURN, true, false);
-    REQUIRE(settings_packets.size() == 1);
-    CHECK(settings_packets[0][3] == 50);
-    CHECK(settings_packets[0][5] == 1);
+    REQUIRE(settings_saves.size() == 1);
+    CHECK(settings_saves[0].percent[GameSettings::BGM] == 50);
+    CHECK(settings_saves[0].bgm_muted);
     CHECK(Setting<BGMMuted>::get().load());
 
     GameSettings::ready = false;
     GameSettings::loading = false;
-    settings_packets.clear();
+    clear_settings_requests();
     UIGameOptions loading(OptionsSection::SOUND);
-    REQUIRE(settings_packets.size() == 1);
-    CHECK(settings_packets[0].size() == 3);
+    const std::vector<kitty_game_v1_SettingsGroup> options_load{kitty_game_v1_SettingsGroup_SETTINGS_GROUP_GAME_OPTIONS};
+    CHECK(settings_loads == options_load);
     loading.send_key(KeyAction::RIGHT, true, false);
-    receive_settings({2});
+    game_settings_failed();
     CHECK_FALSE(GameSettings::loading);
     loading.send_key(KeyAction::RETURN, true, false);
     CHECK_FALSE(loading.is_active());
-    CHECK(settings_packets.size() == 1);
+    CHECK(settings_loads == options_load);
+    CHECK(settings_saves.empty());
     CHECK(Setting<BGMVolume>::get().load() == 50);
     UIGameOptions retry(OptionsSection::SOUND);
-    CHECK(settings_packets.size() == 2);
+    CHECK(settings_loads.size() == 2);
     retry.send_key(0, true, true);
     CHECK_FALSE(retry.is_active());
     GameSettings::loading = false;
     GameSettings::ready = true;
 }
 
-TEST_CASE("Loaded account settings populate an open panel and malformed responses change nothing")
+TEST_CASE("Loaded account settings populate an open panel")
 {
     using namespace jrc;
     test_support::NxFile ui("UI.nx", nl::nx::ui);
@@ -812,16 +798,7 @@ TEST_CASE("Loaded account settings populate an open panel and malformed response
     GameSettings::loading = false;
     UIGameOptions options(OptionsSection::SOUND);
     shown_options = &options;
-    for (const auto& invalid : {std::vector<int8_t>{3}, {2, 0}, {0, 30}, {1, 30}})
-    {
-        CHECK_THROWS_AS(receive_settings(invalid), PacketError);
-        CHECK(Setting<BGMVolume>::get().load() == 50);
-        CHECK_FALSE(GameSettings::ready);
-    }
-    auto response = GameSettingsPacket(GameSettings{{30, 40, 20, 10}, false, true}).data();
-    response.erase(response.begin(), response.begin() + 2);
-    response[0] = 0;
-    receive_settings(response);
+    game_settings_loaded(GameSettings{{30, 40, 20, 10}, false, true});
     CHECK(GameSettings::ready);
     CHECK_FALSE(GameSettings::loading);
     CHECK(options.is_active());
@@ -841,7 +818,7 @@ TEST_CASE("Game options mouse controls apply slider and mute changes and submit 
     Constants::set_viewsize(800, 600);
     GameSettings{}.store();
     GameSettings::ready = true;
-    settings_packets.clear();
+    clear_settings_requests();
     ProbeGameOptions options(OptionsSection::SOUND);
     const auto previous_audio_updates = audio_updates;
     CHECK(tap(options, options.button_point(ProbeGameOptions::MUTE_BGM)));
@@ -865,11 +842,10 @@ TEST_CASE("Game options mouse controls apply slider and mute changes and submit 
     CHECK_FALSE(options.send_cursor(true, options.content_bounds().getlt() +
         Point<int16_t>(2, static_cast<int16_t>(options.content_bounds().height() - 2))).handled);
     CHECK(tap(options, options.button_point(ProbeGameOptions::OK)));
-    REQUIRE(settings_packets.size() == 1);
-    CHECK(settings_packets[0][3] == 50);
-    CHECK(settings_packets[0][4] == 100);
-    CHECK(settings_packets[0][5] == 1);
-    CHECK(settings_packets[0][9] == 0);
+    REQUIRE(settings_saves.size() == 1);
+    CHECK(settings_saves[0].percent[GameSettings::BGM] == 50);
+    CHECK(settings_saves[0].percent[GameSettings::SFX] == 100);
+    CHECK(settings_saves[0].bgm_muted);
     CHECK_FALSE(options.is_active());
 }
 
@@ -885,7 +861,7 @@ TEST_CASE("Options shows Game, the key groups, and Sound with bands, labelled to
         CAPTURE(size.x());
         Constants::set_viewport_metrics(size.x(), size.y(), 1);
         Constants::set_usable_ui(0, 0, size.x(), size.y(), size.x() == 568, false);
-        settings_packets.clear();
+        clear_settings_requests();
         actions.clear();
 
         // Game: the auto-potion band and sliders only; no empty Graphics section.
@@ -954,7 +930,7 @@ TEST_CASE("Options shows Game, the key groups, and Sound with bands, labelled to
         // Keys keeps the applied edits, closes Options, and opens the key config.
         game.press_tab(static_cast<size_t>(OptionsSection::KEYS));
         CHECK_FALSE(game.is_active());
-        REQUIRE(settings_packets.size() == 1);
+        REQUIRE(settings_saves.size() == 1);
         CHECK(actions == std::vector<KeyAction::Id>{KeyAction::KEYCONFIG});
         CHECK(Setting<BGMMuted>::get().load());
         GameSettings{{0, 100, 50, 50}, false, false}.store();
@@ -988,7 +964,7 @@ TEST_CASE("Game options X button discards unconfirmed edits like Cancel")
     Constants::set_viewsize(800, 600);
     GameSettings{}.store();
     GameSettings::ready = true;
-    settings_packets.clear();
+    clear_settings_requests();
 
     ProbeGameOptions options(OptionsSection::SOUND);
     options.send_key(KeyAction::RIGHT, true, false);
@@ -1000,78 +976,45 @@ TEST_CASE("Game options X button discards unconfirmed edits like Cancel")
     CHECK(tap(options, close));
     CHECK_FALSE(options.is_active());
     CHECK(Setting<BGMVolume>::get().load() == 50);
-    CHECK(settings_packets.empty());
+    CHECK(settings_saves.empty());
     GameSettings{}.store();
 }
 
-TEST_CASE("Legacy quickslot handler preserves expanded saved slots")
-{
-    using namespace jrc;
-    Keyboard::Quickslots saved(24, 99);
-    REQUIRE(UI::get().get_keyboard().set_quickslots(saved));
-    std::vector<int8_t> bytes{1};
-    for (int32_t key : {42, 82, 71, 73, 29, 83, 79, 81})
-        for (int shift = 0; shift < 32; shift += 8)
-            bytes.push_back(static_cast<int8_t>(static_cast<uint32_t>(key) >> shift));
-    receive_legacy_quickslots(bytes);
-    const auto& actual = UI::get().get_keyboard().get_quickslots();
-    CHECK(std::vector<uint8_t>(actual.begin(), actual.begin() + 8) ==
-        (std::vector<uint8_t>{42, 82, 71, 73, 29, 83, 79, 81}));
-    CHECK(std::all_of(actual.begin() + 8, actual.end(), [](uint8_t key) { return key == 99; }));
-}
-
-TEST_CASE("Extended quickslot acknowledgements retain dirty state after errors and stale saves")
+TEST_CASE("A quickslot failure keeps unsaved quickslots dirty")
 {
     using namespace jrc;
     Keyboard& keyboard = UI::get().get_keyboard();
-    Keyboard::Quickslots saved = Keyboard::DEFAULT_QUICKSLOTS;
-    saved[0] = 15;
-    REQUIRE(keyboard.set_quickslots(saved));
-    Keyboard::Quickslots newer = saved;
+    Keyboard::Quickslots newer = Keyboard::DEFAULT_QUICKSLOTS;
     newer[0] = 16;
     REQUIRE(keyboard.set_quickslots(newer));
 
-    std::vector<int8_t> ack{1, static_cast<int8_t>(saved.size())};
-    for (uint8_t key : saved) ack.push_back(static_cast<int8_t>(key));
-    receive_extended_quickslots(ack);
+    quickslots_failed();
     CHECK(keyboard.get_quickslots() == newer);
-    CHECK(keyboard.get_quickslots_needs_save());
-
-    receive_extended_quickslots({2});
     CHECK(keyboard.get_quickslots_needs_save());
 }
 
-TEST_CASE("Late legacy quickslot init cannot replace a newer acknowledged account layout")
+TEST_CASE("Loaded quickslots apply only when the layout is unchanged since the request")
 {
     using namespace jrc;
     Keyboard& keyboard = UI::get().get_keyboard();
-    Keyboard::Quickslots saved(24, 99);
+    const Keyboard::Quickslots saved(24, 99), loaded(24, 42);
     REQUIRE(keyboard.set_quickslots(saved));
+    clear_settings_requests();
+
     request_extended_quickslots_load();
+    CHECK(settings_loads == std::vector<kitty_game_v1_SettingsGroup>{kitty_game_v1_SettingsGroup_SETTINGS_GROUP_QUICKSLOTS});
+    quickslots_loaded(loaded);
+    CHECK(keyboard.get_quickslots() == loaded);
+    CHECK_FALSE(keyboard.get_quickslots_needs_save());
 
-    std::vector<int8_t> loaded{0, static_cast<int8_t>(saved.size())};
-    for (uint8_t key : saved) loaded.push_back(static_cast<int8_t>(key));
-    receive_extended_quickslots(loaded);
-
-    // A later v83 init has no request ID and must not replace the extended result.
-    std::vector<int8_t> legacy{1};
-    for (int32_t key : {42, 82, 71, 73, 29, 83, 79, 81})
-        for (int shift = 0; shift < 32; shift += 8)
-            legacy.push_back(static_cast<int8_t>(static_cast<uint32_t>(key) >> shift));
-    receive_legacy_quickslots(legacy);
-    CHECK(keyboard.get_quickslots() == saved);
-
-    Keyboard::Quickslots newer = saved;
+    // A reply to a request made before the player's latest edit is stale.
+    request_extended_quickslots_load();
+    Keyboard::Quickslots newer = loaded;
     newer[0] = 16;
     REQUIRE(keyboard.set_quickslots(newer));
-    std::vector<int8_t> ack{1, static_cast<int8_t>(newer.size())};
-    for (uint8_t key : newer) ack.push_back(static_cast<int8_t>(key));
-    receive_extended_quickslots(ack);
-    CHECK_FALSE(keyboard.get_quickslots_needs_save());
-
-    receive_legacy_quickslots(legacy);
+    quickslots_loaded(saved);
     CHECK(keyboard.get_quickslots() == newer);
-    CHECK_FALSE(keyboard.get_quickslots_needs_save());
+    CHECK(keyboard.get_quickslots_needs_save());
 }
 
 namespace

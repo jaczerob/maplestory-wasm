@@ -3,16 +3,14 @@
 #include "../Components/TextFit.h"
 #include "../Components/UIStyle.h"
 #include "../../Constants.h"
-#include "../../Net/Handlers/MessagingHandlers.h"
+#include "../../Net/Messaging.h"
 #include "../../Net/Guild.h"
 #include "../../Net/Party.h"
 #include "../../Net/PlayerInfo.h"
 #include "../../Net/Report.h"
 #include "../../Net/Trade.h"
-#ifdef KITTY_TYPED_GAME
 #include "UIReport.h"
 #include "../UI.h"
-#endif
 
 #include <algorithm>
 #include <iterator>
@@ -28,8 +26,7 @@ namespace jrc
         // Indexed by UIPlayerMenu::Entry. Later cards set available when their window lands.
         constexpr EntrySpec ENTRIES[] = {
             {"Info", true}, {"Fame Up", true}, {"Fame Down", true}, {"Whisper", true}, {"Party Invite", true},
-            {"Trade", trade::SUPPORTED}, {"Add Buddy", false}, {"Report", report::SUPPORTED},
-            {"Guild Invite", guild::SUPPORTED}};
+            {"Trade", true}, {"Add Buddy", false}, {"Report", true}, {"Guild Invite", true}};
         static_assert(std::size(ENTRIES) == UIPlayerMenu::NUM_ENTRIES);
 
         // CSS pixel metrics.
@@ -109,7 +106,6 @@ namespace jrc
             if (refused) message = "The guild invitation could not be sent.";
             else active = false;
             break;
-#ifdef KITTY_TYPED_GAME
         case TRADE:
             refused = !trade::invite(name);
             if (refused) message = "The trade invitation could not be sent.";
@@ -119,7 +115,6 @@ namespace jrc
             active = false;
             UI::get().emplace<UIReport>(name);
             break;
-#endif
         default:
             return UINotice::button_pressed(id);
         }

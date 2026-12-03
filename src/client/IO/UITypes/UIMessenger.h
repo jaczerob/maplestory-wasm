@@ -1,5 +1,4 @@
 #pragma once
-#ifdef KITTY_TYPED_GAME
 #include "../Components/PanelShell.h"
 #include "../Components/Textfield.h"
 #include "../../Net/Messenger.h"
@@ -81,4 +80,3 @@ namespace jrc
         Rectangle<int16_t> plates, invite_card, log, chat_box, name_box, note_area;
     };
 }
-#endif

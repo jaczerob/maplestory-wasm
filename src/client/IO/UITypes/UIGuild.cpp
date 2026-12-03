@@ -1,4 +1,3 @@
-#ifdef KITTY_TYPED_GAME
 #include "UIGuild.h"
 #include "UIGuildParts.h"
 #include "UINotice.h"
@@ -447,4 +446,3 @@ namespace jrc
         note.change_text(message.empty() ? online_text : message);
     }
 }
-#endif

@@ -17,7 +17,6 @@
 #include "client/IO/Components/UnifiedHudLayout.h"
 #include "client/Gameplay/Stage.h"
 #include "client/Audio/Audio.h"
-#include "client/Net/OutPacket.h"
 #include "nlnx/nx.hpp"
 
 #include <algorithm>
@@ -37,7 +36,6 @@ namespace
     std::vector<TextDraw> text_draws;
     std::vector<jrc::Rectangle<int16_t>> rectangles;
     jrc::Textfield* focused_chat_field = nullptr;
-    int chat_dispatches = 0;
     uint64_t chat_press_id = 1;
 }
 
@@ -94,7 +92,6 @@ namespace jrc
     }
     Rectangle<int16_t> UIMiniMap::get_bounds() const { return UIWindow::get_bounds(); }
     Rectangle<int16_t> UIQuestTracker::get_bounds() const { return UIWindow::get_bounds(); }
-    void OutPacket::dispatch() { ++chat_dispatches; }
     Keyboard::Keyboard() {}
     Cursor::Cursor() : state(IDLE), hide_counter(0) {}
     ScrollingNotice::ScrollingNotice() : active(false) {}

@@ -19,7 +19,7 @@
 #include "client/Data/ItemData.h"
 #include "client/IO/UITypes/UICharInfo.h"
 #include "client/IO/UITypes/UIStatusBar.h"
-#include "client/Net/Handlers/MessagingHandlers.h"
+#include "client/Net/Messaging.h"
 #include "client/Net/Guild.h"
 #include "client/Net/Party.h"
 #include "client/Net/PlayerInfo.h"

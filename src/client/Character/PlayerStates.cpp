@@ -371,7 +371,7 @@ namespace jrc
     void PlayerSitState::send_action(Player& player, KeyAction::Id ka, bool down) const
     {
         // The typed server stands the player: it stays seated until the movement reset arrives.
-        if (down && !seating::local)
+        if (down)
         {
             switch (ka)
             {

@@ -1,12 +1,12 @@
 #pragma once
 
-#include "../../InPacket.h"
-
+#include <cstdint>
 #include <string>
 #include <vector>
 
 namespace jrc
 {
+    // One Maple Trading System listing as the market window shows it.
     struct MTSListing
     {
         int32_t id = 0;
@@ -25,11 +25,4 @@ namespace jrc
         int32_t page = 0;
         std::vector<MTSListing> listings;
     };
-
-    namespace MTSParser
-    {
-        std::string entry_account(InPacket& recv);
-        std::vector<MTSListing> listings(InPacket& recv);
-        MTSPage page(InPacket& recv);
-    }
 }

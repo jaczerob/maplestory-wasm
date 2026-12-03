@@ -1,5 +1,4 @@
 #pragma once
-#ifdef KITTY_TYPED_GAME
 #include "../Components/PanelShell.h"
 #include "../Components/SlotGrid.h"
 
@@ -62,4 +61,3 @@ namespace jrc
         bool pending = false, refused = false;
     };
 }
-#endif

@@ -6,9 +6,6 @@
 #include "../IO/UITypes/UINotice.h"
 #include "../Net/CashShopCommands.h"
 #include "../Net/Market.h"
-#include "../Net/OutPacket.h"
-#include "../Net/Packets/LoginPackets.h"
-#include "../Net/Session.h"
 #ifdef MS_PLATFORM_WASM
 #include "../LazyFS/LazyFS.h"
 #endif
@@ -55,7 +52,6 @@ namespace jrc
         trading = trade;
         started = std::chrono::steady_clock::now();
         message = trade ? "Entering Maple Trading System..." : "Entering Cash Shop...";
-        character_id = Stage::get().get_player().get_oid();
         pending = Operation::NONE;
         uncertain = false;
         UI::get().cancel_drag();
@@ -119,15 +115,6 @@ namespace jrc
 
     void CashShop::update()
     {
-        if (!return_address.empty())
-        {
-            const auto address = std::move(return_address);
-            return_address.clear();
-            Session::get().reconnect(address.c_str(), return_port.c_str());
-            if (Session::get().is_connected())
-                PlayerLoginPacket(character_id).dispatch();
-            return;
-        }
         if (state == State::OPEN && pending == Operation::NONE && !purchase_queue.empty())
         {
             const auto sn = purchase_queue.front();

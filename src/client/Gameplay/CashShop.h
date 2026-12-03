@@ -60,14 +60,11 @@ namespace jrc
         bool acknowledged = false;
         bool balances_ready = false;
         uint64_t revision = 0;
-        int32_t character_id = 0;
         int64_t pending_id = 0;
         InventoryType::Id pending_type = InventoryType::NONE;
         int16_t pending_slot = 0;
         bool gifts_received = false;
         bool trading = false;
-        std::string return_address;
-        std::string return_port;
         std::string account_name;
         std::string message;
         std::array<int32_t, 3> balances{};

@@ -1,4 +1,3 @@
-#ifdef KITTY_TYPED_GAME
 #include "UIPlayerShop.h"
 #include "UINotice.h"
 
@@ -6,7 +5,7 @@
 #include "../Components/PanelControls.h"
 #include "../Components/TextFit.h"
 #include "../../Constants.h"
-#include "../../Net/Handlers/MessagingHandlers.h"
+#include "../../Net/Messaging.h"
 
 #include <algorithm>
 #include <limits>
@@ -391,4 +390,3 @@ namespace jrc
         UIPanel::close();
     }
 }
-#endif

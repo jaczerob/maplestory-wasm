@@ -1,5 +1,4 @@
 #pragma once
-#ifdef KITTY_TYPED_GAME
 #include "../Components/PanelList.h"
 #include "../Components/PanelScroll.h"
 #include "../Components/PanelShell.h"
@@ -109,4 +108,3 @@ namespace jrc
         size_t visible = 1;
     };
 }
-#endif

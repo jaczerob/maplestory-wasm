@@ -7,7 +7,7 @@
 #include "client/Graphics/RgbaTexture.h"
 #include "client/IO/UI.h"
 #include "client/IO/UITypes/UIKeyConfig.h"
-#include "client/Net/OutPacket.h"
+#include "client/Net/TypedField.h"
 
 namespace
 {
@@ -67,7 +67,17 @@ namespace jrc
     ScrollingNotice::ScrollingNotice() : active(false) {}
     Sound::Sound(Name) : id(0) {}
     void Sound::play() const {}
-    void OutPacket::dispatch() { test_support::packets.push_back(data()); }
+
+    game::TypedField& game::TypedField::get()
+    {
+        static game::TypedField field;
+        return field;
+    }
+    uint64_t game::TypedField::send(ClientEnvelope& cmd)
+    {
+        test_support::commands.push_back(test_support::call("send", cmd.which_body));
+        return 0;
+    }
 
     // The panels only forward requests to the player; its state is never read.
     Stage& Stage::get()

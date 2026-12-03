@@ -175,8 +175,7 @@ reads the family and marriage sections of `game::SocialState`. Commands go throu
 arrived invitation or summon also opens a `UIYesNo` (Join or Go, Decline or Stay). The chat bar's typed-only Spouse tab
 (also the `CHATSPOUSE` key) sends spouse chat; received lines print as "[Spouse] Name: text" and a refused line as
 "You are not married." or "Your spouse is not online on this channel." A sixteenth typed tile, GM Tools (the shield glyph), shows only while the owner's GM level is at least 2 and opens
-`UIGmTools` (see the player menu below); the Menu re-lays its tiles on every open. The v83 build hides the eight tiles, the entry
-and the Spouse tab. Options (`UIGameOptions`) and Key Config (`UIKeyConfig`) share the
+`UIGmTools` (see the player menu below); the Menu re-lays its tiles on every open. Options (`UIGameOptions`) and Key Config (`UIKeyConfig`) share the
 navigation Game, Keys, Quick Slots, Hotkeys, Chat Keys, and Sound (`options_sections()`).
 Game and Sound are section bands with full-width slider and toggle rows. The four key groups
 are Key Config: two columns of action rows with key buttons. Select a key button, then press
@@ -223,7 +222,7 @@ Entries sit two to a row: Info sends `RequestCharacterInfo` and closes; Fame Up 
 prints as a status line, red for a refusal; Whisper opens the chat composer on `/w <name> `;
 Party Invite calls `party::invite`; Trade sends `InviteToTrade` through `Net/Trade.h` and closes.
 Report closes it and opens `UIReport` (below). The Add Buddy entry exists hidden (`ENTRIES` in
-`UIPlayerMenu.cpp`). Escape and Close dismiss it. The v83 build has no click target.
+`UIPlayerMenu.cpp`). Escape and Close dismiss it.
 
 `UIReport` (`DialogFrame`, "Report <name>") offers the six reasons as a `ChoiceGrid` (two rows of
 three, or one row of six where two do not fit, as at 568x320), an optional details field and a

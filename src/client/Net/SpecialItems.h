@@ -6,12 +6,6 @@
 
 namespace jrc::special_items
 {
-    // Catch items, bag scrolling with Legendary Spirit, White Scrolls and stored EXP exist on the typed wire only.
-#ifdef KITTY_TYPED_GAME
-    inline constexpr bool SUPPORTED = true;
-#else
-    inline constexpr bool SUPPORTED = false;
-#endif
     inline constexpr int32_t WHITE_SCROLL = 2340000;
     inline constexpr const char* NO_TARGET = "There is no monster to catch nearby.";
     inline constexpr const char* CATCH_MISSED = "The monster resisted the catch.";

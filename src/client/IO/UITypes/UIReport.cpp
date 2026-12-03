@@ -1,4 +1,3 @@
-#ifdef KITTY_TYPED_GAME
 #include "UIReport.h"
 
 #include "../UI.h"
@@ -142,4 +141,3 @@ namespace jrc
         fit_text(note, note_area.width());
     }
 }
-#endif

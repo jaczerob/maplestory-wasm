@@ -1,4 +1,3 @@
-#ifdef KITTY_TYPED_GAME
 #include "UIGuild.h"
 #include "UIGuildParts.h"
 
@@ -139,4 +138,3 @@ namespace jrc
         if (shows_field()) name_field.draw(position);
     }
 }
-#endif

@@ -24,7 +24,7 @@
 #include "client/Gameplay/Stage.h"
 #include "client/IO/Components/UIIcons.h"
 #include "client/IO/Components/UIStyle.h"
-#include "client/Net/Handlers/MessagingHandlers.h"
+#include "client/Net/Messaging.h"
 #include "client/Net/MiniGame.h"
 #include "client/Net/MiniRoom.h"
 #include "client/Net/PlayerShop.h"

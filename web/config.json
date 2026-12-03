@@ -1,9 +1,5 @@
 {
   "AssetsServerIP": null,
   "AssetsServerPort": null,
-  "AssetsServerProtocol": null,
-  "MapleStoryServerIp": null,
-  "MapleStoryServerPort": null,
-  "ProxyIP": null,
-  "ProxyPort": null
+  "AssetsServerProtocol": null
 }

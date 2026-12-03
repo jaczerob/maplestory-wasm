@@ -21,10 +21,10 @@ In the Kitty workspace, read `../AGENTS.md` and applicable deeper instructions. 
 ## Boundaries and existing guidance
 
 - C++ client code is in `src/client/`; NX readers in `src/nlnx/`; LazyFS owns
-  streamed assets and browser caching. `web/server.py` serves the page/build,
-  `web/ws_proxy.py` bridges WebSocket to game TCP, and `web/assets_server.py`
-  streams assets. Preserve v83 framing/connection behavior and cross-origin
-  isolation headers. Python services do not own game logic.
+  streamed assets and browser caching. `web/server.py` serves the page/build and
+  `web/assets_server.py` streams assets. The client speaks only `kitty.game.v1`;
+  native builds are unit tests only. Preserve cross-origin isolation headers.
+  Python services do not own game logic.
 - Edit the tracked `src/` tree directly and preserve its upstream license notices.
 - Use native checks first. Docker builds require explicit authorization under `.agent/rules/build-flow.md`.
 - Workspace integration lives in `../docker/frontend/` and `../docs/frontend.md`;

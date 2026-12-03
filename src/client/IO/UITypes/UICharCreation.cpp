@@ -30,7 +30,6 @@
 
 #include "../../Constants.h"
 #include "../../Data/ItemData.h"
-#include "../../Net/Packets/CharCreationPackets.h"
 #include "../../Util/Randomizer.h"
 
 #include "nlnx/nx.hpp"
@@ -137,7 +136,6 @@ namespace jrc
     void UICharcreation::load()
     {
         loaded = true;
-#ifdef KITTY_TYPED_GAME
         for (bool female : {false, true})
             if (const auto* offered = game::TypedLogin::get().creation_options(female))
             {
@@ -154,16 +152,6 @@ namespace jrc
                 add(Options::WEAPON, offered->weapon_item_ids, offered->weapon_item_ids_count);
             }
         if (!game::TypedLogin::get().creation_options(false)) options.set_female(true);
-#else
-        nl::node info = nl::nx::etc["MakeCharInfo.img"]["Info"];
-        for (bool female : {false, true})
-            for (auto list : info[female ? "CharFemale" : "CharMale"])
-            {
-                const auto category = Options::from_info(std::stoi(list.name()));
-                for (auto id : list)
-                    options.add(female, category, static_cast<int32_t>(id.get_integer()));
-            }
-#endif
         refresh_look();
         layout_controls();
     }
@@ -303,9 +291,7 @@ namespace jrc
             break;
         case BT_MALE:
         case BT_FEMALE:
-#ifdef KITTY_TYPED_GAME
             if (!game::TypedLogin::get().creation_options(id == BT_FEMALE)) break;
-#endif
             options.set_female(id == BT_FEMALE);
             refresh_look();
             layout_controls();
@@ -367,11 +353,7 @@ namespace jrc
         pending_name = name;
         namechar.set_state(Textfield::NORMAL);
         UI::get().disable();
-#ifdef KITTY_TYPED_GAME
         game::TypedLogin::get().check_name(name);
-#else
-        NameCharPacket(name).dispatch();
-#endif
     }
 
     void UICharcreation::send_naming_result(bool used)
@@ -386,16 +368,9 @@ namespace jrc
 
         creating = true;
         UI::get().disable();
-#ifdef KITTY_TYPED_GAME
         game::TypedLogin::get().create_character({pending_name.data(), 1, options.is_female(), options.id(Options::SKIN),
             options.id(Options::FACE), options.id(Options::HAIR), options.id(Options::HAIR_COLOR), options.id(Options::TOP),
             options.id(Options::BOTTOM), options.id(Options::SHOES), options.id(Options::WEAPON)});
-#else
-        CreateCharPacket(pending_name, 1, options.id(Options::FACE), options.id(Options::HAIR),
-            static_cast<uint8_t>(options.id(Options::HAIR_COLOR)), static_cast<uint8_t>(options.id(Options::SKIN)),
-            options.id(Options::TOP), options.id(Options::BOTTOM), options.id(Options::SHOES),
-            options.id(Options::WEAPON), options.is_female()).dispatch();
-#endif
     }
 
     bool UICharcreation::creation_refused()

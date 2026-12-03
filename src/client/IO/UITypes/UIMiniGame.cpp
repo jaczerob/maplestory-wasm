@@ -1,10 +1,9 @@
-#ifdef KITTY_TYPED_GAME
 #include "UIMiniGame.h"
 
 #include "../UI.h"
 #include "../Components/TextFit.h"
 #include "../../Constants.h"
-#include "../../Net/Handlers/MessagingHandlers.h"
+#include "../../Net/Messaging.h"
 
 #include <algorithm>
 
@@ -380,4 +379,3 @@ namespace jrc
         fit_text(banner, static_cast<int16_t>(std::max(0, board_bounds().width() - 4 * px(PAD))));
     }
 }
-#endif

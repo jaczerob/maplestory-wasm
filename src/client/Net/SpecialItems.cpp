@@ -1,18 +1,15 @@
 #include "SpecialItems.h"
 
-#ifdef KITTY_TYPED_GAME
 #include "InventoryWire.h"
 #include "TypedField.h"
-#include "Handlers/MessagingHandlers.h"
+#include "Messaging.h"
 #include "../Character/SkillId.h"
 #include "../Gameplay/Stage.h"
 #include "../IO/UI.h"
 #include "../IO/UITypes/UINotice.h"
-#endif
 
 namespace jrc::special_items
 {
-#ifdef KITTY_TYPED_GAME
     using game::TypedField;
 
     void throw_item(int32_t item_id)
@@ -42,15 +39,8 @@ namespace jrc::special_items
     }
 
     void redeem() { TypedField::get().redeem_gacha_exp(); }
-#else
-    bool spirit() { return false; }
-    void ask_target() {}
-    void enhance(int16_t, InventoryType::Id, int16_t) {}
-    void redeem() {}
-#endif
 }
 
-#ifdef KITTY_TYPED_GAME
 namespace jrc::game
 {
     // tab is EQUIPPED (client slot) or, with Legendary Spirit, EQUIP; both items are named as the server checks them.
@@ -102,4 +92,3 @@ namespace jrc::game
             missed ? special_items::CATCH_MISSED : special_items::CATCH_REFUSED);
     }
 }
-#endif

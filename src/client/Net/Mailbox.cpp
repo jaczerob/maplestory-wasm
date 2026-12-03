@@ -1,11 +1,11 @@
 #include "Mailbox.h"
+#include "TypedLogin.h"
 
-#ifdef KITTY_TYPED_GAME
 #include "InventoryWire.h"
 #include "TypedField.h"
 #include "../IO/UI.h"
 #include "../IO/UITypes/UIMailbox.h"
-#include "Handlers/MessagingHandlers.h"
+#include "Messaging.h"
 
 #include <algorithm>
 #include <climits>
@@ -167,9 +167,6 @@ namespace jrc::mailbox
 
 namespace jrc::game
 {
-    // TypedLogin.cpp; its header needs the browser socket.
-    bool random_operation_id(uint8_t* bytes);
-
     // Every mail command but OpenMailbox carries a fresh operation ID; none is retried.
     uint64_t TypedField::mail(ClientEnvelope& cmd)
     {
@@ -202,4 +199,3 @@ namespace jrc::game
         window->result(request, text, !accepted);
     }
 }
-#endif

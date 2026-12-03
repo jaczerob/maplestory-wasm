@@ -2,11 +2,9 @@
 #include <cstdint>
 #include <string>
 
-#ifdef KITTY_TYPED_GAME
 #include "field_trade.pb.h"
 
 #include "../Character/Inventory/InventoryType.h"
-#endif
 
 namespace jrc
 {
@@ -15,9 +13,6 @@ namespace jrc
 
 namespace jrc::trade
 {
-    // Trades exist on the typed wire only; the v83 build hides the player menu's Trade entry.
-#ifdef KITTY_TYPED_GAME
-    inline constexpr bool SUPPORTED = true;
     // Stacks per side in one trade window.
     inline constexpr int32_t MAX_ITEMS = 9;
 
@@ -38,7 +33,4 @@ namespace jrc::trade
     // Player-facing text for a refused command (which_command is a TradeCommand tag).
     std::string refusal_text(pb_size_t which_command, kitty_game_v1_TradeCommandStatus status);
     std::string notice_text(kitty_game_v1_TradeNoticeKind kind);
-#else
-    inline constexpr bool SUPPORTED = false;
-#endif
 }

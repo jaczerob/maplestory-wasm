@@ -29,7 +29,6 @@
 #include "../Net/Chat.h"
 #include "../Net/Loot.h"
 #include "../Net/MiniRoom.h"
-#include "../Net/Packets/AttackAndSkillPackets.h"
 #include "../Net/PlayerCombat.h"
 #include "../Net/PlayerInfo.h"
 #include "../Net/PlayerShop.h"
@@ -117,7 +116,6 @@ namespace jrc
         backgrounds = MapBackgrounds(src["back"]);
         physics     = Physics(src["foothold"]);
         mapinfo     = MapInfo(src, physics.get_fht().get_walls(), physics.get_fht().get_borders());
-        player.set_recovery_rate(mapinfo.get_recovery());
         portals     = MapPortals(src["portal"], mapid);
         // Keep any effect injected during the fade transition (e.g. intro Scene packets).
         // `clear()` already resets stale effects before starting a map change.
@@ -281,12 +279,8 @@ namespace jrc
         if (warpinfo.intramap)
         {
             autobattle.stop(player);
-            if (!warp::enter_in_map(warpinfo.name))
-            {
-                Point<int16_t> spawnpoint = portals.get_portal_by_name(warpinfo.toname);
-                Point<int16_t> startpos   = physics.get_y_below(spawnpoint);
-                player.respawn(startpos, mapinfo.is_underwater());
-            }
+            // A refused request leaves the player in place.
+            warp::enter(warpinfo.name);
         }
         else if (warpinfo.valid)
         {
@@ -307,10 +301,8 @@ namespace jrc
             return;
         }
 
-        Optional<const Seat> seat = mapinfo.findseat(player.get_position());
-        if (seating::local)
-            player.set_seat(seat);
-        else if (seat)
+        // The server seats the player and answers with a movement reset.
+        if (mapinfo.findseat(player.get_position()))
             seating::sit();
     }
 
@@ -382,7 +374,7 @@ namespace jrc
         MapDrops::Loot loot = drops.find_loot_at(player.get_position());
         if (loot.first)
         {
-            loot::pick_up(loot.first, loot.second);
+            loot::pick_up(loot.first);
         }
     }
 
@@ -513,7 +505,7 @@ namespace jrc
         }
     }
 
-    // NPCs take the cursor first; another character under it opens the player menu (typed build).
+    // NPCs take the cursor first; another character under it opens the player menu.
     Cursor::State Stage::send_cursor(bool pressed, Point<int16_t> position)
     {
         auto world_position = Constants::world_pointer(position.x(), position.y());
@@ -527,7 +519,7 @@ namespace jrc
             if (pressed) player_shop::reenter_merchant();
             return pressed ? Cursor::IDLE : Cursor::CANCLICK;
         }
-        if (!player_info::SUPPORTED || npcs.send_cursor(false, cursor, view) != Cursor::IDLE)
+        if (npcs.send_cursor(false, cursor, view) != Cursor::IDLE)
             return npcs.send_cursor(pressed, cursor, view);
         const int32_t cid = chars.find(cursor, view);
         if (!cid) return Cursor::IDLE;
@@ -664,7 +656,7 @@ namespace jrc
             return;
         }
 
-        warp::complete_intro_scene(pending_intro_warp_mapid);
+        warp::complete_intro_scene();
         pending_intro_warp_mapid = -1;
         pending_intro_warp_delay_ms = 0;
     }

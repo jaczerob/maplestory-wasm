@@ -25,7 +25,7 @@
 #include "client/IO/UITypes/UIReport.h"
 #include "client/IO/UITypes/UIStatusBar.h"
 #include "client/Net/Guild.h"
-#include "client/Net/Handlers/MessagingHandlers.h"
+#include "client/Net/Messaging.h"
 #include "client/Net/Party.h"
 #include "client/Net/PlayerInfo.h"
 #include "client/Net/Trade.h"

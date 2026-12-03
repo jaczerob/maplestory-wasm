@@ -29,7 +29,6 @@
 #include "Graphics/GraphicsGL.h"
 #include "IO/UI.h"
 #include "IO/Window.h"
-#include "Net/Session.h"
 #include "Runtime/ClientRuntime.h"
 #include "Util/NxFiles.h"
 
@@ -73,20 +72,9 @@ namespace jrc
             }
         };
 
-        loadConfigString("MapleStoryServerIp", Setting<MapleStoryServerIp>::get());
-        loadConfigString("MapleStoryServerPort", Setting<MapleStoryServerPort>::get());
-        loadConfigString("ProxyIP", Setting<ProxyIP>::get());
-        loadConfigString("ProxyPort", Setting<ProxyPort>::get());
         loadConfigString("AssetsServerProtocol", Setting<AssetsServerProtocol>::get());
 #endif
 
-#ifndef KITTY_TYPED_GAME
-        if (Error error = Session::get().init())
-        {
-            return error;
-        }
-
-#endif
         if (Error error = NxFiles::init())
         {
             return error;
@@ -115,9 +103,6 @@ namespace jrc
     bool running()
     {
         return
-#ifndef KITTY_TYPED_GAME
-            Session::get().is_connected() &&
-#endif
             UI::get().not_quitted()
             && Window::get().not_closed();
     }
@@ -137,19 +122,6 @@ namespace jrc
             return;
         }
 
-#ifndef KITTY_TYPED_GAME
-        if (!Session::get().is_connected())
-        {
-            emscripten_cancel_main_loop();
-            Sound::close();
-            EM_ASM({
-                if (window.MapleWasmUI && window.MapleWasmUI.showDisconnectRecovery)
-                    window.MapleWasmUI.showDisconnectRecovery();
-            });
-            return;
-        }
-
-#endif
         Stage::get().set_foreground(!EM_ASM_INT({ return document.hidden || !document.hasFocus(); }));
         // Hidden tabs must not replay a backlog of automated gameplay on return.
         int64_t elapsed = std::min<int64_t>(Timer::get().stop(), 100000);

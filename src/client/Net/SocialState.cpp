@@ -1,4 +1,3 @@
-#ifdef KITTY_TYPED_GAME
 #include "SocialState.h"
 
 #include "pb_encode.h"
@@ -66,4 +65,3 @@ namespace jrc::game
         ++board_changes;
     }
 }
-#endif

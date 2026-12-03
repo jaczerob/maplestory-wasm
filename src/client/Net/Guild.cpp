@@ -1,6 +1,5 @@
 #include "Guild.h"
 
-#ifdef KITTY_TYPED_GAME
 #include "SocialState.h"
 #include "TypedField.h"
 #include "../IO/UI.h"
@@ -11,11 +10,9 @@
 #include <algorithm>
 #include <cctype>
 #include <vector>
-#endif
 
 namespace jrc::guild
 {
-#ifdef KITTY_TYPED_GAME
     using game::TypedField;
 
     uint64_t invite(const std::string& name) { return TypedField::get().invite_guild(name); }
@@ -298,12 +295,8 @@ namespace jrc::guild
             return "The guild could not be changed.";
         }
     }
-#else
-    uint64_t invite(const std::string&) { return 0; }
-#endif
 }
 
-#ifdef KITTY_TYPED_GAME
 namespace jrc::game
 {
     namespace
@@ -460,4 +453,3 @@ namespace jrc::game
             "Decline", "Guild Invitation");
     }
 }
-#endif

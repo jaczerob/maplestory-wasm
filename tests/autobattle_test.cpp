@@ -6,8 +6,11 @@
 #include "client/Graphics/GraphicsGL.h"
 #include "client/IO/UI.h"
 #include "client/IO/Messages.h"
-#include "client/Net/InPacket.h"
-#include "client/Net/OutPacket.h"
+#include "client/Net/InventoryCommands.h"
+#include "client/Net/Mounts.h"
+#include "client/Net/Reactors.h"
+#include "client/Net/Seating.h"
+#include "client/Net/TypedField.h"
 #include "nlnx/nx.hpp"
 
 #include <doctest/doctest.h>
@@ -18,7 +21,14 @@
 namespace
 {
     using namespace jrc;
-    std::vector<std::vector<int8_t>> packets;
+    // Skills (0 for a basic attack) and items the player asked the server to use, in order.
+    std::vector<int> used_skills, used_items;
+
+    void clear_commands()
+    {
+        used_skills.clear();
+        used_items.clear();
+    }
 
     struct Assets
     {
@@ -28,7 +38,7 @@ namespace
         test_support::NxFile strings{"String.nx", nl::nx::string};
         test_support::NxFile mob{"Mob.nx", nl::nx::mob};
         test_support::NxFile ui{"UI.nx", nl::nx::ui};
-        Assets() { Char::init(); packets.clear(); }
+        Assets() { Char::init(); clear_commands(); }
     };
 
     CharEntry entry(int job = 100, int weapon = 1302000)
@@ -103,42 +113,6 @@ namespace
             player.update(physics);
         }
     };
-
-    std::vector<int> used_skills()
-    {
-        std::vector<int> result;
-        for (const auto& bytes : packets)
-        {
-            InPacket packet(bytes.data(), bytes.size());
-            const int opcode = packet.read_short();
-            if (opcode == 0x2c || opcode == 0x2d || opcode == 0x2e)
-            {
-                packet.skip(2);
-                result.push_back(packet.read_int());
-            }
-            else if (opcode == 0x5b)
-            {
-                packet.skip(4);
-                result.push_back(packet.read_int());
-            }
-        }
-        return result;
-    }
-
-    std::vector<int> used_items()
-    {
-        std::vector<int> result;
-        for (const auto& bytes : packets)
-        {
-            InPacket packet(bytes.data(), bytes.size());
-            if (packet.read_short() == 0x48)
-            {
-                packet.skip(6);
-                result.push_back(packet.read_int());
-            }
-        }
-        return result;
-    }
 }
 
 namespace jrc
@@ -157,10 +131,31 @@ namespace jrc
     Sound::Sound(Name) : id(0) {}
     Sound::Sound(nl::node) : id(0) {}
     void Sound::play() const {}
-    void OutPacket::dispatch() { packets.push_back(data()); }
     InChatMessage::InChatMessage(Messages::Type value) : type(value) {}
     ForbidSkillMessage::ForbidSkillMessage(SpecialMove::ForbidReason, Weapon::Type) : InChatMessage(Messages::NONE) {}
     void InChatMessage::drop() const { FAIL("Auto-battle attempted an unavailable skill"); }
+
+    // The player's typed commands, recorded instead of sent.
+    game::TypedField& game::TypedField::get()
+    {
+        static TypedField field;
+        return field;
+    }
+    bool game::TypedField::melee() { used_skills.push_back(0); return true; }
+    bool game::TypedField::attack(int32_t skill_id) { used_skills.push_back(skill_id); return true; }
+    bool game::TypedField::hold(int32_t skill_id) { used_skills.push_back(skill_id); return true; }
+    void game::TypedField::release_hold(int32_t) {}
+    int32_t game::TypedField::pulse_due() { return 0; }
+    void game::TypedField::teleport(int32_t skill_id, int32_t, int32_t) { used_skills.push_back(skill_id); }
+    void game::TypedField::report(const PhysicsObject&, uint8_t, bool, uint32_t, bool) {}
+    void game::TypedField::report_mob(int32_t, const PhysicsObject&, uint8_t, bool) {}
+    void game::TypedField::use_skill(int32_t skill_id) { used_skills.push_back(skill_id); }
+    void inventory_commands::use(int16_t, int32_t item_id) { used_items.push_back(item_id); }
+    void inventory_commands::equip(int16_t, Equipslot::Id, bool) {}
+    bool mounts::dismount(int32_t) { return false; }
+    void seating::chair(int32_t) {}
+    void seating::stand() {}
+    void reactors::hit(int32_t, int16_t, int32_t) {}
 }
 
 TEST_CASE("Auto-battle aliases and quick-slot selection ignore unrelated input")
@@ -251,9 +246,9 @@ TEST_CASE("Auto-battle falls back to a basic attack when mana or cooldown blocks
         else
             world.player.get_stats().set_stat(Maplestat::MP, 0);
         REQUIRE(world.autobattle.toggle(world.player));
-        packets.clear();
+        clear_commands();
         world.tick();
-        CHECK((used_skills() == std::vector<int>{0}));
+        CHECK((used_skills == std::vector<int>{0}));
     }
 }
 
@@ -265,14 +260,14 @@ TEST_CASE("Quick-slot attack rotation advances rather than starving the second s
     world.bind(1, 1001005);
     world.spawn(10, 95, 400);
     REQUIRE(world.autobattle.toggle(world.player));
-    packets.clear();
+    clear_commands();
     world.tick();
-    REQUIRE((used_skills() == std::vector<int>{1001004}));
+    REQUIRE((used_skills == std::vector<int>{1001004}));
     for (int i = 0; i < 200; ++i)
         world.player.update(world.physics);
     std::this_thread::sleep_for(std::chrono::milliseconds(130));
     world.tick();
-    CHECK((used_skills() == std::vector<int>{1001004, 1001005}));
+    CHECK((used_skills == std::vector<int>{1001004, 1001005}));
 }
 
 TEST_CASE("Active buffs are skipped and missing buffs are cast")
@@ -282,12 +277,12 @@ TEST_CASE("Active buffs are skipped and missing buffs are cast")
     world.bind(0, 1001003);
     world.player.give_buff({Buffstat::WDEF, 2, 1001003, 10000});
     REQUIRE(world.autobattle.toggle(world.player));
-    packets.clear();
+    clear_commands();
     world.tick();
-    CHECK(used_skills().empty());
+    CHECK(used_skills.empty());
     world.player.cancel_buff(Buffstat::WDEF);
     world.tick();
-    CHECK((used_skills() == std::vector<int>{1001003}));
+    CHECK((used_skills == std::vector<int>{1001003}));
 }
 
 TEST_CASE("Heal casts through the attack protocol only below the configured threshold")
@@ -296,13 +291,13 @@ TEST_CASE("Heal casts through the attack protocol only below the configured thre
     BattleWorld world({test_support::foothold(1, 0, 400, 600, 400)}, {}, 230, 1372005);
     world.bind(0, 2301002);
     REQUIRE(world.autobattle.toggle(world.player));
-    packets.clear();
+    clear_commands();
     world.player.get_stats().set_stat(Maplestat::HP, 51);
     world.tick();
-    CHECK(used_skills().empty());
+    CHECK(used_skills.empty());
     world.player.get_stats().set_stat(Maplestat::HP, 50);
     world.tick();
-    CHECK((used_skills() == std::vector<int>{2301002}));
+    CHECK((used_skills == std::vector<int>{2301002}));
 }
 
 TEST_CASE("Recovery prefers a quick-slot heal and falls back to an HP potion when mana is empty")
@@ -315,19 +310,19 @@ TEST_CASE("Recovery prefers a quick-slot heal and falls back to an HP potion whe
     SUBCASE("usable heal takes priority over the earlier potion binding")
     {
         REQUIRE(world.autobattle.toggle(world.player));
-        packets.clear();
+        clear_commands();
         world.tick();
-        CHECK((used_skills() == std::vector<int>{2301002}));
-        CHECK(used_items().empty());
+        CHECK((used_skills == std::vector<int>{2301002}));
+        CHECK(used_items.empty());
     }
     SUBCASE("no mana uses the potion")
     {
         world.player.get_stats().set_stat(Maplestat::MP, 0);
         REQUIRE(world.autobattle.toggle(world.player));
-        packets.clear();
+        clear_commands();
         world.tick();
-        CHECK(used_skills().empty());
-        CHECK((used_items() == std::vector<int>{2000000}));
+        CHECK(used_skills.empty());
+        CHECK((used_items == std::vector<int>{2000000}));
     }
 }
 
@@ -340,22 +335,22 @@ TEST_CASE("Potion recovery waits for both inventory and stat updates before usin
     world.player.get_stats().set_stat(Maplestat::HP, 50);
     REQUIRE(world.autobattle.toggle(world.player));
     const auto now = AutoBattle::Clock::now();
-    packets.clear();
+    clear_commands();
     world.tick_at(now);
     world.tick_at(now + std::chrono::seconds(1));
-    CHECK((used_items() == std::vector<int>{2000000}));
+    CHECK((used_items == std::vector<int>{2000000}));
     world.player.get_inventory().modify(InventoryType::USE, 1, Inventory::CHANGECOUNT, 2, Inventory::MOVE_NONE);
     world.tick_at(now + std::chrono::milliseconds(1100));
-    CHECK(used_items().size() == 1);
+    CHECK(used_items.size() == 1);
     world.player.get_stats().set_stat(Maplestat::HP, 80);
     world.tick_at(now + std::chrono::milliseconds(1200));
     world.player.get_stats().set_stat(Maplestat::HP, 50);
     world.tick_at(now + std::chrono::milliseconds(1300));
-    CHECK((used_items() == std::vector<int>{2000000, 2000000}));
+    CHECK((used_items == std::vector<int>{2000000, 2000000}));
     world.tick_at(now + std::chrono::milliseconds(4299));
-    CHECK(used_items().size() == 2);
+    CHECK(used_items.size() == 2);
     world.tick_at(now + std::chrono::milliseconds(4300));
-    CHECK(used_items().size() == 3);
+    CHECK(used_items.size() == 3);
 }
 
 TEST_CASE("Mana recovery supports zero MP, mixed potions, and skips absent or unrelated bindings")
@@ -367,33 +362,33 @@ TEST_CASE("Mana recovery supports zero MP, mixed potions, and skips absent or un
     world.potion(2, 2, 2000003);
     world.player.get_stats().set_stat(Maplestat::MP, 0);
     REQUIRE(world.autobattle.toggle(world.player));
-    packets.clear();
+    clear_commands();
     SUBCASE("empty mana uses the available MP potion without needing monsters")
     {
         world.tick();
-        CHECK((used_items() == std::vector<int>{2000003}));
+        CHECK((used_items == std::vector<int>{2000003}));
     }
     SUBCASE("a percentage potion restores both resources once")
     {
         world.potion(1, 3, 2000004);
         world.player.get_stats().set_stat(Maplestat::HP, 30);
         world.tick();
-        CHECK((used_items() == std::vector<int>{2000004}));
+        CHECK((used_items == std::vector<int>{2000004}));
     }
     SUBCASE("disabled thresholds use nothing")
     {
         world.autobattle.update(world.player, world.combat, world.mobs, world.physics, world.map, world.keyboard, 0, 0);
-        CHECK(used_items().empty());
+        CHECK(used_items.empty());
     }
     SUBCASE("dead or disabled auto-battle uses nothing")
     {
         world.autobattle.stop(world.player);
         world.tick();
-        CHECK(used_items().empty());
+        CHECK(used_items.empty());
         world.player.get_stats().set_stat(Maplestat::HP, 0);
         CHECK_FALSE(world.autobattle.toggle(world.player));
         world.tick();
-        CHECK(used_items().empty());
+        CHECK(used_items.empty());
     }
 }
 
@@ -407,7 +402,7 @@ TEST_CASE("Auto-battle reaches upper platforms using normal player jump and rope
             rope ? std::vector<test_support::MapNode>{test_support::rope(1, 250, 100, 400)} : std::vector<test_support::MapNode>{});
         world.spawn(10, 300, y, 2);
         REQUIRE(world.autobattle.toggle(world.player));
-        packets.clear();
+        clear_commands();
         bool reached = false;
         for (int tick = 0; tick < 3000 && !reached; ++tick)
         {
@@ -443,9 +438,9 @@ TEST_CASE("Auto-battle keeps its target until death and skips unreachable monste
     world.tick();
     CHECK(world.player.is_key_down(KeyAction::LEFT));
     world.mobs.remove(10, 0);
-    packets.clear();
+    clear_commands();
     world.tick();
-    CHECK_FALSE(used_skills().empty());
+    CHECK_FALSE(used_skills.empty());
     CHECK(world.player.getflip());
 }
 
@@ -480,13 +475,13 @@ TEST_CASE("Auto-battle moves to an exact combat range after routing to a mob")
         world.player.respawn({static_cast<int16_t>(start_x), static_cast<int16_t>(start_y)}, false);
         world.player.update(world.physics);
         world.spawn(10, target_x, 400);
-        packets.clear();
+        clear_commands();
         REQUIRE(world.autobattle.toggle(world.player));
         bool attacked = false;
         for (int tick = 0; tick < 1500 && !attacked; ++tick)
         {
             world.tick();
-            attacked = !used_skills().empty();
+            attacked = !used_skills.empty();
         }
         CAPTURE(world.player.get_position().x());
         CAPTURE(world.player.get_position().y());
@@ -505,15 +500,15 @@ TEST_CASE("Auto-battle approaches basic attack range when a ranged skill is unus
     REQUIRE(world.combat.can_use_move(0));
     CHECK_FALSE(world.combat.can_use_move(2201004));
     REQUIRE(world.autobattle.toggle(world.player));
-    packets.clear();
+    clear_commands();
     bool attacked = false;
     for (int tick = 0; tick < 1500 && !attacked; ++tick)
     {
         world.tick();
-        attacked = !used_skills().empty();
+        attacked = !used_skills.empty();
     }
     CHECK(attacked);
-    CHECK((used_skills() == std::vector<int>{0}));
+    CHECK((used_skills == std::vector<int>{0}));
 }
 
 TEST_CASE("Auto-battle resumes climbing from midway and releases keys after stopping")
@@ -630,14 +625,14 @@ TEST_CASE("Auto-battle reaches and attacks a left upper tier in Map 50000")
         mobs.spawn(MobSpawn(10, 100100, 0, 4, target_fh, false, 0, target_position));
         mobs.update(physics);
         REQUIRE(autobattle.toggle(player));
-        packets.clear();
+        clear_commands();
         bool attacked = false;
         for (int tick = 0; tick < 3000 && !attacked; ++tick)
         {
             autobattle.update(player, combat, mobs, physics, map, keyboard, 0, 0);
             player.update(physics);
             attacked = player.get_phobj().onground && !player.is_climbing() && combat.can_hit(0, 10) &&
-                !used_skills().empty();
+                !used_skills.empty();
         }
         CAPTURE(speed);
         CAPTURE(player.get_position().x());
@@ -647,7 +642,7 @@ TEST_CASE("Auto-battle reaches and attacks a left upper tier in Map 50000")
         CAPTURE(combat.can_hit(0, 10));
         CHECK(attacked);
         CHECK(combat.can_hit(0, 10));
-        CHECK_FALSE(used_skills().empty());
+        CHECK_FALSE(used_skills.empty());
     }
 }
 
@@ -656,10 +651,10 @@ TEST_CASE("Death stops auto-battle and an empty map leaves it enabled without at
     Assets assets;
     BattleWorld world;
     REQUIRE(world.autobattle.toggle(world.player));
-    packets.clear();
+    clear_commands();
     world.tick(10);
     CHECK(world.autobattle.active());
-    CHECK(used_skills().empty());
+    CHECK(used_skills.empty());
     world.player.die();
     world.tick();
     CHECK_FALSE(world.autobattle.active());
@@ -683,9 +678,9 @@ TEST_CASE("A ranged attack can target a monster across an unreachable gap")
     REQUIRE(world.combat.can_use_move(0));
     REQUIRE(world.combat.can_hit(0, 10));
     REQUIRE(world.autobattle.toggle(world.player));
-    packets.clear();
+    clear_commands();
     world.tick();
-    CHECK((used_skills() == std::vector<int>{0}));
+    CHECK((used_skills == std::vector<int>{0}));
 }
 
 TEST_CASE("Three Snails targeting matches its origin range and facing")
@@ -753,9 +748,9 @@ TEST_CASE("Active summons and zero-value toggles are not recast")
         else
             world.player.give_buff({Buffstat::COMBO, 0, skill, 10000});
         REQUIRE(world.autobattle.toggle(world.player));
-        packets.clear();
+        clear_commands();
         world.tick();
-        CHECK(used_skills().empty());
+        CHECK(used_skills.empty());
         if (skill == 1321007)
             world.player.remove_summon(99);
         else
@@ -765,21 +760,21 @@ TEST_CASE("Active summons and zero-value toggles are not recast")
         CAPTURE(world.player.can_use(move));
         REQUIRE(world.combat.can_use_move(skill));
         world.tick();
-        CHECK((used_skills() == std::vector<int>{skill}));
+        CHECK((used_skills == std::vector<int>{skill}));
     }
 }
 
-TEST_CASE("Attacks across job families cancel manual automation and use attack packets")
+TEST_CASE("Attacks across job families cancel manual automation and use attack commands")
 {
     Assets assets;
-    struct AttackCase { int skill; int job; int weapon; int ammo; int opcode; };
-    for (const auto row : std::vector<AttackCase>{{1001004, 100, 1302000, 0, 0x2c},
-        {3001004, 300, 1452000, 2060000, 0x2d}, {3001005, 300, 1452000, 2060000, 0x2d},
-        {4001334, 400, 1332000, 0, 0x2c}, {5001001, 500, 1482000, 0, 0x2c},
-        {5001002, 500, 1482000, 0, 0x2c}, {5001003, 500, 1492000, 2330000, 0x2d},
-        {5210000, 521, 1492000, 2330000, 0x2d},
-        {2201004, 220, 1372005, 0, 0x2e}, {2301005, 230, 1372005, 0, 0x2e},
-        {11001002, 1100, 1302000, 0, 0x2c}, {13001003, 1300, 1452000, 2060000, 0x2d}})
+    struct AttackCase { int skill; int job; int weapon; int ammo; };
+    for (const auto row : std::vector<AttackCase>{{1001004, 100, 1302000, 0},
+        {3001004, 300, 1452000, 2060000}, {3001005, 300, 1452000, 2060000},
+        {4001334, 400, 1332000, 0}, {5001001, 500, 1482000, 0},
+        {5001002, 500, 1482000, 0}, {5001003, 500, 1492000, 2330000},
+        {5210000, 521, 1492000, 2330000},
+        {2201004, 220, 1372005, 0}, {2301005, 230, 1372005, 0},
+        {11001002, 1100, 1302000, 0}, {13001003, 1300, 1452000, 2060000}})
     {
         CAPTURE(row.skill);
         CHECK(SkillData::get(row.skill).is_attack());
@@ -792,12 +787,9 @@ TEST_CASE("Attacks across job families cancel manual automation and use attack p
             world.player.get_inventory().recalc_stats(world.player.get_weapontype());
         }
         REQUIRE(world.combat.can_use_move(row.skill));
-        packets.clear();
+        clear_commands();
         REQUIRE(world.combat.use_move(row.skill));
-        REQUIRE(packets.size() == 1);
-        InPacket packet(packets.front().data(), packets.front().size());
-        CHECK(packet.read_short() == row.opcode);
-        CHECK((used_skills() == std::vector<int>{row.skill}));
+        CHECK((used_skills == std::vector<int>{row.skill}));
     }
     for (const int skill : {1001003, 2101001, 2101003, 2111003, 3111005, 1321007, 1211003, 1111002, 4221006})
     {
@@ -835,7 +827,7 @@ TEST_CASE("Local cast attempts cannot extend a blocked navigation step")
     world.bind(0, 1001003);
     world.spawn(10, 500, 400);
     REQUIRE(world.autobattle.toggle(world.player));
-    packets.clear();
+    clear_commands();
     const auto start = AutoBattle::Clock::now();
     bool continued = false;
     for (int tick = 0; tick < 1500; ++tick)
@@ -846,7 +838,7 @@ TEST_CASE("Local cast attempts cannot extend a blocked navigation step")
         if (tick >= 1250 && world.player.is_key_down(KeyAction::RIGHT))
             continued = true;
     }
-    CHECK(used_skills().size() >= 3);
+    CHECK(used_skills.size() >= 3);
     CHECK_FALSE(continued);
     CHECK(world.autobattle.active());
 }
@@ -877,10 +869,10 @@ TEST_CASE("Steady progress allows a walk longer than the stall timeout")
     BattleWorld world({test_support::foothold(1, 0, 400, 3000, 400)});
     world.spawn(10, 2500, 400);
     REQUIRE(world.autobattle.toggle(world.player));
-    packets.clear();
+    clear_commands();
     const auto start = AutoBattle::Clock::now();
-    for (int tick = 0; tick < 2000 && used_skills().empty(); ++tick)
+    for (int tick = 0; tick < 2000 && used_skills.empty(); ++tick)
         world.tick_at(start + std::chrono::milliseconds(tick * Constants::TIMESTEP));
     CHECK(world.player.get_position().x() > 2300);
-    CHECK_FALSE(used_skills().empty());
+    CHECK_FALSE(used_skills.empty());
 }

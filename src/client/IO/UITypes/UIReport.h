@@ -1,5 +1,4 @@
 #pragma once
-#ifdef KITTY_TYPED_GAME
 #include "UINotice.h"
 
 #include "../Components/ChoiceGrid.h"
@@ -57,4 +56,3 @@ namespace jrc
         bool waiting = false, refused = false;
     };
 }
-#endif

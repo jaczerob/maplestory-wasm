@@ -1,5 +1,4 @@
 #pragma once
-#ifdef KITTY_TYPED_GAME
 #include "../Components/BagPane.h"
 #include "../Components/PanelShell.h"
 #include "../Components/SlotGrid.h"
@@ -95,4 +94,3 @@ namespace jrc
         Point<int16_t> last_cursor;
     };
 }
-#endif

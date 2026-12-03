@@ -18,15 +18,9 @@
 
 //Define things here.
 
-#ifndef MS_PLATFORM_WASM
-#define JOURNEY_USE_ASIO
-#endif
-
 // JOURNEY_USE_XXHASH : Use xxhash for file check (additional dependency)
 //#define JOURNEY_USE_XXHASH
 
-// JOURNEY_USE_CRYPTO : Use cryptography for communication with the server.
-#define JOURNEY_USE_CRYPTO
 
 // JOURNEY_PRINT_WARNINGS : Print warnings and minor errors to the console.
 #define JOURNEY_PRINT_WARNINGS

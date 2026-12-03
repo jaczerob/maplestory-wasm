@@ -78,7 +78,7 @@ namespace jrc
             const Reactor* reactor = static_cast<const Reactor*>(object.second.get());
             if (reactor && reactor->is_attackable() && attack.hits_reactor(reactor->get_bounds()))
             {
-                reactors::hit(object.first, attack.origin.x(), attack.stance, attack.skill);
+                reactors::hit(object.first, attack.stance, attack.skill);
             }
         }
     }

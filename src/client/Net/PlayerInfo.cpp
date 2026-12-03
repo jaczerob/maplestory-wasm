@@ -1,18 +1,15 @@
 #include "PlayerInfo.h"
 
-#ifdef KITTY_TYPED_GAME
 #include "TypedField.h"
-#include "Handlers/MessagingHandlers.h"
+#include "Messaging.h"
 #include "../IO/UI.h"
 #include "../IO/UITypes/UICharInfo.h"
 #include "../IO/UITypes/UICharInfoData.h"
 #include "../IO/UITypes/UIPlayerMenu.h"
 #include "../IO/UITypes/UIStatusBar.h"
-#endif
 
 namespace jrc::player_info
 {
-#ifdef KITTY_TYPED_GAME
     bool request(int32_t character_id) { return game::TypedField::get().request_character_info(character_id); }
     bool request_self() { return game::TypedField::get().request_own_info(); }
     bool give_fame(int32_t character_id, bool raise) { return game::TypedField::get().give_fame(character_id, raise); }
@@ -69,14 +66,8 @@ namespace jrc::player_info
         }
         return result;
     }
-#else
-    bool request(int32_t) { return false; }
-    bool request_self() { return false; }
-    bool give_fame(int32_t, bool) { return false; }
-#endif
 }
 
-#ifdef KITTY_TYPED_GAME
 namespace jrc::game
 {
     bool TypedField::request_character_info(int32_t character_id)
@@ -137,4 +128,3 @@ namespace jrc::game
             statusbar->send_chatline(text, accepted ? UIChatbar::WHITE : UIChatbar::RED);
     }
 }
-#endif

@@ -121,10 +121,8 @@ namespace jrc
             buttons[static_cast<uint16_t>(row.button)] = std::move(plus);
         }
 
-        if (player_info::SUPPORTED)
-            buttons[BT_INFO] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Info", PanelButton::SECONDARY);
-        if (special_items::SUPPORTED)
-            buttons[BT_REDEEM] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Redeem EXP", PanelButton::SECONDARY);
+        buttons[BT_INFO] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Info", PanelButton::SECONDARY);
+        buttons[BT_REDEEM] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Redeem EXP", PanelButton::SECONDARY);
 
         select_category(ABILITIES);
         update_all_stats();

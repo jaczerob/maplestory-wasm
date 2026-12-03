@@ -2,16 +2,10 @@
 #include <cstdint>
 #include <string>
 
-#ifdef KITTY_TYPED_GAME
 #include "owner_social.pb.h"
-#endif
 
 namespace jrc::buddy
 {
-    // The buddy list exists on the typed wire only; the v83 build hides the Buddies tile.
-#ifdef KITTY_TYPED_GAME
-    inline constexpr bool SUPPORTED = true;
-
     // The v83 group of buddies added without one.
     inline const std::string DEFAULT_GROUP = "Default Group";
 
@@ -40,7 +34,4 @@ namespace jrc::buddy
             return "The buddy list could not be changed.";
         }
     }
-#else
-    inline constexpr bool SUPPORTED = false;
-#endif
 }

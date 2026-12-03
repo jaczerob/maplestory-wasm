@@ -4,12 +4,8 @@ Simple HTTP server for serving MapleStory WASM client files.
 This server provides the necessary CORS and COOP/COEP headers for SharedArrayBuffer
 support, which is required for the WASM client with threading.
 
-For the WASM client to connect to the MapleStory server, you also need to run
-the WebSocket-to-TCP proxy:
-    python web/ws_proxy.py
-
-The proxy bridges WebSocket connections from the browser to TCP connections
-to the actual MapleStory server.
+The client opens its game routes (/game/login, /game/channel/{n}) on the page's
+origin, so sign-in needs the typed gateway in front of this server.
 """
 
 import http.server

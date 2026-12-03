@@ -1,4 +1,3 @@
-#ifdef KITTY_TYPED_GAME
 #include "TypedDialogue.h"
 
 namespace jrc::game
@@ -42,4 +41,3 @@ namespace jrc::game
         reply_ = 0;
     }
 }
-#endif

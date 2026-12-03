@@ -4,7 +4,7 @@
 
 #include "client/Gameplay/MapleMap/Mob.h"
 #include "client/Gameplay/Physics/Physics.h"
-#include "client/Net/OutPacket.h"
+#include "client/Net/TypedField.h"
 #include "nlnx/nx.hpp"
 
 namespace jrc
@@ -19,7 +19,13 @@ namespace jrc
     Sound::Sound() : id(0) {}
     Sound::Sound(nl::node) : id(0) {}
     void Sound::play() const {}
-    void OutPacket::dispatch() {}
+    // Controlled mobs report their AI to the typed field; these cases ignore it.
+    game::TypedField& game::TypedField::get()
+    {
+        static TypedField field;
+        return field;
+    }
+    void game::TypedField::report_mob(int32_t, const PhysicsObject&, uint8_t, bool) {}
 }
 
 TEST_CASE("a server kill removes a snail without depending on a predicted hit")

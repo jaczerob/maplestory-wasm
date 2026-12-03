@@ -20,7 +20,7 @@
 #include "client/IO/Components/UIStyle.h"
 #include "client/IO/UITypes/UIMiniGame.h"
 #include "client/IO/UITypes/UINotice.h"
-#include "client/Net/Handlers/MessagingHandlers.h"
+#include "client/Net/Messaging.h"
 #include "client/Net/MiniGame.h"
 #include "client/Net/MiniRoom.h"
 #include "client/Net/PlayerShop.h"

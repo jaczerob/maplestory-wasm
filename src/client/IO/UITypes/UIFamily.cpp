@@ -1,4 +1,3 @@
-#ifdef KITTY_TYPED_GAME
 #include "UIFamily.h"
 #include "UINotice.h"
 
@@ -522,4 +521,3 @@ namespace jrc
         note.change_text(text);
     }
 }
-#endif

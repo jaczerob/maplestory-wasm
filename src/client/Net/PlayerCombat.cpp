@@ -3,28 +3,16 @@
 #include "../IO/UI.h"
 #include "../IO/UITypes/UINotice.h"
 
-#ifdef KITTY_TYPED_GAME
 #include "TypedField.h"
-#else
-#include "Packets/AttackAndSkillPackets.h"
-#include "Packets/GameplayPackets.h"
-#endif
 
 namespace jrc::player_combat
 {
-#ifdef KITTY_TYPED_GAME
     void touched(const MobAttackResult& result)
     {
         game::TypedField::get().contact(result.oid, result.mobid, result.damage, result.direction == 0);
     }
 
     static void revive(const Player&) { game::TypedField::get().revive(); }
-#else
-    void touched(const MobAttackResult& result) { TakeDamagePacket(result, TakeDamagePacket::TOUCH).dispatch(); }
-
-    // Cosmic enters its death respawn path only when CHANGE_MAP carries a non--1 target map id.
-    static void revive(const Player& player) { ChangeMapPacket(true, player.get_stats().get_mapid(), "", false).dispatch(); }
-#endif
 
     void offer_revive(Player& player)
     {

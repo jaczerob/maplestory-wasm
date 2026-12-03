@@ -9,7 +9,7 @@
 #include "client/IO/UITypes/UIAutoBattleButton.h"
 #include "client/IO/UITypes/UIPartyButton.h"
 #include "client/IO/UITypes/UIStatusBar.h"
-#include "client/Net/OutPacket.h"
+#include "client/Net/Party.h"
 
 #include <algorithm>
 #include <cmath>
@@ -22,7 +22,8 @@ namespace
 {
     using Rect = Rectangle<int16_t>;
 
-    std::vector<std::vector<int8_t>> packets;
+    // Party seam calls: "create" or "leave".
+    std::vector<std::string> party_calls;
     std::vector<KeyAction::Id> menus;
 
     struct Fixture
@@ -30,7 +31,7 @@ namespace
         Fixture()
         {
             test_support::HudFixture::reset();
-            packets.clear();
+            party_calls.clear();
             menus.clear();
         }
         ~Fixture() { Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT); }
@@ -107,7 +108,8 @@ namespace
 
 namespace jrc
 {
-    void OutPacket::dispatch() { packets.push_back(bytes); }
+    void party::create() { party_calls.push_back("create"); }
+    void party::leave() { party_calls.push_back("leave"); }
     void UI::send_menu(KeyAction::Id action) { menus.push_back(action); }
     void UIStatusbar::send_chatline(const std::string&, UIChatbar::LineType) {}
 }
@@ -145,8 +147,7 @@ TEST_CASE("The party button opens its menu, solo it draws only Create, which sen
 
     CHECK(click(party, center(party.item_bounds(0))));
     CHECK_FALSE(party.is_menu_open());
-    REQUIRE(packets.size() == 1);
-    CHECK(packets[0].at(2) == 1);
+    CHECK(party_calls == std::vector<std::string>{"create"});
     CHECK(menus.empty());
 }
 
@@ -172,12 +173,11 @@ TEST_CASE("In a party the menu draws Party, Invite, Leave - the first two open t
     CHECK(click(party, center(layout.party_button)));
     CHECK(click(party, center(party.item_bounds(1))));
     CHECK((menus == std::vector<KeyAction::Id>{KeyAction::PARTY, KeyAction::PARTY}));
-    CHECK(packets.empty());
+    CHECK(party_calls.empty());
 
     CHECK(click(party, center(layout.party_button)));
     CHECK(click(party, center(party.item_bounds(2))));
-    REQUIRE(packets.size() == 1);
-    CHECK(packets[0].at(2) == 2);
+    CHECK(party_calls == std::vector<std::string>{"leave"});
 
     // Leaving the party while the menu is open shows Create in place of the three.
     CHECK(click(party, center(layout.party_button)));
@@ -205,7 +205,7 @@ TEST_CASE("The party button toggles its menu and a press elsewhere closes it")
     party.remove_cursor(true, {1, 1});
     CHECK_FALSE(party.is_menu_open());
     CHECK_FALSE(click(party, {1, 1}));
-    CHECK(packets.empty());
+    CHECK(party_calls.empty());
     CHECK(menus.empty());
 }
 

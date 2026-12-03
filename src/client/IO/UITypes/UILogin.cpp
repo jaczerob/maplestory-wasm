@@ -30,7 +30,6 @@
 #include "../../Configuration.h"
 #include "../../Audio/Audio.h"
 #include "../../Graphics/GraphicsGL.h"
-#include "../../Net/Packets/LoginPackets.h"
 #include "../../Constants.h"
 
 #include "nlnx/nx.hpp"
@@ -112,9 +111,7 @@ namespace jrc
             account.set_state(Textfield::FOCUSED);
         });
         password.set_enter_callback([&](std::string) { login(); });
-#ifdef KITTY_TYPED_GAME
         password.set_limit(128);
-#endif
         password.set_cryptchar('*');
         password.set_browser_input(Textfield::BrowserInput::Password);
 
@@ -302,15 +299,8 @@ namespace jrc
         account.set_state(Textfield::NORMAL);
         password.set_state(Textfield::NORMAL);
 
-#ifdef KITTY_TYPED_GAME
         game::TypedLogin::get().login(account.get_text(), password.get_text());
         password.change_text("");
-#else
-        LoginPacket(
-            account.get_text(),
-            password.get_text()
-        ).dispatch();
-#endif
     }
 
     Button::State UILogin::button_pressed(uint16_t id)

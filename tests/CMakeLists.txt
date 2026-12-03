@@ -44,7 +44,8 @@ include("${doctest_SOURCE_DIR}/scripts/cmake/doctest.cmake")
 
 add_library(test_options INTERFACE)
 find_package(glfw3 REQUIRED)
-target_link_libraries(test_options INTERFACE glfw)
+# Client sources speak kitty.game.v1, so every test sees the generated contract.
+target_link_libraries(test_options INTERFACE glfw kitty_game_protocol)
 target_include_directories(test_options INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}" "${REPO_DIR}/src" "${REPO_DIR}/src/client/includes")
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
@@ -72,9 +73,6 @@ target_link_libraries(test_main PUBLIC test_options doctest::doctest)
 
 set(CLIENT "${REPO_DIR}/src/client")
 add_library(test_core STATIC
-    "${CLIENT}/Net/InPacket.cpp"
-    "${CLIENT}/Net/OutPacket.cpp"
-    "${CLIENT}/Net/Handlers/Helpers/ItemParser.cpp"
     "${CLIENT}/Character/Inventory/Inventory.cpp"
     "${CLIENT}/Character/Inventory/InventoryType.cpp"
     "${CLIENT}/Character/Inventory/Equip.cpp"
@@ -99,27 +97,22 @@ function(client_test name suite)
     )
 endfunction()
 
-client_test(packet_test unit)
 client_test(reactor_test unit)
 client_test(cash_shop_test unit)
-client_test(mts_test unit)
-target_sources(mts_test PRIVATE "${CLIENT}/Net/Handlers/Helpers/MTSParser.cpp")
 client_test(ui_window_test unit)
 client_test(keyboard_quickslots_test unit)
 target_sources(keyboard_quickslots_test PRIVATE "${CLIENT}/IO/Keyboard.cpp")
-client_test(quickslot_packet_test unit)
-target_sources(quickslot_packet_test PRIVATE "${CLIENT}/Net/Handlers/Helpers/QuickslotParser.cpp"
-    "${CLIENT}/Net/Handlers/Helpers/ExtendedQuickslotParser.cpp")
 client_test(textfield_test unit)
 target_sources(textfield_test PRIVATE "${CLIENT}/IO/Components/Textfield.cpp")
 client_test(ui_login_order_test unit)
 target_sources(ui_login_order_test PRIVATE "${CLIENT}/IO/UIStateLogin.cpp" "${CLIENT}/IO/Components/Textfield.cpp")
-client_test(login_flow_test unit kitty_game_protocol)
-target_sources(login_flow_test PRIVATE "${CLIENT}/Net/LoginChannels.cpp"
-    "${CLIENT}/Net/Handlers/Helpers/LoginParser.cpp" "${CLIENT}/Configuration.cpp")
+# The entry screens' typed login commands, recorded by a double.
+add_library(test_typed_login OBJECT support/typed_login_double.cpp)
+target_link_libraries(test_typed_login PUBLIC test_options)
+client_test(login_flow_test unit test_typed_login)
+target_sources(login_flow_test PRIVATE "${CLIENT}/Net/LoginChannels.cpp" "${CLIENT}/Configuration.cpp")
 client_test(job_requirements_test unit)
 client_test(npc_menu_test unit)
-client_test(recovery_packet_test unit)
 client_test(facing_protocol_test unit)
 client_test(viewport_test unit)
 client_test(input_queue_test unit)
@@ -152,10 +145,10 @@ client_test(hud_buttons_test unit test_hud_doubles test_inventory_stub)
 target_sources(hud_buttons_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/IO/UITypes/UIHudButtons.cpp"
     "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/MapleButton.cpp" "${CLIENT}/IO/Components/Button.cpp")
 client_test(status_toast_test unit test_hud_doubles test_inventory_stub)
-target_sources(status_toast_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/IO/UITypes/UIStatusMessenger.cpp" "${CLIENT}/Net/Party.cpp"
+target_sources(status_toast_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/IO/UITypes/UIStatusMessenger.cpp"
     "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Button.cpp")
 client_test(chat_test unit test_hud_doubles test_inventory_stub)
-target_sources(chat_test PRIVATE "${CLIENT}/IO/UITypes/UIChatBar.cpp" "${CLIENT}/Net/Chat.cpp" "${CLIENT}/Net/Party.cpp" "${CLIENT}/IO/Components/Textfield.cpp"
+target_sources(chat_test PRIVATE "${CLIENT}/IO/UITypes/UIChatBar.cpp" "${CLIENT}/IO/Components/Textfield.cpp"
     "${CLIENT}/IO/Components/UIStyle.cpp" "${CLIENT}/IO/Keyboard.cpp" "${CLIENT}/IO/UIElement.cpp"
     "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Button.cpp")
 client_test(render_spaces_test unit)
@@ -175,8 +168,6 @@ client_test(entry_screens_test unit test_nx)
 target_sources(entry_screens_test PRIVATE "${CLIENT}/IO/Components/TownBackdrop.cpp"
     "${CLIENT}/IO/Components/MapPrefetch.cpp" "${CLIENT}/IO/Components/CharCreateOptions.cpp"
     "${CLIENT}/Configuration.cpp" "${CLIENT}/Util/Misc.cpp")
-client_test(game_settings_packet_test unit)
-target_sources(game_settings_packet_test PRIVATE "${CLIENT}/Net/Handlers/Helpers/GameSettingsParser.cpp")
 client_test(navigation_test unit test_nx)
 target_sources(navigation_test PRIVATE "${CLIENT}/Gameplay/Physics/Navigation.cpp"
     "${CLIENT}/Gameplay/Physics/Physics.cpp" "${CLIENT}/Gameplay/Physics/FootholdTree.cpp"
@@ -261,9 +252,9 @@ if(TEST_ASSETS)
         "${CLIENT}/Gameplay/Physics/FootholdTree.cpp")
     client_test(icon_mapping_test assets test_texture_capture test_asset_client test_asset_support)
     client_test(quickslot_ui_test assets test_texture_capture test_asset_client test_asset_support)
-    target_sources(quickslot_ui_test PRIVATE "${CLIENT}/IO/UITypes/UIQuickSlot.cpp" "${CLIENT}/Net/AccountSettings.cpp" "${CLIENT}/IO/Keyboard.cpp")
+    target_sources(quickslot_ui_test PRIVATE "${CLIENT}/IO/UITypes/UIQuickSlot.cpp" "${CLIENT}/IO/Keyboard.cpp")
     client_test(quickslot_binding_test assets test_texture_capture test_asset_client test_asset_support)
-    target_sources(quickslot_binding_test PRIVATE "${CLIENT}/IO/UITypes/UIKeyConfig.cpp" "${CLIENT}/Net/KeyBindings.cpp" "${CLIENT}/Net/AccountSettings.cpp" "${CLIENT}/IO/Keyboard.cpp" "${CLIENT}/Data/SkillData.cpp")
+    target_sources(quickslot_binding_test PRIVATE "${CLIENT}/IO/UITypes/UIKeyConfig.cpp" "${CLIENT}/Net/AccountSettings.cpp" "${CLIENT}/IO/Keyboard.cpp" "${CLIENT}/Data/SkillData.cpp")
     client_test(mob_foothold_assets_test assets test_asset_client test_asset_support)
     client_test(autobattle_test assets test_texture_capture test_asset_client test_asset_support)
     file(GLOB AUTOBATTLE_COMBAT_SOURCES "${CLIENT}/Gameplay/Combat/*.cpp")
@@ -274,9 +265,7 @@ if(TEST_ASSETS)
         "${CLIENT}/Gameplay/MapleMap/MapObjects.cpp" "${CLIENT}/Gameplay/MapleMap/MapChars.cpp"
         "${CLIENT}/Gameplay/MapleMap/MapReactors.cpp" "${CLIENT}/Gameplay/MapleMap/Mob.cpp" "${CLIENT}/Gameplay/Spawn.cpp"
         "${CLIENT}/Character/Player.cpp" "${CLIENT}/Character/PlayerStates.cpp" "${CLIENT}/Character/Char.cpp"
-        "${CLIENT}/Character/Chair.cpp" "${CLIENT}/Net/Seating.cpp"
-        "${CLIENT}/Character/Mount.cpp" "${CLIENT}/Character/Morph.cpp" "${CLIENT}/Net/Mounts.cpp"
-        "${CLIENT}/Net/InventoryCommands.cpp" "${CLIENT}/Net/Reactors.cpp"
+        "${CLIENT}/Character/Chair.cpp" "${CLIENT}/Character/Mount.cpp" "${CLIENT}/Character/Morph.cpp"
         "${CLIENT}/Character/OtherChar.cpp" "${CLIENT}/Character/SkillBook.cpp"
         "${CLIENT}/Character/MonsterBook.cpp" "${CLIENT}/Character/CharEffect.cpp"
         "${CLIENT}/Character/ActiveBuffs.cpp" "${CLIENT}/Character/PassiveBuffs.cpp" "${CLIENT}/Character/Buff.cpp"
@@ -290,22 +279,20 @@ if(TEST_ASSETS)
     target_link_libraries(test_rgba_stub PUBLIC test_options)
     client_test(hud_menu_test assets test_texture_capture test_asset_client test_asset_support test_rgba_stub)
     target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/Components/UIStyle.cpp")
-    target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/UITypes/UIHudMenus.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp")
+    target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/UITypes/UIHudMenus.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp"
+        "${CLIENT}/IO/UITypes/UIChannel.cpp" "${CLIENT}/IO/UITypes/UIGmTools.cpp")
     target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/UITypes/UIGameOptions.cpp" "${CLIENT}/Net/AccountSettings.cpp")
     target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/UITypes/UIMiniMap.cpp")
     target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/UITypes/UIQuestTracker.cpp")
     target_sources(hud_menu_test PRIVATE "${CLIENT}/IO/Components/AreaButton.cpp"
         "${CLIENT}/Gameplay/MapleMap/MapObjects.cpp")
-    target_sources(hud_menu_test PRIVATE "${CLIENT}/Net/Handlers/PlayerHandlers.cpp" "${CLIENT}/Net/PlayerCombat.cpp"
-        "${CLIENT}/Net/Handlers/Helpers/GameSettingsParser.cpp"
-        "${CLIENT}/Net/Handlers/Helpers/QuickslotParser.cpp"
-        "${CLIENT}/Net/Handlers/Helpers/ExtendedQuickslotParser.cpp")
+    target_sources(hud_menu_test PRIVATE "${CLIENT}/Net/PlayerCombat.cpp")
     target_sources(hud_menu_test PRIVATE "${CLIENT}/Configuration.cpp" "${CLIENT}/IO/Components/Textfield.cpp")
     client_test(npc_chat_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(npc_chat_test PRIVATE "${CLIENT}/IO/Components/Textfield.cpp")
-    target_sources(npc_chat_test PRIVATE "${CLIENT}/IO/UITypes/UINpcTalk.cpp" "${CLIENT}/Net/NpcTalk.cpp" "${CLIENT}/Net/QuestActions.cpp"
+    target_sources(npc_chat_test PRIVATE "${CLIENT}/IO/UITypes/UINpcTalk.cpp"
         "${CLIENT}/Gameplay/MapleMap/MapNpcs.cpp" "${CLIENT}/Gameplay/MapleMap/MapObjects.cpp")
-    client_test(login_layout_test assets test_texture_capture test_asset_client test_asset_support test_rgba_stub)
+    client_test(login_layout_test assets test_typed_login test_texture_capture test_asset_client test_asset_support test_rgba_stub)
     target_sources(login_layout_test PRIVATE
         "${CLIENT}/Configuration.cpp" "${CLIENT}/Graphics/Geometry.cpp"
         "${CLIENT}/IO/Components/Textfield.cpp"
@@ -334,12 +321,11 @@ if(TEST_ASSETS)
         "${CLIENT}/IO/UITypes/UINotice.cpp"
         "${CLIENT}/IO/UITypes/UIShop.cpp"
         "${CLIENT}/IO/UITypes/UIStorage.cpp"
-        "${CLIENT}/IO/Components/BagPane.cpp"
-        "${CLIENT}/Net/ShopStorage.cpp")
+        "${CLIENT}/IO/Components/BagPane.cpp")
     target_sources(shop_layout_test PRIVATE
         "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Textfield.cpp"
         "${CLIENT}/Graphics/Geometry.cpp" "${CLIENT}/IO/UITypes/UICashShopDialog.cpp")
-    client_test(character_layout_test assets test_texture_capture test_asset_client test_asset_support test_rgba_stub)
+    client_test(character_layout_test assets test_typed_login test_texture_capture test_asset_client test_asset_support test_rgba_stub)
     target_sources(character_layout_test PRIVATE
         "${CLIENT}/Configuration.cpp" "${CLIENT}/Graphics/Geometry.cpp"
         "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Nametag.cpp"
@@ -390,8 +376,7 @@ if(TEST_ASSETS)
         target_sources(${name}_test PRIVATE ${PANEL_SHELL_SOURCES})
     endforeach()
     target_sources(character_stats_test PRIVATE "${CLIENT}/IO/Components/PanelControls.cpp")
-    target_sources(item_inventory_test PRIVATE "${CLIENT}/IO/UITypes/UIItemInventory.cpp" "${CLIENT}/Net/InventoryCommands.cpp"
-        "${CLIENT}/Net/Seating.cpp"
+    target_sources(item_inventory_test PRIVATE "${CLIENT}/IO/UITypes/UIItemInventory.cpp"
         "${CLIENT}/IO/UITypes/UIEquipInventory.cpp" "${CLIENT}/IO/Components/ItemCard.cpp"
         "${CLIENT}/IO/Components/PanelControls.cpp"
         "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp")
@@ -415,44 +400,37 @@ endif()
 # Slice 7: shop, storage, NPC dialogue, and notices. The shell's close button is a UIIcons glyph.
 target_sources(panel_shell_test PRIVATE ${UI_ICONS_SOURCE})
 
-# Channel selector (typed only): the panel with a channel::change double, and the refusal texts from the contract.
-client_test(channel_selector_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
-target_compile_definitions(channel_selector_test PRIVATE KITTY_TYPED_GAME=1)
+# Channel selector: the panel with a channel::change double, and the refusal texts from the contract.
+client_test(channel_selector_test unit test_hud_doubles test_inventory_stub)
 target_sources(channel_selector_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/IO/UITypes/UIChannel.cpp"
     "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
 
-# Chairs (typed only): the seat seam's envelopes and results against a TypedField send double, and actor chairs.
-client_test(chair_test unit kitty_game_protocol)
-target_compile_definitions(chair_test PRIVATE KITTY_TYPED_GAME=1)
+# Chairs: the seat seam's envelopes and results against a TypedField send double, and actor chairs.
+client_test(chair_test unit)
 target_sources(chair_test PRIVATE "${CLIENT}/Net/Seating.cpp")
 
-# Held skills and teleport (typed only): hold, pulse, release and teleport envelopes and their results against a
+# Held skills and teleport: hold, pulse, release and teleport envelopes and their results against a
 # TypedField send double.
-client_test(held_skill_test unit kitty_game_protocol)
-target_compile_definitions(held_skill_test PRIVATE KITTY_TYPED_GAME=1)
+client_test(held_skill_test unit)
 target_sources(held_skill_test PRIVATE "${CLIENT}/Net/HeldSkills.cpp")
 
-# Mounts and morphs (typed only): the mount seam's envelopes and results against a TypedField send double, actor
+# Mounts and morphs: the mount seam's envelopes and results against a TypedField send double, actor
 # mounts, and the mount and morph art read from a synthetic NX tree.
-client_test(mount_test unit test_nx kitty_game_protocol)
-target_compile_definitions(mount_test PRIVATE KITTY_TYPED_GAME=1)
+client_test(mount_test unit test_nx)
 target_sources(mount_test PRIVATE "${CLIENT}/Net/Mounts.cpp" "${CLIENT}/Net/InventoryCommands.cpp"
     "${CLIENT}/Character/Mount.cpp" "${CLIENT}/Character/Morph.cpp" "${CLIENT}/Character/Look/Stance.cpp")
 
-# Appearance style menus (typed only): option order, duplicates, skin names and the ID fallback.
-client_test(dialogue_style_test unit test_nx kitty_game_protocol)
-target_compile_definitions(dialogue_style_test PRIVATE KITTY_TYPED_GAME=1)
+# Appearance style menus: option order, duplicates, skin names and the ID fallback.
+client_test(dialogue_style_test unit test_nx)
 target_sources(dialogue_style_test PRIVATE "${CLIENT}/Net/DialogueStyle.cpp")
 
-# Held NPC dialogue (typed only): a rejected reply shows the open page again; stale rejections show nothing.
-client_test(typed_dialogue_test unit kitty_game_protocol)
-target_compile_definitions(typed_dialogue_test PRIVATE KITTY_TYPED_GAME=1)
+# Held NPC dialogue: a rejected reply shows the open page again; stale rejections show nothing.
+client_test(typed_dialogue_test unit)
 target_sources(typed_dialogue_test PRIVATE "${CLIENT}/Net/TypedDialogue.cpp" "${CLIENT}/Net/SocialState.cpp")
 
-# Special items (typed only), against a TypedField send double: catch-item routing and target choice, the White
+# Special items, against a TypedField send double: catch-item routing and target choice, the White
 # Scroll question and scroll envelopes, stored EXP redemption, and catch and redeem results.
-client_test(special_items_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
-target_compile_definitions(special_items_test PRIVATE KITTY_TYPED_GAME=1)
+client_test(special_items_test unit test_hud_doubles test_inventory_stub)
 target_sources(special_items_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/SpecialItems.cpp"
     "${CLIENT}/Net/InventoryCommands.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
     "${CLIENT}/IO/Components/PanelControls.cpp" "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp"
@@ -461,17 +439,15 @@ target_sources(special_items_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE
 client_test(catch_info_test unit test_nx)
 target_sources(catch_info_test PRIVATE "${CLIENT}/Net/CatchInfo.cpp")
 
-# Mini-room balloons (typed only): the code-drawn balloon, the field layer's presence, updates, removal and hit tests,
+# Mini-room balloons: the code-drawn balloon, the field layer's presence, updates, removal and hit tests,
 # the balloon events, and the visit seam's envelopes and refusals against a TypedField send double.
-client_test(mini_room_balloon_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
-target_compile_definitions(mini_room_balloon_test PRIVATE KITTY_TYPED_GAME=1)
+client_test(mini_room_balloon_test unit test_hud_doubles test_inventory_stub)
 target_sources(mini_room_balloon_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/MiniRoom.cpp"
     "${CLIENT}/Gameplay/MapleMap/MapMiniRooms.cpp" "${CLIENT}/IO/Components/MiniRoomBalloon.cpp")
 
-# Omok and Match Cards (typed only): the game room model, the seam's envelopes and results against a TypedField send
+# Omok and Match Cards: the game room model, the seam's envelopes and results against a TypedField send
 # double, the room events, the create and password prompts (UIEnterText), both boards and the room window.
-client_test(mini_game_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
-target_compile_definitions(mini_game_test PRIVATE KITTY_TYPED_GAME=1)
+client_test(mini_game_test unit test_hud_doubles test_inventory_stub)
 target_sources(mini_game_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/MiniGame.cpp"
     "${CLIENT}/Net/MiniRoom.cpp" "${CLIENT}/Gameplay/MapleMap/MapMiniRooms.cpp" "${CLIENT}/IO/Components/MiniRoomBalloon.cpp"
     "${CLIENT}/IO/UITypes/UIMiniGame.cpp" "${CLIENT}/IO/Components/OmokBoard.cpp"
@@ -490,17 +466,16 @@ target_sources(field_events_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/Gamepla
     "${CLIENT}/Gameplay/MapleMap/MapWeather.cpp")
 
 
-# Buddy list (typed only): the social model, the buddy seam's envelopes against a TypedField send double, the
+# Buddy list: the social model, the buddy seam's envelopes against a TypedField send double, the
 # panel, and the chat bar's Buddy tab.
-client_test(buddy_list_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
-target_compile_definitions(buddy_list_test PRIVATE KITTY_TYPED_GAME=1)
+client_test(buddy_list_test unit test_hud_doubles test_inventory_stub)
 target_sources(buddy_list_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/SocialState.cpp"
     "${CLIENT}/Net/Buddy.cpp" "${CLIENT}/Net/Chat.cpp" "${CLIENT}/Net/Party.cpp" "${CLIENT}/IO/UITypes/UIBuddyList.cpp"
     "${CLIENT}/IO/UITypes/UIChatBar.cpp" "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/Textfield.cpp"
     "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Button.cpp")
 
 
-# Player menu and character info window (typed only): other-character hit tests, the menu, the window, and their
+# Player menu and character info window: other-character hit tests, the menu, the window, and their
 # field commands through a doubled send. The window's game data and looks are doubled.
 add_library(test_char_info_data OBJECT support/char_info_data_stub.cpp)
 target_link_libraries(test_char_info_data PUBLIC test_options)
@@ -509,57 +484,51 @@ set(PLAYER_INFO_SOURCES ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/IO/UI
     "${CLIENT}/IO/UITypes/UIReport.cpp" "${CLIENT}/Net/Report.cpp"
     "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp"
     "${CLIENT}/IO/Components/PanelControls.cpp" "${CLIENT}/IO/Components/Textfield.cpp")
-client_test(player_menu_test unit test_hud_doubles test_inventory_stub test_char_info_data kitty_game_protocol)
-target_compile_definitions(player_menu_test PRIVATE KITTY_TYPED_GAME=1)
+client_test(player_menu_test unit test_hud_doubles test_inventory_stub test_char_info_data)
 target_sources(player_menu_test PRIVATE ${PLAYER_INFO_SOURCES} "${CLIENT}/Gameplay/MapleMap/MapObjects.cpp"
     "${CLIENT}/Gameplay/MapleMap/MapObject.cpp")
 
-# Guild roster (typed only): the guild section of the social model, the rank rules, the guild seam's envelopes and
+# Guild roster: the guild section of the social model, the rank rules, the guild seam's envelopes and
 # results against a TypedField send double, the invitation dialog, the panel, and the chat bar's Guild tab.
 set(GUILD_PANEL_SOURCES "${CLIENT}/IO/UITypes/UIGuild.cpp" "${CLIENT}/IO/UITypes/UIGuildMembers.cpp"
     "${CLIENT}/IO/UITypes/UIGuildBoard.cpp" "${CLIENT}/IO/UITypes/UIGuildSettings.cpp")
-client_test(guild_roster_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
-target_compile_definitions(guild_roster_test PRIVATE KITTY_TYPED_GAME=1)
+client_test(guild_roster_test unit test_hud_doubles test_inventory_stub)
 target_sources(guild_roster_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/SocialState.cpp"
     "${CLIENT}/Net/Guild.cpp" "${CLIENT}/Net/Chat.cpp" "${CLIENT}/Net/Party.cpp" ${GUILD_PANEL_SOURCES}
     "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/IO/UITypes/UIChatBar.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
     "${CLIENT}/IO/Components/PanelControls.cpp" "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp"
     "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Button.cpp")
 
-# Guild settings and board (typed only): the settings and board envelopes against a TypedField send double, their
+# Guild settings and board: the settings and board envelopes against a TypedField send double, their
 # results, the stored board, the emblem steps, and the panel's Board and Settings tabs by rank.
-client_test(guild_board_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
-target_compile_definitions(guild_board_test PRIVATE KITTY_TYPED_GAME=1)
+client_test(guild_board_test unit test_hud_doubles test_inventory_stub)
 target_sources(guild_board_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/SocialState.cpp"
     "${CLIENT}/Net/Guild.cpp" "${CLIENT}/Net/Chat.cpp" "${CLIENT}/Net/Party.cpp" ${GUILD_PANEL_SOURCES}
     "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/IO/UITypes/UIChatBar.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
     "${CLIENT}/IO/Components/PanelControls.cpp" "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp"
     "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Button.cpp")
 
-# Report and GM tools (typed only): the report dialog and the GM panel, their seams' envelopes and gates against a
+# Report and GM tools: the report dialog and the GM panel, their seams' envelopes and gates against a
 # TypedField send double, and every result and refusal they present.
-client_test(report_gm_tools_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
-target_compile_definitions(report_gm_tools_test PRIVATE KITTY_TYPED_GAME=1)
+client_test(report_gm_tools_test unit test_hud_doubles test_inventory_stub)
 target_sources(report_gm_tools_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/Report.cpp"
     "${CLIENT}/Net/GmTools.cpp" "${CLIENT}/IO/UITypes/UIReport.cpp" "${CLIENT}/IO/UITypes/UIGmTools.cpp"
     "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
     "${CLIENT}/IO/Components/PanelControls.cpp" "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp"
     "${CLIENT}/IO/Components/Button.cpp")
 
-# Messenger (typed only): the messenger section of the social model, the seam's envelopes and results against a
+# Messenger: the messenger section of the social model, the seam's envelopes and results against a
 # TypedField send double, the invitation dialog, the room's chat log and the window.
-client_test(messenger_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
-target_compile_definitions(messenger_test PRIVATE KITTY_TYPED_GAME=1)
+client_test(messenger_test unit test_hud_doubles test_inventory_stub)
 target_sources(messenger_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/SocialState.cpp"
     "${CLIENT}/Net/Messenger.cpp" "${CLIENT}/IO/UITypes/UIMessenger.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp"
     "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/PanelControls.cpp"
     "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
 
-# Family (typed only): the family and marriage sections of the social model, the relation, seat and entitlement rules,
+# Family: the family and marriage sections of the social model, the relation, seat and entitlement rules,
 # the family seam's envelopes and results against a TypedField send double, the invitation and summon dialogs, the
 # window's Chart and Entitlements tabs with their dialogs, and spouse chat through the chat bar.
-client_test(family_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
-target_compile_definitions(family_test PRIVATE KITTY_TYPED_GAME=1)
+client_test(family_test unit test_hud_doubles test_inventory_stub)
 target_sources(family_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/SocialState.cpp"
     "${CLIENT}/Net/Family.cpp" "${CLIENT}/Net/Chat.cpp" "${CLIENT}/Net/Party.cpp" "${CLIENT}/IO/UITypes/UIFamily.cpp"
     "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/IO/UITypes/UIChatBar.cpp" "${CLIENT}/IO/Components/PanelList.cpp"
@@ -567,52 +536,46 @@ target_sources(family_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CL
     "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/AreaButton.cpp"
     "${CLIENT}/IO/Components/Button.cpp")
 
-# Monster book (typed only): the book model, the seam's book apply, card notices and cover command against a
+# Monster book: the book model, the seam's book apply, card notices and cover command against a
 # TypedField send double, and the window.
-client_test(monster_book_test unit test_hud_doubles test_inventory_stub test_char_info_data kitty_game_protocol)
-target_compile_definitions(monster_book_test PRIVATE KITTY_TYPED_GAME=1)
+client_test(monster_book_test unit test_hud_doubles test_inventory_stub test_char_info_data)
 target_sources(monster_book_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Character/MonsterBook.cpp"
     "${CLIENT}/Net/MonsterBook.cpp" "${CLIENT}/IO/UITypes/UIMonsterBook.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
     "${CLIENT}/IO/Components/PanelControls.cpp" "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
 
 
-client_test(char_info_test unit test_hud_doubles test_inventory_stub test_char_info_data kitty_game_protocol)
-target_compile_definitions(char_info_test PRIVATE KITTY_TYPED_GAME=1)
+client_test(char_info_test unit test_hud_doubles test_inventory_stub test_char_info_data)
 target_sources(char_info_test PRIVATE ${PLAYER_INFO_SOURCES})
 
-# Trade window (typed only): the trade seam's envelopes against a TypedField send double, the invitation prompt,
+# Trade window: the trade seam's envelopes against a TypedField send double, the invitation prompt,
 # the window, and the shared Bag pane over a real inventory.
-client_test(trade_window_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
-target_compile_definitions(trade_window_test PRIVATE KITTY_TYPED_GAME=1)
+client_test(trade_window_test unit test_hud_doubles test_inventory_stub)
 target_sources(trade_window_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/SocialState.cpp"
     "${CLIENT}/Net/Trade.cpp" "${CLIENT}/IO/UITypes/UITrade.cpp" "${CLIENT}/IO/Components/BagPane.cpp"
     "${CLIENT}/IO/Components/PanelList.cpp" "${CLIENT}/IO/Components/PanelControls.cpp"
     "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/Textfield.cpp"
     "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
 
-# Player shop room (typed only): the shop seam's envelopes and results against a TypedField send double, the title
+# Player shop room: the shop seam's envelopes and results against a TypedField send double, the title
 # dialog, and the room panel for its owner and visitors beside the shared Bag pane.
-client_test(player_shop_room_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
-target_compile_definitions(player_shop_room_test PRIVATE KITTY_TYPED_GAME=1)
+client_test(player_shop_room_test unit test_hud_doubles test_inventory_stub)
 target_sources(player_shop_room_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/PlayerShop.cpp"
     "${CLIENT}/IO/UITypes/UIPlayerShop.cpp" "${CLIENT}/IO/UITypes/UIMerchantCollection.cpp"
     "${CLIENT}/IO/Components/BagPane.cpp" "${CLIENT}/IO/Components/PanelList.cpp"
     "${CLIENT}/IO/Components/PanelControls.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
     "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
 
-# Duey mailbox (typed only): the mail seam's envelopes, fees and results against a TypedField send double, arrival
+# Duey mailbox: the mail seam's envelopes, fees and results against a TypedField send double, arrival
 # notices, and the mailbox window's Received and Send tabs beside the shared Bag pane.
-client_test(mailbox_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
-target_compile_definitions(mailbox_test PRIVATE KITTY_TYPED_GAME=1)
+client_test(mailbox_test unit test_hud_doubles test_inventory_stub)
 target_sources(mailbox_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/Mailbox.cpp"
     "${CLIENT}/IO/UITypes/UIMailbox.cpp" "${CLIENT}/IO/Components/BagPane.cpp" "${CLIENT}/IO/Components/PanelList.cpp"
     "${CLIENT}/IO/Components/PanelControls.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
     "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
 
-# Market listing actions (typed only): list, cancel, buy, claim and seller search envelopes against a TypedField send
+# Market listing actions: list, cancel, buy, claim and seller search envelopes against a TypedField send
 # double, their result texts, and the MTS window's row actions, dialogs and Sell view beside the shared Bag pane.
-client_test(market_test unit test_hud_doubles test_inventory_stub kitty_game_protocol)
-target_compile_definitions(market_test PRIVATE KITTY_TYPED_GAME=1)
+client_test(market_test unit test_hud_doubles test_inventory_stub)
 target_sources(market_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/Market.cpp"
     "${CLIENT}/IO/UITypes/UIMTS.cpp" "${CLIENT}/IO/UITypes/UICashShopDialog.cpp" "${CLIENT}/IO/Components/BagPane.cpp"
     "${CLIENT}/IO/Components/PanelList.cpp" "${CLIENT}/IO/Components/PanelControls.cpp"
@@ -635,11 +598,11 @@ if(TEST_ASSETS)
     client_test(quest_map_party_panels_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(quest_map_party_panels_test PRIVATE
         "${CLIENT}/IO/UITypes/UIQuestLog.cpp" "${CLIENT}/IO/UITypes/UIWorldMap.cpp"
-        "${CLIENT}/IO/UITypes/UIParty.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/Net/Party.cpp"
+        "${CLIENT}/IO/UITypes/UIParty.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp"
         "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/UIStyle.cpp"
         "${CLIENT}/IO/Components/UIIcons.cpp" "${CLIENT}/IO/Components/ActionButton.cpp"
         "${CLIENT}/IO/Components/AreaButton.cpp" "${CLIENT}/IO/Components/Textfield.cpp"
-        "${CLIENT}/IO/Keyboard.cpp" "${CLIENT}/Net/QuestActions.cpp")
+        "${CLIENT}/IO/Keyboard.cpp")
 endif()
 
 # Unified UI foundation: text centring, window frame, and the small window controls.
@@ -652,7 +615,7 @@ target_sources(panel_controls_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURC
 # Unified HUD: party button and menu, auto-battle button.
 client_test(hud_party_autobattle_test unit test_hud_doubles test_inventory_stub)
 target_sources(hud_party_autobattle_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE}
-    "${CLIENT}/IO/UITypes/UIPartyButton.cpp" "${CLIENT}/IO/UITypes/UIAutoBattleButton.cpp" "${CLIENT}/Net/Party.cpp"
+    "${CLIENT}/IO/UITypes/UIPartyButton.cpp" "${CLIENT}/IO/UITypes/UIAutoBattleButton.cpp"
     "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
 
 # Cursor routing: one hover sound per button entry, and a press that closes a window reaches nothing beneath it.

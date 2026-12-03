@@ -9,7 +9,7 @@
 #include "client/IO/Components/UnifiedHudLayout.h"
 #include "client/IO/UITypes/UIParty.h"
 #include "client/IO/UITypes/UIStatusBar.h"
-#include "client/Net/OutPacket.h"
+#include "client/Net/Party.h"
 
 #define private public
 #include "client/IO/UITypes/UIStatusMessenger.h"
@@ -25,7 +25,8 @@ using namespace jrc;
 
 namespace
 {
-    std::vector<std::vector<int8_t>> packets;
+    // Party answers sent, such as "join 7 Alice" or "decline 7 Alice".
+    std::vector<std::string> answers;
 
     class Probe : public UIStatusMessenger
     {
@@ -36,7 +37,7 @@ namespace
 
     struct Fixture
     {
-        Fixture() { test_support::HudFixture::reset(); packets.clear(); }
+        Fixture() { test_support::HudFixture::reset(); answers.clear(); }
         ~Fixture() { Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT); }
     };
 
@@ -108,7 +109,10 @@ namespace
 
 namespace jrc
 {
-    void OutPacket::dispatch() { packets.push_back(bytes); }
+    void party::answer(int32_t id, const std::string& inviter, bool accept)
+    {
+        answers.push_back((accept ? "join " : "decline ") + std::to_string(id) + " " + inviter);
+    }
     void UIStatusbar::send_chatline(const std::string&, UIChatbar::LineType) {}
     void UIStatusbar::clear_pending_party_invite() {}
 }
@@ -151,11 +155,11 @@ TEST_CASE("Accepting dispatches one join request and dismisses the invitation")
     messenger.send_cursor(true, accept);
     messenger.send_cursor(true, accept);
     messenger.send_cursor(false, accept);
-    CHECK(packets.size() == 1);
+    CHECK(answers == std::vector<std::string>{"join 7 Alice"});
     CHECK_FALSE(messenger.has_party_invite);
     CHECK_FALSE(messenger.is_in_range(accept));
     CHECK_FALSE(tap(messenger, accept));
-    CHECK(packets.size() == 1);
+    CHECK(answers.size() == 1);
 }
 
 TEST_CASE("Accepting an invitation without a party id sends nothing but still dismisses it")
@@ -165,7 +169,7 @@ TEST_CASE("Accepting an invitation without a party id sends nothing but still di
     Probe messenger;
     messenger.show_party_invite(0, "Alice");
     CHECK(tap(messenger, center(button_area(messenger, UIStatusMessenger::BT_ACCEPT))));
-    CHECK(packets.empty());
+    CHECK(answers.empty());
     CHECK_FALSE(messenger.has_party_invite);
 }
 
@@ -176,14 +180,14 @@ TEST_CASE("Declining dispatches one denial for a named inviter and none for an a
     Probe messenger;
     messenger.show_party_invite(7, "Alice");
     CHECK(tap(messenger, center(button_area(messenger, UIStatusMessenger::BT_DECLINE))));
-    CHECK(packets.size() == 1);
+    CHECK(answers == std::vector<std::string>{"decline 7 Alice"});
     CHECK_FALSE(messenger.has_party_invite);
 
-    packets.clear();
+    answers.clear();
     messenger.show_party_invite(8, "");
     CHECK(messenger.invite_message.get_text() == "Someone invited you to join a party.");
     CHECK(tap(messenger, center(button_area(messenger, UIStatusMessenger::BT_DECLINE))));
-    CHECK(packets.empty());
+    CHECK(answers.empty());
     CHECK_FALSE(messenger.has_party_invite);
 }
 
@@ -195,11 +199,11 @@ TEST_CASE("Presses outside the buttons dispatch nothing and presses beside the t
     messenger.show_party_invite(7, "Alice");
     const auto bounds = messenger.get_bounds();
     tap(messenger, {static_cast<int16_t>(bounds.l() + 3), static_cast<int16_t>(bounds.t() + 3)});
-    CHECK(packets.empty());
+    CHECK(answers.empty());
     CHECK(messenger.has_party_invite);
     CHECK_FALSE(messenger.is_in_range({0, 0}));
     CHECK_FALSE(tap(messenger, {0, 0}));
-    CHECK(packets.empty());
+    CHECK(answers.empty());
     messenger.clear_party_invite();
     CHECK_FALSE(messenger.is_in_range(center(bounds)));
 }

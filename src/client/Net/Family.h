@@ -5,15 +5,10 @@
 #include <string>
 #include <vector>
 
-#ifdef KITTY_TYPED_GAME
 #include "owner_social.pb.h"
-#endif
 
 namespace jrc::family
 {
-    // Families exist on the typed wire only; the v83 build hides the Family tile.
-#ifdef KITTY_TYPED_GAME
-    inline constexpr bool SUPPORTED = true;
     // Juniors one senior may have, as the domain allows.
     inline constexpr int32_t MAX_JUNIORS = 2;
     // Wire bounds in bytes.
@@ -71,7 +66,4 @@ namespace jrc::family
     int64_t now_ms();
     // "Name summons you to their map."
     std::string summon_text(const kitty_game_v1_FamilySummon& summon);
-#else
-    inline constexpr bool SUPPORTED = false;
-#endif
 }

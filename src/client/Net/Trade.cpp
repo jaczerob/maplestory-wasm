@@ -1,13 +1,13 @@
 #include "Trade.h"
+#include "TypedLogin.h"
 
-#ifdef KITTY_TYPED_GAME
 #include "InventoryWire.h"
 #include "SocialState.h"
 #include "TypedField.h"
 #include "../IO/UI.h"
 #include "../IO/UITypes/UINotice.h"
 #include "../IO/UITypes/UITrade.h"
-#include "Handlers/MessagingHandlers.h"
+#include "Messaging.h"
 
 #include <algorithm>
 #include <cctype>
@@ -124,9 +124,6 @@ namespace jrc::trade
 
 namespace jrc::game
 {
-    // TypedLogin.cpp; its header needs the browser socket.
-    bool random_operation_id(uint8_t* bytes);
-
     // Confirm carries a fresh operation ID; every other trade command forbids one.
     uint64_t TypedField::trade(kitty_game_v1_TradeCommand& command)
     {
@@ -169,4 +166,3 @@ namespace jrc::game
         if (auto window = UI::get().get_element<UITrade>()) window->notice(text);
     }
 }
-#endif

@@ -1,5 +1,4 @@
 #pragma once
-#ifdef KITTY_TYPED_GAME
 #include "DirectSession.h"
 #include "FieldRevision.h"
 #include "FieldTransfer.h"
@@ -416,4 +415,3 @@ private:
     int32_t gm_level_ = 0;
 };
 }
-#endif

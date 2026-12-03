@@ -26,23 +26,6 @@
 
 namespace jrc
 {
-    struct Account
-    {
-        std::string name;
-        int32_t accid;
-        bool female;
-        bool muted;
-        int16_t pin;
-        int8_t gmlevel;
-    };
-
-    // One v83 server-list entry: Kitty sends one entry with its channel loads, then the end marker.
-    struct ServerListEntry
-    {
-        std::vector<int32_t> chloads;
-        bool end;
-    };
-
     struct StatsEntry
     {
         std::string name;

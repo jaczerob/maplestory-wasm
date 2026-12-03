@@ -5,7 +5,7 @@
 #include "../Components/PanelControls.h"
 #include "../../Graphics/Text.h"
 #include "../../Graphics/Texture.h"
-#include "../../Net/Handlers/Helpers/MTSParser.h"
+#include "../../Net/MarketListing.h"
 
 #include <array>
 #include <set>
@@ -15,7 +15,7 @@
 
 namespace jrc
 {
-    // Maple Trading System: listing pages by category, the owner's transfers and unsold sales. The typed build
+    // Maple Trading System: listing pages by category, the owner's transfers and unsold sales. It
     // adds Buy, Claim and Cancel on the selected row, a seller search, the v83 Cart (add from Browse, buy or
     // remove in Cart), and a Sell view listing a bag stack. One listing action is pending at a time. Controls
     // sit in the classic artwork's right panel, its currency fields and its EXIT button.

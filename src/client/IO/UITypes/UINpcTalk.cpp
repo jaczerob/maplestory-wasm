@@ -496,40 +496,40 @@ namespace jrc
                 if (!expanded)
                     break;
                 int32_t selection = selections.empty() ? 0 : selections[selected];
-                npc_talk::select(type, selection);
+                npc_talk::select(selection);
                 active = false;
             }
             else
             {
-                npc_talk::advance(type, true);
+                npc_talk::advance(true);
                 active = false;
             }
             break;
         case NEXT:
             if (dialogue_mode == DialogueMode::TEXT)
             {
-                npc_talk::advance(type, true);
+                npc_talk::advance(true);
                 active = false;
             }
             break;
         case PREV:
             if (dialogue_mode == DialogueMode::TEXT)
             {
-                npc_talk::advance(type, false);
+                npc_talk::advance(false);
                 active = false;
             }
             break;
         case YES:
             if (dialogue_mode == DialogueMode::YES_NO || dialogue_mode == DialogueMode::ACCEPT_DECLINE)
             {
-                npc_talk::answer(type, true);
+                npc_talk::answer(true);
                 active = false;
             }
             break;
         case NO:
             if (dialogue_mode == DialogueMode::YES_NO || dialogue_mode == DialogueMode::ACCEPT_DECLINE)
             {
-                npc_talk::answer(type, false);
+                npc_talk::answer(false);
                 active = false;
             }
             break;
@@ -564,7 +564,7 @@ namespace jrc
                 reveal_end = true;
                 return false;
             }
-            npc_talk::number(type, value);
+            npc_talk::number(value);
         }
         else
             npc_talk::text(reply);
@@ -581,13 +581,8 @@ namespace jrc
         {
             input.set_state(Textfield::DISABLED);
             input.change_text("");
-            if (!number_prompt)
-            {
-                npc_talk::cancel(type, true);
-                return;
-            }
         }
-        npc_talk::cancel(type, false);
+        npc_talk::cancel();
     }
 
     Button::State UINpcTalk::quest_button_pressed(uint16_t buttonid)
@@ -773,7 +768,7 @@ namespace jrc
         quest.reset();
         menu_selection = {};
         set_dialogue(npcid, msgtype, style, has_navigation_flags, speakerbyte, tx);
-        // A server page always shows the dialog. The typed build recreates the
+        // A server page always shows the dialog. The client recreates the
         // window after each closed conversation, so emplace's toggle cannot be relied on.
         active = true;
     }
