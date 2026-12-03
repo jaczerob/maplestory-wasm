@@ -562,9 +562,9 @@ namespace jrc
             confirm_deletion();
             return Button::NORMAL;
         case BT_BACK:
-            // The login screen replaces this one; the next character list replaces this element.
+            // The typed login closes this screen after this callback and ends the session.
             active = false;
-            game::return_to_login();
+            game::TypedLogin::get().leave();
             return Button::NORMAL;
         case BT_PAGELEFT:
         case BT_PAGERIGHT:
