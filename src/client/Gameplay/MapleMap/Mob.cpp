@@ -3,16 +3,13 @@
 #include "../Movement.h"
 
 #include "../../Constants.h"
-#include "../../Net/Packets/GameplayPackets.h"
 #include "../../Util/Misc.h"
 
 #include "nlnx/nx.hpp"
 
 #include <algorithm>
 #include <functional>
-#ifdef KITTY_TYPED_GAME
 #include "../../Net/TypedField.h"
-#endif
 
 
 namespace jrc
@@ -466,16 +463,7 @@ namespace jrc
 
     void Mob::update_movement()
     {
-#ifdef KITTY_TYPED_GAME
         game::TypedField::get().report_mob(oid, phobj, stance, flip);
-#else
-        MoveMobPacket(
-            oid,
-            1, 0, 0, 0, 0, 0, 0,
-            get_position(),
-            Movement(phobj, value_of(stance, flip))
-        ).dispatch();
-#endif
     }
 
     void Mob::draw(double viewx, double viewy, float alpha) const

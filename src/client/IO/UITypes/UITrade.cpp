@@ -1,4 +1,3 @@
-#ifdef KITTY_TYPED_GAME
 #include "UITrade.h"
 #include "UINotice.h"
 
@@ -9,7 +8,7 @@
 #include "../../Data/ItemData.h"
 #include "../../Net/SocialState.h"
 #include "../../Net/Trade.h"
-#include "../../Net/Handlers/MessagingHandlers.h"
+#include "../../Net/Messaging.h"
 
 #include <algorithm>
 #include <limits>
@@ -305,4 +304,3 @@ namespace jrc
         UIPanel::close();
     }
 }
-#endif

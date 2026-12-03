@@ -166,7 +166,8 @@ whose legacy boundary stubs define conflicting production symbols.
 
 Reusable support lives in `tests/support/`:
 
-- `packet_fixture.h`: owned packet bytes and byte-by-byte wire-format checks.
+- `typed_login_double.h`: records the entry screens' `TypedLogin` commands and answers
+  creation queries.
 - `assets.h`: explicit NX paths, scoped root binding, and artifact paths. Files
   stay open for the process lifetime because production metadata caches hold nodes.
 - `inventory_stub.h`: controlled inventory contents for quest scenarios, reset
@@ -179,8 +180,9 @@ Reusable support lives in `tests/support/`:
 - `texture_capture.cpp`: a shared boundary stub for character/equipment composition
   tests. NPC button tests separately link production `Texture.cpp`.
 
-Use client-observable results and independent protocol fixtures based on
-[`ms-network-protocol.md`](ms-network-protocol.md). Control time through existing
+Use client-observable results. Seams send `kitty.game.v1` commands through `TypedField` or
+`TypedLogin`; tests double those (see `support/typed_login_double.cpp`) and check the
+envelopes or recorded commands, not wire bytes. Control time through existing
 client inputs (for example `Questlog::set_server_time`), not sleeps. Restore any
 global state when adding cases to an executable that can also be run directly.
 Do not add server provisioning, account creation, or database resets.

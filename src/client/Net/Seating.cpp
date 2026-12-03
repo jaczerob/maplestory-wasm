@@ -1,25 +1,16 @@
 #include "Seating.h"
 
-#ifdef KITTY_TYPED_GAME
 #include "TypedField.h"
-#include "Handlers/MessagingHandlers.h"
+#include "Messaging.h"
 #include "../Gameplay/Stage.h"
-#endif
 
 namespace jrc::seating
 {
-#ifdef KITTY_TYPED_GAME
     void sit() { game::TypedField::get().sit(); }
     void chair(int32_t item_id) { game::TypedField::get().sit_chair(item_id); }
     void stand() { game::TypedField::get().stand(); }
-#else
-    void sit() {}
-    void chair(int32_t) {}
-    void stand() {}
-#endif
 }
 
-#ifdef KITTY_TYPED_GAME
 namespace jrc::game
 {
     void TypedField::sit()
@@ -71,4 +62,3 @@ namespace jrc::game
             character->set_chair(seating::chair_of(actor));
     }
 }
-#endif

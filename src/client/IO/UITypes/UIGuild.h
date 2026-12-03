@@ -1,5 +1,4 @@
 #pragma once
-#ifdef KITTY_TYPED_GAME
 #include "../Components/PanelControls.h"
 #include "../Components/PanelField.h"
 #include "../Components/PanelScroll.h"
@@ -200,4 +199,3 @@ namespace jrc
         Text capacity_line, disband_line;
     };
 }
-#endif

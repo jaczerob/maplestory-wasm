@@ -1,11 +1,10 @@
-#ifdef KITTY_TYPED_GAME
 #include "UIMerchantCollection.h"
 
 #include "../UI.h"
 #include "../Components/PanelControls.h"
 #include "../Components/TextFit.h"
 #include "../../Constants.h"
-#include "../../Net/Handlers/MessagingHandlers.h"
+#include "../../Net/Messaging.h"
 
 namespace jrc
 {
@@ -145,4 +144,3 @@ namespace jrc
         UIPanel::close();
     }
 }
-#endif

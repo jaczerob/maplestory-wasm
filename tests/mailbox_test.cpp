@@ -20,7 +20,7 @@
 #undef private
 #include "client/Constants.h"
 #include "client/IO/UITypes/UIMailbox.h"
-#include "client/Net/Handlers/MessagingHandlers.h"
+#include "client/Net/Messaging.h"
 #include "client/Net/Mailbox.h"
 #include "client/Util/Misc.h"
 

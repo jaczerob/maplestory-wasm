@@ -3,23 +3,13 @@
 #include <cstdint>
 #include <string>
 
-#ifdef KITTY_TYPED_GAME
 #include "owner_social.pb.h"
-#endif
 
 namespace jrc::guild
 {
-    // Guilds exist on the typed wire only; the v83 build hides the Guild tile and the menu's Guild Invite.
-#ifdef KITTY_TYPED_GAME
-    inline constexpr bool SUPPORTED = true;
-#else
-    inline constexpr bool SUPPORTED = false;
-#endif
-
     // Invites a character on this channel by name: the request sequence, zero when nothing was sent.
     uint64_t invite(const std::string& name);
 
-#ifdef KITTY_TYPED_GAME
     // Guild commands: the request sequence, zero when nothing was sent. GuildCommandResult prints a status line
     // and reaches UIGuild::result; the roster itself changes through SocialState.
     uint64_t create(const std::string& name);
@@ -78,5 +68,4 @@ namespace jrc::guild
     std::string rank_title(const kitty_game_v1_GuildState& guild, int32_t rank);
     // Player-facing text for a refused GuildCommandResult.
     std::string refusal_text(kitty_game_v1_GuildOutcome outcome);
-#endif
 }

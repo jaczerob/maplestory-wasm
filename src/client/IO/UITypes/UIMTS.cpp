@@ -30,7 +30,7 @@ namespace jrc
         // The server refuses cash items, so the Sell view offers the other bag tabs.
         constexpr InventoryType::Id SELL_TABS[] = {InventoryType::EQUIP, InventoryType::USE, InventoryType::SETUP,
             InventoryType::ETC};
-        constexpr uint16_t VIEW_COUNT = market::ACTIONS ? 5 : 3;
+        constexpr uint16_t VIEW_COUNT = 5;
         constexpr Color ROW_SELECTED{0xF6C94480u};
 
         // Window regions measured from ITC.img/Base/backgrnd. Everything but the currencies and EXIT sits in its
@@ -168,12 +168,9 @@ namespace jrc
         }
         for (auto& balance : balances)
             balance = {Text::A11M, Text::RIGHT, Text::BLACK};
-        if constexpr (market::ACTIONS)
-        {
-            buttons[SELLER] = art_button(SELLER_ART);
-            buttons[CART_ACTION] = art_button(CART_ART, "Add to Cart");
-            place_action();
-        }
+        buttons[SELLER] = art_button(SELLER_ART);
+        buttons[CART_ACTION] = art_button(CART_ART, "Add to Cart");
+        place_action();
         bag.set_tab(SELL_TABS[0]);
         page_label.change_text("Page 1 / 1");
         update_page_controls();
@@ -186,12 +183,9 @@ namespace jrc
         ShopLayout::pad_inside(*buttons.at(EXIT), EXIT_ART.cell);
         ShopLayout::pad_inside(*buttons.at(PREVIOUS), PREVIOUS_ART.cell);
         ShopLayout::pad_inside(*buttons.at(NEXT), NEXT_ART.cell);
-        if constexpr (market::ACTIONS)
-        {
-            ShopLayout::pad_inside(*buttons.at(SELLER), SELLER_ART.cell);
-            ShopLayout::pad_inside(*buttons.at(CART_ACTION), CART_ART.cell);
-            ShopLayout::pad_inside(*buttons.at(ACTION), ACTION_CELL);
-        }
+        ShopLayout::pad_inside(*buttons.at(SELLER), SELLER_ART.cell);
+        ShopLayout::pad_inside(*buttons.at(CART_ACTION), CART_ART.cell);
+        ShopLayout::pad_inside(*buttons.at(ACTION), ACTION_CELL);
         // Tab touch cells reach into the gaps above, between and below the two strips without meeting.
         for (uint16_t i = 0; i < VIEW_COUNT; ++i)
             ShopLayout::pad_inside(*buttons.at(VIEW_FIRST + i), tab_cell(i, VIEW_COUNT, VIEW_T - 4, TAB_H + 5));
@@ -203,7 +197,6 @@ namespace jrc
 
     void UIMTS::place_action()
     {
-        if constexpr (!market::ACTIONS) return;
         // Each view has its own action art, so the button is replaced rather than relabelled.
         buttons[ACTION] = art_button(ACTION_ART[active_view]);
         ShopLayout::pad_inside(*buttons[ACTION], ACTION_CELL);
@@ -422,13 +415,12 @@ namespace jrc
         for (uint16_t i = 0; i < categories.size(); ++i)
             buttons[CATEGORY_FIRST + i]->set_active(open && active_view == BROWSE);
         for (uint16_t i = 0; i < rows.size(); ++i)
-            buttons[ROW_FIRST + i]->set_active(open && market::ACTIONS && paged && !rows[i].cells[0].empty());
+            buttons[ROW_FIRST + i]->set_active(open && paged && !rows[i].cells[0].empty());
         page_label.change_text("Page " + std::to_string(current + 1) + " / " + std::to_string(pages));
     }
 
     void UIMTS::refresh_action()
     {
-        if constexpr (!market::ACTIONS) return;
         const bool open = CashShop::get().state == CashShop::State::OPEN;
         auto& action = *buttons[ACTION];
         action.set_active(open);

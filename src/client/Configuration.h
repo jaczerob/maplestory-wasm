@@ -159,30 +159,6 @@ namespace jrc
         TypeMap<Entry> settings;
     };
 
-    // IP Adress which the client will connect to.
-    struct MapleStoryServerIp : public Configuration::StringEntry
-    {
-        MapleStoryServerIp() : StringEntry("MapleStoryServerIp", "127.0.0.1") {}
-    };
-
-    // Port which the client will connect to.
-    struct MapleStoryServerPort : public Configuration::StringEntry
-    {
-        MapleStoryServerPort() : StringEntry("MapleStoryServerPort", "8484") {}
-    };
-
-    // WebSocket Proxy IP
-    struct ProxyIP : public Configuration::StringEntry
-    {
-        ProxyIP() : StringEntry("ProxyIP", "") {}
-    };
-
-    // WebSocket Proxy Port
-    struct ProxyPort : public Configuration::StringEntry
-    {
-        ProxyPort() : StringEntry("ProxyPort", "8080") {}
-    };
-
     // WebSocket / WSS protocol
     struct AssetsServerProtocol : public Configuration::StringEntry
     {

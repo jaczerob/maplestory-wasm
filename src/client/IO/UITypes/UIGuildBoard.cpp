@@ -1,4 +1,3 @@
-#ifdef KITTY_TYPED_GAME
 #include "UIGuild.h"
 #include "UIGuildParts.h"
 
@@ -342,4 +341,3 @@ namespace jrc
         return UIPanel::send_window_cursor(down, cursorpos);
     }
 }
-#endif

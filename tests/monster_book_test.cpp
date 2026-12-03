@@ -18,7 +18,7 @@
 #include "client/Gameplay/Stage.h"
 #include "client/IO/UI.h"
 #include "client/IO/UITypes/UIMonsterBook.h"
-#include "client/Net/Handlers/MessagingHandlers.h"
+#include "client/Net/Messaging.h"
 #include "client/Net/MonsterBook.h"
 #include "client/Net/TypedField.h"
 #undef private

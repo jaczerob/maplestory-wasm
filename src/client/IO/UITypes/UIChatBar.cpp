@@ -27,15 +27,9 @@ namespace jrc
     {
         constexpr int16_t MIN_TEXT_WIDTH = 40;
         constexpr Color HUD_DIVIDER{0xFFFFFF4Du};
-#ifdef KITTY_TYPED_GAME
         constexpr const char* TAB_LABELS[] = {"All", "Party", "Buddy", "Guild", "Ally", "Squad", "Spouse"};
         constexpr UIChatbar::ChatTarget TAB_ORDER[] = {UIChatbar::CHT_ALL, UIChatbar::CHT_PARTY, UIChatbar::CHT_BUDDY,
             UIChatbar::CHT_GUILD, UIChatbar::CHT_ALLIANCE, UIChatbar::CHT_SQUAD, UIChatbar::CHT_SPOUSE};
-#else
-        constexpr const char* TAB_LABELS[] = {"All", "Party", "Buddy", "Guild", "Ally", "Squad"};
-        constexpr UIChatbar::ChatTarget TAB_ORDER[] = {UIChatbar::CHT_ALL, UIChatbar::CHT_PARTY, UIChatbar::CHT_BUDDY,
-            UIChatbar::CHT_GUILD, UIChatbar::CHT_ALLIANCE, UIChatbar::CHT_SQUAD};
-#endif
 
         Text::Color line_color(UIChatbar::LineType type)
         {
@@ -810,21 +804,9 @@ namespace jrc
         return true;
     }
 
-    void UIChatbar::send_targeted_message(const std::string& target, const std::string& message)
-    {
-        send_line("[To " + target + "] " + message, BLUE);
-    }
-
     void UIChatbar::send_party_message(const std::string& message)
     {
-        send_group_message(chat::party, "Party", message);
-    }
-
-    void UIChatbar::send_group_message(void (*send)(const std::string&), const std::string& target, const std::string& message)
-    {
-        send(message);
-        if (!chat::group_echoed)
-            send_targeted_message(target, message);
+        chat::party(message);
     }
 
     void UIChatbar::send_chat_message(const std::string& message)
@@ -835,19 +817,17 @@ namespace jrc
             chat::say(message);
             break;
         case CHT_BUDDY:
-            send_group_message(chat::buddy, "Buddy", message);
+            chat::buddy(message);
             break;
         case CHT_GUILD:
-            send_group_message(chat::guild, "Guild", message);
+            chat::guild(message);
             break;
         case CHT_ALLIANCE:
-            send_group_message(chat::alliance, "Alliance", message);
+            chat::alliance(message);
             break;
-#ifdef KITTY_TYPED_GAME
         case CHT_SPOUSE:
-            send_group_message(chat::spouse, "Spouse", message);
+            chat::spouse(message);
             break;
-#endif
         case CHT_SQUAD:
             // Most v83 servers route squad chat through party chat.
             send_party_message(message);

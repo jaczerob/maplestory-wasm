@@ -4,11 +4,9 @@
 #include <utility>
 #include <vector>
 
-#ifdef KITTY_TYPED_GAME
 #include "field_trade.pb.h"
 
 #include "../Character/Inventory/InventoryType.h"
-#endif
 
 namespace jrc
 {
@@ -17,9 +15,6 @@ namespace jrc
 
 namespace jrc::player_shop
 {
-    // Player shops and hired merchants exist on the typed wire only; the v83 build hides the permit's Set up action.
-#ifdef KITTY_TYPED_GAME
-    inline constexpr bool SUPPORTED = true;
     inline constexpr size_t MAX_TITLE = 40;
     // Player shop password and chat line byte limits.
     inline constexpr size_t MAX_PASSWORD = 20;
@@ -107,10 +102,4 @@ namespace jrc::player_shop
     std::string refusal_text(pb_size_t which_command, kitty_game_v1_PlayerShopCommandStatus status, int32_t channel = 0);
     // opened: the merchant owner's last command opened the merchant, which then runs without its owner.
     std::string exit_text(bool owner, kitty_game_v1_PlayerShopExit exit, bool merchant = false, bool opened = false);
-#else
-    inline constexpr bool SUPPORTED = false;
-    inline bool permit(int32_t) { return false; }
-    inline void reenter_merchant() {}
-    inline void start(int32_t) {}
-#endif
 }

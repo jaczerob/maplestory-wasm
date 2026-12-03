@@ -13,7 +13,7 @@
 #include "client/IO/Components/UnifiedHudLayout.h"
 #include "client/IO/UITypes/UIKeyConfig.h"
 #include "client/IO/UITypes/UISkillBook.h"
-#include "client/Net/OutPacket.h"
+#include "client/Net/TypedField.h"
 #include "nlnx/nx.hpp"
 
 #include <GLFW/glfw3.h>
@@ -30,8 +30,9 @@ namespace
 {
     using namespace jrc;
 
-    // Boundary recorders; panels, shell, input dispatch, packets, and NX data are production code.
-    std::vector<std::vector<int8_t>> packets;
+    // Boundary recorders; panels, shell, input dispatch, seams, and NX data are production code.
+    // TypedField commands, e.g. "spend_sp 1001004", "change_keys" or "save_quickslots".
+    std::vector<std::string> commands;
     std::vector<std::pair<std::string, Rectangle<int16_t>>> rendered_text;
     std::vector<Rectangle<int16_t>> shapes;
     std::vector<std::string> tooltips;
@@ -62,12 +63,7 @@ namespace
         return std::any_of(rendered_text.begin(), rendered_text.end(), [&](const auto& entry) { return entry.first == text; });
     }
 
-    int32_t packet_int(const std::vector<int8_t>& packet, size_t from_end)
-    {
-        const auto at = packet.size() - from_end;
-        return static_cast<uint8_t>(packet[at]) | static_cast<uint8_t>(packet[at + 1]) << 8 |
-            static_cast<uint8_t>(packet[at + 2]) << 16 | static_cast<uint8_t>(packet[at + 3]) << 24;
-    }
+    std::string spend_sp(int32_t skill_id) { return "spend_sp " + std::to_string(skill_id); }
 
     void viewport(double width, double height, bool touch)
     {
@@ -347,7 +343,16 @@ namespace jrc
     ScrollingNotice::ScrollingNotice() : active(false) {}
     Sound::Sound(Name) : id(0) {}
     void Sound::play() const {}
-    void OutPacket::dispatch() { packets.push_back(data()); }
+    game::TypedField& game::TypedField::get()
+    {
+        static game::TypedField field;
+        return field;
+    }
+    void game::TypedField::spend_sp(int32_t skill_id) { commands.push_back(::spend_sp(skill_id)); }
+    void game::TypedField::change_keys(const std::vector<std::tuple<int32_t, uint8_t, int32_t>>&) { commands.push_back("change_keys"); }
+    void game::TypedField::save_quickslots(const std::vector<uint8_t>&) { commands.push_back("save_quickslots"); }
+    void game::TypedField::load_settings(kitty_game_v1_SettingsGroup) { commands.push_back("load_settings"); }
+    void game::TypedField::save_options(const GameSettings&) { commands.push_back("save_options"); }
     ColorBox::ColorBox() : width(0), height(0), color(BLACK), opacity(0) {}
     ColorBox::ColorBox(int16_t width, int16_t height, Geometry::Color color, float opacity)
         : width(width), height(height), color(color), opacity(opacity) {}
@@ -485,7 +490,7 @@ TEST_CASE("Level Up spends SP once, is disabled without SP, and shows a disabled
     // No SP.
     CHECK(panel.button_state(SkillsProbe::LEVEL0) == Button::DISABLED);
     panel.level_up(0);
-    CHECK(packets.empty());
+    CHECK(commands.empty());
     CHECK(disables == 0);
     CHECK(panel.button_state(SkillsProbe::LEVEL0) == Button::DISABLED);
 
@@ -494,8 +499,7 @@ TEST_CASE("Level Up spends SP once, is disabled without SP, and shows a disabled
     panel.update();
     CHECK(panel.button_state(SkillsProbe::LEVEL0) != Button::DISABLED);
     CHECK(panel.level_up(0));
-    REQUIRE(packets.size() == 1);
-    CHECK(packet_int(packets[0], 4) == id);
+    CHECK(commands == std::vector<std::string>{spend_sp(id)});
     CHECK(disables == 1);
 
     // At the skill's master level: a disabled Max.
@@ -507,12 +511,11 @@ TEST_CASE("Level Up spends SP once, is disabled without SP, and shows a disabled
     panel.draw(0.0f);
     CHECK(drawn("Max"));
     panel.level_up(0);
-    CHECK(packets.size() == 1);
+    CHECK(commands.size() == 1);
 
     // The next card is still raisable.
     CHECK(panel.level_up(1));
-    REQUIRE(packets.size() == 2);
-    CHECK(packet_int(packets[1], 4) == panel.skill_id(1));
+    CHECK(commands == std::vector<std::string>{spend_sp(id), spend_sp(panel.skill_id(1))});
 }
 
 TEST_CASE("Level Up falls back to the data master level")
@@ -534,13 +537,13 @@ TEST_CASE("Level Up falls back to the data master level")
     panel.update_skills(id);
     panel.update();
     panel.level_up(0);
-    CHECK(packets.empty());
+    CHECK(commands.empty());
 
     book.set_skill(id, master - 1, 0, 0);
     panel.update_skills(id);
     panel.update();
     CHECK(panel.level_up(0));
-    CHECK(packets.size() == 1);
+    CHECK(commands.size() == 1);
 }
 
 TEST_CASE("Equip binds an active skill to the first free quickslot, keeps an existing binding, and shows Equipped")
@@ -564,7 +567,7 @@ TEST_CASE("Equip binds an active skill to the first free quickslot, keeps an exi
 
     REQUIRE(panel.button_shown(SkillsProbe::EQUIP0 + slot));
     panel.press(SkillsProbe::EQUIP0 + slot);
-    REQUIRE(packets.size() == 1);
+    REQUIRE(commands.size() == 1);
     CHECK(keyboard.get_maple_mapping(keys[0]) == Keyboard::Mapping{ KeyType::SKILL, id });
     panel.update();
     CHECK(panel.equipped(id));
@@ -579,7 +582,7 @@ TEST_CASE("Equip binds an active skill to the first free quickslot, keeps an exi
 
     // Pressing again keeps the existing slot and sends nothing.
     panel.press(SkillsProbe::EQUIP0 + slot);
-    CHECK(packets.size() == 1);
+    CHECK(commands.size() == 1);
     rendered_text.clear();
     panel.draw(0.0f);
     CHECK(drawn("Already on " + Keyboard::display_name(keys[0])));
@@ -588,7 +591,7 @@ TEST_CASE("Equip binds an active skill to the first free quickslot, keeps an exi
     const size_t other = slot + 1;
     REQUIRE(other < panel.skill_count());
     panel.press(SkillsProbe::EQUIP0 + other);
-    CHECK(packets.size() == 2);
+    CHECK(commands.size() == 2);
     CHECK(keyboard.get_maple_mapping(keys[1]) == Keyboard::Mapping{ KeyType::SKILL, panel.skill_id(other) });
     CHECK(keyboard.get_maple_mapping(keys[0]) == Keyboard::Mapping{ KeyType::SKILL, id });
 }
@@ -607,7 +610,7 @@ TEST_CASE("Equip refuses when no quickslot is free and is unavailable for passiv
     // Unlearned: disabled.
     CHECK(panel.button_state(SkillsProbe::EQUIP0) == Button::DISABLED);
     panel.press(SkillsProbe::EQUIP0);
-    CHECK(packets.empty());
+    CHECK(commands.empty());
 
     // Learned, but every quickslot is taken.
     learn(book, 100, 3, 5);
@@ -617,7 +620,7 @@ TEST_CASE("Equip refuses when no quickslot is free and is unavailable for passiv
     for (uint8_t key : keyboard.get_quickslots())
         keyboard.assign(key, taken.type, taken.action);
     panel.press(SkillsProbe::EQUIP0 + usable_slot(panel));
-    CHECK(packets.empty());
+    CHECK(commands.empty());
     for (uint8_t key : keyboard.get_quickslots())
         CHECK(keyboard.get_maple_mapping(key) == taken);
     rendered_text.clear();
@@ -633,7 +636,7 @@ TEST_CASE("Equip refuses when no quickslot is free and is unavailable for passiv
         CHECK_FALSE(panel.button_shown(SkillsProbe::EQUIP0 + slot));
         CHECK(panel.button_shown(SkillsProbe::LEVEL0 + slot));
     }
-    CHECK(packets.empty());
+    CHECK(commands.empty());
 }
 
 TEST_CASE("Quickslot cells show their keys, a cell's unbind badge clears it, and a dropped skill binds")
@@ -672,13 +675,13 @@ TEST_CASE("Quickslot cells show their keys, a cell's unbind badge clears it, and
     CHECK(center(mark).y() < center(panel.cell_bounds(0)).y());
     CHECK(panel.unbind_bounds(1).width() == 0);
     CHECK(click(panel, center(mark)));
-    REQUIRE(packets.size() == 1);
+    REQUIRE(commands.size() == 1);
     CHECK(keyboard.get_maple_mapping(keys[0]).type == KeyType::NONE);
     panel.update();
     CHECK(panel.unbind_bounds(0).width() == 0);
     // Tapping an empty cell changes nothing.
     click(panel, center(panel.cell_bounds(1)));
-    CHECK(packets.size() == 1);
+    CHECK(commands.size() == 1);
 
     // A skill dragged from its card onto a cell binds to that cell's key.
     ++press_id;
@@ -686,10 +689,10 @@ TEST_CASE("Quickslot cells show their keys, a cell's unbind badge clears it, and
     REQUIRE(dragged != nullptr);
     panel.send_icon(*dragged, center(panel.cell_bounds(2)));
     CHECK(keyboard.get_maple_mapping(keys[2]).type == KeyType::SKILL);
-    CHECK(packets.size() == 2);
+    CHECK(commands.size() == 2);
     // A drop outside the cells binds nothing.
     panel.send_icon(*dragged, panel.body().getlt());
-    CHECK(packets.size() == 2);
+    CHECK(commands.size() == 2);
 }
 
 TEST_CASE("dragging a usable skill icon carries its key mapping and drops on the key config's quick slot rows")
@@ -908,8 +911,7 @@ TEST_CASE("skill cards scroll within bounds and their buttons follow the visible
 
     // The first button row now acts on the first visible card.
     CHECK(panel.level_up(first));
-    REQUIRE(packets.size() == 1);
-    CHECK(packet_int(packets[0], 4) == panel.skill_id(first));
+    CHECK(commands == std::vector<std::string>{spend_sp(panel.skill_id(first))});
     for (size_t i = 0; i < panel.skill_count() + 3; ++i)
         panel.send_scroll(1);
     CHECK(panel.first_card() == 0);
@@ -1156,7 +1158,7 @@ TEST_CASE("the touch well's page dots page through all 12 quickslots, and unbind
     CHECK(panel.cell_slot(0) == static_cast<int>(per_page));
     click(panel, center(panel.cell_bounds(0)));
     CHECK(panel.cell_slot(0) == static_cast<int>(per_page));
-    CHECK(packets.empty());
+    CHECK(commands.empty());
 
     // The last quickslot's cell, on the last page: a dropped skill binds its key and its badge unbinds it.
     size_t last = per_page;
@@ -1174,13 +1176,13 @@ TEST_CASE("the touch well's page dots page through all 12 quickslots, and unbind
     panel.send_cursor(true, center(panel.icon_bounds(usable_slot(panel))));
     REQUIRE(dragged != nullptr);
     panel.send_icon(*dragged, center(panel.cell_bounds(last)));
-    REQUIRE(packets.size() == 1);
+    REQUIRE(commands.size() == 1);
     CHECK(keyboard.get_maple_mapping(keys[SkillsProbe::CELLS - 1]) == dragged->get_key_mapping());
     panel.update();
     const auto mark = panel.unbind_bounds(last);
     REQUIRE(mark.width() >= Constants::ui_pixels(44));
     CHECK(click(panel, center(mark)));
-    REQUIRE(packets.size() == 2);
+    REQUIRE(commands.size() == 2);
     CHECK(keyboard.get_maple_mapping(keys[SkillsProbe::CELLS - 1]).type == KeyType::NONE);
     panel.update();
     CHECK(panel.unbind_bounds(last).empty());
@@ -1188,7 +1190,7 @@ TEST_CASE("the touch well's page dots page through all 12 quickslots, and unbind
     // Equip binds to the first free quickslot whatever page shows.
     const size_t slot = usable_slot(panel);
     panel.press(SkillsProbe::EQUIP0 + slot);
-    REQUIRE(packets.size() == 3);
+    REQUIRE(commands.size() == 3);
     CHECK(keyboard.get_maple_mapping(keys[0]) == Keyboard::Mapping{ KeyType::SKILL, panel.skill_id(slot) });
 }
 
@@ -1338,7 +1340,7 @@ TEST_CASE("selecting a key button and pressing a key rebinds the action, and the
     CHECK(panel.key_label(sit).empty());
     CHECK(panel.has_unsaved_changes());
     // Nothing is sent or applied until Save.
-    CHECK(packets.empty());
+    CHECK(commands.empty());
     CHECK(keyboard.get_maple_mapping(KeyConfig::X) == Keyboard::Mapping{ KeyType::ACTION, KeyAction::SIT });
 
     // A Ctrl key binds both Ctrl keys.
@@ -1357,7 +1359,7 @@ TEST_CASE("selecting a key button and pressing a key rebinds the action, and the
 
     panel.press(KeyConfigProbe::SAVE);
     CHECK_FALSE(panel.is_active());
-    REQUIRE(packets.size() == 1);
+    REQUIRE(commands.size() == 1);
     CHECK(keyboard.get_maple_mapping(KeyConfig::X) == jump_action);
     CHECK(keyboard.get_maple_mapping(KeyConfig::LEFT_ALT).type == KeyType::NONE);
     CHECK(keyboard.get_maple_mapping(KeyConfig::RIGHT_CONTROL) == Keyboard::Mapping{ KeyType::ACTION, KeyAction::SIT });
@@ -1444,8 +1446,8 @@ TEST_CASE("quick slot rows rebind a cell's key, swapping with the cell that had 
 
     panel.press(KeyConfigProbe::SAVE);
     CHECK_FALSE(panel.is_active());
-    // Only the quickslot layout changed: one quickslot packet, no keymap packet.
-    REQUIRE(packets.size() == 1);
+    // Only the quickslot layout changed: no keymap change.
+    CHECK(commands == std::vector<std::string>{"save_quickslots"});
     CHECK(keyboard.get_quickslots() == panel.staged_quickslots());
     CHECK(keyboard.get_quickslots_needs_save());
 }
@@ -1505,7 +1507,7 @@ TEST_CASE("key config Reset and Delete All ask first and stage changes until sav
     CHECK(keyboard.get_maple_mapping(KeyConfig::Q).type == KeyType::SKILL);
     panel.update();
     CHECK(panel.key_label(panel.row_of("Jump")) == "Alt");
-    CHECK(packets.empty());
+    CHECK(commands.empty());
 
     // Delete All clears every binding.
     panel.clear_bindings();
@@ -1513,8 +1515,8 @@ TEST_CASE("key config Reset and Delete All ask first and stage changes until sav
     CHECK(panel.staged_mapping(KeyConfig::ESCAPE) == Keyboard::Mapping{});
     CHECK(panel.key_label(panel.row_of("Jump")).empty());
     panel.press(KeyConfigProbe::SAVE);
-    // The keymap and the quickslot layout each send one packet.
-    CHECK(packets.size() == 2);
+    // The keymap and the quickslot layout each send one command.
+    CHECK(commands == std::vector<std::string>{"change_keys", "save_quickslots"});
     for (const auto& [key, mapping] : keyboard.get_maplekeys())
         CHECK(mapping.type == KeyType::NONE);
     CHECK(keyboard.get_quickslots() == Keyboard::DEFAULT_QUICKSLOTS);
@@ -1530,7 +1532,7 @@ TEST_CASE("key config Save without changes sends nothing")
     panel.update();
     panel.press(KeyConfigProbe::SAVE);
     CHECK_FALSE(panel.is_active());
-    CHECK(packets.empty());
+    CHECK(commands.empty());
 }
 
 TEST_CASE("key config close asks to save only when there are changes")
@@ -1576,7 +1578,7 @@ TEST_CASE("key config close asks to save only when there are changes")
     CHECK_FALSE(panel.is_active());
     CHECK(panel.staged_mapping(KeyConfig::F11) == keyboard.get_maple_mapping(KeyConfig::F11));
     CHECK_FALSE(panel.has_unsaved_changes());
-    CHECK(packets.empty());
+    CHECK(commands.empty());
 
     KeyConfigProbe saving(inventory, book);
     saving.update();
@@ -1585,7 +1587,7 @@ TEST_CASE("key config close asks to save only when there are changes")
     saving.finish_close(true);
     CHECK_FALSE(saving.is_active());
     CHECK(keyboard.get_maple_mapping(KeyConfig::F11) == Keyboard::Mapping{ KeyType::ACTION, KeyAction::SIT });
-    CHECK(packets.size() == 1);
+    CHECK(commands.size() == 1);
 }
 
 TEST_CASE("key config ignores drops outside the quick slot rows and unbindable mappings")
@@ -1612,7 +1614,7 @@ TEST_CASE("key config ignores drops outside the quick slot rows and unbindable m
     panel.stage_mapping(center(panel.row_bounds(0)), skill);
     CHECK(panel.staged_mapping(key) == skill);
     panel.press(KeyConfigProbe::SAVE);
-    REQUIRE(packets.size() == 1);
+    REQUIRE(commands.size() == 1);
     KeyConfigProbe again(inventory, book);
     open_key_config = &again;
     again.show_section(OptionsSection::QUICK_SLOTS);

@@ -42,9 +42,7 @@ namespace jrc
             CHT_ALLIANCE,
             CHT_PARTY,
             CHT_SQUAD,
-#ifdef KITTY_TYPED_GAME
             CHT_SPOUSE,
-#endif
             NUM_TARGETS
         };
 
@@ -137,10 +135,7 @@ namespace jrc
         bool handle_whisper_command(const std::string& message);
         bool handle_party_command(const std::string& message);
         void send_chat_message(const std::string& message);
-        void send_targeted_message(const std::string& target, const std::string& message);
         void send_party_message(const std::string& message);
-        // Sends group text through the seam and echoes it locally when the server does not.
-        void send_group_message(void (*send)(const std::string&), const std::string& target, const std::string& message);
         uint16_t row_width() const;
         int16_t row_height(size_t index) const;
         size_t visible_rows() const;

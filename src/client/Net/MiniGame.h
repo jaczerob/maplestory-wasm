@@ -5,9 +5,7 @@
 #include <string>
 #include <vector>
 
-#ifdef KITTY_TYPED_GAME
 #include "field_minigame.pb.h"
-#endif
 
 namespace jrc::mini_game
 {
@@ -25,10 +23,6 @@ namespace jrc::mini_game
     inline constexpr size_t PASSWORD_LIMIT = 20;
     // Seconds a player has to move before the client passes the turn, as the v83 client sends SKIP.
     inline constexpr int TURN_SECONDS = 30;
-
-    // Game rooms exist on the typed wire only; the v83 build offers no Play action.
-#ifdef KITTY_TYPED_GAME
-    inline constexpr bool SUPPORTED = true;
 
     // The stone set an Omok set item opens, or nothing for another item.
     constexpr std::optional<uint32_t> omok_piece(int32_t item_id)
@@ -102,9 +96,4 @@ namespace jrc::mini_game
     std::string exit_text(kitty_game_v1_MiniGameExit exit);
     std::string outcome_text(const Room& room, int32_t self, const kitty_game_v1_MiniGameRoundEnded& ended);
     std::string declined_text(kitty_game_v1_MiniGameProposal proposal);
-#else
-    inline constexpr bool SUPPORTED = false;
-    constexpr bool playable(int32_t) { return false; }
-    inline void play(int32_t) {}
-#endif
 }

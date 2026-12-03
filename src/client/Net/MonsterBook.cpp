@@ -8,9 +8,8 @@ namespace jrc::monster_book
     }
 }
 
-#ifdef KITTY_TYPED_GAME
 #include "TypedField.h"
-#include "Handlers/MessagingHandlers.h"
+#include "Messaging.h"
 #include "../Character/MonsterBook.h"
 #include "../Data/ItemData.h"
 #include "../Gameplay/Stage.h"
@@ -82,4 +81,3 @@ namespace jrc::game
         if (auto window = UI::get().get_element<UIMonsterBook>()) window->result(text, !accepted);
     }
 }
-#endif

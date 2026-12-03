@@ -26,7 +26,7 @@
 #include "client/Data/ItemData.h"
 #include "client/IO/Components/BagPane.h"
 #include "client/IO/UITypes/UITrade.h"
-#include "client/Net/Handlers/MessagingHandlers.h"
+#include "client/Net/Messaging.h"
 #include "client/Net/SocialState.h"
 #include "client/Net/Trade.h"
 #include "client/Util/Misc.h"

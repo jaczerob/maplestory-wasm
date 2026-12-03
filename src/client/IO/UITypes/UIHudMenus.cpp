@@ -17,12 +17,10 @@
 #include "../../Net/Messenger.h"
 #include "../../Net/Mailbox.h"
 #include "../../Net/MonsterBook.h"
-#ifdef KITTY_TYPED_GAME
 #include "UIChannel.h"
 #include "UIGmTools.h"
 #include "../../Gameplay/Stage.h"
 #include "../../Net/LoginChannels.h"
-#endif
 
 #include <algorithm>
 #include <array>
@@ -78,23 +76,10 @@ namespace jrc
             {"GM Tools", KeyAction::NOACTION, UIIcons::Glyph::SHIELD, GRID}
         }};
 
-        // Grid tiles offered now; Channel, Buddies, Guild, Messenger, Monster Book, Mailbox and Family need the typed
-        // wire, GM Tools also the owner's GM level.
+        // Grid tiles offered now; GM Tools needs the owner's GM level.
         bool offered(uint16_t id)
         {
-            if (ENTRIES[id].place != GRID) return false;
-            switch (id)
-            {
-            case UIMainMenu::CHANNEL: return channel::SUPPORTED;
-            case UIMainMenu::BUDDIES: return buddy::SUPPORTED;
-            case UIMainMenu::GUILD: return guild::SUPPORTED;
-            case UIMainMenu::MESSENGER: return messenger::SUPPORTED;
-            case UIMainMenu::MONSTER_BOOK: return monster_book::SUPPORTED;
-            case UIMainMenu::MAILBOX: return mailbox::SUPPORTED;
-            case UIMainMenu::FAMILY: return family::SUPPORTED;
-            case UIMainMenu::GM_TOOLS: return gm_tools::shown();
-            default: return true;
-            }
+            return ENTRIES[id].place == GRID && (id != UIMainMenu::GM_TOOLS || gm_tools::shown());
         }
 
         int16_t px(double css) { return Constants::ui_pixels(css); }
@@ -269,7 +254,6 @@ namespace jrc
         case OPTIONS:
             UI::get().emplace<UIGameOptions>();
             break;
-#ifdef KITTY_TYPED_GAME
         case CHANNEL:
             UI::get().emplace<UIChannel>(LoginChannels::get().get_loads().size(),
                 Stage::get().get_player().get_stats().get_channel());
@@ -280,7 +264,6 @@ namespace jrc
         case GM_TOOLS:
             UI::get().emplace<UIGmTools>();
             break;
-#endif
         case QUIT:
             UI::get().emplace<UIYesNo>("Quit game?", [](bool yes)
             {

@@ -1,4 +1,3 @@
-#ifdef KITTY_TYPED_GAME
 #include "TypedField.h"
 #include "TypedLogin.h"
 #include "InventoryWire.h"
@@ -23,12 +22,9 @@
 #include "../IO/UITypes/UIPlayerShop.h"
 #include "../IO/UITypes/UIShop.h"
 #include "../IO/UITypes/UIStorage.h"
-#include "Handlers/CashShopHandlers.h"
-#include "Handlers/InventoryHandlers.h"
-#include "Handlers/QuestHandlers.h"
-#include "Handlers/MessagingHandlers.h"
-#include "Handlers/PlayerHandlers.h"
-#include "Handlers/NpcInteractionHandlers.h"
+#include "FieldPresenters.h"
+#include "Messaging.h"
+#include "AccountSettings.h"
 #include "../IO/UITypes/UIStatusBar.h"
 #include "../IO/UITypes/UIBuffList.h"
 #include "../IO/UITypes/UISkillBook.h"
@@ -2406,4 +2402,3 @@ void TypedField::show_cash(const kitty_game_v1_CashShopState& s)
     inventory.set_meso(s.meso);
 }
 }
-#endif

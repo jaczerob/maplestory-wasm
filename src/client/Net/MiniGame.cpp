@@ -1,9 +1,8 @@
 #include "MiniGame.h"
 
-#ifdef KITTY_TYPED_GAME
 #include "MiniRoom.h"
 #include "TypedField.h"
-#include "Handlers/MessagingHandlers.h"
+#include "Messaging.h"
 #include "../IO/UI.h"
 #include "../IO/UITypes/UIMiniGame.h"
 #include "../IO/UITypes/UINotice.h"
@@ -295,4 +294,3 @@ namespace jrc::game
         if (auto window = UI::get().get_element<UIMiniGame>()) window->hide();
     }
 }
-#endif

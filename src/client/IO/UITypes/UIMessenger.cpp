@@ -1,4 +1,3 @@
-#ifdef KITTY_TYPED_GAME
 #include "UIMessenger.h"
 
 #include "../Components/TextFit.h"
@@ -393,4 +392,3 @@ namespace jrc
         note.change_text(message);
     }
 }
-#endif

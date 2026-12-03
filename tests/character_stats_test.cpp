@@ -27,6 +27,7 @@
 #include "client/Constants.h"
 #include "client/IO/UI.h"
 #include "client/IO/UITypes/UIStatsInfo.h"
+#include "client/Net/TypedField.h"
 #include "nlnx/nx.hpp"
 
 namespace
@@ -149,16 +150,9 @@ namespace
         std::ostringstream log;
         std::streambuf* previous;
     };
-
-    // Stat on the wire: opcode 0x57, then the stat mask at bytes 6-9.
-    uint32_t spent_mask(const std::vector<int8_t>& packet)
-    {
-        uint32_t mask = 0;
-        for (size_t byte = 0; byte < 4; ++byte)
-            mask |= static_cast<uint32_t>(static_cast<uint8_t>(packet.at(6 + byte))) << (8 * byte);
-        return mask;
-    }
 }
+
+void jrc::game::TypedField::spend_ap(Maplestat::Id stat) { test_support::commands.push_back(test_support::call("spend_ap", stat)); }
 
 TEST_CASE("Monster contact deals damage with and without equipped defense")
 {
@@ -240,7 +234,7 @@ TEST_CASE("+ buttons show on every Abilities row only while AP is available and 
         CHECK_FALSE(panel.button(id).is_active());
         panel.tap_button(id);
     }
-    CHECK(packets.empty());
+    CHECK(commands.empty());
     CHECK(disables == 0);
 
     stats.set_stat(Maplestat::AP, 6);
@@ -248,7 +242,8 @@ TEST_CASE("+ buttons show on every Abilities row only while AP is available and 
     panel.render();
     CHECK(drawn("AP 6"));
     // HP and MP raise their maximum.
-    const uint32_t masks[] = {0x800, 0x2000, 0x40, 0x80, 0x100, 0x200};
+    const Maplestat::Id raised[] = {Maplestat::MAXHP, Maplestat::MAXMP, Maplestat::STR, Maplestat::DEX, Maplestat::INT,
+        Maplestat::LUK};
     for (size_t i = 0; i < PLUS; ++i)
     {
         CAPTURE(i);
@@ -265,15 +260,13 @@ TEST_CASE("+ buttons show on every Abilities row only while AP is available and 
         CHECK(panel.send_cursor(true, at).handled);
         panel.send_cursor(true, at);
         panel.send_cursor(false, at);
-        REQUIRE(packets.size() == i + 1);
-        CHECK(packets[i].size() == 10);
-        CHECK(opcode(packets[i]) == 0x57);
-        CHECK(spent_mask(packets[i]) == masks[i]);
+        REQUIRE(commands.size() == i + 1);
+        CHECK(commands[i] == call("spend_ap", raised[i]));
     }
     CHECK(disables == 6);
 
     // Other categories hide the buttons; their old places send nothing.
-    packets.clear();
+    commands.clear();
     std::vector<Rectangle<int16_t>> places;
     for (uint16_t id : PLUS_IDS)
         places.push_back(panel.area(id));
@@ -283,7 +276,7 @@ TEST_CASE("+ buttons show on every Abilities row only while AP is available and 
         CHECK_FALSE(panel.button(PLUS_IDS[i]).is_active());
         panel.tap(places[i]);
     }
-    CHECK(packets.empty());
+    CHECK(commands.empty());
     CHECK(panel.pick(ABILITIES));
     for (uint16_t id : PLUS_IDS)
         CHECK(panel.button(id).is_active());
@@ -294,7 +287,7 @@ TEST_CASE("+ buttons show on every Abilities row only while AP is available and 
         CHECK_FALSE(panel.button(id).is_active());
     for (uint16_t id : PLUS_IDS)
         panel.tap_button(id);
-    CHECK(packets.empty());
+    CHECK(commands.empty());
     viewport(800, 600);
 }
 
@@ -327,9 +320,7 @@ TEST_CASE("On a phone category buttons keep touch targets and the + rows grow as
     }
     CHECK(panel.tap_button(Panel::BT_MP));
     CHECK(panel.tap_button(Panel::BT_LUK));
-    REQUIRE(packets.size() == 2);
-    CHECK(spent_mask(packets[0]) == 0x2000);
-    CHECK(spent_mask(packets[1]) == 0x200);
+    CHECK(commands == std::vector<std::string>{call("spend_ap", Maplestat::MAXMP), call("spend_ap", Maplestat::LUK)});
     viewport(800, 600);
 }
 

@@ -1,7 +1,11 @@
 #include "BrowserConnection.h"
 
 #include <emscripten/emscripten.h>
+#include <emscripten/websocket.h>
+#include <type_traits>
 #include <unordered_map>
+
+static_assert(std::is_same_v<EMSCRIPTEN_WEBSOCKET_T, int>, "BrowserConnection stores the socket handle as int");
 
 namespace jrc::game {
 namespace {

@@ -21,6 +21,12 @@ namespace
     using namespace jrc;
     using Rect = Rectangle<int16_t>;
 
+    // A setting Configuration never registers.
+    struct Unregistered : Configuration::StringEntry
+    {
+        Unregistered() : StringEntry("Unregistered", "fallback") {}
+    };
+
     // A canvas of w x h UI pixels: UI y = 0 sits VIEWYOFFSET below its top, as in Constants::screen_ui.
     Rect screen(int16_t w, int16_t h) { return {0, w, -10, static_cast<int16_t>(h - 10)}; }
 
@@ -356,10 +362,10 @@ TEST_CASE("Settings survive a save and load round trip without passwords")
     CHECK(config.serialize().find("LastTown = 4\n") != std::string::npos);
 
     // An unregistered setting falls back to its default without an empty line or a crash.
-    CHECK(Setting<ProxyPort>::get().load() == "8080");
+    CHECK(Setting<Unregistered>::get().load() == "fallback");
     CHECK(("\n" + config.serialize()).find("\n = ") == std::string::npos);
-    config.parse("ProxyPort = 9\n = 1\n");
-    CHECK(Setting<ProxyPort>::get().load() == "8080");
+    config.parse("Unregistered = 9\n = 1\n");
+    CHECK(Setting<Unregistered>::get().load() == "fallback");
 
     // No setting stores a password.
     std::string lower = text;

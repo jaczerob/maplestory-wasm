@@ -1,6 +1,6 @@
 #include "Market.h"
+#include "TypedLogin.h"
 
-#ifdef KITTY_TYPED_GAME
 #include "InventoryWire.h"
 #include "TypedField.h"
 #include "../Audio/Audio.h"
@@ -10,14 +10,9 @@
 #include "../IO/UITypes/UIMTS.h"
 #include <algorithm>
 #include <limits>
-#else
-#include "OutPacket.h"
-#include "Packets/MTSPackets.h"
-#endif
 
 namespace jrc::market
 {
-#ifdef KITTY_TYPED_GAME
     using game::ClientEnvelope;
     using game::TypedField;
 
@@ -127,25 +122,10 @@ namespace jrc::market
         default: return "That item cannot be claimed.";
         }
     }
-#else
-    void enter() { OutPacket(0x9C).dispatch(); }
-    void browse(int32_t category, int32_t page, const std::string&) { MTSBrowsePacket(1, category, page).dispatch(); }
-    void leave() { OutPacket(0x26).dispatch(); }
-    uint64_t list(InventoryType::Id, int16_t, int32_t, int32_t, int32_t) { return 0; }
-    uint64_t cancel(int32_t) { return 0; }
-    uint64_t buy(int32_t, int32_t) { return 0; }
-    uint64_t claim(int32_t, int32_t) { return 0; }
-    uint64_t add_to_cart(int32_t) { return 0; }
-    uint64_t remove_from_cart(int32_t) { return 0; }
-#endif
 }
 
-#ifdef KITTY_TYPED_GAME
 namespace jrc::game
 {
-    // TypedLogin.cpp; its header needs the browser socket.
-    bool random_operation_id(uint8_t* bytes);
-
     namespace
     {
         std::vector<MTSListing> listings(const kitty_game_v1_MarketListing* source, pb_size_t count)
@@ -266,4 +246,3 @@ namespace jrc::game
         if (mts) mts->result(request, text, !result.has_view);
     }
 }
-#endif

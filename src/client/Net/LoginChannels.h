@@ -8,17 +8,15 @@
 
 namespace jrc
 {
-    // The channels from the server list and the channel whose character list is requested.
-    // Channels are 0-based indices; the v83 server-list id byte is always 0.
+    // The offered channels and the channel whose character list is requested. Channels are 0-based indices.
     class LoginChannels : public Singleton<LoginChannels>
     {
     public:
         // The saved channel when it exists, otherwise the first.
         static uint8_t choose(uint8_t saved, size_t count);
 
-        // One server-list entry: keeps its loads and requests the character list on the saved channel.
-        // False at the end of the list when no request is pending (no usable channel).
-        bool list(const ServerListEntry& entry);
+        // Keeps each channel's load and requests the character list on the saved channel; false without channels.
+        bool list(std::vector<int32_t> channel_loads);
         // Requests the character list on channel; false when out of range or a request is in flight.
         bool request(uint8_t channel);
         // The requested character list arrived: its channel becomes the selected and saved one.

@@ -1,4 +1,5 @@
 #include "support/assets.h"
+#include "support/typed_login_double.h"
 #include "support/render_capture.h"
 #include <doctest/doctest.h>
 
@@ -14,11 +15,12 @@
 #include "client/IO/UITypes/UICharSelect.h"
 #include "client/IO/UITypes/UISoftKey.h"
 #include "client/Net/LoginChannels.h"
-#include "client/Net/OutPacket.h"
 #include "nlnx/nx.hpp"
 
 #include <algorithm>
 #include <set>
+#include <string>
+#include <vector>
 
 namespace
 {
@@ -29,10 +31,10 @@ namespace
     std::set<std::string> plain_texts;
     Textfield* focused_textfield = nullptr;
     uint64_t press_id = 1;
-    int returns_to_login = 0;
     int enables = 0;
     int disables = 0;
-    int dispatches = 0;
+    using Calls = std::vector<std::string>;
+    Calls& sent = test_support::login_commands;
     std::vector<UIElement::Type> removed;
     // The character select screen UI::get_element finds, if any.
     UIElement* charselect_element = nullptr;
@@ -118,8 +120,6 @@ namespace jrc
     void GraphicsGL::drawtext(const DrawArgument&, const std::string& text, const Text::Layout&, Text::Font,
         Text::Color, Text::Background, const Range<int16_t>*) { drawn_texts.push_back(text); }
 
-    void OutPacket::dispatch() { ++dispatches; }
-    void return_to_login() { ++returns_to_login; }
 
     UI::UI() : state(std::make_unique<EntryState>()), cursor_press_id(1), enabled(true), quitted(false) {}
     void UI::disable() { enabled = false; ++disables; }
@@ -284,9 +284,9 @@ TEST_CASE("Character select keys, double-click, taps and back")
     // Delete... and Start sit inside the screen; Back returns to the login screen.
     CHECK(inside(selection.button_bounds(BT_START)));
     CHECK(inside(selection.button_bounds(BT_DELETE)));
-    returns_to_login = 0;
+    sent.clear();
     CHECK(selection.tap(BT_BACK));
-    CHECK(returns_to_login == 1);
+    CHECK(sent == Calls{"return"});
     CHECK_FALSE(selection.is_active());
 }
 
@@ -335,7 +335,7 @@ TEST_CASE("Character select switches channel, shows it pending and recovers from
     // No channels known yet: nothing to switch to.
     CHECK_FALSE(selection.switch_channel(1));
 
-    REQUIRE(LoginChannels::get().list(ServerListEntry{{10, 800}, false}));
+    REQUIRE(LoginChannels::get().list({10, 800}));
     LoginChannels::get().received();
 
     // The current channel and channels out of range send nothing.
@@ -427,7 +427,7 @@ TEST_CASE("Character select draws only once built, then replaces the login scree
 TEST_CASE("A channel switch updates character select in place")
 {
     EntryAssets assets;
-    REQUIRE(LoginChannels::get().list(ServerListEntry{{10, 800}, false}));
+    REQUIRE(LoginChannels::get().list({10, 800}));
     LoginChannels::get().received();
     const std::vector<CharEntry> roster{hero("One", 1, 5, 100000000), hero("Two", 2, 6, 104000000),
         hero("Three", 3, 7, 200000000)};
@@ -553,9 +553,38 @@ namespace
     constexpr uint16_t BT_CREATE = 0, BT_RANDOM = 2, BT_RESET = 3, BT_MALE = 4, BT_FEMALE = 5;
     constexpr uint16_t BT_ARROW0 = 8, BT_SWATCH0 = 24, SWATCH_STRIDE = 32;
 
+    // The v83 explorer lists of Etc/MakeCharInfo, indexed by female.
+    std::vector<int32_t> skins{0, 1, 2, 3}, hair_colors{0, 7, 3, 2};
+    std::vector<int32_t> shoes{1072001, 1072005, 1072037, 1072038}, weapons{1302000, 1322005, 1312004};
+    std::vector<int32_t> faces[2]{{20000, 20001, 20002}, {21000, 21001, 21002}};
+    std::vector<int32_t> hairs[2]{{30000, 30020, 30030}, {31000, 31040, 31050}};
+    std::vector<int32_t> tops[2]{{1040002, 1040006, 1040010}, {1041002, 1041006, 1041010, 1041011}};
+    std::vector<int32_t> bottoms[2]{{1060002, 1060006}, {1061002, 1061008}};
+
+    kitty_game_v1_CharacterCreationOptions offered(bool female)
+    {
+        kitty_game_v1_CharacterCreationOptions options{};
+        options.gender = female;
+        const auto set = [](pb_size_t& count, int32_t*& ids, std::vector<int32_t>& list) {
+            count = static_cast<pb_size_t>(list.size());
+            ids = list.data();
+        };
+        set(options.skin_colors_count, options.skin_colors, skins);
+        set(options.hair_colors_count, options.hair_colors, hair_colors);
+        set(options.face_ids_count, options.face_ids, faces[female]);
+        set(options.hair_ids_count, options.hair_ids, hairs[female]);
+        set(options.top_item_ids_count, options.top_item_ids, tops[female]);
+        set(options.bottom_item_ids_count, options.bottom_item_ids, bottoms[female]);
+        set(options.shoes_item_ids_count, options.shoes_item_ids, shoes);
+        set(options.weapon_item_ids_count, options.weapon_item_ids, weapons);
+        return options;
+    }
+
+    // The login server offers both genders' creation options.
     struct CreationAssets : EntryAssets
     {
-        test_support::NxFile etc{"Etc.nx", nl::nx::etc};
+        kitty_game_v1_CharacterCreationOptions male = offered(false), female = offered(true);
+        CreationAssets() { test_support::login_creation_options[0] = &male, test_support::login_creation_options[1] = &female; }
     };
 
     size_t option_count(const CharacterCreation& creation, size_t row)
@@ -671,7 +700,8 @@ TEST_CASE("Character creation checks the name inline, then creates, and goes bac
     Textfield& field = *focused_textfield;
     CHECK(field.get_limit() == CharCreateOptions::MAX_NAME_LENGTH);
     CHECK(field.get_browser_input() == Textfield::BrowserInput::Text);
-    dispatches = disables = 0;
+    sent.clear();
+    disables = 0;
 
     // Rejected locally: nothing is sent.
     const std::pair<const char*, const char*> invalid[] = {
@@ -685,7 +715,7 @@ TEST_CASE("Character creation checks the name inline, then creates, and goes bac
         creation.send_key(KeyAction::RETURN, true, false);
         CHECK(creation.get_error() == entry.second);
     }
-    CHECK(dispatches == 0);
+    CHECK(sent.empty());
     drawn_texts.clear();
     creation.draw(1.0f);
     CHECK(drew_text("Use only letters and numbers."));
@@ -693,22 +723,22 @@ TEST_CASE("Character creation checks the name inline, then creates, and goes bac
     // A taken name shows inline and allows another try.
     field.change_text("Kitty");
     CHECK(creation.tap(BT_CREATE));
-    CHECK(dispatches == 1);
+    CHECK(sent == Calls{"check Kitty"});
     CHECK(disables == 1);
     CHECK(creation.get_error().empty());
     creation.send_naming_result(true);
     CHECK(creation.get_error() == "That name is already taken.");
-    CHECK(dispatches == 1);
+    CHECK(sent.size() == 1);
 
     // A free name goes on to creation once; a stray answer and a second press change nothing.
     field.change_text("Kitty2");
     creation.send_key(KeyAction::RETURN, true, false);
-    CHECK(dispatches == 2);
+    CHECK(sent.size() == 2);
     creation.send_naming_result(false);
-    CHECK(dispatches == 3);
+    CHECK(sent == Calls{"check Kitty", "check Kitty2", "create Kitty2"});
     creation.send_naming_result(false);
     creation.send_key(KeyAction::RETURN, true, false);
-    CHECK(dispatches == 3);
+    CHECK(sent.size() == 3);
     CHECK(creation.get_error().empty());
 
     // The server refuses: the error shows inline once.
@@ -716,7 +746,7 @@ TEST_CASE("Character creation checks the name inline, then creates, and goes bac
     CHECK(creation.get_error() == "The server could not create this character.");
     CHECK_FALSE(creation.creation_refused());
     creation.send_naming_result(false);
-    CHECK(dispatches == 3);
+    CHECK(sent.size() == 3);
 
     // Every slot used: nothing is sent.
     selection.add_character(hero("Two", 8, 1, 100000000));
@@ -724,7 +754,7 @@ TEST_CASE("Character creation checks the name inline, then creates, and goes bac
     REQUIRE_FALSE(selection.has_free_slot());
     creation.send_key(KeyAction::RETURN, true, false);
     CHECK(creation.get_error() == "All character slots are full.");
-    CHECK(dispatches == 3);
+    CHECK(sent.size() == 3);
 
     selection.deactivate();
     creation.send_key(0, true, true);

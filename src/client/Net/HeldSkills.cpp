@@ -1,6 +1,5 @@
 #include "HeldSkills.h"
 
-#ifdef KITTY_TYPED_GAME
 #include "TypedField.h"
 #include "../Gameplay/Stage.h"
 
@@ -95,4 +94,3 @@ namespace jrc::game
         if (request && request == teleport_) teleport_ = 0; // v83 shows nothing for a refusal.
     }
 }
-#endif

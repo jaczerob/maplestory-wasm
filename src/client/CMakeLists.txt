@@ -10,46 +10,46 @@ option(WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
 option(ERROR_ON_UNUSED_VARIABLES "Fail the build on unused variable warnings" ON)
 option(ENFORCE_UNUSED_INCLUDES "Run include-what-you-use to catch unused includes" ON)
 
-if(EMSCRIPTEN)
-    add_compile_definitions(MS_PLATFORM_WASM=1)
-    add_compile_options("-fmacro-prefix-map=${CMAKE_SOURCE_DIR}/=/")
-    add_compile_options(
-        --use-port=freetype
-        -Wno-c++11-narrowing
-        -Wno-deprecated-declarations
-        -fexceptions
-    )
-    # Emscripten -s flags are linker settings; passing them at compile time emits warnings.
-    add_link_options(
-        -sUSE_GLFW=3 
-        -sUSE_WEBGL2=1 
-        -sFULL_ES3=1
-        -sWASM=1 
-        -sALLOW_MEMORY_GROWTH=1
-        -sFORCE_FILESYSTEM=1
-        -fexceptions
-        -sUSE_ZLIB=1
-        --use-port=freetype
-        -lwebsocket.js 
-        -sASYNCIFY=1
-        -sASYNCIFY_IMPORTS=['emscripten_asm_const_int','emscripten_asm_const_double','emscripten_sleep']
-        -sASYNCIFY_STACK_SIZE=16777216
-        -sSTACK_SIZE=16777216
-        -sINITIAL_MEMORY=268435456  
-        -sEXPORTED_RUNTIME_METHODS=FS,ccall,cwrap,setCanvasSize
-        "--embed-file=${CMAKE_CURRENT_SOURCE_DIR}/fonts/Arial/Arial.ttf@fonts/Arial/Arial.ttf"
-        "--embed-file=${CMAKE_CURRENT_SOURCE_DIR}/fonts/Arial/Arial-Bold.ttf@fonts/Arial/Arial-Bold.ttf"
-        --pre-js ${CMAKE_CURRENT_SOURCE_DIR}/LazyFS/lazyfs.js
-        -sASSERTIONS=1
-    )
-    
-    if(DEBUG_SYMBOLS)
-        add_compile_options(-g)
-        add_link_options(-g3 -gsource-map)
-    endif()
-else()
-    # Native Linux flags
-    SET(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++17 -O -g -DASIO_STANDALONE -DGLEW_NO_GLU -lglut -lGL -ldl -lXinerama -lXext -lXrandr -lXi -lXcursor -lX11 -lXxf86vm -pthread -ftrapv -Wall -Wextra -Wshadow -Wpointer-arith -Wcast-align -Wstrict-prototypes -Werror-implicit-function-declaration -Wformat=2 -Wnull-dereference -Wstrict-overflow=5 -Wno-unused-private-field -Wno-unused-command-line-argument -Wno-narrowing -Wno-sign-compare")
+# Only the browser client plays. Native builds are the unit tests in ../../tests.
+if(NOT EMSCRIPTEN)
+    message(FATAL_ERROR "The game client builds with Emscripten only; build native unit tests from tests/.")
+endif()
+
+add_compile_definitions(MS_PLATFORM_WASM=1)
+add_compile_options("-fmacro-prefix-map=${CMAKE_SOURCE_DIR}/=/")
+add_compile_options(
+    --use-port=freetype
+    -Wno-c++11-narrowing
+    -Wno-deprecated-declarations
+    -fexceptions
+)
+# Emscripten -s flags are linker settings; passing them at compile time emits warnings.
+add_link_options(
+    -sUSE_GLFW=3
+    -sUSE_WEBGL2=1
+    -sFULL_ES3=1
+    -sWASM=1
+    -sALLOW_MEMORY_GROWTH=1
+    -sFORCE_FILESYSTEM=1
+    -fexceptions
+    -sUSE_ZLIB=1
+    --use-port=freetype
+    -lwebsocket.js
+    -sASYNCIFY=1
+    -sASYNCIFY_IMPORTS=['emscripten_asm_const_int','emscripten_asm_const_double','emscripten_sleep']
+    -sASYNCIFY_STACK_SIZE=16777216
+    -sSTACK_SIZE=16777216
+    -sINITIAL_MEMORY=268435456
+    -sEXPORTED_RUNTIME_METHODS=FS,ccall,cwrap,setCanvasSize
+    "--embed-file=${CMAKE_CURRENT_SOURCE_DIR}/fonts/Arial/Arial.ttf@fonts/Arial/Arial.ttf"
+    "--embed-file=${CMAKE_CURRENT_SOURCE_DIR}/fonts/Arial/Arial-Bold.ttf@fonts/Arial/Arial-Bold.ttf"
+    --pre-js ${CMAKE_CURRENT_SOURCE_DIR}/LazyFS/lazyfs.js
+    -sASSERTIONS=1
+)
+
+if(DEBUG_SYMBOLS)
+    add_compile_options(-g)
+    add_link_options(-g3 -gsource-map)
 endif()
 
 file(GLOB_RECURSE SOURCES
@@ -79,23 +79,12 @@ list(APPEND SOURCES
 
 add_executable(JourneyClient ${SOURCES} Journey.cpp)
 
-# Browser builds speak kitty.game.v1 by default. OFF builds the v83 rollback client.
-option(KITTY_TYPED_GAME "Link the kitty.game.v1 gameplay client" ${EMSCRIPTEN})
-if(KITTY_TYPED_GAME)
-    if(NOT EMSCRIPTEN)
-        message(FATAL_ERROR "The candidate game client requires browser WebSockets")
-    endif()
-    target_compile_definitions(JourneyClient PRIVATE KITTY_TYPED_GAME=1)
-    target_link_options(JourneyClient PRIVATE "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/Net/game-login.js")
-    set_property(TARGET JourneyClient APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Net/game-login.js")
-    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../protocol" game-protocol)
-    target_link_libraries(JourneyClient PRIVATE kitty_game_protocol)
-endif()
-
-if(EMSCRIPTEN)
-    set_property(TARGET JourneyClient APPEND PROPERTY LINK_DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/LazyFS/lazyfs.js")
-endif()
+# The client speaks kitty.game.v1 over browser WebSockets.
+target_link_options(JourneyClient PRIVATE "SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/Net/game-login.js")
+set_property(TARGET JourneyClient APPEND PROPERTY LINK_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/Net/game-login.js" "${CMAKE_CURRENT_SOURCE_DIR}/LazyFS/lazyfs.js")
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../protocol" game-protocol)
+target_link_libraries(JourneyClient PRIVATE kitty_game_protocol)
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     if(WARNINGS_AS_ERRORS)

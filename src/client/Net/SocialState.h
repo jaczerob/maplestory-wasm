@@ -1,5 +1,4 @@
 #pragma once
-#ifdef KITTY_TYPED_GAME
 #include "owner_social.pb.h"
 #include "pb_decode.h"
 
@@ -96,4 +95,3 @@ namespace jrc::game
         void drop_board();
     };
 }
-#endif

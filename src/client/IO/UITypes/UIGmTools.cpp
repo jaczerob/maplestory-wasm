@@ -1,4 +1,3 @@
-#ifdef KITTY_TYPED_GAME
 #include "UIGmTools.h"
 
 #include "../Components/TextFit.h"
@@ -233,4 +232,3 @@ namespace jrc
         fit_text(note, note_area.width());
     }
 }
-#endif

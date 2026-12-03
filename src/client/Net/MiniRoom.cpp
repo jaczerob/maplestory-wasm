@@ -1,10 +1,9 @@
 #include "MiniRoom.h"
 
-#ifdef KITTY_TYPED_GAME
 #include "MiniGame.h"
 #include "PlayerShop.h"
 #include "TypedField.h"
-#include "Handlers/MessagingHandlers.h"
+#include "Messaging.h"
 #include "../Gameplay/Stage.h"
 
 namespace jrc::mini_room
@@ -151,4 +150,3 @@ namespace jrc::game
         else rooms.remove(change.owner_id, true);
     }
 }
-#endif

@@ -1,5 +1,4 @@
 #pragma once
-#ifdef KITTY_TYPED_GAME
 #include "../Components/PanelScroll.h"
 #include "../Components/PanelShell.h"
 #include "../Components/Textfield.h"
@@ -94,4 +93,3 @@ namespace jrc
         uint64_t row_press = 0;
     };
 }
-#endif

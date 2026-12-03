@@ -1,22 +1,15 @@
 #include "Channel.h"
 
-#ifdef KITTY_TYPED_GAME
 #include "TypedField.h"
 #include "../IO/UI.h"
 #include "../IO/UITypes/UIChannel.h"
 #include "../IO/UITypes/UIStatusBar.h"
-#endif
 
 namespace jrc::channel
 {
-#ifdef KITTY_TYPED_GAME
     bool change(uint8_t channel) { return game::TypedField::get().change_channel(channel + 1); }
-#else
-    bool change(uint8_t) { return false; }
-#endif
 }
 
-#ifdef KITTY_TYPED_GAME
 namespace jrc::game
 {
     bool TypedField::change_channel(int32_t channel_id)
@@ -38,4 +31,3 @@ namespace jrc::game
         if (auto statusbar = UI::get().get_element<UIStatusbar>()) statusbar->send_chatline(text, UIChatbar::RED);
     }
 }
-#endif

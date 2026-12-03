@@ -6,14 +6,15 @@
 #include "client/Graphics/GraphicsGL.h"
 #include "client/IO/UI.h"
 #include "client/IO/UITypes/UIKeyConfig.h"
-#include "client/Net/OutPacket.h"
+#include "client/Net/KeyBindings.h"
 
 #include <cstdint>
 #include <vector>
 
 namespace
 {
-    std::vector<std::vector<int8_t>> packets;
+    // key_bindings::change calls, each a batch of (key, type, action) updates.
+    std::vector<jrc::key_bindings::Updates> changes;
 }
 
 namespace jrc
@@ -42,7 +43,7 @@ namespace jrc
     ScrollingNotice::ScrollingNotice() : active(false) {}
     Sound::Sound(Name) : id(0) {}
     void Sound::play() const {}
-    void OutPacket::dispatch() { packets.push_back(data()); }
+    void key_bindings::change(const Updates& updates) { changes.push_back(updates); }
 }
 
 TEST_CASE("Quickslot skill assignment moves one binding and removes duplicates")
@@ -52,15 +53,16 @@ TEST_CASE("Quickslot skill assignment moves one binding and removes duplicates")
     const Keyboard::Mapping skill{ KeyType::SKILL, 1001000 };
     keyboard.assign(30, skill.type, skill.action);
     keyboard.assign(31, skill.type, skill.action);
-    packets.clear();
+    changes.clear();
 
     UIKeyConfig::assign_quickslot_mapping(32, skill);
 
     CHECK(keyboard.get_maple_mapping(30) == Keyboard::Mapping{});
     CHECK(keyboard.get_maple_mapping(31) == Keyboard::Mapping{});
     CHECK(keyboard.get_maple_mapping(32) == skill);
-    REQUIRE(packets.size() == 1);
-    CHECK(packets.front().size() == 37);
+    REQUIRE(changes.size() == 1);
+    CHECK(changes.front() == key_bindings::Updates{ { 30, KeyType::NONE, 0 }, { 31, KeyType::NONE, 0 },
+        { 32, KeyType::SKILL, 1001000 } });
 }
 
 TEST_CASE("Quickslot assignment keeps modifier aliases bound together")
@@ -68,13 +70,14 @@ TEST_CASE("Quickslot assignment keeps modifier aliases bound together")
     using namespace jrc;
     Keyboard& keyboard = UI::get().get_keyboard();
     const Keyboard::Mapping item{ KeyType::ITEM, 2000000 };
-    packets.clear();
+    changes.clear();
 
     UIKeyConfig::assign_quickslot_mapping(KeyConfig::LEFT_CONTROL, item);
 
     CHECK(keyboard.get_maple_mapping(KeyConfig::LEFT_CONTROL) == item);
     CHECK(keyboard.get_maple_mapping(KeyConfig::RIGHT_CONTROL) == item);
-    REQUIRE(packets.size() == 1);
+    REQUIRE(changes.size() == 1);
+    CHECK(changes.front().size() == 2);
 }
 
 TEST_CASE("Unsupported quickslot targets and mapping types leave bindings unchanged")
@@ -84,7 +87,7 @@ TEST_CASE("Unsupported quickslot targets and mapping types leave bindings unchan
     const Keyboard::Mapping skill{ KeyType::SKILL, 1001000 };
     const Keyboard::Mapping action{ KeyType::ACTION, KeyAction::ATTACK };
     keyboard.assign(30, skill.type, skill.action);
-    packets.clear();
+    changes.clear();
 
     UIKeyConfig::assign_quickslot_mapping(255, skill);
     UIKeyConfig::assign_quickslot_mapping(255, {});
@@ -92,7 +95,7 @@ TEST_CASE("Unsupported quickslot targets and mapping types leave bindings unchan
 
     CHECK(keyboard.get_maple_mapping(30) == skill);
     CHECK(keyboard.get_maple_mapping(255) == Keyboard::Mapping{});
-    CHECK(packets.empty());
+    CHECK(changes.empty());
 }
 
 TEST_CASE("An empty mapping clears a quickslot key, its modifier alias, and nothing else")
@@ -103,15 +106,17 @@ TEST_CASE("An empty mapping clears a quickslot key, its modifier alias, and noth
     const Keyboard::Mapping skill{ KeyType::SKILL, 1001000 };
     UIKeyConfig::assign_quickslot_mapping(KeyConfig::LEFT_CONTROL, item);
     keyboard.assign(30, skill.type, skill.action);
-    packets.clear();
+    changes.clear();
 
     UIKeyConfig::assign_quickslot_mapping(KeyConfig::RIGHT_CONTROL, {});
     CHECK(keyboard.get_maple_mapping(KeyConfig::LEFT_CONTROL) == Keyboard::Mapping{});
     CHECK(keyboard.get_maple_mapping(KeyConfig::RIGHT_CONTROL) == Keyboard::Mapping{});
     CHECK(keyboard.get_maple_mapping(30) == skill);
-    CHECK(packets.size() == 1);
+    REQUIRE(changes.size() == 1);
+    CHECK(changes.front() == key_bindings::Updates{ { KeyConfig::LEFT_CONTROL, KeyType::NONE, 0 },
+        { KeyConfig::RIGHT_CONTROL, KeyType::NONE, 0 } });
 
     // Clearing an unbound key sends nothing.
     UIKeyConfig::assign_quickslot_mapping(KeyConfig::RIGHT_CONTROL, {});
-    CHECK(packets.size() == 1);
+    CHECK(changes.size() == 1);
 }

@@ -96,9 +96,7 @@ namespace jrc
 
         UILoginNotice(int8_t message);
         explicit UILoginNotice(const std::string& message);
-#ifdef KITTY_TYPED_GAME
         ~UILoginNotice() override;
-#endif
 
         void draw(float alpha) const override;
         void update_screen(int16_t width, int16_t height) override;
@@ -107,6 +105,9 @@ namespace jrc
         Button::State button_pressed(uint16_t id) override;
 
     private:
+        // Removes the browser's screen-reader copy of a message notice.
+        static void remove_alert();
+
         enum Buttons
         {
             BT_OK

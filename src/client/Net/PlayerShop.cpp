@@ -1,6 +1,6 @@
 #include "PlayerShop.h"
+#include "TypedLogin.h"
 
-#ifdef KITTY_TYPED_GAME
 #include "InventoryWire.h"
 #include "TypedField.h"
 #include "../IO/UI.h"
@@ -8,7 +8,7 @@
 #include "../IO/UITypes/UINotice.h"
 #include "../IO/UITypes/UIPlayerShop.h"
 #include "../IO/UITypes/UIStatusBar.h"
-#include "Handlers/MessagingHandlers.h"
+#include "Messaging.h"
 #include "MiniRoom.h"
 
 #include <algorithm>
@@ -282,9 +282,6 @@ namespace jrc::player_shop
 
 namespace jrc::game
 {
-    // TypedLogin.cpp; its header needs the browser socket.
-    bool random_operation_id(uint8_t* bytes);
-
     // Player shop commands carry no operation ID and are never retried.
     uint64_t TypedField::player_shop(kitty_game_v1_PlayerShopCommand& command)
     {
@@ -339,4 +336,3 @@ namespace jrc::game
         if (auto window = UI::get().get_element<UIMerchantCollection>()) window->result(request, text);
     }
 }
-#endif

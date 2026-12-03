@@ -1,7 +1,6 @@
 #pragma once
 
 #include "DirectSession.h"
-#include <emscripten/websocket.h>
 
 namespace jrc::game {
 
@@ -19,7 +18,8 @@ public:
 private:
     void release_socket();
     DirectSession session_;
-    EMSCRIPTEN_WEBSOCKET_T socket_ = 0;
+    // An EMSCRIPTEN_WEBSOCKET_T; the header declares no Emscripten types so native tests can include it.
+    int socket_ = 0;
     uintptr_t callback_id_ = 0;
     uint64_t generation_ = 0;
 };

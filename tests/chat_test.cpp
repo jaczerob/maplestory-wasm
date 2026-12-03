@@ -24,28 +24,24 @@
 #include "client/IO/UITypes/UIChatBar.h"
 #include "client/IO/UITypes/UIParty.h"
 #include "client/IO/UITypes/UIStatusMessenger.h"
-#include "client/Net/OutPacket.h"
 #undef private
+#include "client/Net/Chat.h"
+#include "client/Net/Party.h"
 
 using namespace jrc;
 
 namespace
 {
-    std::vector<std::vector<int8_t>> packets;
+    // Chat and party seam calls in order, such as "field: hi" or "invite Friend".
+    std::vector<std::string> sent;
     Textfield* focused = nullptr;
-
-    constexpr int8_t GENERAL_CHAT_OPCODE = 0x31;
-    constexpr int8_t MULTI_CHAT_OPCODE = 0x77;
-    constexpr int8_t WHISPER_OPCODE = 0x78;
-    constexpr int8_t PARTY_OPCODE = 0x7C;
-    constexpr int8_t DENY_PARTY_OPCODE = 0x7D;
 
     struct Fixture
     {
         Fixture()
         {
             test_support::HudFixture::reset();
-            packets.clear();
+            sent.clear();
             focused = nullptr;
         }
         ~Fixture() { Constants::set_viewsize(Constants::VIEWWIDTH, Constants::VIEWHEIGHT); }
@@ -135,7 +131,22 @@ namespace
 
 namespace jrc
 {
-    void OutPacket::dispatch() { packets.push_back(bytes); }
+    void chat::say(const std::string& text) { sent.push_back("field: " + text); }
+    void chat::whisper(const std::string& target, const std::string& text) { sent.push_back("whisper " + target + ": " + text); }
+    void chat::party(const std::string& text) { sent.push_back("party: " + text); }
+    void chat::buddy(const std::string& text) { sent.push_back("buddy: " + text); }
+    void chat::guild(const std::string& text) { sent.push_back("guild: " + text); }
+    void chat::alliance(const std::string& text) { sent.push_back("alliance: " + text); }
+    void chat::spouse(const std::string& text) { sent.push_back("spouse: " + text); }
+    void party::create() { sent.push_back("create"); }
+    void party::leave() { sent.push_back("leave"); }
+    void party::invite(const std::string& name) { sent.push_back("invite " + name); }
+    void party::answer(int32_t id, const std::string& inviter, bool accept)
+    {
+        sent.push_back((accept ? "join " : "decline ") + std::to_string(id) + (inviter.empty() ? "" : " " + inviter));
+    }
+    void party::expel(int32_t cid) { sent.push_back("expel " + std::to_string(cid)); }
+    void party::make_leader(int32_t cid) { sent.push_back("leader " + std::to_string(cid)); }
     void UI::focus_textfield(Textfield* field) { focused = field; }
     void UI::blur_textfield(Textfield* field) { if (focused == field) focused = nullptr; }
     uint16_t Text::advance(size_t position) const { return static_cast<uint16_t>(position * 6); }
@@ -204,14 +215,13 @@ TEST_CASE("Enter sends a trimmed message and a blank submit sends nothing and ke
     chat.bar.focus_chatfield();
 
     chat.submit("   ");
-    CHECK(packets.empty());
+    CHECK(sent.empty());
     chat.bar.chatfield.send_key(KeyType::ACTION, KeyAction::RETURN, true);
-    CHECK(packets.empty());
+    CHECK(sent.empty());
     CHECK(chat.bar.chatfield.get_state() == Textfield::FOCUSED);
 
     chat.submit("  hello  ");
-    REQUIRE(packets.size() == 1);
-    CHECK(packets[0][0] == GENERAL_CHAT_OPCODE);
+    CHECK(sent == std::vector<std::string>{"field: hello"});
     CHECK(chat.bar.chatfield.get_state() == Textfield::FOCUSED);
     CHECK(chat.bar.chatfield.empty());
 }
@@ -223,14 +233,14 @@ TEST_CASE("The Send button sends once, ignores a blank composer, and keeps typin
     const auto send = center(chat.bar.send_area);
 
     CHECK(tap(chat.bar, send));
-    CHECK(packets.empty());
+    CHECK(sent.empty());
 
     chat.bar.chatfield.set_state(Textfield::FOCUSED);
     chat.bar.chatfield.add_string("hi");
     CHECK(tap(chat.bar, send));
-    CHECK(packets.size() == 1);
+    CHECK(sent == std::vector<std::string>{"field: hi"});
     CHECK(tap(chat.bar, send));
-    CHECK(packets.size() == 1);
+    CHECK(sent.size() == 1);
 
     // A tap outside the field blurs it; the next update gives focus back.
     chat.bar.chatfield.set_state(Textfield::NORMAL);
@@ -248,7 +258,7 @@ TEST_CASE("The close button closes the tray and keeps the draft")
     CHECK(chat.bar.chatfield.get_text() == "draft");
 }
 
-TEST_CASE("Target tabs switch the destination and route the packet")
+TEST_CASE("Target tabs switch the destination and route the message")
 {
     Fixture fixture;
     Chat chat(1280, 720, false, true);
@@ -265,8 +275,7 @@ TEST_CASE("Target tabs switch the destination and route the packet")
     CHECK(tap(chat.bar, center(chat.bar.tabs[1])));
     chat.bar.chatfield.set_state(Textfield::FOCUSED);
     chat.submit("party hello");
-    REQUIRE(packets.size() == 1);
-    CHECK(packets[0][0] == MULTI_CHAT_OPCODE);
+    CHECK(sent == std::vector<std::string>{"party: party hello"});
 
     CHECK(tap(chat.bar, center(chat.bar.history)));
     CHECK(chat.bar.chattarget == UIChatbar::CHT_PARTY);
@@ -280,17 +289,11 @@ TEST_CASE("Party commands keep working and unknown slash text is plain chat")
     Chat chat(1280, 720, false);
     chat.bar.focus_chatfield();
     chat.submit("/party create");
-    REQUIRE(packets.size() == 1);
-    CHECK(packets[0][0] != GENERAL_CHAT_OPCODE);
     chat.submit("/party");
-    CHECK(packets.size() == 1);
     chat.submit("/pt");
-    CHECK(packets.size() == 1);
     chat.submit("/pt hello");
-    CHECK(packets.size() == 2);
     chat.submit("/unknown");
-    CHECK(packets.size() == 3);
-    CHECK(packets.back()[0] == GENERAL_CHAT_OPCODE);
+    CHECK(sent == std::vector<std::string>{"create", "party: hello", "field: /unknown"});
     CHECK(chat.bar.lines.size() >= 4);
 }
 
@@ -301,24 +304,19 @@ TEST_CASE("Whisper commands send the target and message and explain a missing ar
     chat.bar.focus_chatfield();
 
     chat.submit("/w Friend  hello there ");
-    REQUIRE(packets.size() == 1);
-    const std::vector<int8_t> expected{WHISPER_OPCODE, 0, 6, 6, 0, 'F', 'r', 'i', 'e', 'n', 'd',
-        11, 0, 'h', 'e', 'l', 'l', 'o', ' ', 't', 'h', 'e', 'r', 'e'};
-    CHECK(packets[0] == expected);
     chat.submit("/WHISPER Friend hi");
-    REQUIRE(packets.size() == 2);
-    CHECK(packets[1][0] == WHISPER_OPCODE);
+    CHECK(sent == std::vector<std::string>{"whisper Friend: hello there", "whisper Friend: hi"});
 
     const auto lines = chat.bar.lines.size();
     chat.submit("/w");
     chat.submit("/w Friend");
-    CHECK(packets.size() == 2);
+    CHECK(sent.size() == 2);
     CHECK(chat.bar.lines.size() == lines + 2);
     CHECK(chat.bar.lines.back().text == "[Whisper] Usage: /w <name> <message>");
 
     chat.submit("/wave hello");
-    REQUIRE(packets.size() == 3);
-    CHECK(packets.back()[0] == GENERAL_CHAT_OPCODE);
+    REQUIRE(sent.size() == 3);
+    CHECK(sent.back() == "field: /wave hello");
 }
 
 TEST_CASE("Compose opens the tray with the draft focused, a typed message completes the whisper")
@@ -331,25 +329,23 @@ TEST_CASE("Compose opens the tray with the draft focused, a typed message comple
     CHECK(chat.bar.is_tray_open());
     CHECK(chat.bar.chatfield.get_state() == Textfield::FOCUSED);
     CHECK(chat.bar.chatfield.get_text() == "/w Friend ");
-    CHECK(packets.empty());
+    CHECK(sent.empty());
 
     chat.submit("hi");
-    REQUIRE(packets.size() == 1);
-    const std::vector<int8_t> expected{WHISPER_OPCODE, 0, 6, 6, 0, 'F', 'r', 'i', 'e', 'n', 'd', 2, 0, 'h', 'i'};
-    CHECK(packets[0] == expected);
+    CHECK(sent == std::vector<std::string>{"whisper Friend: hi"});
 
     // A new draft replaces an unsent one; submitting the bare prefix only explains the usage.
     chat.bar.compose("/w Other ");
     chat.bar.compose("/w Friend ");
     CHECK(chat.bar.chatfield.get_text() == "/w Friend ");
     chat.bar.chatfield.send_key(KeyType::ACTION, KeyAction::RETURN, true);
-    CHECK(packets.size() == 1);
+    CHECK(sent.size() == 1);
     CHECK(chat.bar.lines.back().text == "[Whisper] Usage: /w <name> <message>");
 }
 
-TEST_CASE("Party commands send v83 party operations through the party seam")
+TEST_CASE("Party commands send party operations through the party seam")
 {
-    using Bytes = std::vector<int8_t>;
+    using Calls = std::vector<std::string>;
     Fixture fixture;
     Chat chat(1280, 720, false);
     chat.bar.focus_chatfield();
@@ -357,11 +353,7 @@ TEST_CASE("Party commands send v83 party operations through the party seam")
     chat.submit("/party leave");
     chat.submit("/party invite Friend");
     chat.submit("/party join 9");
-    REQUIRE(packets.size() == 4);
-    CHECK(packets[0] == Bytes{PARTY_OPCODE, 0, 1});
-    CHECK(packets[1] == Bytes{PARTY_OPCODE, 0, 2});
-    CHECK(packets[2] == Bytes{PARTY_OPCODE, 0, 4, 6, 0, 'F', 'r', 'i', 'e', 'n', 'd'});
-    CHECK(packets[3] == Bytes{PARTY_OPCODE, 0, 3, 9, 0, 0, 0});
+    CHECK(sent == Calls{"create", "leave", "invite Friend", "join 9"});
 
     UIChatbar::PartyMember member;
     member.id = 5;
@@ -370,35 +362,33 @@ TEST_CASE("Party commands send v83 party operations through the party seam")
     chat.submit("/party expel lead");
     chat.submit("/party leader 5");
     chat.submit("/party expel Nobody");
-    REQUIRE(packets.size() == 6);
-    CHECK(packets[4] == Bytes{PARTY_OPCODE, 0, 5, 5, 0, 0, 0});
-    CHECK(packets[5] == Bytes{PARTY_OPCODE, 0, 6, 5, 0, 0, 0});
+    REQUIRE(sent.size() == 6);
+    CHECK(Calls(sent.begin() + 4, sent.end()) == Calls{"expel 5", "leader 5"});
 
     chat.submit("/party accept");
     chat.submit("/party deny");
-    CHECK(packets.size() == 6);
+    CHECK(sent.size() == 6);
     chat.bar.set_pending_party_invite(7, "Lead");
     chat.submit("/party accept");
-    REQUIRE(packets.size() == 7);
-    CHECK(packets[6] == Bytes{PARTY_OPCODE, 0, 3, 7, 0, 0, 0});
+    REQUIRE(sent.size() == 7);
+    CHECK(sent.back() == "join 7 Lead");
     CHECK(chat.bar.get_pending_party_invite_id() == -1);
     chat.bar.set_pending_party_invite(8, "Lead");
     chat.submit("/party deny");
-    REQUIRE(packets.size() == 8);
-    CHECK(packets[7] == Bytes{DENY_PARTY_OPCODE, 0, 0, 4, 0, 'L', 'e', 'a', 'd'});
+    REQUIRE(sent.size() == 8);
+    CHECK(sent.back() == "decline 8 Lead");
     CHECK(chat.bar.get_pending_party_inviter().empty());
 
     const auto lines = chat.bar.lines.size();
     chat.submit("/pt hello");
-    REQUIRE(packets.size() == 9);
-    CHECK(packets[8] == Bytes{MULTI_CHAT_OPCODE, 0, 1, 0, 5, 0, 'h', 'e', 'l', 'l', 'o'});
-    REQUIRE(chat.bar.lines.size() == lines + 1);
-    CHECK(chat.bar.lines.back().text == "[To Party] hello");
+    REQUIRE(sent.size() == 9);
+    CHECK(sent.back() == "party: hello");
+    // The server echoes group chat; nothing is echoed locally.
+    CHECK(chat.bar.lines.size() == lines);
 }
 
-TEST_CASE("Guild and alliance tabs send v83 multi chat through the chat seam")
+TEST_CASE("Guild and alliance tabs send group chat through the chat seam")
 {
-    using Bytes = std::vector<int8_t>;
     Fixture fixture;
     Chat chat(1280, 720, false, true);
     const auto lines = chat.bar.lines.size();
@@ -408,27 +398,20 @@ TEST_CASE("Guild and alliance tabs send v83 multi chat through the chat seam")
     CHECK(tap(chat.bar, center(chat.bar.tabs[4])));
     chat.bar.chatfield.set_state(Textfield::FOCUSED);
     chat.submit("yo");
-    REQUIRE(packets.size() == 2);
-    CHECK(packets[0] == Bytes{MULTI_CHAT_OPCODE, 0, 2, 0, 2, 0, 'h', 'i'});
-    CHECK(packets[1] == Bytes{MULTI_CHAT_OPCODE, 0, 3, 0, 2, 0, 'y', 'o'});
-    REQUIRE(chat.bar.lines.size() == lines + 2);
-    CHECK(chat.bar.lines[lines].text == "[To Guild] hi");
-    CHECK(chat.bar.lines.back().text == "[To Alliance] yo");
+    CHECK(sent == std::vector<std::string>{"guild: hi", "alliance: yo"});
+    CHECK(chat.bar.lines.size() == lines);
 }
 
-TEST_CASE("The Buddy tab sends v83 buddy multi chat through the chat seam and echoes it locally")
+TEST_CASE("The Buddy tab sends buddy chat through the chat seam without a local echo")
 {
-    using Bytes = std::vector<int8_t>;
     Fixture fixture;
     Chat chat(1280, 720, false, true);
     const auto lines = chat.bar.lines.size();
     CHECK(tap(chat.bar, center(chat.bar.tabs[2])));
     chat.bar.chatfield.set_state(Textfield::FOCUSED);
     chat.submit("hi");
-    REQUIRE(packets.size() == 1);
-    CHECK(packets[0] == Bytes{MULTI_CHAT_OPCODE, 0, 0, 0, 2, 0, 'h', 'i'});
-    REQUIRE(chat.bar.lines.size() == lines + 1);
-    CHECK(chat.bar.lines.back().text == "[To Buddy] hi");
+    CHECK(sent == std::vector<std::string>{"buddy: hi"});
+    CHECK(chat.bar.lines.size() == lines);
 }
 
 TEST_CASE("Party state accessors round-trip")

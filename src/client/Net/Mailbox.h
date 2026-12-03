@@ -3,11 +3,9 @@
 #include <string>
 #include <vector>
 
-#ifdef KITTY_TYPED_GAME
 #include "owner_mail.pb.h"
 
 #include "../Character/Inventory/InventoryType.h"
-#endif
 
 namespace jrc
 {
@@ -16,9 +14,6 @@ namespace jrc
 
 namespace jrc::mailbox
 {
-    // Duey mail exists on the typed wire only; the v83 build hides the Mailbox tile.
-#ifdef KITTY_TYPED_GAME
-    inline constexpr bool SUPPORTED = true;
     inline constexpr size_t MAX_NAME = 13;
     inline constexpr size_t MAX_MESSAGE = 200;
     inline constexpr int32_t DELIVERY_FEE = 5000;
@@ -70,7 +65,4 @@ namespace jrc::mailbox
     // Player-facing result texts (which_body is a ClientEnvelope mail tag); an empty text presents nothing.
     std::string success_text(pb_size_t which_body);
     std::string refusal_text(pb_size_t which_body, kitty_game_v1_MailRejection reason);
-#else
-    inline constexpr bool SUPPORTED = false;
-#endif
 }

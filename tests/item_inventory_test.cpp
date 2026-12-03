@@ -27,6 +27,11 @@
 #include "client/IO/UI.h"
 #include "client/IO/UITypes/UIItemInventory.h"
 #include "client/IO/UITypes/UINotice.h"
+#include "client/Net/InventoryCommands.h"
+#include "client/Net/MiniGame.h"
+#include "client/Net/PlayerShop.h"
+#include "client/Net/Seating.h"
+#include "client/Net/SpecialItems.h"
 #include "nlnx/nx.hpp"
 
 namespace
@@ -38,7 +43,6 @@ namespace
     constexpr int32_t RED_POTION = 2000000, SINGLE_POTION = 2000001, SCROLL = 2040000, ETC_ITEM = 4000019,
         SETUP_ITEM = 3010000, TOP = 1040002, WEAPON = 1312004, CASH_CAP = 1002969, WORN_TOP = 1040003;
     constexpr int16_t STACK = 50, ETC_STACK = 10, CELL = 40, GAP = 4;
-    constexpr uint16_t USE_ITEM = 72, MOVE_ITEM = 71, SCROLL_EQUIP = 86, GATHER = 69, SORT = 70;
 
     struct Assets
     {
@@ -191,17 +195,6 @@ namespace
         }
     };
 
-    // MoveItem packet fields after the opcode and timestamp (short quantity).
-    struct Move
-    {
-        int type;
-        int16_t slot, action, quantity;
-    };
-
-    Move move_of(const std::vector<int8_t>& packet)
-    {
-        return {packet.at(6), short_at(packet, 7), short_at(packet, 9), short_at(packet, 11)};
-    }
 
     // Picks up the icon in a slot and returns it.
     Icon& grab(Panel& panel, Point<int16_t> at)
@@ -276,6 +269,38 @@ namespace
 
     // Empty equipped slots: TEXT_MUTED at 35 %.
     constexpr Color FAINT = UIStyle::TEXT_MUTED * Color(1.0f, 1.0f, 1.0f, 0.35f);
+}
+
+namespace jrc::inventory_commands
+{
+    using test_support::call;
+    using test_support::commands;
+
+    void move(InventoryType::Id tab, int16_t source, int16_t destination) { commands.push_back(call("move", tab, source, destination)); }
+    void drop(InventoryType::Id tab, int16_t slot, int32_t quantity) { commands.push_back(call("drop", tab, slot, quantity)); }
+    void unequip(int16_t worn, int16_t destination) { commands.push_back(call("unequip", worn, destination)); }
+    void use(int16_t slot, int32_t item_id) { commands.push_back(call("use", slot, item_id)); }
+    void scroll(int16_t source, Equipslot::Id slot) { commands.push_back(call("scroll", source, slot)); }
+    void gather(InventoryType::Id tab) { commands.push_back(call("gather", tab)); }
+    void sort(InventoryType::Id tab) { commands.push_back(call("sort", tab)); }
+}
+
+// No stocked item is a shop permit, and the test player has no Legendary Spirit.
+namespace jrc
+{
+    using test_support::call;
+    using test_support::commands;
+
+    bool player_shop::permit(int32_t) { return false; }
+    void player_shop::start(int32_t item_id) { commands.push_back(call("start_shop", item_id)); }
+    void mini_game::play(int32_t item_id) { commands.push_back(call("play", item_id)); }
+    void seating::chair(int32_t item_id) { commands.push_back(call("sit", item_id)); }
+    bool special_items::spirit() { return false; }
+    void special_items::ask_target() { commands.push_back(call("ask_target")); }
+    void special_items::enhance(int16_t scroll_slot, InventoryType::Id tab, int16_t target)
+    {
+        commands.push_back(call("enhance", scroll_slot, tab, target));
+    }
 }
 
 TEST_CASE("Bag shows its title, mesos, tab item counts, and each tab lists its own items")
@@ -528,33 +553,28 @@ TEST_CASE("Double click uses potions, equips gear, unequips worn items, and igno
     panel.doubleclick(panel.center(1));
     REQUIRE(equips.size() == 1);
     CHECK(equips[0] == std::make_pair<int16_t, Equipslot::Id>(1, Equipslot::TOP));
-    CHECK(packets.empty());
+    CHECK(commands.empty());
 
     // Worn items go back to the first free bag slot.
     panel.doubleclick(panel.worn(Equipslot::TOP));
-    REQUIRE(packets.size() == 1);
-    CHECK(opcode(packets[0]) == MOVE_ITEM);
-    CHECK(move_of(packets[0]).slot == -Equipslot::TOP);
-    CHECK(move_of(packets[0]).action == 3);
+    CHECK(commands == std::vector<std::string>{call("unequip", Equipslot::TOP, 3)});
 
-    packets.clear();
+    commands.clear();
     panel.show_tab(USE_TAB);
     panel.doubleclick(panel.center(1));
-    REQUIRE(packets.size() == 1);
-    CHECK(opcode(packets[0]) == USE_ITEM);
-    CHECK(short_at(packets[0], 6) == 1);
+    CHECK(commands == std::vector<std::string>{call("use", 1, RED_POTION)});
 
     // Scrolls are applied by dragging them onto equipment; empty cells and gaps do nothing.
-    packets.clear();
+    commands.clear();
     panel.doubleclick(panel.center(3));
     panel.doubleclick(panel.center(4));
     panel.doubleclick(panel.worn(Equipslot::PANTS));
     panel.doubleclick({0, 0});
-    CHECK(packets.empty());
+    CHECK(commands.empty());
 
     panel.show_tab(ETC_TAB);
     panel.doubleclick(panel.center(1));
-    CHECK(packets.empty());
+    CHECK(commands.empty());
     CHECK(equips.size() == 1);
     viewport(800, 600);
 }
@@ -573,18 +593,17 @@ TEST_CASE("A double click's second press does not hit the popup and the double c
     panel.click(panel.center(1));
     REQUIRE(panel.popup_open());
     panel.press(panel.center(1));
-    CHECK(packets.empty());
+    CHECK(commands.empty());
     CHECK(panel.popup_open());
     panel.doubleclick(panel.center(1));
     CHECK_FALSE(panel.popup_open());
-    REQUIRE(packets.size() == 1);
-    CHECK(opcode(packets[0]) == USE_ITEM);
+    CHECK(commands == std::vector<std::string>{call("use", 1, RED_POTION)});
 
     // A double click elsewhere while another item's popup is open does nothing.
-    packets.clear();
+    commands.clear();
     panel.click(panel.center(2));
     panel.doubleclick(panel.center(1));
-    CHECK(packets.empty());
+    CHECK(commands.empty());
     CHECK(panel.popup_open());
     viewport(800, 600);
 }
@@ -604,25 +623,21 @@ TEST_CASE("Dragging an item to another cell moves it and invalid targets do noth
 
     const Icon& icon = grab(panel, 1);
     panel.send_icon(icon, panel.center(5));
-    REQUIRE(packets.size() == 1);
-    CHECK(opcode(packets[0]) == MOVE_ITEM);
-    CHECK(move_of(packets[0]).type == InventoryType::USE);
-    CHECK(move_of(packets[0]).slot == 1);
-    CHECK(move_of(packets[0]).action == 5);
+    CHECK(commands == std::vector<std::string>{call("move", InventoryType::USE, 1, 5)});
     CHECK_FALSE(panel.popup_open());
 
     // The gap and outside the grid do nothing; another item's icon dropped on a slot does not open the popup.
-    packets.clear();
+    commands.clear();
     panel.send_icon(icon, {static_cast<int16_t>(panel.slot_bounds(1).r() + 2), panel.center(1).y()});
     panel.send_icon(icon, {0, 0});
     panel.send_icon(icon, panel.center(2));
-    CHECK(packets.size() == 1);
+    CHECK(commands == std::vector<std::string>{call("move", InventoryType::USE, 1, 2)});
     CHECK_FALSE(panel.popup_open());
 
     // The icon cannot cross inventory types.
-    packets.clear();
+    commands.clear();
     icon.drop_on_items(InventoryType::ETC, Equipslot::NONE, 5, false);
-    CHECK(packets.empty());
+    CHECK(commands.empty());
     viewport(800, 600);
 }
 
@@ -667,17 +682,16 @@ TEST_CASE("Dragging gear or scrolls onto the equipped slots equips or scrolls on
     // A top cannot go in the weapon slot.
     panel.send_icon(gear, panel.worn(Equipslot::WEAPON));
     CHECK(equips.size() == 1);
-    CHECK(packets.empty());
+    CHECK(commands.empty());
 
     panel.show_tab(USE_TAB);
     panel.send_icon(grab(panel, 3), panel.worn(Equipslot::TOP));
-    REQUIRE(packets.size() == 1);
-    CHECK(opcode(packets[0]) == SCROLL_EQUIP);
+    CHECK(commands == std::vector<std::string>{call("scroll", 3, Equipslot::TOP)});
 
     panel.show_tab(ETC_TAB);
-    packets.clear();
+    commands.clear();
     panel.send_icon(grab(panel, 1), panel.worn(Equipslot::TOP));
-    CHECK(packets.empty());
+    CHECK(commands.empty());
     CHECK(equips.size() == 1);
 
     // Every equipped slot receives drops; the preview and outside do not.
@@ -708,11 +722,11 @@ TEST_CASE("Dropping a stack on the map asks how many and cancel or invalid count
     auto prompt = UI::get().get_element<UIEnterNumber>();
     REQUIRE(prompt);
     REQUIRE(focused_field);
-    CHECK(packets.empty());
+    CHECK(commands.empty());
 
     prompt->send_key(0, true, true);
     CHECK_FALSE(prompt->is_active());
-    CHECK(packets.empty());
+    CHECK(commands.empty());
 
     stack.drop_on_stage();
     prompt = UI::get().get_element<UIEnterNumber>();
@@ -722,19 +736,14 @@ TEST_CASE("Dropping a stack on the map asks how many and cancel or invalid count
         CAPTURE(count);
         focused_field->change_text(count);
         prompt->send_key(KeyAction::RETURN, true, false);
-        CHECK(packets.empty());
+        CHECK(commands.empty());
         CHECK(prompt->is_active());
     }
 
     focused_field->change_text("7");
     prompt->send_key(KeyAction::RETURN, true, false);
     CHECK_FALSE(prompt->is_active());
-    REQUIRE(packets.size() == 1);
-    CHECK(opcode(packets[0]) == MOVE_ITEM);
-    CHECK(move_of(packets[0]).type == InventoryType::USE);
-    CHECK(move_of(packets[0]).slot == 1);
-    CHECK(move_of(packets[0]).action == 0);
-    CHECK(move_of(packets[0]).quantity == 7);
+    CHECK(commands == std::vector<std::string>{call("drop", InventoryType::USE, 1, 7)});
     viewport(800, 600);
 }
 
@@ -749,23 +758,16 @@ TEST_CASE("Dropping a single item, equipment, or worn item on the map needs no p
     Panel panel(inventory);
 
     grab(panel, 1).drop_on_stage();
-    REQUIRE(packets.size() == 1);
-    CHECK(move_of(packets[0]).type == InventoryType::EQUIP);
-    CHECK(move_of(packets[0]).action == 0);
-    CHECK(move_of(packets[0]).quantity == 1);
+    CHECK(commands == std::vector<std::string>{call("drop", InventoryType::EQUIP, 1, 1)});
 
-    packets.clear();
+    commands.clear();
     grab(panel, panel.worn(Equipslot::TOP)).drop_on_stage();
-    REQUIRE(packets.size() == 1);
-    CHECK(move_of(packets[0]).slot == -Equipslot::TOP);
-    CHECK(move_of(packets[0]).action == 0);
+    CHECK(commands == std::vector<std::string>{call("unequip", Equipslot::TOP, 0)});
 
-    packets.clear();
+    commands.clear();
     panel.show_tab(USE_TAB);
     grab(panel, 2).drop_on_stage();
-    REQUIRE(packets.size() == 1);
-    CHECK(move_of(packets[0]).slot == 2);
-    CHECK(move_of(packets[0]).quantity == 1);
+    CHECK(commands == std::vector<std::string>{call("drop", InventoryType::USE, 2, 1)});
     CHECK_FALSE(UI::get().get_element<UIEnterNumber>());
     viewport(800, 600);
 }
@@ -822,9 +824,7 @@ TEST_CASE("Clicking a stack opens its popup with Use and Drop, and Use sends the
 
     CHECK(panel.tap_button(Panel::BT_ACTION));
     CHECK_FALSE(panel.popup_open());
-    REQUIRE(packets.size() == 1);
-    CHECK(opcode(packets[0]) == USE_ITEM);
-    CHECK(short_at(packets[0], 6) == 1);
+    CHECK(commands == std::vector<std::string>{call("use", 1, RED_POTION)});
     CHECK(panel.active(Panel::BT_GATHER));
     CHECK(panel.active(Panel::BT_TAB + USE_TAB));
     viewport(800, 600);
@@ -847,34 +847,29 @@ TEST_CASE("Dropping a stack from its popup goes through the quantity prompt and 
     CHECK(inside(panel.item_card().bounds(), panel.area(Panel::BT_DROP)));
     CHECK(panel.tap_button(Panel::BT_DROP));
     CHECK_FALSE(panel.popup_open());
-    CHECK(packets.empty());
+    CHECK(commands.empty());
     auto prompt = UI::get().get_element<UIEnterNumber>();
     REQUIRE(prompt);
     REQUIRE(focused_field);
     focused_field->change_text(std::to_string(ETC_STACK + 1));
     prompt->send_key(KeyAction::RETURN, true, false);
-    CHECK(packets.empty());
+    CHECK(commands.empty());
     focused_field->change_text("4");
     prompt->send_key(KeyAction::RETURN, true, false);
-    REQUIRE(packets.size() == 1);
-    CHECK(move_of(packets[0]).type == InventoryType::ETC);
-    CHECK(move_of(packets[0]).action == 0);
-    CHECK(move_of(packets[0]).quantity == 4);
+    CHECK(commands == std::vector<std::string>{call("drop", InventoryType::ETC, 1, 4)});
 
     // A single potion drops without a prompt.
-    packets.clear();
+    commands.clear();
     prompt->deactivate();
     panel.show_tab(USE_TAB);
     panel.click(panel.center(2));
     CHECK(panel.tap_button(Panel::BT_DROP));
-    REQUIRE(packets.size() == 1);
-    CHECK(move_of(packets[0]).slot == 2);
-    CHECK(move_of(packets[0]).quantity == 1);
+    CHECK(commands == std::vector<std::string>{call("drop", InventoryType::USE, 2, 1)});
     CHECK_FALSE(UI::get().get_element<UIEnterNumber>()->is_active());
     viewport(800, 600);
 }
 
-TEST_CASE("Popup actions follow the item type - scrolls and setup items only drop")
+TEST_CASE("Popup actions follow the item type - scrolls only drop and chairs sit")
 {
     Assets assets;
     reset_doubles();
@@ -894,7 +889,8 @@ TEST_CASE("Popup actions follow the item type - scrolls and setup items only dro
 
     panel.show_tab(SETUP_TAB);
     panel.click(panel.center(1));
-    CHECK_FALSE(panel.active(Panel::BT_ACTION));
+    CHECK(panel.tap_button(Panel::BT_ACTION));
+    CHECK(commands == std::vector<std::string>{call("sit", SETUP_ITEM)});
     viewport(800, 600);
 }
 
@@ -960,27 +956,24 @@ TEST_CASE("A worn item's popup offers Unequip into a free slot, disabled when th
     CHECK(drawn("Unequip"));
     CHECK(drawn("Equipped"));
     CHECK(panel.tap_button(Panel::BT_ACTION));
-    REQUIRE(packets.size() == 1);
-    CHECK(move_of(packets[0]).slot == -Equipslot::TOP);
-    CHECK(move_of(packets[0]).action == 3);
+    CHECK(commands == std::vector<std::string>{call("unequip", Equipslot::TOP, 3)});
 
     // Drop unequips to the map.
-    packets.clear();
+    commands.clear();
     panel.click(panel.worn(Equipslot::TOP));
     CHECK(panel.tap_button(Panel::BT_DROP));
-    REQUIRE(packets.size() == 1);
-    CHECK(move_of(packets[0]).action == 0);
+    CHECK(commands == std::vector<std::string>{call("unequip", Equipslot::TOP, 0)});
 
     // A full bag disables Unequip; pressing it keeps the popup and sends nothing.
     Inventory full;
     stock(full, 2);
     dress(full);
     Panel crowded(full);
-    packets.clear();
+    commands.clear();
     crowded.click(crowded.worn(Equipslot::TOP));
     CHECK(crowded.state(Panel::BT_ACTION) == Button::DISABLED);
     crowded.tap_button(Panel::BT_ACTION);
-    CHECK(packets.empty());
+    CHECK(commands.empty());
     CHECK(crowded.popup_open());
     CHECK(crowded.state(Panel::BT_ACTION) == Button::DISABLED);
     viewport(800, 600);
@@ -1073,22 +1066,19 @@ TEST_CASE("Gather and Sort buttons send their request for the current tab and on
     CHECK(panel.visible(Panel::BT_SORT));
     CHECK_FALSE(panel.active(Panel::BT_SORT));
     panel.tap_button(Panel::BT_SORT);
-    CHECK(packets.empty());
+    CHECK(commands.empty());
     CHECK(panel.tap_button(Panel::BT_GATHER));
-    REQUIRE(packets.size() == 1);
-    CHECK(opcode(packets[0]) == GATHER);
-    CHECK(packets[0].at(6) == InventoryType::USE);
+    CHECK(commands == std::vector<std::string>{call("gather", InventoryType::USE)});
 
     panel.enable_sort();
     CHECK(panel.active(Panel::BT_SORT));
     CHECK(panel.visible(Panel::BT_GATHER));
     CHECK_FALSE(panel.active(Panel::BT_GATHER));
-    packets.clear();
+    commands.clear();
     panel.tap_button(Panel::BT_GATHER);
-    CHECK(packets.empty());
+    CHECK(commands.empty());
     CHECK(panel.tap_button(Panel::BT_SORT));
-    REQUIRE(packets.size() == 1);
-    CHECK(opcode(packets[0]) == SORT);
+    CHECK(commands == std::vector<std::string>{call("sort", InventoryType::USE)});
 
     // The popup hides both and closing it brings Sort back.
     panel.click(panel.center(1));
@@ -1101,10 +1091,9 @@ TEST_CASE("Gather and Sort buttons send their request for the current tab and on
     panel.show_tab(ETC_TAB);
     CHECK(panel.active(Panel::BT_GATHER));
     CHECK_FALSE(panel.active(Panel::BT_SORT));
-    packets.clear();
+    commands.clear();
     panel.tap_button(Panel::BT_GATHER);
-    REQUIRE(packets.size() == 1);
-    CHECK(packets[0].at(6) == InventoryType::ETC);
+    CHECK(commands == std::vector<std::string>{call("gather", InventoryType::ETC)});
     viewport(800, 600);
 }
 

@@ -16,7 +16,7 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #include "UILoginNotice.h"
-#ifdef KITTY_TYPED_GAME
+#ifdef MS_PLATFORM_WASM
 #include <emscripten.h>
 #endif
 
@@ -47,7 +47,8 @@ namespace jrc
     UILoginNotice::UILoginNotice(const std::string& message) : UILoginNotice(UNKNOWN_ERROR)
     {
         message_text = {Text::A13M, Text::LEFT, Text::BLACK, message, 215, false};
-#ifdef KITTY_TYPED_GAME
+#ifdef MS_PLATFORM_WASM
+        // Screen readers announce the canvas notice through a visually hidden alert.
         EM_ASM({
             const notice = document.createElement('span');
             notice.id = 'game-login-notice';
@@ -59,12 +60,17 @@ namespace jrc
 #endif
     }
 
-#ifdef KITTY_TYPED_GAME
     UILoginNotice::~UILoginNotice()
     {
-        EM_ASM({ document.getElementById('game-login-notice')?.remove(); });
+        remove_alert();
     }
+
+    void UILoginNotice::remove_alert()
+    {
+#ifdef MS_PLATFORM_WASM
+        EM_ASM({ document.getElementById('game-login-notice')?.remove(); });
 #endif
+    }
 
     void UILoginNotice::draw(float alpha) const
     {
@@ -91,9 +97,7 @@ namespace jrc
 
     Button::State UILoginNotice::button_pressed(uint16_t)
     {
-#ifdef KITTY_TYPED_GAME
-        EM_ASM({ document.getElementById('game-login-notice')?.remove(); });
-#endif
+        remove_alert();
         active = false;
         return Button::PRESSED;
     }

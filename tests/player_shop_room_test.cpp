@@ -27,7 +27,7 @@
 #include "client/Data/ItemData.h"
 #include "client/IO/UITypes/UIMerchantCollection.h"
 #include "client/IO/UITypes/UIPlayerShop.h"
-#include "client/Net/Handlers/MessagingHandlers.h"
+#include "client/Net/Messaging.h"
 #include "client/Net/PlayerShop.h"
 #include "client/Util/Misc.h"
 

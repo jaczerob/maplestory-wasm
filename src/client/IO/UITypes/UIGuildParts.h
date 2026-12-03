@@ -1,5 +1,4 @@
 #pragma once
-#ifdef KITTY_TYPED_GAME
 #include "../Components/PanelShell.h"
 #include "../../Constants.h"
 
@@ -27,4 +26,3 @@ namespace jrc::guild_ui
 
     inline PanelButton& panel_button(const std::unique_ptr<Button>& button) { return static_cast<PanelButton&>(*button); }
 }
-#endif

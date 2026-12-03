@@ -1,9 +1,6 @@
 #include "LoginChannels.h"
 
-#include "Packets/LoginPackets.h"
-#ifdef KITTY_TYPED_GAME
 #include "TypedLogin.h"
-#endif
 
 #include "../Configuration.h"
 
@@ -16,14 +13,11 @@ namespace jrc
         return saved < count ? saved : 0;
     }
 
-    bool LoginChannels::list(const ServerListEntry& entry)
+    bool LoginChannels::list(std::vector<int32_t> channel_loads)
     {
-        if (entry.end) return pending;
-
         clear();
-        loads = entry.chloads;
-        request(choose(Setting<DefaultChannel>::get().load(), loads.size()));
-        return true;
+        loads = std::move(channel_loads);
+        return request(choose(Setting<DefaultChannel>::get().load(), loads.size()));
     }
 
     bool LoginChannels::request(uint8_t channel)
@@ -32,11 +26,7 @@ namespace jrc
 
         pending = true;
         requested = channel;
-#ifdef KITTY_TYPED_GAME
         game::TypedLogin::get().select_channel(channel);
-#else
-        CharlistRequestPacket(channel).dispatch();
-#endif
         return true;
     }
 

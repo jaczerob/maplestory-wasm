@@ -1,6 +1,8 @@
 # Kitty browser game client
 
-This fork compiles the MapleStory v83 C++ client to WebAssembly. `src/client/` owns gameplay, rendering, input and networking. `src/nlnx/` reads NX data. LazyFS streams asset ranges into a browser cache. The three Python services serve the page, bridge game traffic to TCP and serve the asset bundle.
+This fork compiles the MapleStory v83 C++ client to WebAssembly. `src/client/` owns gameplay, rendering, input and networking. `src/nlnx/` reads NX data. LazyFS streams asset ranges into a browser cache. The two Python services serve the page and the asset bundle.
+
+The client speaks only `kitty.game.v1` over browser WebSockets. Native (non-WASM) builds are the [unit tests](docs/testing.md) only; they have no network start and do not play.
 
 ## Build and run on the host
 
@@ -11,23 +13,22 @@ Run from this repository root. Install Emscripten with `emcmake` and `emmake` on
 python -m pip install -r web/requirements.txt
 ```
 
-The build writes `build/JourneyClient.js` and `build/JourneyClient.wasm`. By default it is the `kitty.game.v1` client, which signs in through the same-origin account API and opens `/game/login` and `/game/channel/{n}`; serve it behind the [typed gateway](../docker/frontend/typed.md). `KITTY_TYPED_GAME=OFF ./scripts/build_wasm.sh` builds the v83 rollback client instead. It needs login and channel services started with `*_LEGACY_PROTOCOL_ENABLED=true` and the proxy below.
+The build writes `build/JourneyClient.js` and `build/JourneyClient.wasm`. The client signs in through the same-origin account API and opens `/game/login` and `/game/channel/{n}`; serve it behind the [typed gateway](../docker/frontend/typed.md). There is no game TCP destination to configure.
 
-For the v83 rollback client, supply a compatible asset root containing `manifest.json`, `shared/` and `client/`. From this repo root, run each service in a separate terminal.
+To serve the page and assets yourself, supply a compatible asset root containing `manifest.json`, `shared/` and `client/`. From this repo root, run each service in a separate terminal.
 
 ```bash
 python web/server.py
-python web/ws_proxy.py --ws-port 8080
 python web/assets_server.py --port 8765 --directory /absolute/path/to/assets
 ```
 
-The page is at `http://localhost:8000/web/`. Set the game target, proxy and asset endpoints in [web/config.json](web/config.json) for your environment. The browser supplies the login or channel destination to the proxy on each connection. With the complete Kitty workspace, use the [Docker runbook](../docker/README.md) for the workspace-specific ports and mounts.
+The page is at `http://localhost:8000/web/`. Set the asset endpoint in [web/config.json](web/config.json) for your environment. Game routes are same-origin, so sign-in needs the typed gateway in front of both. With the complete Kitty workspace, use the [Docker runbook](../docker/README.md) for the workspace-specific ports and mounts.
 
 ## Development guides
 
 - [Tests](docs/testing.md) covers native suites, asset checks, WebGL and ChromeDriver validation.
 - [Floating windows and panels](docs/ui-windows.md), [layout diagnostics](docs/ui-layout-diagnostics.md) and [responsive UI](docs/mobile-ui/README.md) cover client UI ownership.
-- [Cash Shop](docs/cash-shop.md) documents the shop flow and asset coverage. [Network protocol](docs/ms-network-protocol.md) describes the v83 reference and Kitty-specific extensions.
+- [Cash Shop](docs/cash-shop.md) documents the shop flow and asset coverage. [Game protocol](docs/game-protocol.md) and the [protocol library](protocol/README.md) describe the `kitty.game.v1` session.
 - [Upstream client history](src/client/README.md) records the JourneyClient and LibreMaple lineage.
 
 ## Auto-battle

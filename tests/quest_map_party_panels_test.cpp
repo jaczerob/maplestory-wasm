@@ -21,7 +21,8 @@
 #include "client/IO/UITypes/UIQuestTracker.h"
 #include "client/IO/UITypes/UIStatusBar.h"
 #include "client/IO/UITypes/UIWorldMap.h"
-#include "client/Net/OutPacket.h"
+#include "client/Net/Party.h"
+#include "client/Net/QuestActions.h"
 #include "client/Util/Misc.h"
 #include "nlnx/nx.hpp"
 
@@ -34,8 +35,10 @@ namespace
 {
     using namespace jrc;
 
-    // Boundary recorders; the panels, shell, input dispatch, packets, and NX data are production code.
-    std::vector<std::vector<int8_t>> packets;
+    // Boundary recorders; the panels, shell, input dispatch and NX data are production code.
+    using Calls = std::vector<std::string>;
+    // Party and quest seam calls in order, such as "invite Bob" or "forfeit 1000".
+    Calls sent;
     std::vector<std::pair<std::string, Rectangle<int16_t>>> rendered_text;
     std::vector<Rectangle<int16_t>> shapes;
     std::vector<std::pair<Rectangle<int16_t>, Color>> fills;
@@ -68,21 +71,6 @@ namespace
         EnumMap<UIElement::Type, std::unique_ptr<UIElement>, UIElement::NUM_TYPES> elements;
     };
 
-    uint16_t opcode(const std::vector<int8_t>& packet)
-    {
-        return static_cast<uint16_t>(static_cast<uint8_t>(packet.at(0)) | (static_cast<uint8_t>(packet.at(1)) << 8));
-    }
-
-    // The mode byte that follows the opcode.
-    int mode(const std::vector<int8_t>& packet) { return packet.at(2); }
-
-    int32_t packet_int(const std::vector<int8_t>& packet, size_t from_end)
-    {
-        const auto at = packet.size() - from_end;
-        return static_cast<uint8_t>(packet[at]) | static_cast<uint8_t>(packet[at + 1]) << 8 |
-            static_cast<uint8_t>(packet[at + 2]) << 16 | static_cast<uint8_t>(packet[at + 3]) << 24;
-    }
-
     Point<int16_t> center(const Rectangle<int16_t>& rect)
     {
         return {rect.get_horizontal().center(), rect.get_vertical().center()};
@@ -101,7 +89,7 @@ namespace
 
     void reset()
     {
-        packets.clear();
+        sent.clear();
         tooltips.clear();
         status_lines.clear();
         toggled_quests.clear();
@@ -460,7 +448,16 @@ namespace jrc
     ScrollingNotice::ScrollingNotice() : active(false) {}
     Sound::Sound(Name) : id(0) {}
     void Sound::play() const {}
-    void OutPacket::dispatch() { packets.push_back(data()); }
+    void party::create() { sent.push_back("create"); }
+    void party::leave() { sent.push_back("leave"); }
+    void party::invite(const std::string& name) { sent.push_back("invite " + name); }
+    void party::answer(int32_t id, const std::string& inviter, bool accept)
+    {
+        sent.push_back((accept ? "join " : "decline ") + std::to_string(id) + " " + inviter);
+    }
+    void party::expel(int32_t cid) { sent.push_back("expel " + std::to_string(cid)); }
+    void party::make_leader(int32_t cid) { sent.push_back("leader " + std::to_string(cid)); }
+    void quest_actions::forfeit(int16_t qid) { sent.push_back("forfeit " + std::to_string(qid)); }
     ColorBox::ColorBox() : width(0), height(0), color(BLACK), opacity(0) {}
     ColorBox::ColorBox(int16_t width, int16_t height, Geometry::Color color, float opacity)
         : width(width), height(height), color(color), opacity(opacity) {}
@@ -769,7 +766,7 @@ TEST_CASE("track and forfeit buttons act only on a selected in-progress quest")
     CHECK_FALSE(panel.button_shown(QuestProbe::BT_FORFEIT));
     CHECK(panel.body_rect().b() > track.t());
     CHECK(contains(panel.detail_rect(), panel.body_rect()));
-    CHECK(packets.empty());
+    CHECK(sent.empty());
 }
 
 TEST_CASE("forfeit asks for confirmation and only sends on yes")
@@ -784,19 +781,17 @@ TEST_CASE("forfeit asks for confirmation and only sends on yes")
     panel.update();
 
     panel.press(QuestProbe::BT_FORFEIT);
-    CHECK(packets.empty());
+    CHECK(sent.empty());
     auto prompt = UI::get().get_element<UIYesNo>();
     REQUIRE(bool(prompt));
     prompt->send_key(0, true, true);
-    CHECK(packets.empty());
+    CHECK(sent.empty());
 
     panel.press(QuestProbe::BT_FORFEIT);
     prompt = UI::get().get_element<UIYesNo>();
     REQUIRE(bool(prompt));
     prompt->send_key(KeyAction::RETURN, true, false);
-    REQUIRE(packets.size() == 1);
-    CHECK(mode(packets[0]) == 3);
-    CHECK(static_cast<uint8_t>(packets[0].at(3)) == (ROGER & 0xFF));
+    CHECK(sent == Calls{"forfeit " + std::to_string(ROGER)});
 }
 
 TEST_CASE("escape closes the quest panel and a second panel closes the first")
@@ -1246,7 +1241,7 @@ TEST_CASE("party member cards show name, level, job, map, and HP")
     CHECK(panel.button_shown(PartyProbe::BT_CREATE));
 }
 
-TEST_CASE("create, leave, and invite send their packets only when valid")
+TEST_CASE("create, leave, and invite send their commands only when valid")
 {
     viewport(1280, 720, false);
     Assets assets;
@@ -1255,39 +1250,36 @@ TEST_CASE("create, leave, and invite send their packets only when valid")
     panel.update();
 
     CHECK(panel.press(PartyProbe::BT_CREATE));
-    REQUIRE(packets.size() == 1);
-    CHECK(mode(packets[0]) == 1);
+    CHECK(sent == Calls{"create"});
     CHECK(status_lines.back() == "[Party] Sent create request.");
 
     // In a party, Create is gone and a direct press sends nothing.
     panel.set_party_state(7, 1, members(2));
     CHECK_FALSE(panel.button_shown(PartyProbe::BT_CREATE));
     panel.button_pressed(PartyProbe::BT_CREATE);
-    CHECK(packets.size() == 1);
+    CHECK(sent.size() == 1);
     CHECK(panel.press(PartyProbe::BT_LEAVE));
-    REQUIRE(packets.size() == 2);
-    CHECK(mode(packets[1]) == 2);
+    CHECK(sent == Calls{"create", "leave"});
 
     // Leave is inert outside a party.
     panel.clear_party_state();
     panel.button_pressed(PartyProbe::BT_LEAVE);
-    CHECK(packets.size() == 2);
+    CHECK(sent.size() == 2);
 
     // An empty or blank name is refused.
     panel.press(PartyProbe::BT_INVITE);
     CHECK(status_lines.back() == "[Party] Enter a character name to invite.");
     panel.type_invite("   ");
     panel.press(PartyProbe::BT_INVITE);
-    CHECK(packets.size() == 2);
+    CHECK(sent.size() == 2);
 
     panel.type_invite("  Bob ");
     panel.press(PartyProbe::BT_INVITE);
-    REQUIRE(packets.size() == 3);
-    CHECK(mode(packets[2]) == 4);
-    CHECK(std::string(packets[2].end() - 3, packets[2].end()) == "Bob");
+    REQUIRE(sent.size() == 3);
+    CHECK(sent.back() == "invite Bob");
     // The field clears after sending.
     panel.press(PartyProbe::BT_INVITE);
-    CHECK(packets.size() == 3);
+    CHECK(sent.size() == 3);
 }
 
 TEST_CASE("Enter sends the typed invite")
@@ -1297,13 +1289,12 @@ TEST_CASE("Enter sends the typed invite")
     PartyProbe panel;
     panel.update();
     panel.send_key(KeyAction::RETURN, true, false);
-    CHECK(packets.empty());
+    CHECK(sent.empty());
     panel.type_invite("Alice");
     panel.send_key(KeyAction::RETURN, false, false);
-    CHECK(packets.empty());
+    CHECK(sent.empty());
     panel.send_key(KeyAction::RETURN, true, false);
-    REQUIRE(packets.size() == 1);
-    CHECK(mode(packets[0]) == 4);
+    CHECK(sent == Calls{"invite Alice"});
 }
 
 TEST_CASE("the leader gets Kick and Make Leader on a selected member but not on themselves")
@@ -1325,7 +1316,7 @@ TEST_CASE("the leader gets Kick and Make Leader on a selected member but not on 
     CHECK_FALSE(panel.button_shown(PartyProbe::BT_KICK));
     panel.button_pressed(PartyProbe::BT_KICK);
     panel.button_pressed(PartyProbe::BT_LEAD);
-    CHECK(packets.empty());
+    CHECK(sent.empty());
 
     panel.select_slot(1);
     CHECK(panel.selected_member() == 1);
@@ -1342,16 +1333,12 @@ TEST_CASE("the leader gets Kick and Make Leader on a selected member but not on 
     CHECK(panel.button_area(PartyProbe::BT_LEAD).r() < panel.button_area(PartyProbe::BT_KICK).l());
 
     CHECK(panel.press(PartyProbe::BT_KICK));
-    REQUIRE(packets.size() == 1);
-    CHECK(mode(packets[0]) == 5);
-    CHECK(packet_int(packets[0], 4) == 2);
+    CHECK(sent == Calls{"expel 2"});
     CHECK(status_lines.back() == "[Party] Sent expel request for Hero2.");
 
     panel.select_slot(2);
     CHECK(panel.press(PartyProbe::BT_LEAD));
-    REQUIRE(packets.size() == 2);
-    CHECK(mode(packets[1]) == 6);
-    CHECK(packet_int(packets[1], 4) == 3);
+    CHECK(sent == Calls{"expel 2", "leader 3"});
 }
 
 TEST_CASE("a member who is not the leader never sees Kick or Make Leader")
@@ -1372,17 +1359,17 @@ TEST_CASE("a member who is not the leader never sees Kick or Make Leader")
         panel.button_pressed(PartyProbe::BT_KICK);
         panel.button_pressed(PartyProbe::BT_LEAD);
     }
-    CHECK(packets.empty());
+    CHECK(sent.empty());
     // They can still leave.
     CHECK(panel.press(PartyProbe::BT_LEAVE));
-    CHECK(packets.size() == 1);
+    CHECK(sent.size() == 1);
 
     // A selection beyond a shrunken party clears, and stays inert.
     self_id = 1;
     panel.set_party_state(7, 1, members(1));
     CHECK(panel.selected_member() == -1);
     panel.button_pressed(PartyProbe::BT_KICK);
-    CHECK(packets.size() == 1);
+    CHECK(sent.size() == 1);
 }
 
 TEST_CASE("a received invite opens a dialog that accepts or declines once")
@@ -1399,9 +1386,7 @@ TEST_CASE("a received invite opens a dialog that accepts or declines once")
     for (const char* text : {"Party Invite", "Carol invited you to a party.", "Accept", "Decline"})
         CHECK(drawn(text));
     dialog->send_key(KeyAction::RETURN, true, false);
-    REQUIRE(packets.size() == 1);
-    CHECK(mode(packets[0]) == 3);
-    CHECK(packet_int(packets[0], 4) == 42);
+    CHECK(sent == Calls{"join 42 Carol"});
     CHECK(status_lines.back() == "pending cleared");
     CHECK_FALSE(dialog->is_active());
 
@@ -1409,11 +1394,9 @@ TEST_CASE("a received invite opens a dialog that accepts or declines once")
     dialog = UI::get().get_element<UIYesNo>();
     REQUIRE(bool(dialog));
     dialog->send_key(0, true, true);
-    REQUIRE(packets.size() == 2);
-    CHECK(opcode(packets[1]) != opcode(packets[0]));
-    CHECK(std::string(packets[1].end() - 3, packets[1].end()) == "Dan");
+    CHECK(sent == Calls{"join 42 Carol", "decline 9 Dan"});
     dialog->send_key(0, true, true);
-    CHECK(packets.size() == 2);
+    CHECK(sent.size() == 2);
 }
 
 TEST_CASE("the party list scrolls when the panel is short")
@@ -1437,8 +1420,7 @@ TEST_CASE("the party list scrolls when the panel is short")
     REQUIRE(panel.button_shown(PartyProbe::BT_KICK));
     CHECK(panel.row_rect(0).contains(panel.button_area(PartyProbe::BT_KICK).getlt()));
     CHECK(panel.press(PartyProbe::BT_KICK));
-    REQUIRE(packets.size() == 1);
-    CHECK(packet_int(packets[0], 4) == static_cast<int32_t>(max_first + 1));
+    CHECK(sent == Calls{"expel " + std::to_string(max_first + 1)});
     for (int i = 0; i < 20; ++i) panel.send_scroll(1);
     CHECK(panel.first_row() == 0);
     CHECK_FALSE(panel.button_shown(PartyProbe::BT_KICK));

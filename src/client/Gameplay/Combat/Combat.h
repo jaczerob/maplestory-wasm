@@ -97,8 +97,6 @@ namespace jrc
         void apply_attack(const AttackResult& attack);
         void apply_move(const SpecialMove& move);
         void apply_use_movement(const SpecialMove& move);
-        void apply_result_movement(const SpecialMove& move, const AttackResult& result);
-        void apply_rush(const AttackResult& result);
         void apply_bullet_effect(const BulletEffect& effect);
         void apply_damage_effect(const DamageEffect& effect);
         void extract_effects(const Char& user, const SpecialMove& move, const AttackResult& result);
@@ -106,13 +104,9 @@ namespace jrc
         const SpecialMove& get_move(int32_t move_id);
 
         static bool is_teleport_skill(int32_t skillid);
-        bool apply_teleport(const SpecialMove& move);
         void place_teleport(Point<int16_t> target);
-        // The held teleport direction as find_teleport_target reads it: horizontal first, else vertical, else facing.
+        // The held teleport direction sent to the server: horizontal first, else vertical, else facing.
         std::pair<int32_t, int32_t> teleport_direction() const;
-        Point<int16_t> find_teleport_target(int16_t range);
-        Point<int16_t> find_teleport_target_vertical(bool up, int16_t range);
-        Point<int16_t> find_teleport_target_horizontal(int16_t range);
 
         Player& player;
         MapChars& chars;

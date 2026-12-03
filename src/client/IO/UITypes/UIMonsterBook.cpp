@@ -1,4 +1,3 @@
-#ifdef KITTY_TYPED_GAME
 #include "UIMonsterBook.h"
 
 #include "UICharInfoData.h"
@@ -211,4 +210,3 @@ namespace jrc
         return UIPanel::remove_window_cursor(down, cursorpos);
     }
 }
-#endif

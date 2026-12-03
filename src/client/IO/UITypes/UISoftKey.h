@@ -75,9 +75,7 @@ namespace jrc
         Callback callback;
         std::function<void()> cancelled;
         Text entry;
-#ifdef KITTY_TYPED_GAME
         std::string code;
-#endif
         Randomizer random;
         std::array<Texture, 3> backgrounds;
         std::array<Rectangle<int16_t>, BT_OK + 1> key_art;

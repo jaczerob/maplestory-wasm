@@ -21,7 +21,7 @@
 #include "client/Gameplay/Stage.h"
 #include "client/IO/KeyAction.h"
 #include "client/IO/UITypes/UINotice.h"
-#include "client/Net/Handlers/MessagingHandlers.h"
+#include "client/Net/Messaging.h"
 #include "client/Net/InventoryCommands.h"
 #include "client/Net/Mounts.h"
 #include "client/Net/SpecialItems.h"

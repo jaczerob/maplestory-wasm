@@ -8,7 +8,7 @@
 #include "client/Graphics/Geometry.h"
 #include "client/Graphics/RgbaTexture.h"
 #include "client/Audio/Audio.h"
-#include "client/Net/OutPacket.h"
+#include "client/Net/AccountSettings.h"
 #include "nlnx/nx.hpp"
 
 #include <GLFW/glfw3.h>
@@ -18,7 +18,8 @@
 
 namespace
 {
-    std::vector<std::vector<int8_t>> packets;
+    // account_settings::save_quickslots calls.
+    std::vector<jrc::Keyboard::Quickslots> saves;
     std::vector<std::pair<std::string, jrc::Rectangle<int16_t>>> rendered_text;
     std::vector<jrc::Rectangle<int16_t>> shapes;
     uint64_t press_id = 0;
@@ -81,7 +82,7 @@ namespace jrc
     ScrollingNotice::ScrollingNotice() : active(false) {}
     Sound::Sound(Name) : id(0) {}
     void Sound::play() const {}
-    void OutPacket::dispatch() { packets.push_back(data()); }
+    void account_settings::save_quickslots(const Keyboard::Quickslots& keys) { saves.push_back(keys); }
     ColorBox::ColorBox() : width(0), height(0), color(BLACK), opacity(0) {}
     ColorBox::ColorBox(int16_t width, int16_t height, Geometry::Color color, float opacity)
         : width(width), height(height), color(color), opacity(opacity) {}
@@ -94,7 +95,7 @@ TEST_CASE("quick slot editor captures keys, swaps duplicates, and applies change
     test_support::NxFile ui("UI.nx", nl::nx::ui);
     Keyboard keyboard;
     ProbeQuickSlot editor(keyboard);
-    packets.clear();
+    saves.clear();
 
     editor.update();
     rendered_text.clear();
@@ -142,17 +143,13 @@ TEST_CASE("quick slot editor captures keys, swaps duplicates, and applies change
 
     CHECK(keyboard.get_quickslots()[0] == 82);
     CHECK(keyboard.get_quickslots()[1] == 16);
-    REQUIRE(packets.size() == 1);
-    CHECK(static_cast<uint8_t>(packets[0][0]) == 0xE1);
-    CHECK(static_cast<uint8_t>(packets[0][2]) == 1);
-    CHECK(static_cast<uint8_t>(packets[0][3]) == 12);
-    CHECK(static_cast<uint8_t>(packets[0][4]) == 82);
-    CHECK(static_cast<uint8_t>(packets[0][5]) == 16);
+    REQUIRE(saves.size() == 1);
+    CHECK(saves[0] == keyboard.get_quickslots());
     CHECK(keyboard.get_quickslots_needs_save());
     ProbeQuickSlot retry(keyboard);
     retry.press_button(2);
-    REQUIRE(packets.size() == 2);
-    CHECK(packets[1] == packets[0]);
+    REQUIRE(saves.size() == 2);
+    CHECK(saves[1] == saves[0]);
     CHECK(keyboard.get_quickslots_needs_save());
 }
 
@@ -165,24 +162,25 @@ TEST_CASE("quick slot cancel discards staged keys and default applies only on OK
     custom[0] = 16;
     keyboard.set_quickslots(custom);
     ProbeQuickSlot cancelled(keyboard);
-    packets.clear();
+    saves.clear();
 
     cancelled.select_slot(0);
     REQUIRE(cancelled.assign_key(GLFW_KEY_W));
     cancelled.press_button(1);
     CHECK_FALSE(cancelled.is_active());
     CHECK(keyboard.get_quickslots() == custom);
-    CHECK(packets.empty());
+    CHECK(saves.empty());
 
     ProbeQuickSlot defaults(keyboard);
     defaults.select_slot(0);
     REQUIRE(defaults.assign_key(GLFW_KEY_W));
     defaults.press_button(0);
     CHECK(defaults.is_active());
-    CHECK(packets.empty());
+    CHECK(saves.empty());
     defaults.press_button(2);
     CHECK(keyboard.get_quickslots() == Keyboard::DEFAULT_QUICKSLOTS);
-    CHECK(packets.size() == 1);
+    REQUIRE(saves.size() == 1);
+    CHECK(saves[0] == Keyboard::DEFAULT_QUICKSLOTS);
 }
 
 TEST_CASE("quick slot editor discards staged keys on Escape or X and ignores drops and empty clicks")
@@ -191,7 +189,7 @@ TEST_CASE("quick slot editor discards staged keys on Escape or X and ignores dro
     test_support::NxFile ui("UI.nx", nl::nx::ui);
     Keyboard keyboard;
     const auto saved = keyboard.get_quickslots();
-    packets.clear();
+    saves.clear();
 
     ProbeQuickSlot escaped(keyboard);
     escaped.select_slot(0);
@@ -222,7 +220,7 @@ TEST_CASE("quick slot editor discards staged keys on Escape or X and ignores dro
     CHECK_FALSE(editor.assign_key(GLFW_KEY_W));
     editor.send_icon(Icon(), center(editor.slot_bounds(0)));
     editor.press_button(2);
-    CHECK(packets.empty());
+    CHECK(saves.empty());
     CHECK(keyboard.get_quickslots() == saved);
 }
 

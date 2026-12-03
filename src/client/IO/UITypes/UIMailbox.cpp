@@ -1,4 +1,3 @@
-#ifdef KITTY_TYPED_GAME
 #include "UIMailbox.h"
 #include "UINotice.h"
 
@@ -400,4 +399,3 @@ namespace jrc
         UIPanel::close();
     }
 }
-#endif

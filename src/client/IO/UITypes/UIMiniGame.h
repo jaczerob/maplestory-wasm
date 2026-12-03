@@ -1,5 +1,4 @@
 #pragma once
-#ifdef KITTY_TYPED_GAME
 #include "../Components/MatchCardBoard.h"
 #include "../Components/OmokBoard.h"
 #include "../Components/PanelShell.h"
@@ -102,4 +101,3 @@ namespace jrc
         Rectangle<int16_t> state_area, note_area, buttons_area;
     };
 }
-#endif

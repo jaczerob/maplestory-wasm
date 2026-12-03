@@ -1,4 +1,3 @@
-#ifdef KITTY_TYPED_GAME
 #include "UIBuddyList.h"
 
 #include "../UI.h"
@@ -388,4 +387,3 @@ namespace jrc
         note.change_text(message);
     }
 }
-#endif

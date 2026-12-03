@@ -38,8 +38,6 @@
 #include "../../Console.h"
 #include "../../Character/Job.h"
 #include "../../Net/LoginChannels.h"
-#include "../../Net/Handlers/LoginHandlers.h"
-#include "../../Net/Packets/SelectCharPackets.h"
 
 #include "nlnx/nx.hpp"
 
@@ -52,9 +50,6 @@ namespace jrc
     {
         using Rect = Rectangle<int16_t>;
 
-#ifndef KITTY_TYPED_GAME
-        constexpr const char* AUTO_PIC = "1010";
-#endif
 
         // Colours from the approved mockup beyond the UIStyle tokens.
         constexpr Color JOB{0x9FD0FFFFu};
@@ -541,13 +536,11 @@ namespace jrc
                 select(slot);
             else if (slot < slots)
             {
-#ifdef KITTY_TYPED_GAME
                 if (!game::TypedLogin::get().can_create())
                 {
                     UI::get().emplace<UILoginNotice>(std::string("Character creation is unavailable."));
                     return Button::NORMAL;
                 }
-#endif
                 active = false;
                 UI::get().emplace<UICharcreation>();
             }
@@ -571,7 +564,7 @@ namespace jrc
         case BT_BACK:
             // The login screen replaces this one; the next character list replaces this element.
             active = false;
-            return_to_login();
+            game::return_to_login();
             return Button::NORMAL;
         case BT_PAGELEFT:
         case BT_PAGERIGHT:
@@ -601,25 +594,13 @@ namespace jrc
         switch (action)
         {
         case PicAction::REGISTER:
-#ifdef KITTY_TYPED_GAME
             game::TypedLogin::get().register_code(cid, pic);
-#else
-            RegisterPicPacket(cid, pic).dispatch();
-#endif
             break;
         case PicAction::SELECT:
-#ifdef KITTY_TYPED_GAME
             game::TypedLogin::get().select_character(cid, pic);
-#else
-            SelectCharPicPacket(pic, cid).dispatch();
-#endif
             break;
         case PicAction::DELETE_CHARACTER:
-#ifdef KITTY_TYPED_GAME
             game::TypedLogin::get().delete_character(cid, pic);
-#else
-            DeleteCharPacket(pic, cid).dispatch();
-#endif
             break;
         case PicAction::NONE:
             clear_pending_pic_request();
@@ -676,28 +657,16 @@ namespace jrc
         switch (require_pic)
         {
         case 0:
-#ifdef KITTY_TYPED_GAME
             prompt_pic_entry(PicAction::REGISTER, cid);
-#else
-            dispatch_pic_action(PicAction::REGISTER, cid, AUTO_PIC, true);
-#endif
             break;
         case 1:
-#ifdef KITTY_TYPED_GAME
             prompt_pic_entry(PicAction::SELECT, cid);
-#else
-            dispatch_pic_action(PicAction::SELECT, cid, AUTO_PIC, true);
-#endif
             break;
         case 2:
             clear_pending_pic_request();
             UI::get().disable();
             Sound(Sound::SELECTCHAR).play();
-#ifdef KITTY_TYPED_GAME
             game::TypedLogin::get().select_character(cid);
-#else
-            SelectCharPacket(cid).dispatch();
-#endif
             break;
         default:
             Console::get().print("require_pic = " + std::to_string(require_pic));
@@ -715,14 +684,10 @@ namespace jrc
     void UICharSelect::send_deletion()
     {
         if (selected >= characters.size()) return;
-#ifdef KITTY_TYPED_GAME
         if (game::TypedLogin::get().delete_requires_code())
             prompt_pic_entry(PicAction::DELETE_CHARACTER, characters[selected].cid);
         else
             dispatch_pic_action(PicAction::DELETE_CHARACTER, characters[selected].cid, "", false);
-#else
-        dispatch_pic_action(PicAction::DELETE_CHARACTER, characters[selected].cid, AUTO_PIC, true);
-#endif
     }
 
     void UICharSelect::add_character(CharEntry&& character)

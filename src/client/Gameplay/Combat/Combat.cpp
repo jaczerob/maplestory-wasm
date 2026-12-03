@@ -24,16 +24,13 @@
 #include "../../IO/Messages.h"
 #include "../../Net/HeldSkills.h"
 #include "../../Net/Mounts.h"
-#include "../../Net/Packets/AttackAndSkillPackets.h"
 #include "../../Net/PlayerSkills.h"
 
 #include "nlnx/nx.hpp"
 
 #include <algorithm>
-#ifdef KITTY_TYPED_GAME
 #include "../../Net/TypedField.h"
 #include <cstdio>
-#endif
 
 namespace jrc
 {
@@ -41,12 +38,6 @@ namespace jrc
     {
         // Teleport cooldown in update ticks (~44 * 8ms ≈ 350ms).
         constexpr int16_t TELEPORT_COOLDOWN_TICKS = 44;
-        // Default teleport range when skill data has no hrange.
-        constexpr int16_t TELEPORT_DEFAULT_RANGE = 130;
-        // Step size (px) for horizontal sweep collision checks.
-        constexpr int16_t TELEPORT_STEP = 8;
-        // Max ground-height delta (px) before treating a step as a wall.
-        constexpr int16_t TELEPORT_WALL_THRESHOLD = 35;
     }
 
     Combat::Combat(Player& in_player,
@@ -238,7 +229,6 @@ namespace jrc
         if (move.is_attack())
         {
             Attack attack = player.prepare_attack(move.is_skill());
-#ifdef KITTY_TYPED_GAME
             // The server resolves targets, costs and damage; basic close swings keep their melee intent.
             std::printf("Typed attack move %d type %d\n", move.get_id(), static_cast<int>(attack.type));
             auto& field = game::TypedField::get();
@@ -248,42 +238,11 @@ namespace jrc
             move.apply_useeffects(player);
             move.apply_actions(player, attack.type);
             player.set_afterimage(move.get_id());
-            return;
-#endif
-
-            move.apply_useeffects(player);
-            move.apply_actions(player, attack.type);
-
-            player.set_afterimage(move.get_id());
-
-            move.apply_stats(player, attack);
-
-            AttackResult result = mobs.send_attack(attack);
-            reactors.send_attack(attack);
-            result.attacker = player.get_oid();
-            extract_effects(player, move, result);
-
-            apply_use_movement(move);
-            apply_result_movement(move, result);
-
-            AttackPacket(result).dispatch();
         }
         else if (is_teleport_skill(move.get_id()))
         {
-#ifdef KITTY_TYPED_GAME
             const auto [horizontal, vertical] = teleport_direction();
             game::TypedField::get().teleport(move.get_id(), horizontal, vertical);
-            return;
-#endif
-            if (apply_teleport(move))
-            {
-                move.apply_useeffects(player);
-                move.apply_actions(player, Attack::MAGIC);
-
-                int32_t moveid = move.get_id();
-                int32_t level = player.get_skills().get_level(moveid);
-                UseSkillPacket(moveid, level).dispatch();
-            }
         }
         else
         {
@@ -317,25 +276,6 @@ namespace jrc
     bool Combat::is_movement_skill(int32_t skillid)
     {
         return is_teleport_skill(skillid) || skillid == SkillId::FLASH_JUMP;
-    }
-
-    bool Combat::apply_teleport(const SpecialMove& move)
-    {
-        int32_t skillid = move.get_id();
-        int32_t level = player.get_skilllevel(skillid);
-        const SkillData::Stats& stats = SkillData::get(skillid).get_stats(level);
-        int16_t range = static_cast<int16_t>(stats.hrange * 100.0f);
-        if (range <= 0)
-            range = TELEPORT_DEFAULT_RANGE;
-
-        Point<int16_t> current = player.get_position();
-        Point<int16_t> target = find_teleport_target(range);
-
-        if (target == current)
-            return false;
-
-        place_teleport(target);
-        return true;
     }
 
     void Combat::place_teleport(Point<int16_t> target)
@@ -373,22 +313,16 @@ namespace jrc
 
     void Combat::release_move(int32_t move_id)
     {
-#ifdef KITTY_TYPED_GAME
         if (held_skills::held(move_id))
             game::TypedField::get().release_hold(move_id);
-#else
-        (void)move_id;
-#endif
     }
 
     void Combat::pulse_held()
     {
-#ifdef KITTY_TYPED_GAME
         auto& field = game::TypedField::get();
         const int32_t skill = field.pulse_due();
         if (skill && player.can_attack() && !use_move(skill)) // Pulses wait out the previous pose.
             field.release_hold(skill);
-#endif
     }
 
     void Combat::show_release(int32_t skill_id)
@@ -397,115 +331,6 @@ namespace jrc
         move.apply_useeffects(player);
         move.apply_actions(player, player.prepare_attack(true).type);
         player.set_afterimage(skill_id);
-    }
-
-    Point<int16_t> Combat::find_teleport_target(int16_t range)
-    {
-        bool up = player.is_key_down(KeyAction::UP);
-        bool down = player.is_key_down(KeyAction::DOWN);
-        bool left = player.is_key_down(KeyAction::LEFT);
-        bool right = player.is_key_down(KeyAction::RIGHT);
-
-        if (left || right)
-            return find_teleport_target_horizontal(range);
-
-        if (up || down)
-            return find_teleport_target_vertical(up, range);
-
-        return find_teleport_target_horizontal(range);
-    }
-
-    Point<int16_t> Combat::find_teleport_target_vertical(bool up, int16_t range)
-    {
-        Point<int16_t> current = player.get_position();
-
-        if (up)
-        {
-            // Search from above: get_y_below finds the nearest foothold
-            // at or below (y - range), i.e. a platform above us.
-            Point<int16_t> above = physics.get_y_below(
-                Point<int16_t>(current.x(), current.y() - range)
-            );
-            // 5px dead-zone avoids teleporting onto the same platform.
-            if (above.y() < current.y() - 5)
-                return above;
-        }
-        else
-        {
-            // +3px skips the current foothold (ground contact is ~y+1)
-            // so get_y_below finds the next platform below.
-            Point<int16_t> below = physics.get_y_below(
-                Point<int16_t>(current.x(), current.y() + 3)
-            );
-            // 5px dead-zone, and cap at teleport range.
-            if (below.y() > current.y() + 5
-                && below.y() - current.y() <= range)
-                return below;
-        }
-
-        return current;
-    }
-
-    Point<int16_t> Combat::find_teleport_target_horizontal(int16_t range)
-    {
-        Point<int16_t> current = player.get_position();
-
-        int16_t direction = player.getflip() ? 1 : -1;
-        if (player.is_key_down(KeyAction::LEFT))
-            direction = -1;
-        else if (player.is_key_down(KeyAction::RIGHT))
-            direction = 1;
-
-        Range<int16_t> map_walls = physics.get_fht().get_walls();
-        int16_t prev_ground = current.y();
-        Point<int16_t> target = current;
-
-        for (int16_t i = 1; i <= range / TELEPORT_STEP; i++)
-        {
-            int16_t test_x = static_cast<int16_t>(
-                std::clamp<int32_t>(
-                    current.x() + direction * i * TELEPORT_STEP,
-                    map_walls.first(), map_walls.second()
-                )
-            );
-
-            // -30px searches from above the previous ground level so we
-            // snap to the same foothold layer, not one far below.
-            int16_t ground_y = physics.get_y_below(
-                Point<int16_t>(test_x, prev_ground - 30)
-            ).y();
-
-            if (std::abs(static_cast<int32_t>(ground_y)
-                       - static_cast<int32_t>(prev_ground)) > TELEPORT_WALL_THRESHOLD)
-                break;
-
-            target = Point<int16_t>(test_x, ground_y);
-            prev_ground = ground_y;
-        }
-
-        return target;
-    }
-
-    void Combat::apply_result_movement(const SpecialMove& move, const AttackResult& result)
-    {
-        switch (move.get_id())
-        {
-        case SkillId::RUSH_HERO:
-        case SkillId::RUSH_PALADIN:
-        case SkillId::RUSH_DK:
-            apply_rush(result);
-            break;
-        }
-    }
-
-    void Combat::apply_rush(const AttackResult& result)
-    {
-        if (result.mobcount == 0)
-            return;
-
-        Point<int16_t> mob_position = mobs.get_mob_position(result.last_oid);
-        int16_t targetx = mob_position.x();
-        player.rush(targetx);
     }
 
     void Combat::apply_bullet_effect(const BulletEffect& effect)

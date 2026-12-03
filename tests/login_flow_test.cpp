@@ -1,11 +1,10 @@
-#include "support/packet_fixture.h"
+#include "support/typed_login_double.h"
 #include <doctest/doctest.h>
 
 #include "client/Configuration.h"
 #include "client/IO/Components/LoginLayout.h"
 #include "client/Net/LoginChannels.h"
 #include "client/Net/TypedLoginError.h"
-#include "client/Net/Handlers/Helpers/LoginParser.h"
 
 #include <cmath>
 #include <vector>
@@ -15,7 +14,7 @@ namespace
     using namespace jrc;
     using Rect = Rectangle<int16_t>;
 
-    std::vector<std::vector<int8_t>> sent;
+    std::vector<std::string>& sent = test_support::login_commands;
 
     // Artwork sizes of Back/login.img/back/24, RaceSelect_new/Back0/1/0 and Title_new/MSTitle.
     constexpr Point<int16_t> SKY{630, 485}, ART{525, 495}, LOGO{397, 219};
@@ -58,48 +57,12 @@ namespace
         CHECK(layout.check.height() == layout.check.width());
     }
 
-    test_support::PacketFixture server_entry(int8_t id, const std::vector<int32_t>& loads)
-    {
-        test_support::PacketFixture packet(0x0A);
-        packet.write_byte(id);
-        packet.write_string("Kitty");
-        packet.write_byte(0);
-        packet.write_string("");
-        for (int8_t value : {100, 0, 100, 0, 0}) packet.write_byte(value);
-        packet.write_byte(static_cast<int8_t>(loads.size()));
-        for (size_t i = 0; i < loads.size(); ++i)
-        {
-            packet.write_string("Kitty-" + std::to_string(i + 1));
-            packet.write_int(loads[i]);
-            packet.write_byte(1);
-            packet.write_byte(static_cast<int8_t>(i));
-            packet.write_byte(0);
-        }
-        packet.write_short(0);
-        return packet;
-    }
-
-    test_support::PacketFixture end_packet()
-    {
-        test_support::PacketFixture packet(0x0A);
-        packet.write_byte(-1);
-        return packet;
-    }
-
-    bool list(const test_support::PacketFixture& packet)
-    {
-        auto input = packet.input();
-        const ServerListEntry entry = LoginParser::parse_server_entry(input);
-        CHECK_FALSE(input.available()); // The whole v83 entry is read.
-        return LoginChannels::get().list(entry);
-    }
-
+    bool list(const std::vector<int32_t>& loads) { return LoginChannels::get().list(loads); }
     void check_charlist_request(uint8_t channel)
     {
         REQUIRE(sent.size() == 1);
-        CHECK(sent.front() == std::vector<int8_t>{0x05, 0x00, 0, 0, static_cast<int8_t>(channel)});
+        CHECK(sent.front() == "channel " + std::to_string(channel));
     }
-
     // Each case starts from a known saved channel and no channels or requests.
     void reset(uint8_t saved)
     {
@@ -109,10 +72,6 @@ namespace
     }
 }
 
-namespace jrc
-{
-    void OutPacket::dispatch() { sent.push_back(bytes); }
-}
 
 TEST_CASE("Login layout at the 640 x 360 unit minimum")
 {
@@ -217,14 +176,13 @@ TEST_CASE("Channel choice keeps a saved channel in range")
     CHECK(LoginChannels::choose(1, 0) == 0);
 }
 
-TEST_CASE("Server list requests the saved channel")
+TEST_CASE("Offered channels request the saved channel")
 {
     reset(1);
-    CHECK(list(server_entry(0, {120, 40})));
+    CHECK(list({120, 40}));
     check_charlist_request(1);
     CHECK(LoginChannels::get().get_loads() == std::vector<int32_t>{120, 40});
     CHECK(LoginChannels::get().is_pending());
-    CHECK(list(end_packet()));
 
     LoginChannels::get().received();
     CHECK(LoginChannels::get().get_selected() == 1);
@@ -232,40 +190,32 @@ TEST_CASE("Server list requests the saved channel")
     CHECK(Setting<DefaultChannel>::get().load() == 1);
 }
 
-TEST_CASE("Server list ignores the entry id byte")
+TEST_CASE("A new channel list replaces the previous one and its request")
 {
     reset(0);
-    CHECK(list(server_entry(3, {7})));
+    REQUIRE(list({7, 8}));
+    sent.clear();
+    CHECK(list({9}));
     check_charlist_request(0);
-    CHECK(LoginChannels::get().get_loads() == std::vector<int32_t>{7});
-    CHECK(list(end_packet()));
+    CHECK(LoginChannels::get().get_loads() == std::vector<int32_t>{9});
+    CHECK(LoginChannels::get().is_pending());
 }
 
 TEST_CASE("A saved channel out of range opens channel 1")
 {
     reset(4);
-    CHECK(list(server_entry(0, {1, 2})));
+    CHECK(list({1, 2}));
     check_charlist_request(0);
     LoginChannels::get().received();
     CHECK(Setting<DefaultChannel>::get().load() == 0);
 }
 
-TEST_CASE("Server list without usable channels reports at its end")
+TEST_CASE("A channel list without channels requests nothing")
 {
-    SUBCASE("An entry without channels")
-    {
-        reset(0);
-        CHECK(list(server_entry(0, {})));
-        CHECK(sent.empty());
-        CHECK(LoginChannels::get().get_loads().empty());
-    }
-    SUBCASE("No entry")
-    {
-        reset(0);
-        CHECK(sent.empty());
-    }
+    reset(0);
+    CHECK_FALSE(list({}));
+    CHECK(LoginChannels::get().get_loads().empty());
     CHECK_FALSE(LoginChannels::get().is_pending());
-    CHECK_FALSE(list(end_packet()));
     CHECK_FALSE(LoginChannels::get().request(0));
     CHECK(sent.empty());
 }
@@ -273,7 +223,7 @@ TEST_CASE("Server list without usable channels reports at its end")
 TEST_CASE("Channel switches wait for the character list in flight")
 {
     reset(0);
-    REQUIRE(list(server_entry(0, {10, 20, 30})));
+    REQUIRE(list({10, 20, 30}));
     sent.clear();
     CHECK_FALSE(LoginChannels::get().request(2));
     CHECK(sent.empty());
@@ -301,7 +251,7 @@ TEST_CASE("A refused channel frees the request and keeps the current channel")
     // Nothing pending: a stray server status is not a refusal.
     CHECK_FALSE(LoginChannels::get().rejected());
 
-    REQUIRE(list(server_entry(0, {10, 20})));
+    REQUIRE(list({10, 20}));
     LoginChannels::get().received();
     sent.clear();
     REQUIRE(LoginChannels::get().request(1));

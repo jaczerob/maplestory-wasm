@@ -1,5 +1,4 @@
 #pragma once
-#ifdef KITTY_TYPED_GAME
 #include "SocialState.h"
 #include "interaction.pb.h"
 
@@ -39,4 +38,3 @@ namespace jrc::game
         bool cancel_ = false;
     };
 }
-#endif

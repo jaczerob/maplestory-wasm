@@ -25,7 +25,6 @@
 #include "Buff.h"
 #include "ActiveBuffs.h"
 #include "PassiveBuffs.h"
-#include "Recovery.h"
 
 #include "Look/CharLook.h"
 #include "Inventory/Inventory.h"
@@ -155,7 +154,6 @@ namespace jrc
         void set_seat(Optional<const Seat> seat);
         /// Change players xpos to the ladder x and change stance to Char::LADDER or Char::ROPE.
         void set_ladder(Optional<const Ladder> ladder);
-        void set_recovery_rate(float rate);
 
         /// Obtain a reference to the player's stats.
         CharStats& get_stats();
@@ -177,8 +175,6 @@ namespace jrc
         Monsterbook& get_monsterbook();
 
     private:
-        void update_recovery();
-
         CharStats stats;
         bool female;
         Inventory inventory;
@@ -199,9 +195,6 @@ namespace jrc
         Movement lastmove;
 
         Randomizer randomizer;
-
-        RecoveryClock recovery_clock;
-        float recovery_rate = 1.0f;
 
         Optional<const Ladder> ladder;
         bool underwater;

@@ -23,7 +23,7 @@
 #undef private
 #include "client/Constants.h"
 #include "client/Gameplay/Stage.h"
-#include "client/Net/Handlers/MessagingHandlers.h"
+#include "client/Net/Messaging.h"
 #include "client/Net/InventoryCommands.h"
 #include "client/Net/Mounts.h"
 #include "client/Net/SpecialItems.h"

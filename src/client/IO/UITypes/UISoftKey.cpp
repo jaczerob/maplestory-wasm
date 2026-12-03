@@ -76,11 +76,7 @@ namespace jrc
 
     Button::State UISoftkey::button_pressed(uint16_t id)
     {
-#ifdef KITTY_TYPED_GAME
         auto& entered = code;
-#else
-        std::string entered = entry.get_text();
-#endif
 
         switch (id)
         {
@@ -143,12 +139,8 @@ namespace jrc
             break;
         }
 
-#ifdef KITTY_TYPED_GAME
         if (!active) entered.clear();
         entry.change_text(std::string(entered.size(), '*'));
-#else
-        entry.change_text(entered);
-#endif
 
         return Button::IDENTITY;
     }

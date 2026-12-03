@@ -4,13 +4,10 @@
 #include <cstdint>
 #include <string>
 
-#ifdef KITTY_TYPED_GAME
 #include "field_chat_command.pb.h"
-#endif
 
 namespace jrc::gm_tools
 {
-    // The GM panel exists on the typed wire only; the v83 build never shows its Menu tile.
     // The lowest GM level whose '!' commands the server admits.
     inline constexpr int32_t MIN_LEVEL = 2;
 
@@ -31,7 +28,6 @@ namespace jrc::gm_tools
     inline constexpr size_t NOTICE_LIMIT = 4096;
     inline constexpr const char* UNSENT = "The command could not be sent.";
 
-#ifdef KITTY_TYPED_GAME
     // The owner's GM level from the field snapshot; zero outside a field.
     int32_t level();
     // Sends RunAdminCommand "name arguments": the request sequence, zero when nothing was sent.
@@ -40,9 +36,6 @@ namespace jrc::gm_tools
     uint64_t notice(size_t scope, size_t style, const std::string& text);
     // Player-facing text for a ChatCommandResult of a command, or of a notice.
     std::string result_text(kitty_game_v1_ChatCommandOutcome outcome, bool notice);
-#else
-    inline int32_t level() { return 0; }
-#endif
     // Whether the GM panel is offered. Presentation only: the server authorizes every command.
     inline bool shown() { return level() >= MIN_LEVEL; }
 }

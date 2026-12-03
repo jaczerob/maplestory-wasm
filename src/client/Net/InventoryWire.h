@@ -1,5 +1,4 @@
 #pragma once
-#ifdef KITTY_TYPED_GAME
 #include "field_state.pb.h"
 
 #include "../Character/Inventory/InventoryType.h"
@@ -25,4 +24,3 @@ namespace jrc::game
         return {inventory_kind(type), type == InventoryType::EQUIPPED ? -slot : slot};
     }
 }
-#endif

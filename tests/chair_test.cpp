@@ -19,7 +19,7 @@
 #include "client/Net/TypedField.h"
 #undef private
 #include "client/Gameplay/Stage.h"
-#include "client/Net/Handlers/MessagingHandlers.h"
+#include "client/Net/Messaging.h"
 #include "client/Net/Seating.h"
 
 using namespace jrc;

@@ -2,23 +2,13 @@
 #include <cstdint>
 #include <string>
 
-#ifdef KITTY_TYPED_GAME
 #include "field_channel_change.pb.h"
-#endif
 
 namespace jrc::channel
 {
-    // In-field channel changes exist on the typed wire only; the v83 build hides the Channel tile.
-#ifdef KITTY_TYPED_GAME
-    inline constexpr bool SUPPORTED = true;
-#else
-    inline constexpr bool SUPPORTED = false;
-#endif
-
     // Requests the 0-based channel; false when nothing was sent. A Handoff moves the field, a refusal reaches UIChannel.
     bool change(uint8_t channel);
 
-#ifdef KITTY_TYPED_GAME
     // Player-facing text for a ChannelChangeRejected reason.
     inline std::string refusal_text(kitty_game_v1_ChannelChangeRefusal reason)
     {
@@ -37,5 +27,4 @@ namespace jrc::channel
             return "That channel is unavailable.";
         }
     }
-#endif
 }

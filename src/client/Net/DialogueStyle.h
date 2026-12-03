@@ -1,5 +1,4 @@
 #pragma once
-#ifdef KITTY_TYPED_GAME
 #include "interaction.pb.h"
 
 #include <string>
@@ -10,4 +9,3 @@ namespace jrc::dialogue_style
     // SelectDialogueStyle answers. A style without a name shows its ID.
     std::string menu(const kitty_game_v1_DialogueAppearanceStyle& style);
 }
-#endif

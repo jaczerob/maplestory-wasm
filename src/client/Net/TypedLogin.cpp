@@ -1,4 +1,3 @@
-#ifdef KITTY_TYPED_GAME
 #include "TypedLogin.h"
 #include "TypedField.h"
 #include "LoginChannels.h"
@@ -13,6 +12,7 @@
 #include "../IO/UITypes/UISoftKey.h"
 #include "../Gameplay/Stage.h"
 #include <emscripten.h>
+#include <emscripten/html5.h>
 #include <algorithm>
 #include <cstdio>
 #include <string_view>
@@ -128,6 +128,12 @@ void TypedLogin::fail(const std::string& message)
         UI::get().remove(type);
     if (!UI::get().get_element<UILogin>()) UI::get().emplace<UILogin>();
     show_error(message);
+}
+
+void return_to_login()
+{
+    LoginChannels::get().clear();
+    UI::get().emplace<UILogin>();
 }
 
 bool random_operation_id(uint8_t* bytes)
@@ -330,18 +336,18 @@ void TypedLogin::field(DirectSession& session)
 
 void TypedLogin::channels(const kitty_game_v1_Authenticated& auth)
 {
-    ServerListEntry entry{};
+    std::vector<int32_t> loads;
     for (pb_size_t i = 0; i < auth.channels_count; ++i) {
         const auto& ch = auth.channels[i];
         if (ch.channel_id != static_cast<int32_t>(i + 1) || ch.channel_id > 255) {
             fail("The game server sent an invalid channel list.");
             return;
         }
-        entry.chloads.push_back(ch.available ? std::max(0, ch.population) : UICharSelect::FULL_LOAD);
+        loads.push_back(ch.available ? std::max(0, ch.population) : UICharSelect::FULL_LOAD);
     }
     if (Setting<SaveLogin>::get().load()) Setting<DefaultAccount>::get().save(value(auth.display_name));
     UI::get().remove(UIElement::LOGINWAIT);
-    if (entry.chloads.empty() || !LoginChannels::get().list(entry)) fail("No game channels are available.");
+    if (!LoginChannels::get().list(std::move(loads))) fail("No game channels are available.");
 }
 
 void TypedLogin::select_channel(uint8_t channel_index)
@@ -474,4 +480,3 @@ void TypedLogin::delete_character(int32_t id, std::string code)
     send(cmd, true);
 }
 }
-#endif

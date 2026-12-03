@@ -1,6 +1,5 @@
 #include "DialogueStyle.h"
 
-#ifdef KITTY_TYPED_GAME
 #include "../Character/Look/Body.h"
 #include "../Character/Look/Face.h"
 #include "../Character/Look/Hair.h"
@@ -30,4 +29,3 @@ namespace jrc::dialogue_style
         return rows;
     }
 }
-#endif
