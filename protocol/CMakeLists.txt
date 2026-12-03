@@ -28,7 +28,6 @@ add_library(kitty_game_protocol STATIC
     generated/owner_mail.pb.c
     generated/field_player_info.pb.c
     generated/field_seating.pb.c
-    generated/field_carnival.pb.c
     generated/owner_special_item.pb.c
     generated/owner_title.pb.c
     generated/owner_monster_book.pb.c
