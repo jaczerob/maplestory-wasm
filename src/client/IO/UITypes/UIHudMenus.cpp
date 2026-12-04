@@ -179,15 +179,26 @@ namespace jrc
     {
         const auto usable = Constants::usable_ui();
         const auto top_row = header_actions();
-        const int width = std::min<int>(usable.width(), std::clamp<int>(usable.width() * 40 / 100, px(DRAWER_MIN),
-            px(DRAWER_MAX)));
+        const int pad = px(PAD), gap = px(GAP), target = px(TARGET), tile_min = px(TILE_MIN);
+        const int system_top = usable.b() - pad - target, grid_top = top_row.b() + pad, grid_bottom = system_top - pad;
+
+        // A tile grid between the rows: four columns in a clamp(40% of W, 300, 520) drawer. While the rows do not
+        // fit at the minimum tile size, add columns and widen the drawer up to the screen; rows that still do
+        // not fit hide.
+        int tiles = 0;
+        for (uint16_t id = 0; id < ENTRY_COUNT; ++id) tiles += offered(id);
+        const auto rows_for = [&](int columns) { return std::max(1, (tiles + columns - 1) / columns); };
+        const auto drawer_for = [&](int columns) { return 2 * pad + columns * tile_min + (columns - 1) * gap; };
+        int columns = 4;
+        while (rows_for(columns) * (tile_min + gap) - gap > grid_bottom - grid_top && drawer_for(columns + 1) <= usable.width())
+            ++columns;
+        const int width = std::min<int>(usable.width(), std::max(drawer_for(columns),
+            std::clamp<int>(usable.width() * 40 / 100, px(DRAWER_MIN), px(DRAWER_MAX))));
         drawer_area = make_rect(usable.r() - width, usable.r(), usable.t(), usable.b());
-        const int pad = px(PAD), gap = px(GAP), target = px(TARGET);
         const auto rel = [this](const Rect& screen) { return Rect(screen.getlt() - position, screen.getrb() - position); };
 
         // Top glyphs from the left, before Close; Options, Keys, and Quit right-aligned along the bottom.
         int top_left = drawer_area.l() + pad, system_right = drawer_area.r() - pad;
-        const int system_top = drawer_area.b() - pad - target;
         for (const uint16_t id : {QUIT, KEY_CONFIG, OPTIONS})
         {
             static_cast<GlyphButton&>(*buttons.at(id)).place(rel(make_rect(system_right - target, system_right,
@@ -202,19 +213,9 @@ namespace jrc
                 top_left += target + gap;
             }
 
-        // A tile grid between the rows: four columns, more while the rows do not fit and tiles stay at least
-        // the minimum size; rows that still do not fit hide.
-        const int grid_top = top_row.b() + pad, grid_bottom = system_top - pad, tile_min = px(TILE_MIN);
-        const auto width_for = [&](int columns) { return (drawer_area.width() - 2 * pad - (columns - 1) * gap) / columns; };
-        int tiles = 0;
-        for (uint16_t id = 0; id < ENTRY_COUNT; ++id) tiles += offered(id);
-        const auto rows_for = [&](int columns) { return std::max(1, (tiles + columns - 1) / columns); };
-        int columns = 4;
-        while (rows_for(columns) * (tile_min + gap) - gap > grid_bottom - grid_top && width_for(columns + 1) >= tile_min)
-            ++columns;
-        const int tile_width = std::max(0, width_for(columns)), rows = rows_for(columns);
-        const int fitting = (grid_bottom - grid_top + gap) / rows - gap;
-        const int tile_height = std::max<int>(px(TILE_MIN), std::min(fitting, tile_width * 4 / 5));
+        const int tile_width = std::max(0, (drawer_area.width() - 2 * pad - (columns - 1) * gap) / columns);
+        const int rows = rows_for(columns), fitting = (grid_bottom - grid_top + gap) / rows - gap;
+        const int tile_height = std::max<int>(tile_min, std::min(fitting, tile_width * 4 / 5));
         const int visible_rows = (grid_bottom - grid_top + gap) / (tile_height + gap);
         int index = 0;
         for (uint16_t id = 0; id < ENTRY_COUNT; ++id)

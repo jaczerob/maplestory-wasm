@@ -185,7 +185,9 @@ namespace
         return found == test_support::draws.end() ? nullptr : &*found;
     }
 
-    // GM Tools shows only for a GM; the test player is not one.
+    // The owner's GM level; GM Tools shows only for a GM, and the test player is not one by default.
+    int32_t gm_level = 0;
+
     bool hidden(uint16_t id)
     {
         return id == UIMainMenu::GM_TOOLS && !gm_tools::shown();
@@ -295,7 +297,7 @@ namespace jrc
     bool channel::change(uint8_t) { throw std::logic_error("unexpected channel change"); }
     uint64_t gm_tools::run(const std::string&, const std::string&) { throw std::logic_error("unexpected GM command"); }
     uint64_t gm_tools::notice(size_t, size_t, const std::string&) { throw std::logic_error("unexpected GM notice"); }
-    int32_t gm_tools::level() { return 0; }
+    int32_t gm_tools::level() { return gm_level; }
     // Quick Slot editor dependencies.
     bool Keyboard::is_bindable_key(uint8_t) { return false; }
     std::string Keyboard::display_name(uint8_t key) { return menu_keys.count(key) ? "K" + std::to_string(key) : ""; }
@@ -431,6 +433,36 @@ TEST_CASE("Menu drawer holds every action as a 44 px target at the right of the 
             test_support::snapshot(test_support::artifact(size.capture), Constants::viewwidth(), Constants::viewheight());
     }
     Constants::set_viewsize(800, 600);
+}
+
+TEST_CASE("A GM's short phone Menu widens the drawer so GM Tools gets a full-size tile")
+{
+    using namespace jrc;
+    test_support::NxFile ui("UI.nx", nl::nx::ui);
+    touch_landscape();
+    const auto usable = Constants::usable_ui();
+    const int default_width = std::clamp<int>(usable.width() * 40 / 100, Constants::ui_pixels(300), Constants::ui_pixels(520));
+    ProbeMainMenu player;
+    CHECK(player.drawer_bounds().width() == default_width);
+
+    gm_level = gm_tools::MIN_LEVEL;
+    ProbeMainMenu gm;
+    gm_level = 0;
+    const auto drawer = gm.drawer_bounds();
+    CHECK(drawer.width() > default_width);
+    CHECK(drawer.width() <= usable.width());
+    CHECK(drawer.r() == usable.r());
+    for (uint16_t id = 0; id < UIMainMenu::ENTRY_COUNT; ++id)
+    {
+        CAPTURE(id);
+        REQUIRE(gm.button_active(id));
+        const auto bounds = gm.button_bounds(id);
+        CHECK(bounds.width() >= Constants::ui_pixels(44));
+        CHECK(bounds.height() >= Constants::ui_pixels(44));
+        CHECK(drawer.contains(bounds.getlt()));
+        CHECK(drawer.contains(bounds.getrb()));
+    }
+    CHECK(gm.button_bounds(UIMainMenu::GM_TOOLS).t() == gm.button_bounds(UIMainMenu::MONSTER_BOOK).t());
 }
 
 TEST_CASE("Menu entries dispatch their action exactly once and close the menu")
