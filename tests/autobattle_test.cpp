@@ -918,3 +918,18 @@ TEST_CASE("Steady progress allows a walk longer than the stall timeout")
     CHECK(world.player.get_position().x() > 2300);
     CHECK_FALSE(used_skills.empty());
 }
+
+TEST_CASE("A spawned character exists at once and a repeated spawn keeps one")
+{
+    using namespace jrc;
+    MapChars chars;
+    const auto look = entry().look;
+    chars.spawn(CharSpawn(7, look, 30, 100, "Other", 4, {50, 400}));
+    // State that arrives with the spawn (pets, chairs, mounts, tags) needs the character before the next update.
+    REQUIRE(chars.get_char(7));
+    chars.spawn(CharSpawn(7, look, 31, 100, "Other", 4, {90, 400}));
+    CHECK(chars.get_chars()->size() == 1);
+    CHECK_FALSE(chars.get_char(8));
+    chars.remove(7);
+    CHECK_FALSE(chars.get_char(7));
+}

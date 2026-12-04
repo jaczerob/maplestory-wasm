@@ -9,32 +9,13 @@ namespace jrc
 
     void MapChars::update(const Physics& physics)
     {
-        for (; !spawns.empty(); spawns.pop())
-        {
-            const CharSpawn& spawn = spawns.front();
-
-            int32_t cid = spawn.get_cid();
-            Optional<OtherChar> ochar = get_char(cid);
-            if (ochar)
-            {
-
-            }
-            else
-            {
-                chars.add(
-                    spawn.instantiate()
-                );
-            }
-        }
-
         chars.update(physics);
     }
 
+    // Instantiates at once, so state that arrives with the spawn (pets, chairs, mounts, tags) finds the character.
     void MapChars::spawn(CharSpawn&& spawn)
     {
-        spawns.emplace(
-            std::move(spawn)
-        );
+        if (!get_char(spawn.get_cid())) chars.add(spawn.instantiate());
     }
 
     void MapChars::remove(int32_t cid)

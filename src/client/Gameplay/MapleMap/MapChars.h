@@ -6,7 +6,6 @@
 
 #include "../../Character/OtherChar.h"
 
-#include <queue>
 
 namespace jrc
 {
@@ -58,7 +57,5 @@ namespace jrc
 
     private:
         MapObjects chars;
-
-        std::queue<CharSpawn> spawns;
     };
 }
