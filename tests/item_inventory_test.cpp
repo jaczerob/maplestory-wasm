@@ -1667,7 +1667,7 @@ TEST_CASE("The Pet layer shows the shown pet's ability slots, stats and buttons"
     std::vector<int16_t> shown;
     for (const auto& slot : panel.get_equips().slots().get_slots())
         shown.push_back(slot.inventory_slot);
-    CHECK(shown == std::vector<int16_t>{122, 123, 124, 125, 126, 127, 128, 146});
+    CHECK(shown == std::vector<int16_t>{114, 121, 129, 122, 123, 124, 125, 126, 127, 128, 146});
     panel.render();
     CHECK(drawn("Kitty"));
     CHECK(drawn("Lv. 7"));
@@ -1683,15 +1683,15 @@ TEST_CASE("The Pet layer shows the shown pet's ability slots, stats and buttons"
     CHECK(panel.tap_button(Panel::BT_PET_IGNORE));
     CHECK(commands == std::vector<std::string>{call("open_pet_ignore", PET_ID)});
 
-    // With a second pet out, Next shows it and its six slots; its name falls back to the item name.
+    // With a second pet out, Next shows it and its nine slots; its name falls back to the item name.
     pets::summoned() = {PET_ID, SECOND_PET_ID, 0};
     panel.update();
     REQUIRE(panel.active(Panel::BT_PET_NEXT));
     CHECK(panel.tap_button(Panel::BT_PET_NEXT));
     panel.update();
     CHECK(panel.shown_pet() == 1);
-    CHECK(panel.get_equips().slots().get_slots().size() == 6);
-    CHECK(panel.get_equips().slots().get_slots().front().inventory_slot == 133);
+    CHECK(panel.get_equips().slots().get_slots().size() == 9);
+    CHECK(panel.get_equips().slots().get_slots().front().inventory_slot == 130);
     CHECK_FALSE(panel.active(Panel::BT_PET_IGNORE));
     panel.render();
     CHECK(drawn("Lv. 1"));

@@ -104,14 +104,15 @@ namespace jrc
             eqslot = Equipslot::NONE;
         }
 
-        // Character.wz PetEquip info flags, in pets::Ability order.
+        // Character.wz PetEquip info flags of pet skill items (0181xxxx), in pets::Ability order; the Pet Quote
+        // Ring also sets consumeMP but grants nothing.
         constexpr const char* PET_FLAGS[] = {"pickupItem", "pickupMeso", "consumeHP", "consumeMP", "sweepForDrop",
             "longRange", "pickupOthers", "ignorePickup"};
-        for (size_t flag = 0; flag < std::size(PET_FLAGS) && pet_ability == pets::Ability::NONE; ++flag)
+        for (size_t flag = 0; id / 10000 == 181 && flag < std::size(PET_FLAGS) && pet_ability == pets::Ability::NONE; ++flag)
             if (src[PET_FLAGS[flag]].get_integer() != 0)
                 pet_ability = static_cast<pets::Ability>(flag + 1);
-        if (pet_ability != pets::Ability::NONE)
-            eqslot = static_cast<Equipslot::Id>(pets::ability_slot(pet_ability, 0));
+        if (const int16_t pet_slot = pets::pet_slot(id, pet_ability, 0))
+            eqslot = static_cast<Equipslot::Id>(pet_slot);
     }
 
     bool EquipData::is_valid() const

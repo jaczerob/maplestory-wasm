@@ -25,24 +25,10 @@
 namespace jrc
 {
     ChatBalloon::ChatBalloon(int8_t type)
+        : ChatBalloon(nl::nx::ui["ChatBalloon.img"][type == -1 ? "dead" : std::to_string(type)]) {}
+
+    ChatBalloon::ChatBalloon(nl::node src)
     {
-        std::string typestr;
-        if (type < 0)
-        {
-            switch (type)
-            {
-            case -1:
-                typestr = "dead";
-                break;
-            }
-        }
-        else
-        {
-            typestr = std::to_string(type);
-        }
-
-        nl::node src = nl::nx::ui["ChatBalloon.img"][typestr];
-
         arrow = src["arrow"];
         frame = src;
 

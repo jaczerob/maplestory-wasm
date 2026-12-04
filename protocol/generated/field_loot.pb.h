@@ -78,6 +78,9 @@ typedef struct _kitty_game_v1_FieldPet {
     int32_t pet_id;
     int32_t item_id;
     char *name;
+    int32_t accessory_item_id;
+    bool label_ring;
+    bool quote_ring;
 } kitty_game_v1_FieldPet;
 
 typedef struct _kitty_game_v1_PetSpoke {
@@ -96,6 +99,7 @@ typedef struct _kitty_game_v1_PetLeveledUp {
 
 typedef struct _kitty_game_v1_PetFed {
     bool enjoyed;
+    uint32_t level;
 } kitty_game_v1_PetFed;
 
 typedef struct _kitty_game_v1_PetStarved {
@@ -171,12 +175,12 @@ extern "C" {
 #define kitty_game_v1_SetPetIgnoredItems_init_default {0, 0, NULL}
 #define kitty_game_v1_PetCommandAccepted_init_default {0}
 #define kitty_game_v1_PetCommandRejected_init_default {0}
-#define kitty_game_v1_FieldPet_init_default      {0, 0, 0, NULL}
+#define kitty_game_v1_FieldPet_init_default      {0, 0, 0, NULL, 0, 0, 0}
 #define kitty_game_v1_PetActed_init_default      {0, 0, 0, {kitty_game_v1_PetSpoke_init_default}}
 #define kitty_game_v1_PetSpoke_init_default      {0, NULL}
 #define kitty_game_v1_PetTrick_init_default      {0, 0}
 #define kitty_game_v1_PetLeveledUp_init_default  {0}
-#define kitty_game_v1_PetFed_init_default        {0}
+#define kitty_game_v1_PetFed_init_default        {0, 0}
 #define kitty_game_v1_PetStarved_init_default    {0}
 #define kitty_game_v1_PetExpired_init_default    {0}
 #define kitty_game_v1_InventoryPet_init_default  {NULL, 0, 0, 0, 0, NULL}
@@ -190,12 +194,12 @@ extern "C" {
 #define kitty_game_v1_SetPetIgnoredItems_init_zero {0, 0, NULL}
 #define kitty_game_v1_PetCommandAccepted_init_zero {0}
 #define kitty_game_v1_PetCommandRejected_init_zero {0}
-#define kitty_game_v1_FieldPet_init_zero         {0, 0, 0, NULL}
+#define kitty_game_v1_FieldPet_init_zero         {0, 0, 0, NULL, 0, 0, 0}
 #define kitty_game_v1_PetActed_init_zero         {0, 0, 0, {kitty_game_v1_PetSpoke_init_zero}}
 #define kitty_game_v1_PetSpoke_init_zero         {0, NULL}
 #define kitty_game_v1_PetTrick_init_zero         {0, 0}
 #define kitty_game_v1_PetLeveledUp_init_zero     {0}
-#define kitty_game_v1_PetFed_init_zero           {0}
+#define kitty_game_v1_PetFed_init_zero           {0, 0}
 #define kitty_game_v1_PetStarved_init_zero       {0}
 #define kitty_game_v1_PetExpired_init_zero       {0}
 #define kitty_game_v1_InventoryPet_init_zero     {NULL, 0, 0, 0, 0, NULL}
@@ -222,11 +226,15 @@ extern "C" {
 #define kitty_game_v1_FieldPet_pet_id_tag        2
 #define kitty_game_v1_FieldPet_item_id_tag       3
 #define kitty_game_v1_FieldPet_name_tag          4
+#define kitty_game_v1_FieldPet_accessory_item_id_tag 950
+#define kitty_game_v1_FieldPet_label_ring_tag    951
+#define kitty_game_v1_FieldPet_quote_ring_tag    952
 #define kitty_game_v1_PetSpoke_action_tag        1
 #define kitty_game_v1_PetSpoke_text_tag          2
 #define kitty_game_v1_PetTrick_command_tag       1
 #define kitty_game_v1_PetTrick_success_tag       2
 #define kitty_game_v1_PetFed_enjoyed_tag         1
+#define kitty_game_v1_PetFed_level_tag           950
 #define kitty_game_v1_PetActed_actor_id_tag      1
 #define kitty_game_v1_PetActed_pet_slot_tag      2
 #define kitty_game_v1_PetActed_spoke_tag         3
@@ -307,7 +315,10 @@ X(a, POINTER,  REPEATED, INT32,    item_ids,          2)
 X(a, STATIC,   SINGULAR, UINT32,   slot,              1) \
 X(a, STATIC,   SINGULAR, INT32,    pet_id,            2) \
 X(a, STATIC,   SINGULAR, INT32,    item_id,           3) \
-X(a, POINTER,  SINGULAR, STRING,   name,              4)
+X(a, POINTER,  SINGULAR, STRING,   name,              4) \
+X(a, STATIC,   SINGULAR, INT32,    accessory_item_id, 950) \
+X(a, STATIC,   SINGULAR, BOOL,     label_ring,      951) \
+X(a, STATIC,   SINGULAR, BOOL,     quote_ring,      952)
 #define kitty_game_v1_FieldPet_CALLBACK NULL
 #define kitty_game_v1_FieldPet_DEFAULT NULL
 
@@ -347,7 +358,8 @@ X(a, STATIC,   SINGULAR, BOOL,     success,           2)
 #define kitty_game_v1_PetLeveledUp_DEFAULT NULL
 
 #define kitty_game_v1_PetFed_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, BOOL,     enjoyed,           1)
+X(a, STATIC,   SINGULAR, BOOL,     enjoyed,           1) \
+X(a, STATIC,   SINGULAR, UINT32,   level,           950)
 #define kitty_game_v1_PetFed_CALLBACK NULL
 #define kitty_game_v1_PetFed_DEFAULT NULL
 
@@ -424,7 +436,7 @@ extern const pb_msgdesc_t kitty_game_v1_InventoryPet_msg;
 #define kitty_game_v1_PetCommandAccepted_size    0
 #define kitty_game_v1_PetCommandRejected_size    0
 #define kitty_game_v1_PetExpired_size            0
-#define kitty_game_v1_PetFed_size                2
+#define kitty_game_v1_PetFed_size                9
 #define kitty_game_v1_PetLeveledUp_size          0
 #define kitty_game_v1_PetStarved_size            0
 #define kitty_game_v1_PetTrick_size              13

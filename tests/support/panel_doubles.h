@@ -45,6 +45,8 @@ namespace test_support
     inline std::vector<std::pair<int16_t, jrc::Equipslot::Id>> equips;
     inline std::vector<std::pair<jrc::Keyboard::Mapping, bool>> bindings;
     inline jrc::Textfield* focused_field = nullptr;
+    // Drops the elements the UI state keeps, such as a prompt an earlier test left open.
+    void close_elements();
 
     inline void reset_doubles()
     {
@@ -59,6 +61,7 @@ namespace test_support
         texture_draws.clear();
         equips.clear();
         bindings.clear();
+        close_elements();
     }
 
     // A command's name, then its arguments, space separated.

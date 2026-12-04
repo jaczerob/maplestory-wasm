@@ -27,6 +27,7 @@
 #include "nlnx/node.hpp"
 #include "nlnx/nx.hpp"
 
+#include <cstdlib>
 #include <limits>
 
 namespace jrc
@@ -141,7 +142,7 @@ namespace jrc
         closest_loot = { oid, position };
     }
 
-    MapDrops::Loot MapDrops::find_loot_at(Point<int16_t> playerpos, const std::function<bool(int32_t)>& accepts)
+    MapDrops::Loot MapDrops::find_loot_at(Point<int16_t> playerpos, const Accepts& accepts)
     {
         if (elapsed < next_request)
             return { 0, {} };
@@ -155,7 +156,7 @@ namespace jrc
         for (auto& mmo : drops)
         {
             Optional<const Drop> drop = mmo.second.get();
-            if (!drop || !drop->lootable() || requests.count(mmo.first) || (accepts && !accepts(drop->get_itemid())))
+            if (!drop || !drop->lootable() || requests.count(mmo.first) || (accepts && !accepts(mmo.first, drop->get_itemid())))
             {
                 continue;
             }
@@ -169,5 +170,27 @@ namespace jrc
         }
 
         return closest_loot;
+    }
+
+    MapDrops::Loot MapDrops::find_loot_near(Point<int16_t> center, int16_t range, const Accepts& accepts) const
+    {
+        // A drop on another platform is out of reach for a walking pet.
+        constexpr int32_t LEVEL = 50;
+        Loot closest = { 0, {} };
+        int32_t closest_dx = range + 1;
+        for (auto& mmo : drops)
+        {
+            Optional<const Drop> drop = mmo.second.get();
+            if (!drop || !drop->lootable() || requests.count(mmo.first) || !accepts(mmo.first, drop->get_itemid()))
+                continue;
+            const Point<int16_t> position = drop->get_position();
+            const int32_t dx = std::abs(position.x() + 16 - center.x());
+            if (dx < closest_dx && std::abs(position.y() - center.y()) <= LEVEL)
+            {
+                closest_dx = dx;
+                closest = { mmo.first, position + Point<int16_t>(16, 0) };
+            }
+        }
+        return closest;
     }
 }

@@ -30,6 +30,9 @@ namespace jrc
         // A pet ability slot's outline: potions for the pouches, a cross for the ignore pendant, else pickup.
         Glyph pet_glyph(int16_t body_part)
         {
+            if (pets::fits(1800000, pets::Ability::NONE, body_part)) return Glyph::CAP;
+            if (pets::fits(1820000, pets::Ability::NONE, body_part) || pets::fits(1830000, pets::Ability::NONE, body_part))
+                return Glyph::RING;
             switch (pets::slot_ability(body_part))
             {
             case pets::Ability::CONSUME_HP:

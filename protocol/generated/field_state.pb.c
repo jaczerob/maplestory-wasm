@@ -48,7 +48,7 @@ PB_BIND(kitty_game_v1_FieldReactor, kitty_game_v1_FieldReactor, 2)
 PB_BIND(kitty_game_v1_FieldReactorOffer, kitty_game_v1_FieldReactorOffer, AUTO)
 
 
-PB_BIND(kitty_game_v1_FieldDrop, kitty_game_v1_FieldDrop, AUTO)
+PB_BIND(kitty_game_v1_FieldDrop, kitty_game_v1_FieldDrop, 2)
 
 
 PB_BIND(kitty_game_v1_OwnerProfile, kitty_game_v1_OwnerProfile, AUTO)

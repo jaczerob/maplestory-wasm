@@ -123,11 +123,10 @@ namespace jrc
             return pet_id && std::find(ids.begin(), ids.end(), pet_id) != ids.end();
         }
 
-        // Whether an equipment item fits a worn slot: its own, or the same pet ability on any pet.
+        // Whether an equipment item fits a worn slot: its own, or the matching pet slot on any pet.
         bool fits(int32_t item_id, Equipslot::Id own, Equipslot::Id slot)
         {
-            const auto ability = pets::slot_ability(slot);
-            return own == slot || (ability != pets::Ability::NONE && EquipData::get(item_id).get_pet_ability() == ability);
+            return own == slot || pets::fits(item_id, EquipData::get(item_id).get_pet_ability(), slot);
         }
     }
 

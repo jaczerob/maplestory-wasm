@@ -26,6 +26,8 @@ namespace jrc
     {
     public:
         ChatBalloon(int8_t type);
+        // A balloon drawn from a UI.wz ChatBalloon.img style node, such as a pet's own style.
+        explicit ChatBalloon(nl::node src);
         ChatBalloon();
 
         void draw(Point<int16_t> position) const;

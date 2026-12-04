@@ -13,14 +13,33 @@ namespace
 {
     using namespace jrc;
 
+    class PanelState;
+    PanelState* panel_state = nullptr;
+
     // Keeps the elements it is given, like the game state, so prompts open for real.
     class PanelState : public UIStateNull
     {
+    public:
+        PanelState() { panel_state = this; }
+
+        void clear()
+        {
+            for (size_t type = 0; type < UIElement::NUM_TYPES; ++type)
+                elements[static_cast<UIElement::Type>(type)].reset();
+        }
+
+    private:
         Iterator pre_add(UIElement::Type type, bool, bool) override { return elements.find(type); }
         UIElement* get(UIElement::Type type) override { return elements[type].get(); }
 
         EnumMap<UIElement::Type, std::unique_ptr<UIElement>, UIElement::NUM_TYPES> elements;
     };
+}
+
+void test_support::close_elements()
+{
+    if (panel_state) panel_state->clear();
+    focused_field = nullptr;
 }
 
 namespace jrc

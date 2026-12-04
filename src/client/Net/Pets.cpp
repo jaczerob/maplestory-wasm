@@ -5,15 +5,17 @@
 
 #include "../Configuration.h"
 #include "../Data/EquipData.h"
-#include "../Data/ItemData.h"
 #include "../Gameplay/AutoBattle.h"
 #include "../Gameplay/MapleMap/MapDrops.h"
 #include "../Gameplay/Stage.h"
+#include "../IO/UI.h"
+#include "../IO/UITypes/UIStatusBar.h"
 #include "../Util/Randomizer.h"
 
 #include "nlnx/nx.hpp"
 #include "nlnx/node.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <unordered_map>
 
@@ -56,6 +58,30 @@ namespace jrc::pets
             return entry->second;
         }
 
+        // Whose spoils a drop is and when others may claim it.
+        struct Spoils
+        {
+            int32_t owner, party;
+            std::chrono::steady_clock::time_point lapses;
+        };
+
+        std::unordered_map<int32_t, Spoils>& spoils()
+        {
+            static std::unordered_map<int32_t, Spoils> drops;
+            return drops;
+        }
+
+        // Whether the owner's pet may loot drop oid; an untracked drop is anyone's.
+        bool claimable_drop(int32_t oid, bool pickup_others)
+        {
+            const auto found = spoils().find(oid);
+            if (found == spoils().end()) return true;
+            const auto statusbar = UI::get().get_element<UIStatusbar>();
+            const auto& drop = found->second;
+            return claimable(drop.owner, drop.party, game::TypedField::get().owner(), statusbar ? statusbar->get_party_id() : 0,
+                std::chrono::steady_clock::now() >= drop.lapses, pickup_others);
+        }
+
         // The food reaction for a pet of level; the first bucket when the level is unknown.
         nl::node food(int32_t item_id, int32_t level)
         {
@@ -72,17 +98,6 @@ namespace jrc::pets
             return pet ? pet->level : 0;
         }
 
-        // The first USE item that restores the stat.
-        int32_t potion(const Inventory& inventory, bool hp)
-        {
-            for (const int16_t slot : inventory.get_slots(InventoryType::USE))
-                if (const int32_t id = inventory.get_item_id(InventoryType::USE, slot)) {
-                    const auto& item = ItemData::get(id);
-                    if (hp ? item.restores_hp() : item.restores_mp()) return id;
-                }
-            return 0;
-        }
-
         void auto_potion(Player& player, bool hp, std::chrono::steady_clock::time_point now)
         {
             static std::chrono::steady_clock::time_point next[2];
@@ -93,14 +108,26 @@ namespace jrc::pets
             const bool low = hp ? AutoBattle::needs_recovery(stats.get_stat(Maplestat::HP), stats.get_total(Equipstat::HP), threshold) :
                 AutoBattle::needs_recovery(stats.get_stat(Maplestat::MP), stats.get_total(Equipstat::MP), threshold);
             if (now < due || !low || !equipped(inventory, 0, hp ? Ability::CONSUME_HP : Ability::CONSUME_MP)) return;
-            if (const int32_t id = potion(inventory, hp)) {
+            // The v83 pet uses the key-config pet potion while the bag holds one.
+            if (const int32_t id = potions()[hp ? 0 : 1]; id && inventory.count_items(id) > 0) {
                 due = now + POTION_INTERVAL;
                 player.use_item(id);
             }
         }
     }
 
-    void toggle(int16_t slot, int32_t item_id) { game::TypedField::get().toggle_pet(slot, item_id); }
+    void toggle(int16_t slot, int32_t item_id) { game::TypedField::get().toggle_pet(slot, item_id, UI::get().shift_held()); }
+
+    void track_drop(const kitty_game_v1_FieldDrop& drop)
+    {
+        const auto age = std::chrono::milliseconds(std::min<uint64_t>(drop.age_ms, OWNERSHIP_MS));
+        spoils()[drop.object_id] = {drop.owner_id, drop.owner_party_id,
+            std::chrono::steady_clock::now() + std::chrono::milliseconds(OWNERSHIP_MS) - age};
+    }
+
+    void forget_drop(int32_t oid) { spoils().erase(oid); }
+
+    void forget_drops() { spoils().clear(); }
 
     void set_ignored(int32_t pet_id, const std::vector<int32_t>& item_ids)
     {
@@ -127,15 +154,25 @@ namespace jrc::pets
         auto_potion(player, false, now);
         const auto& inventory = player.get_inventory();
         for (uint8_t ordinal = 0; ordinal < MAX_PETS; ++ordinal) {
-            const auto pet = player.get_pet(ordinal);
+            auto pet = player.get_pet(ordinal);
+            if (!pet) continue;
+            pet->set_loot_target({}, 0);
             const bool items = equipped(inventory, ordinal, Ability::PICKUP_ITEM);
             const bool mesos = equipped(inventory, ordinal, Ability::PICKUP_MESO);
-            if (!pet || !(items || mesos)) continue;
+            if (!(items || mesos)) continue;
+            const bool others = equipped(inventory, ordinal, Ability::PICKUP_OTHERS);
             const auto record = inventory.get_pet(inventory.find_pet(pet->get_petid()));
             const std::vector<int32_t> none;
             const auto& ignored = record ? record->ignored : none;
-            const auto loot = drops.find_loot_at(pet->get_position(),
-                [&](int32_t item_id) { return loots(item_id, items, mesos, ignored); });
+            const auto accepts = [&](int32_t oid, int32_t item_id) {
+                return loots(item_id, items, mesos, ignored) && claimable_drop(oid, others);
+            };
+            // Wing Boots send the pet after loot near its owner; Binoculars widen the search.
+            if (const int16_t range = sweep_range(equipped(inventory, ordinal, Ability::SWEEP_FOR_DROP),
+                    equipped(inventory, ordinal, Ability::LONG_RANGE)))
+                if (const auto target = drops.find_loot_near(player.get_position(), range, accepts); target.first)
+                    pet->set_loot_target(target.second, range);
+            const auto loot = drops.find_loot_at(pet->get_position(), accepts);
             if (loot.first)
                 game::TypedField::get().pet_pick_up(loot.first, pet->get_petid(), pet->get_position(),
                     pet->get_stancebyte(), pet->get_foothold());
@@ -147,12 +184,12 @@ namespace jrc::game
 {
     using namespace pets;
 
-    void TypedField::toggle_pet(int16_t slot, int32_t item_id)
+    void TypedField::toggle_pet(int16_t slot, int32_t item_id, bool lead)
     {
         if (slot <= 0 || !is_pet(item_id)) return;
         ClientEnvelope cmd{};
         cmd.which_body = kitty_game_v1_ClientEnvelope_toggle_pet_tag;
-        cmd.body.toggle_pet = {slot, item_id, false};
+        cmd.body.toggle_pet = {slot, item_id, lead};
         send_pet(cmd);
     }
 
@@ -242,7 +279,7 @@ namespace jrc::game
             break;
         case kitty_game_v1_PetActed_fed_tag:
             success = acted.action.fed.enjoyed;
-            reaction = food(item_id, owner ? owner_level(pet->get_petid()) : 0);
+            reaction = food(item_id, static_cast<int32_t>(acted.action.fed.level));
             break;
         default:
             return;

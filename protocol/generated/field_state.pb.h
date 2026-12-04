@@ -246,6 +246,8 @@ typedef struct _kitty_game_v1_FieldDrop {
     kitty_game_v1_MotionPosition source_position;
     uint64_t age_ms;
     uint32_t spawn_delay_ms;
+    int32_t owner_id;
+    int32_t owner_party_id;
 } kitty_game_v1_FieldDrop;
 
 typedef struct _kitty_game_v1_OwnerProfile {
@@ -587,7 +589,7 @@ extern "C" {
 #define kitty_game_v1_MobDamageLine_init_default {0, 0}
 #define kitty_game_v1_FieldReactor_init_default  {0, 0, false, kitty_game_v1_MotionPosition_init_default, 0, 0, 0, NULL, false, 0}
 #define kitty_game_v1_FieldReactorOffer_init_default {0, 0, 0, 0, 0, 0, 0}
-#define kitty_game_v1_FieldDrop_init_default     {0, 0, 0, false, kitty_game_v1_MotionPosition_init_default, false, kitty_game_v1_MotionPosition_init_default, 0, 0}
+#define kitty_game_v1_FieldDrop_init_default     {0, 0, 0, false, kitty_game_v1_MotionPosition_init_default, false, kitty_game_v1_MotionPosition_init_default, 0, 0, 0, 0}
 #define kitty_game_v1_OwnerProfile_init_default  {0, 0, NULL, 0, NULL}
 #define kitty_game_v1_OwnerProfilePatch_init_default {0, 0, 0, NULL, 0, NULL}
 #define kitty_game_v1_InventorySlot_init_default {_kitty_game_v1_InventoryKind_MIN, 0}
@@ -624,7 +626,7 @@ extern "C" {
 #define kitty_game_v1_MobDamageLine_init_zero    {0, 0}
 #define kitty_game_v1_FieldReactor_init_zero     {0, 0, false, kitty_game_v1_MotionPosition_init_zero, 0, 0, 0, NULL, false, 0}
 #define kitty_game_v1_FieldReactorOffer_init_zero {0, 0, 0, 0, 0, 0, 0}
-#define kitty_game_v1_FieldDrop_init_zero        {0, 0, 0, false, kitty_game_v1_MotionPosition_init_zero, false, kitty_game_v1_MotionPosition_init_zero, 0, 0}
+#define kitty_game_v1_FieldDrop_init_zero        {0, 0, 0, false, kitty_game_v1_MotionPosition_init_zero, false, kitty_game_v1_MotionPosition_init_zero, 0, 0, 0, 0}
 #define kitty_game_v1_OwnerProfile_init_zero     {0, 0, NULL, 0, NULL}
 #define kitty_game_v1_OwnerProfilePatch_init_zero {0, 0, 0, NULL, 0, NULL}
 #define kitty_game_v1_InventorySlot_init_zero    {_kitty_game_v1_InventoryKind_MIN, 0}
@@ -744,6 +746,8 @@ extern "C" {
 #define kitty_game_v1_FieldDrop_source_position_tag 5
 #define kitty_game_v1_FieldDrop_age_ms_tag       6
 #define kitty_game_v1_FieldDrop_spawn_delay_ms_tag 7
+#define kitty_game_v1_FieldDrop_owner_id_tag     950
+#define kitty_game_v1_FieldDrop_owner_party_id_tag 951
 #define kitty_game_v1_OwnerProfile_revision_tag  1
 #define kitty_game_v1_OwnerProfile_items_tag     2
 #define kitty_game_v1_OwnerProfile_quests_tag    3
@@ -1101,7 +1105,9 @@ X(a, STATIC,   SINGULAR, INT32,    meso,              3) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  position,          4) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  source_position,   5) \
 X(a, STATIC,   SINGULAR, UINT64,   age_ms,            6) \
-X(a, STATIC,   SINGULAR, UINT32,   spawn_delay_ms,    7)
+X(a, STATIC,   SINGULAR, UINT32,   spawn_delay_ms,    7) \
+X(a, STATIC,   SINGULAR, INT32,    owner_id,        950) \
+X(a, STATIC,   SINGULAR, INT32,    owner_party_id,  951)
 #define kitty_game_v1_FieldDrop_CALLBACK NULL
 #define kitty_game_v1_FieldDrop_DEFAULT NULL
 #define kitty_game_v1_FieldDrop_position_MSGTYPE kitty_game_v1_MotionPosition
@@ -1456,7 +1462,7 @@ extern const pb_msgdesc_t kitty_game_v1_KeyBindingsChanged_msg;
 #define kitty_game_v1_ActorRemoved_size          11
 #define kitty_game_v1_EquipmentAttributes_size   249
 #define kitty_game_v1_FieldBounds_size           24
-#define kitty_game_v1_FieldDrop_size             78
+#define kitty_game_v1_FieldDrop_size             102
 #define kitty_game_v1_FieldObjectRemoved_size    22
 #define kitty_game_v1_FieldReactorOffer_size     57
 #define kitty_game_v1_InventorySlot_size         8
@@ -1465,7 +1471,7 @@ extern const pb_msgdesc_t kitty_game_v1_KeyBindingsChanged_msg;
 #define kitty_game_v1_MobHealthPercent_size      17
 #define kitty_game_v1_MobRemoved_size            13
 #define kitty_game_v1_MobStatus_size             20
-#define kitty_game_v1_OwnerDropChange_size       91
+#define kitty_game_v1_OwnerDropChange_size       115
 #define kitty_game_v1_OwnerMovementStats_size    33
 
 #ifdef __cplusplus
