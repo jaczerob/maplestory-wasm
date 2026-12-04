@@ -105,6 +105,7 @@ namespace jrc
             REPORT,
             GMTOOLS,
             PETIGNORE,
+            GUILDRANKING,
             NUM_TYPES
         };
 

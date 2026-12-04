@@ -95,6 +95,8 @@ namespace jrc
         chatballoon.draw(absp - Point<int16_t>(0, 85));
 
         effects.drawabove(absp, alpha);
+        if (itemeffect_id) itemeffect.draw(DrawArgument(absp, flip), alpha);
+        auras.draw(absp, alpha);
 
         for (auto& number : damagenumbers)
         {
@@ -108,6 +110,8 @@ namespace jrc
             return number.update();
         });
         effects.update();
+        if (itemeffect_id) itemeffect.update();
+        auras.update();
         chair.update();
         mount.update();
         morph.update();
@@ -213,6 +217,18 @@ namespace jrc
 
         look.set_alerted(5000);
         invincible.set_for(2000);
+    }
+
+    void Char::show_heal(int32_t amount)
+    {
+        damagenumbers.emplace_back(DamageNumber::HEAL, amount, static_cast<int16_t>(phobj.get_y() - 60),
+            static_cast<int16_t>(phobj.get_x() - 10));
+    }
+
+    void Char::set_item_effect(int32_t item_id)
+    {
+        itemeffect_id = item_id;
+        itemeffect = item_id ? Animation(CharEffect::item_effect(item_id)) : Animation();
     }
 
     void Char::speak(const std::string& line, uint16_t width)

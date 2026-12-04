@@ -95,6 +95,7 @@ namespace jrc
         effect = MapEffect();
         weather = MapWeather();
         clock.set(0);
+        combo.set(0);
         pending_intro_warp_mapid = -1;
         pending_intro_warp_delay_ms = 0;
 
@@ -105,6 +106,7 @@ namespace jrc
         drops.clear();
         reactors.clear();
         minirooms.clear();
+        skillobjects.clear();
     }
 
     void Stage::load_map(int32_t mapid)
@@ -171,6 +173,7 @@ namespace jrc
             player.draw(id, viewx, viewy, alpha);
             drops.draw(id, viewx, viewy, alpha);
         }
+        skillobjects.draw(viewx, viewy, alpha);
         minirooms.draw(viewpos, [this](int32_t cid) { return feet_of(cid); }, alpha);
         guide.draw(player.get_phobj().get_absolute(viewx, viewy, alpha), alpha);
         combat.draw(viewx, viewy, alpha);
@@ -184,6 +187,7 @@ namespace jrc
         weather.draw();
         effect.draw();
         clock.draw();
+        combo.draw(clock.active() ? clock.bounds().b() : Constants::usable_ui().t());
     }
 
     void Stage::update()
@@ -198,9 +202,11 @@ namespace jrc
         effect.update();
         weather.update();
         clock.update();
+        combo.update();
         guide.update();
         tilesobjs.update();
         minirooms.update();
+        skillobjects.update();
 
         reactors.update(physics);
         npcs.update(physics);
@@ -651,6 +657,11 @@ namespace jrc
     void Stage::set_event_timer(uint32_t seconds)
     {
         clock.set(seconds);
+    }
+
+    void Stage::set_aran_combo(int32_t count)
+    {
+        combo.set(count);
     }
 
     void Stage::update_intro_warp()

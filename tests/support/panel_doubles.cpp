@@ -78,6 +78,16 @@ namespace jrc
         test_support::commands.push_back(test_support::call("send", cmd.which_body));
         return 0;
     }
+    bool game::TypedField::auto_assign_ap(Maplestat::Id stat, int32_t amount)
+    {
+        test_support::commands.push_back(test_support::call("auto_assign_ap", stat, amount));
+        return true;
+    }
+    void game::TypedField::cancel_buff(int32_t source) { test_support::commands.push_back(test_support::call("cancel_buff", source)); }
+    void game::TypedField::set_item_effect(int32_t item_id)
+    {
+        test_support::commands.push_back(test_support::call("set_item_effect", item_id));
+    }
 
     // The panels only forward requests to the player; its state is never read.
     Stage& Stage::get()

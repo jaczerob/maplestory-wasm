@@ -14,6 +14,7 @@
 #include "client/IO/UITypes/UIParty.h"
 #include "client/IO/UITypes/UIQuestTracker.h"
 #include "client/IO/UITypes/UIStatusMessenger.h"
+#include "client/Net/TypedField.h"
 #include "client/IO/Components/UnifiedHudLayout.h"
 #include "client/Gameplay/Stage.h"
 #include "client/Audio/Audio.h"
@@ -37,6 +38,8 @@ namespace
     std::vector<jrc::Rectangle<int16_t>> rectangles;
     jrc::Textfield* focused_chat_field = nullptr;
     uint64_t chat_press_id = 1;
+    // Buff sources the buff list asked to cancel.
+    std::vector<int32_t> cancelled;
 }
 
 namespace jrc
@@ -99,6 +102,12 @@ namespace jrc
     void Sound::play() const {}
     bool AutoBattle::command(const std::string&) { return false; }
     Stage& Stage::get() { throw std::logic_error("unexpected stage access"); }
+    game::TypedField& game::TypedField::get()
+    {
+        static game::TypedField field;
+        return field;
+    }
+    void game::TypedField::cancel_buff(int32_t source) { cancelled.push_back(source); }
     bool Stage::toggle_autobattle() { return false; }
     void UIStatusMessenger::show_party_invite(int32_t, const std::string&) {}
     void UIStatusMessenger::clear_party_invite() {}
@@ -131,7 +140,7 @@ TEST_CASE("Buff icons are 24 px squares in a row beneath the status panel, shade
         CHECK(draw.bounds.l() >= layout.buffs.l());
         CHECK(draw.bounds.r() <= 800);
         CHECK_FALSE(draw.bounds.overlaps(layout.status));
-        CHECK_FALSE(buffs.is_in_range(draw.bounds.getlt()));
+        CHECK(buffs.is_in_range(draw.bounds.getlt()));
     }
 
     // A fresh buff is unshaded; one in its final seconds is fully shaded from the bottom.
@@ -179,7 +188,49 @@ TEST_CASE("Touch buffs leave the HUD targets and notification slot available")
         CHECK_FALSE(draw.bounds.overlaps(layout.quest));
         CHECK_FALSE(draw.bounds.overlaps(layout.notifications));
         CHECK_FALSE(draw.bounds.overlaps(layout.joystick));
-        CHECK_FALSE(buffs.is_in_range(draw.bounds.getlt()));
+        CHECK(buffs.is_in_range(draw.bounds.getlt()));
     }
     Constants::set_viewsize(800, 600);
+}
+
+TEST_CASE("Right-click or a touch long press on a buff icon cancels that buff, elsewhere reaches the world")
+{
+    using namespace jrc;
+    test_support::NxFile skill("Skill.nx", nl::nx::skill);
+    test_support::NxFile item("Item.nx", nl::nx::item);
+    Constants::set_viewsize(800, 600);
+    UIBuffList buffs;
+    buffs.add_buff(1001003, 60'000);
+    buffs.add_buff(-2022179, 60'000); // An item buff.
+    buffs.update();
+    test_support::draws.clear();
+    buffs.draw(1.0f);
+    REQUIRE(test_support::draws.size() == 2);
+    cancelled.clear();
+    for (const auto& draw : test_support::draws)
+    {
+        const Point<int16_t> centre(draw.bounds.get_horizontal().center(), draw.bounds.get_vertical().center());
+        const int32_t buff = buffs.buff_at(centre);
+        CHECK((buff == 1001003 || buff == -2022179));
+        CHECK(buffs.send_cursor(false, centre).state == Cursor::CANGRAB);
+        buffs.rightclick(centre);
+    }
+    std::sort(cancelled.begin(), cancelled.end());
+    CHECK(cancelled == std::vector<int32_t>{-2022179, 1001003});
+
+    // Away from the icons nothing is captured or cancelled.
+    cancelled.clear();
+    const Point<int16_t> world(400, 300);
+    CHECK(buffs.buff_at(world) == 0);
+    CHECK_FALSE(buffs.is_in_range(world));
+    CHECK_FALSE(buffs.send_cursor(true, world).handled);
+    buffs.rightclick(world);
+    CHECK(cancelled.empty());
+
+    // A removed buff leaves the row; removing an unknown one changes nothing.
+    buffs.remove_buff(1001003);
+    buffs.remove_buff(42);
+    test_support::draws.clear();
+    buffs.draw(1.0f);
+    CHECK(test_support::draws.size() == 1);
 }

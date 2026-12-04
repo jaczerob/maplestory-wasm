@@ -28,12 +28,12 @@ namespace jrc
     {
     public:
         static const size_t NUM_TYPES = 4;
+        // HEAL is recovered HP over a mob (mob skill heal) or another character (v83 SHOW_FOREIGN_EFFECT 10).
         enum Type
         {
             NORMAL,
             CRITICAL,
             TOPLAYER,
-            // A mob skill heal over a mob.
             HEAL
         };
 

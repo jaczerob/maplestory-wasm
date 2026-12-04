@@ -17,6 +17,7 @@
 #include "../Template/Optional.h"
 #include "../Template/Rectangle.h"
 #include "../Util/TimedBool.h"
+#include "ActorAuras.h"
 
 
 namespace jrc
@@ -92,6 +93,13 @@ namespace jrc
         void show_iron_body();
         /// Display damage over the characters head.
         void show_damage(int32_t damage);
+        // Shows recovered HP over the character, without the hit's alert or invincibility.
+        void show_heal(int32_t amount);
+        // Loops the cash item effect Effect/ItemEff.img/<item_id> on the character; zero clears it.
+        void set_item_effect(int32_t item_id);
+        int32_t get_item_effect() const { return itemeffect_id; }
+        // Ailment, combo, energy and charge auras on the character (Net/ActorStatePresenters.cpp).
+        ActorAuras& get_auras() { return auras; }
         /// Display a chat bubble with the specified line in it, wrapped at width pixels.
         void speak(const std::string& line, uint16_t width = ChatBalloon::WIDTH);
         /// Update overhead party hp information for this character.
@@ -168,6 +176,9 @@ namespace jrc
         Text namelabel;
         ChatBalloon chatballoon;
         EffectLayer effects;
+        Animation itemeffect;
+        int32_t itemeffect_id = 0;
+        ActorAuras auras;
         Chair chair;
         Mount mount;
         Morph morph;

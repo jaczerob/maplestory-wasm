@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "support/char_info_data_stub.h"
 #include "support/hud_doubles.h"
 
 // Tests mark the typed field active, swap the UI state and read the invitation dialog.
@@ -752,5 +753,109 @@ TEST_CASE("Seats, the log, fields and buttons fit the content as 44 px targets a
             }
             CHECK(panel.area(ProbeMessenger::DECLINE_BUTTON).r() < panel.area(ProbeMessenger::JOIN_BUTTON).l());
         }
+    }
+}
+
+namespace
+{
+    // A room whose members at positions 0 and 1 carry looks; the third member has none.
+    bool apply_looks()
+    {
+        kitty_game_v1_EquippedItem owner_items[] = {{1302000, -11}, {1702000, -111}};
+        kitty_game_v1_MessengerMember members[] = {
+            {OWNER, const_cast<char*>("Player"), 0, 1, true, {1, 2, 21000, 31000, 2, owner_items}},
+            {FRIEND, const_cast<char*>("Friend"), 1, 2, true, {0, 0, 20000, 30000, 0, nullptr}},
+            {OTHER, const_cast<char*>("Third"), 2, 3}};
+        kitty_game_v1_OwnerSocial social{};
+        social.has_messenger = true;
+        social.messenger.has_room = true;
+        social.messenger.room.room_id = ROOM;
+        social.messenger.room.members_count = 3;
+        social.messenger.room.members = members;
+        return SocialState::get().apply(social);
+    }
+}
+
+TEST_CASE("A declined messenger invitation prints one line naming the invitee, a nameless one prints nothing")
+{
+    Fixture fixture;
+    statusbar_present = true;
+    field().messenger_declined({const_cast<char*>("Carol")});
+    field().messenger_declined({nullptr});
+    field().messenger_declined({const_cast<char*>("")});
+    using Lines = std::vector<std::pair<std::string, UIChatbar::LineType>>;
+    CHECK(status_lines == Lines{{"Carol declined your messenger invitation.", UIChatbar::WHITE}});
+    CHECK(commands.empty());
+
+    statusbar_present = false;
+    status_lines.clear();
+    field().messenger_declined({const_cast<char*>("Carol")});
+    CHECK(status_lines.empty());
+}
+
+TEST_CASE("Members with a look stand on their seat plates, members without one show only their name")
+{
+    Fixture fixture;
+    test_support::reset_char_info_data();
+    viewport(1280, 720);
+    REQUIRE(apply_looks());
+    ProbeMessenger panel;
+    REQUIRE(panel.in_room());
+    CHECK(panel.seats()[0].look.has_value());
+    CHECK(panel.seats()[1].look.has_value());
+    CHECK_FALSE(panel.seats()[2].look.has_value());
+    REQUIRE(test_support::built_looks.size() == 2);
+    const auto& owner = test_support::built_looks[0];
+    CHECK(owner.female);
+    CHECK(owner.skin == 2);
+    CHECK(owner.faceid == 21000);
+    CHECK(owner.hairid == 31000);
+    CHECK(owner.equips.at(11) == 1702000);
+    CHECK(owner.maskedequips.at(11) == 1302000);
+    CHECK_FALSE(test_support::built_looks[1].female);
+
+    // Plates grow by the avatar band; avatars stand on the name band, inside their plate.
+    const auto plate = panel.seat_rect(0);
+    CHECK(plate.height() > Constants::ui_pixels(44));
+    test_support::look_draws.clear();
+    CHECK(panel.drew("Friend"));
+    REQUIRE(test_support::look_draws.size() == 2);
+    for (size_t seat = 0; seat < 2; ++seat)
+    {
+        CAPTURE(seat);
+        const auto feet = test_support::look_draws[seat];
+        const auto bounds = panel.seat_rect(seat);
+        CHECK(feet.x() == bounds.get_horizontal().center());
+        CHECK(feet.y() > bounds.t());
+        CHECK(feet.y() < bounds.b());
+    }
+}
+
+TEST_CASE("A room without looks, or a window too short for them, keeps the plain seat plates")
+{
+    Fixture fixture;
+    test_support::reset_char_info_data();
+    viewport(1280, 720);
+    REQUIRE(apply_room());
+    {
+        ProbeMessenger panel;
+        CHECK(panel.seat_rect(0).height() == Constants::ui_pixels(44));
+        CHECK(test_support::built_looks.empty());
+        test_support::look_draws.clear();
+        CHECK(panel.drew("Friend"));
+        CHECK(test_support::look_draws.empty());
+    }
+    for (const auto& view : VIEWS)
+    {
+        CAPTURE(view.width);
+        viewport(view.width, view.height, view.touch);
+        REQUIRE(apply_looks());
+        ProbeMessenger panel;
+        // Avatars only take room the log can spare: it keeps three lines with them, one without.
+        const bool avatars = panel.seat_rect(0).height() > Constants::ui_pixels(44);
+        CHECK(panel.log_rect().height() >= (avatars ? 3 : 1) * Constants::ui_pixels(16));
+        if (view.width == 1280) CHECK(avatars);
+        CHECK(panel.log_rect().t() > panel.seat_rect(0).b());
+        CHECK(inside(panel.content(), panel.seat_rect(0)));
     }
 }

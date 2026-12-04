@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -7,6 +8,7 @@
 #include "field_trade.pb.h"
 
 #include "../Character/Inventory/InventoryType.h"
+#include "Login.h"
 
 namespace jrc
 {
@@ -36,6 +38,15 @@ namespace jrc::player_shop
     {
         int32_t id;
         std::string name;
+        // Absent when the room carries no appearance.
+        std::optional<LookEntry> look;
+    };
+
+    // One sale the owner's room reports, newest last.
+    struct Sale
+    {
+        int32_t item_id, quantity, meso;
+        std::string buyer;
     };
 
     // A participant's copy of PlayerShopRoom.
@@ -48,6 +59,9 @@ namespace jrc::player_shop
         std::vector<Visitor> visitors;
         // A hired merchant's chat log for its owner: sender and text, oldest first.
         std::vector<std::pair<std::string, std::string>> messages;
+        // The owner's copy only: sold items, and when a merchant opened (Unix ms, zero unknown).
+        std::vector<Sale> sales;
+        int64_t opened_unix_ms = 0;
     };
 
     Room room(const kitty_game_v1_PlayerShopRoom& wire);
@@ -90,6 +104,10 @@ namespace jrc::player_shop
     void prompt_password(int32_t owner_id);
     // The answer to start's permit check: an acceptance asks for the merchant's title.
     void permit_checked(bool accepted);
+    // "Open for N min" since opened_unix_ms at now_unix_ms; empty when unknown or in the future.
+    std::string open_time(int64_t opened_unix_ms, int64_t now_unix_ms);
+    // The owner's sales log for its dialog: one "item xN for M mesos to buyer" line per sale.
+    std::string sales_text(const Room& room);
     // "Recent visitors" text for an accepted view_visitors.
     std::string visitors_text(const kitty_game_v1_PlayerShopCommandResult& result);
     // Opens, refreshes or hides UIPlayerShop from PlayerShopChanged; own_id tells the owner from a visitor.

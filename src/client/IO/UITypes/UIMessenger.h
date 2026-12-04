@@ -1,15 +1,18 @@
 #pragma once
 #include "../Components/PanelShell.h"
 #include "../Components/Textfield.h"
+#include "../../Character/Look/CharLook.h"
 #include "../../Net/Messenger.h"
 
 #include <array>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace jrc
 {
-    // Messenger panel. In a room: three seat plates (name and channel, or an open seat), the room's chat lines,
+    // Messenger panel. In a room: three seat plates (avatar, name and channel, or an open seat; avatars only where the
+    // room has looks and the window is tall enough), the room's chat lines,
     // a status line, the invite field with Invite while a seat is open, Leave, and the chat field with Send.
     // Outside one: the pending invitation with Join and Decline, and Open. State comes from game::SocialState
     // and messenger::lines(); command results set the status line.
@@ -34,8 +37,8 @@ namespace jrc
     protected:
         enum Buttons : uint16_t { BT_OPEN, BT_JOIN, BT_DECLINE, BT_INVITE, BT_LEAVE, BT_SEND };
 
-        // One seat; an empty name is an open seat.
-        struct Seat { std::string name, detail; };
+        // One seat; an empty name is an open seat. look is the member's avatar when the room carries one.
+        struct Seat { std::string name, detail; std::optional<CharLook> look; };
 
         void close() override;
         void layout_content() override;

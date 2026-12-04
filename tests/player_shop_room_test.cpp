@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <deque>
 #include <limits>
 #include <map>
@@ -13,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "support/char_info_data_stub.h"
 #include "support/hud_doubles.h"
 
 // Tests arm the field, swap in an element-keeping UI state, and drive the dialogs' fields.
@@ -236,11 +238,12 @@ namespace
     {
     public:
         static constexpr uint16_t LIST_BUTTON = BT_LIST, OPEN_BUTTON = BT_OPEN, BUY_BUTTON = BT_BUY, EXIT_BUTTON = BT_EXIT,
-            CHAT_BUTTON = BT_CHAT, VISITORS_BUTTON = BT_VISITORS, CLOSE_BUTTON = BT_CLOSE;
+            CHAT_BUTTON = BT_CHAT, VISITORS_BUTTON = BT_VISITORS, CLOSE_BUTTON = BT_CLOSE, SALES_BUTTON = BT_SALES;
 
         using UIPlayerShop::bag_pane;
         using UIPlayerShop::listing_list;
         using UIPlayerShop::pending_request;
+        using UIPlayerShop::portrait_band;
         using UIPlayerShop::room;
         using UIPlayerShop::select_tab;
         using UIPlayerShop::status;
@@ -1658,4 +1661,188 @@ TEST_CASE("Fredrick's window and the merchant setup fit desktop and phone sizes"
         CHECK_FALSE(shop.area(ProbeShop::OPEN_BUTTON).overlaps(shop.area(ProbeShop::EXIT_BUTTON)));
         shop.hide();
     }
+}
+
+namespace
+{
+    int64_t now_ms()
+    {
+        using namespace std::chrono;
+        return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
+    }
+
+    // Presents spec for own_id with sales and an opening time, as an owner's PlayerShopChanged carries them.
+    void present_owned(const Inventory& inventory, RoomSpec spec, std::vector<kitty_game_v1_PlayerShopSale> sales,
+        int64_t opened, int32_t own_id = OWNER)
+    {
+        kitty_game_v1_PlayerShopChanged change{};
+        change.has_room = true;
+        change.room = wire(spec);
+        change.room.sales_count = static_cast<pb_size_t>(sales.size());
+        change.room.sales = sales.data();
+        change.room.opened_unix_ms = opened;
+        player_shop::changed(change, inventory, own_id);
+    }
+
+    kitty_game_v1_PlayerShopVisitor seated(uint32_t seat, int32_t id, const char* name, bool look)
+    {
+        kitty_game_v1_PlayerShopVisitor visitor{seat, id, const_cast<char*>(name)};
+        visitor.has_appearance = look;
+        visitor.appearance = {1, 3, 21000, 31000, 0, nullptr};
+        return visitor;
+    }
+}
+
+TEST_CASE("The wire room copies sales, the opening time and visitor looks, absent ones stay empty")
+{
+    kitty_game_v1_PlayerShopSale sales[] = {{POTION, 10, 30, const_cast<char*>("Ann")}, {ORE, 1, 5, nullptr}};
+    kitty_game_v1_EquippedItem items[] = {{SWORD, -11}};
+    kitty_game_v1_PlayerShopVisitor visitors[] = {{0, VISITOR, const_cast<char*>("Ann"), true, {0, 1, 20000, 30000, 1, items}},
+        {1, 9, const_cast<char*>("Cid")}};
+    kitty_game_v1_PlayerShopRoom wire_room{};
+    wire_room.kind = HIRED;
+    wire_room.visitors_count = 2;
+    wire_room.visitors = visitors;
+    wire_room.sales_count = 2;
+    wire_room.sales = sales;
+    wire_room.opened_unix_ms = 1700000000000;
+    const auto room = player_shop::room(wire_room);
+    REQUIRE(room.sales.size() == 2);
+    CHECK(room.sales[0].item_id == POTION);
+    CHECK(room.sales[0].quantity == 10);
+    CHECK(room.sales[0].meso == 30);
+    CHECK(room.sales[0].buyer == "Ann");
+    CHECK(room.sales[1].buyer.empty());
+    CHECK(room.opened_unix_ms == 1700000000000);
+    REQUIRE(room.visitors.size() == 2);
+    REQUIRE(room.visitors[0].look);
+    CHECK(room.visitors[0].look->faceid == 20000);
+    CHECK(room.visitors[0].look->equips.at(11) == SWORD);
+    CHECK_FALSE(room.visitors[1].look);
+
+    const auto empty = player_shop::room(kitty_game_v1_PlayerShopRoom{});
+    CHECK(empty.sales.empty());
+    CHECK(empty.opened_unix_ms == 0);
+}
+
+TEST_CASE("Open time counts whole minutes and hours, unknown or future openings are empty")
+{
+    constexpr int64_t OPENED = 1700000000000, MINUTE = 60000;
+    CHECK(player_shop::open_time(OPENED, OPENED) == "Open for under a minute");
+    CHECK(player_shop::open_time(OPENED, OPENED + MINUTE - 1) == "Open for under a minute");
+    CHECK(player_shop::open_time(OPENED, OPENED + MINUTE) == "Open for 1 min");
+    CHECK(player_shop::open_time(OPENED, OPENED + 59 * MINUTE + 59000) == "Open for 59 min");
+    CHECK(player_shop::open_time(OPENED, OPENED + 60 * MINUTE) == "Open for 1 h 0 min");
+    CHECK(player_shop::open_time(OPENED, OPENED + 125 * MINUTE) == "Open for 2 h 5 min");
+    CHECK(player_shop::open_time(0, OPENED).empty());
+    CHECK(player_shop::open_time(-5, OPENED).empty());
+    CHECK(player_shop::open_time(OPENED, OPENED - 1).empty());
+}
+
+TEST_CASE("The sales text lists each sale with its quantity, mesos and buyer, or says there are none")
+{
+    player_shop::Room room;
+    CHECK(player_shop::sales_text(room) == "No sales yet.");
+    room.sales = {{POTION, 10, 1500, "Ann"}, {ORE, 1, 5, ""}};
+    // The item data double names nothing, so items read by ID.
+    CHECK(player_shop::sales_text(room) == "Sales:\nItem 2000000 x10 for 1,500 mesos to Ann\nItem 4010000 x1 for 5 mesos");
+}
+
+TEST_CASE("The owner opens its sales from Sales, a visitor has no Sales button")
+{
+    Fixture fixture;
+    present_owned(fixture.inventory, merchant(true, {{POTION, 5, 2, 100}}),
+        {{POTION, 5, 100, const_cast<char*>("Ann")}}, now_ms() - (125 * 60000 + 10000));
+    auto* shop = window();
+    REQUIRE(shop);
+    shop->update_screen(Constants::viewwidth(), Constants::viewheight());
+    shop->update();
+    REQUIRE(shop->shows(ProbeShop::SALES_BUTTON));
+    CHECK(shop->drew("Your merchant - Open for 2 h 5 min"));
+    CHECK(inside(shop->bag_pane().area(), shop->area(ProbeShop::SALES_BUTTON)));
+    sent.clear();
+    shop->press(ProbeShop::SALES_BUTTON);
+    CHECK(sent.empty());
+    auto notice = UI::get().get_element<UIOk>();
+    REQUIRE(notice);
+    CHECK(notice->message_text == "Sales:\nItem 2000000 x5 for 100 mesos to Ann");
+    shop->hide();
+
+    // A stall owner in setup has no opening time and an empty log.
+    present_owned(fixture.inventory, {}, {}, 0);
+    shop = window();
+    REQUIRE(shop);
+    shop->update_screen(Constants::viewwidth(), Constants::viewheight());
+    shop->update();
+    CHECK(shop->drew("Your shop - Setting up"));
+    shop->press(ProbeShop::SALES_BUTTON);
+    notice = UI::get().get_element<UIOk>();
+    REQUIRE(notice);
+    CHECK(notice->message_text == "No sales yet.");
+    shop->hide();
+
+    auto& visitor = fixture.visiting();
+    CHECK_FALSE(visitor.shows(ProbeShop::SALES_BUTTON));
+    CHECK_FALSE(visitor.drew("Sales"));
+}
+
+TEST_CASE("An open stall owner without an opening time shows Open, Sales fits beside List and Chat")
+{
+    Fixture fixture;
+    for (const auto& view : VIEWS)
+    {
+        CAPTURE(view.width);
+        viewport(view.width, view.height, view.touch);
+        RoomSpec spec{true, {{POTION, 5, 2, 100}}};
+        present_owned(fixture.inventory, spec, {}, 0);
+        auto* shop = window();
+        REQUIRE(shop);
+        shop->update_screen(Constants::viewwidth(), Constants::viewheight());
+        shop->update();
+        if (view.width == 1280) CHECK(shop->drew("Your shop - Open"));
+        const uint16_t ids[] = {ProbeShop::LIST_BUTTON, ProbeShop::CHAT_BUTTON, ProbeShop::SALES_BUTTON};
+        for (const auto id : ids)
+        {
+            CAPTURE(id);
+            CHECK(inside(shop->bag_pane().area(), shop->area(id)));
+            CHECK(shop->area(id).height() >= Constants::ui_pixels(44));
+        }
+        CHECK_FALSE(shop->area(ids[0]).overlaps(shop->area(ids[1])));
+        CHECK_FALSE(shop->area(ids[1]).overlaps(shop->area(ids[2])));
+        shop->hide();
+    }
+}
+
+TEST_CASE("Seated visitors with a look stand above the listings, without looks the listings keep the space")
+{
+    Fixture fixture;
+    test_support::reset_char_info_data();
+    RoomSpec spec{true, {{POTION, 10, 3, 1000}}, {seated(0, VISITOR, "Ann", true), seated(1, 9, "Cid", false)}};
+    auto& shop = fixture.shown(spec, VISITOR, 1);
+    CHECK(test_support::built_looks.size() == 1);
+    const auto band = shop.portrait_band();
+    REQUIRE_FALSE(band.empty());
+    CHECK(band.b() < shop.listing_list().row_bounds(0).t());
+    test_support::look_draws.clear();
+    shop.drew("Ann");
+    REQUIRE(test_support::look_draws.size() == 1);
+    CHECK(test_support::look_draws[0].y() == band.b());
+    CHECK(test_support::look_draws[0].x() < band.get_horizontal().center());
+    shop.hide();
+
+    // A refresh that drops the look drops the band.
+    RoomSpec plain{true, {{POTION, 10, 3, 1000}}, {seated(0, VISITOR, "Ann", false)}};
+    auto& again = fixture.shown(plain, VISITOR, 1);
+    CHECK(again.portrait_band().empty());
+    test_support::look_draws.clear();
+    again.drew("Ann");
+    CHECK(test_support::look_draws.empty());
+    again.hide();
+
+    // A short phone window keeps the listings instead.
+    viewport(568, 320, true);
+    auto& phone = fixture.shown(spec, VISITOR, 1);
+    if (!phone.portrait_band().empty())
+        CHECK(phone.listing_list().row_bounds(0).height() >= Constants::ui_pixels(44));
+    CHECK(phone.listing_list().visible() >= 1);
 }

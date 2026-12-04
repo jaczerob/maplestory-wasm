@@ -33,6 +33,7 @@
 #include "../../Data/EquipData.h"
 #include "../../Data/ItemData.h"
 #include "../../Gameplay/Stage.h"
+#include "../../Net/FieldActions.h"
 #include "../../Net/InventoryCommands.h"
 #include "../../Net/MiniGame.h"
 #include "../../Net/Pets.h"
@@ -581,7 +582,8 @@ namespace jrc
         auto& button = static_cast<PanelButton&>(*buttons.at(BT_ACTION));
         button.set_label(action == Action::EQUIP ? "Equip" : action == Action::USE ? "Use" : action == Action::SIT ? "Sit" :
             action == Action::SET_UP_SHOP ? "Set up" : action == Action::PLAY ? "Play" :
-            action == Action::SCROLL ? "Scroll" : action == Action::SUMMON ? (out ? "Dismiss" : "Summon") : "Unequip");
+            action == Action::SCROLL ? "Scroll" : action == Action::SUMMON ? (out ? "Dismiss" : "Summon") :
+            action == Action::EFFECT ? "Effect" : "Unequip");
         button.set_enabled(action != Action::UNEQUIP || inventory.find_free_slot(InventoryType::EQUIP) > 0);
         layout_popup();
         sync_buttons();
@@ -636,7 +638,8 @@ namespace jrc
             const int32_t item_id = inventory.get_item_id(slot.tab, slot.slot);
             if (pets::is_pet(item_id))
                 return Action::SUMMON;
-            return player_shop::permit(item_id) ? Action::SET_UP_SHOP : Action::NONE;
+            return player_shop::permit(item_id) ? Action::SET_UP_SHOP :
+                field_actions::effect_item(item_id) ? Action::EFFECT : Action::NONE;
         }
         case InventoryType::ETC:
             return mini_game::playable(inventory.get_item_id(slot.tab, slot.slot)) ? Action::PLAY : Action::NONE;
@@ -669,6 +672,9 @@ namespace jrc
             break;
         case Action::SUMMON:
             pets::toggle(slot.slot, item_id);
+            break;
+        case Action::EFFECT:
+            field_actions::toggle_item_effect(item_id);
             break;
         case Action::SCROLL:
             show_tab(0);

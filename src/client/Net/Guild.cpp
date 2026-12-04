@@ -4,6 +4,7 @@
 #include "TypedField.h"
 #include "../IO/UI.h"
 #include "../IO/UITypes/UIGuild.h"
+#include "../IO/UITypes/UIGuildRanking.h"
 #include "../IO/UITypes/UINotice.h"
 #include "../IO/UITypes/UIStatusBar.h"
 
@@ -190,11 +191,6 @@ namespace jrc::guild
 
     namespace
     {
-        // GuildMark.img ids in UI.meta.
-        struct MarkFamily { int32_t first, last; const char* name; };
-        constexpr MarkFamily FAMILIES[] = {{2000, 2020, "Animal"}, {3000, 3006, "Plant"}, {4000, 4021, "Pattern"},
-            {5000, 5035, "Letter"}, {9000, 9026, "Etc"}};
-
         std::vector<int32_t> ids(int32_t first, int32_t last)
         {
             std::vector<int32_t> all;
@@ -206,7 +202,7 @@ namespace jrc::guild
         {
             static const std::vector<int32_t> backgrounds = ids(1000, 1030), colors = ids(1, 16), marks = [] {
                 std::vector<int32_t> all;
-                for (const auto& family : FAMILIES)
+                for (const auto& family : MARK_FAMILIES)
                     for (const auto id : ids(family.first, family.last)) all.push_back(id);
                 return all;
             }();
@@ -245,7 +241,7 @@ namespace jrc::guild
     std::string emblem_label(const kitty_game_v1_GuildEmblem& emblem, EmblemPart part)
     {
         if (part == EmblemPart::MARK)
-            for (const auto& family : FAMILIES)
+            for (const auto& family : MARK_FAMILIES)
                 if (emblem.logo >= family.first && emblem.logo <= family.last)
                     return std::string(family.name) + " " + std::to_string(emblem.logo - family.first + 1) + " / " +
                         std::to_string(family.last - family.first + 1);
@@ -254,18 +250,35 @@ namespace jrc::guild
         return prefix + std::to_string(position(emblem, part) + 1) + " / " + std::to_string(choices(part).size());
     }
 
-    const char* mark_family(int32_t logo)
-    {
-        for (const auto& family : FAMILIES)
-            if (logo >= family.first && logo <= family.last) return family.name;
-        return nullptr;
-    }
-
     std::string rank_title(const kitty_game_v1_GuildState& guild, int32_t rank)
     {
         if (rank >= 1 && rank <= static_cast<int32_t>(guild.rank_titles_count))
             if (const char* title = guild.rank_titles[rank - 1]; title && *title) return title;
         return "Rank " + std::to_string(rank);
+    }
+
+    std::vector<RankedGuild> ranking(const kitty_game_v1_GuildRankingShown& shown)
+    {
+        std::vector<RankedGuild> guilds;
+        for (pb_size_t i = 0; i < shown.guilds_count; ++i)
+        {
+            const auto& guild = shown.guilds[i];
+            if (guild.name && *guild.name) guilds.push_back({guild.name, guild.points, guild.emblem});
+        }
+        return guilds;
+    }
+
+    std::string notice_text(kitty_game_v1_GuildNoticeKind kind, const std::string& name)
+    {
+        if (kind == kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_DISBANDED) return "The guild has been disbanded.";
+        if (name.empty()) return {};
+        switch (kind) {
+        case kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_INVITE_DECLINED: return name + " declined your guild invitation.";
+        case kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_JOINED: return name + " has joined the guild.";
+        case kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_LEFT: return name + " has left the guild.";
+        case kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_EXPELLED: return name + " has been expelled from the guild.";
+        default: return {};
+        }
     }
 
     std::string refusal_text(kitty_game_v1_GuildOutcome outcome)
@@ -431,9 +444,14 @@ namespace jrc::game
     // Mirrors the v83 GUILD_OPERATION 0x37 line: the invited character declined the owner's invitation.
     void TypedField::guild_notice(const kitty_game_v1_GuildNotice& notice)
     {
-        if (notice.kind != kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_INVITE_DECLINED) return;
-        if (auto statusbar = UI::get().get_element<UIStatusbar>())
-            statusbar->send_chatline(str(notice.character_name) + " declined your guild invitation.", UIChatbar::WHITE);
+        const auto text = guild::notice_text(notice.kind, str(notice.character_name));
+        if (text.empty()) return;
+        if (auto statusbar = UI::get().get_element<UIStatusbar>()) statusbar->send_chatline(text, UIChatbar::WHITE);
+    }
+
+    void TypedField::guild_ranking_shown(const kitty_game_v1_GuildRankingShown& shown)
+    {
+        UI::get().emplace<UIGuildRanking>(guild::ranking(shown));
     }
 
     // Asks once per new invitation (guild and inviter); with prompt false it only records the pending one,

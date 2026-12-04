@@ -24,6 +24,7 @@
 #include "client/IO/UI.h"
 #include "client/IO/UITypes/UIChatBar.h"
 #include "client/IO/UITypes/UIGuild.h"
+#include "client/IO/UITypes/UIGuildRanking.h"
 #include "client/IO/UITypes/UINotice.h"
 #include "client/IO/UITypes/UIStatusBar.h"
 #include "client/IO/UITypes/UIStatusMessenger.h"
@@ -32,6 +33,7 @@
 #include "client/Net/TypedField.h"
 #include "client/Util/UtcDate.h"
 #undef private
+#include "client/Util/Misc.h"
 
 using namespace jrc;
 using game::SocialState;
@@ -175,6 +177,8 @@ namespace jrc
     void UI::blur_textfield(Textfield*) {}
     void UI::remove_textfield() {}
     const std::string& ItemData::get_name() const { return name; }
+    // The ranking board compiles PanelList, whose mesos labels only need digit grouping.
+    void string_format::split_number(std::string&) {}
     uint16_t Text::advance(size_t position) const { return static_cast<uint16_t>(position * 6); }
     bool AutoBattle::command(const std::string&) { return false; }
     Stage& Stage::get() { throw std::logic_error("unexpected stage access"); }
@@ -1166,4 +1170,177 @@ TEST_CASE("Board and settings controls fit the content as 44 px targets at deskt
         fits(ProbeGuild::GROW_BUTTON);
         fits(ProbeGuild::DISBAND_BUTTON);
     }
+}
+
+namespace
+{
+    class ProbeRanking : public UIGuildRanking
+    {
+    public:
+        using UIGuildRanking::guild_list;
+        using UIGuildRanking::guilds;
+        using UIPanel::body;
+
+        bool drew(const std::string& text) const
+        {
+            test_support::drawn_text.clear();
+            draw(1.0f);
+            return std::count(test_support::drawn_text.begin(), test_support::drawn_text.end(), text) > 0;
+        }
+    };
+
+    ProbeRanking* ranking_window()
+    {
+        auto element = UI::get().get_element<UIGuildRanking>();
+        return element ? static_cast<ProbeRanking*>(element.get()) : nullptr;
+    }
+
+    // Presents a ranking board built from temporaries as TypedField does.
+    void show_ranking(std::vector<kitty_game_v1_GuildRanking> guilds, int32_t npc = 9040004)
+    {
+        kitty_game_v1_GuildRankingShown shown{npc, static_cast<pb_size_t>(guilds.size()), guilds.data()};
+        TypedField::get().guild_ranking_shown(shown);
+    }
+
+    kitty_game_v1_GuildRanking ranked(const char* name, int32_t points, kitty_game_v1_GuildEmblem emblem = {})
+    {
+        return {const_cast<char*>(name), points, true, emblem};
+    }
+}
+
+TEST_CASE("Guild notices name the member who joined, left or was expelled, and the disbanding")
+{
+    using K = kitty_game_v1_GuildNoticeKind;
+    CHECK(guild::notice_text(kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_JOINED, "Friend") == "Friend has joined the guild.");
+    CHECK(guild::notice_text(kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_LEFT, "Friend") == "Friend has left the guild.");
+    CHECK(guild::notice_text(kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_EXPELLED, "Away") ==
+        "Away has been expelled from the guild.");
+    CHECK(guild::notice_text(kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_INVITE_DECLINED, "Carol") ==
+        "Carol declined your guild invitation.");
+    CHECK(guild::notice_text(kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_DISBANDED, "Player") ==
+        "The guild has been disbanded.");
+    CHECK(guild::notice_text(kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_DISBANDED, "") == "The guild has been disbanded.");
+
+    // A named notice without its name, and unknown kinds, say nothing.
+    for (const auto kind : {kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_JOINED, kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_LEFT,
+             kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_EXPELLED, kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_INVITE_DECLINED})
+        CHECK(guild::notice_text(kind, "").empty());
+    CHECK(guild::notice_text(kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_UNSPECIFIED, "Friend").empty());
+    CHECK(guild::notice_text(static_cast<K>(99), "Friend").empty());
+}
+
+TEST_CASE("A guild notice prints one white chat line, nameless and unknown notices print nothing")
+{
+    Fixture fixture;
+    statusbar_present = true;
+    TypedField::get().guild_notice({kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_JOINED, const_cast<char*>("Friend")});
+    TypedField::get().guild_notice({kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_EXPELLED, nullptr});
+    TypedField::get().guild_notice({kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_UNSPECIFIED, const_cast<char*>("Friend")});
+    TypedField::get().guild_notice({kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_DISBANDED, nullptr});
+    using Lines = std::vector<std::pair<std::string, UIChatbar::LineType>>;
+    CHECK(status_lines == Lines{{"Friend has joined the guild.", UIChatbar::WHITE},
+        {"The guild has been disbanded.", UIChatbar::WHITE}});
+
+    // Without a status bar nothing is shown and nothing fails.
+    statusbar_present = false;
+    status_lines.clear();
+    TypedField::get().guild_notice({kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_LEFT, const_cast<char*>("Friend")});
+    CHECK(status_lines.empty());
+}
+
+TEST_CASE("The ranking board keeps the wire order and leaves out nameless guilds")
+{
+    kitty_game_v1_GuildRanking list[] = {ranked("Kitties", 900, {1001, 2, 3004, 5}), ranked(nullptr, 50), ranked("", 40),
+        ranked("Second", 10)};
+    const kitty_game_v1_GuildRankingShown shown{9040004, 4, list};
+    const auto guilds = guild::ranking(shown);
+    REQUIRE(guilds.size() == 2);
+    CHECK(guilds[0].name == "Kitties");
+    CHECK(guilds[0].points == 900);
+    CHECK(guilds[0].emblem.logo_bg == 1001);
+    CHECK(guilds[0].emblem.logo_color == 5);
+    CHECK(guilds[1].name == "Second");
+    CHECK(guilds[1].points == 10);
+    CHECK(guild::ranking({9040008, 0, nullptr}).empty());
+}
+
+TEST_CASE("GuildRankingShown opens the board with each guild's place, name and points, and replaces it")
+{
+    Fixture fixture;
+    viewport(1280, 720);
+    show_ranking({ranked("Kitties", 900, {1001, 2, 3004, 5}), ranked("Second", 1), ranked("Third", 0)});
+    auto* board = ranking_window();
+    REQUIRE(board);
+    CHECK(board->is_active());
+    board->update();
+    REQUIRE(board->guilds().size() == 3);
+    CHECK(board->guild_list().size() == 3);
+    CHECK(board->drew("#1"));
+    CHECK(board->drew("Kitties"));
+    CHECK(board->drew("900 points"));
+    CHECK(board->drew("1 point"));
+    CHECK(board->drew("0 points"));
+    CHECK_FALSE(board->drew("No guilds are ranked yet."));
+    // Nothing is sent: the board is read-only.
+    CHECK(commands.empty());
+
+    // A later board replaces the earlier one.
+    show_ranking({ranked("Fresh", 5)});
+    board = ranking_window();
+    REQUIRE(board);
+    board->update();
+    REQUIRE(board->guilds().size() == 1);
+    CHECK(board->guilds()[0].name == "Fresh");
+}
+
+TEST_CASE("An empty or nameless ranking board shows its empty state")
+{
+    Fixture fixture;
+    show_ranking({});
+    auto* board = ranking_window();
+    REQUIRE(board);
+    board->update();
+    CHECK(board->guilds().empty());
+    CHECK(board->drew("No guilds are ranked yet."));
+
+    show_ranking({ranked(nullptr, 9)});
+    board = ranking_window();
+    REQUIRE(board);
+    board->update();
+    CHECK(board->guilds().empty());
+    CHECK(board->drew("No guilds are ranked yet."));
+}
+
+TEST_CASE("Ranking rows and icon wells fit the board as 44 px targets at desktop and phone sizes")
+{
+    for (const auto& view : VIEWS)
+    {
+        CAPTURE(view.width);
+        Fixture fixture;
+        viewport(view.width, view.height, view.touch);
+        std::vector<kitty_game_v1_GuildRanking> many;
+        for (int i = 0; i < 50; ++i) many.push_back(ranked("Guild", 50 - i));
+        show_ranking(many);
+        auto* board = ranking_window();
+        REQUIRE(board);
+        board->update();
+        const auto& list = board->guild_list();
+        REQUIRE(list.visible() > 0);
+        CHECK(list.visible() < 50);
+        for (size_t i = list.first(); i < list.first() + list.visible(); ++i)
+        {
+            CAPTURE(i);
+            CHECK(inside(board->body(), list.row_bounds(i)));
+            CHECK(list.row_bounds(i).height() >= Constants::ui_pixels(44));
+            CHECK(inside(list.row_bounds(i), list.icon_bounds(i)));
+        }
+        CHECK(list.icon_bounds(list.first() + list.visible()).empty());
+    }
+}
+
+TEST_CASE("A default guild mark is empty and drawing into any rectangle is harmless")
+{
+    CHECK(GuildMark().empty()); // guild_mark_assets_test checks emblems against the real art.
+    GuildMark({1001, 2, 3004, 5}).draw({0, 17, 0, 17});
+    GuildMark({1001, 2, 3004, 5}).draw({});
 }

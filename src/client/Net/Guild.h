@@ -2,6 +2,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "owner_social.pb.h"
 
@@ -61,11 +62,26 @@ namespace jrc::guild
     kitty_game_v1_GuildEmblem step_emblem(kitty_game_v1_GuildEmblem emblem, EmblemPart part, int delta);
     // The part's position, such as "Animal 3 / 21".
     std::string emblem_label(const kitty_game_v1_GuildEmblem& emblem, EmblemPart part);
+    // GuildMark.img Mark families by logo id range (IO/Components/GuildMark.cpp).
+    struct MarkFamily { int32_t first, last; const char* name; };
+    extern const std::array<MarkFamily, 5> MARK_FAMILIES;
     // The GuildMark.img Mark family of a logo id, or null.
     const char* mark_family(int32_t logo);
 
     // The guild's title for rank 1-5, else "Rank N".
     std::string rank_title(const kitty_game_v1_GuildState& guild, int32_t rank);
+    // One guild on an NPC's ranking board, highest points first.
+    struct RankedGuild
+    {
+        std::string name;
+        int32_t points;
+        kitty_game_v1_GuildEmblem emblem;
+    };
+    // The board's guilds in wire order; nameless entries are left out.
+    std::vector<RankedGuild> ranking(const kitty_game_v1_GuildRankingShown& shown);
+
+    // The chat line for a GuildNotice, empty for an unknown kind or a missing name (only DISBANDED names nobody).
+    std::string notice_text(kitty_game_v1_GuildNoticeKind kind, const std::string& name);
     // Player-facing text for a refused GuildCommandResult.
     std::string refusal_text(kitty_game_v1_GuildOutcome outcome);
 }

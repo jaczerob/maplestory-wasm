@@ -907,6 +907,38 @@ TEST_CASE("Popup actions follow the item type - scrolls only drop and chairs sit
     viewport(800, 600);
 }
 
+TEST_CASE("A cash effect item's popup offers Effect and other cash items offer nothing")
+{
+    Assets assets;
+    reset_doubles();
+    viewport(1280, 720);
+    Inventory inventory;
+    stock(inventory);
+    inventory.add_item(InventoryType::CASH, 1, 5010000, true, -1, 1, "", 0);
+    inventory.add_item(InventoryType::CASH, 2, 5000000, true, -1, 1, "", 0);
+    Panel panel(inventory);
+
+    panel.show_tab(CASH_TAB);
+    panel.click(panel.center(1));
+    REQUIRE(panel.popup_open());
+    panel.render();
+    CHECK(drawn("Effect"));
+    CHECK(panel.tap_button(Panel::BT_ACTION));
+    CHECK(commands == std::vector<std::string>{call("set_item_effect", 5010000)});
+
+    commands.clear();
+    panel.doubleclick(panel.center(1));
+    CHECK(commands == std::vector<std::string>{call("set_item_effect", 5010000)});
+
+    commands.clear();
+    panel.click(panel.center(2));
+    REQUIRE(panel.popup_open());
+    CHECK_FALSE(panel.active(Panel::BT_ACTION));
+    panel.doubleclick(panel.center(2));
+    CHECK(commands.empty());
+    viewport(800, 600);
+}
+
 TEST_CASE("An equippable item's popup offers Equip and shows the worn item's card for comparison")
 {
     Assets assets;

@@ -8,6 +8,7 @@
 #include "../../Net/Messaging.h"
 
 #include <algorithm>
+#include <chrono>
 #include <limits>
 
 namespace jrc
@@ -21,6 +22,15 @@ namespace jrc
         constexpr double PAD = 12;
         constexpr double GAP = 4;
         constexpr double LABEL = 20;
+        // Visitor avatar band, and the listing height it must leave.
+        constexpr double PORTRAIT = 72;
+        constexpr double MIN_LISTINGS = 68;
+
+        int64_t now_ms()
+        {
+            using namespace std::chrono;
+            return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
+        }
 
         int16_t px(double css) { return Constants::ui_pixels(css); }
 
@@ -51,10 +61,13 @@ namespace jrc
         buttons[BT_CHAT] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Chat", PanelButton::TERTIARY);
         buttons[BT_VISITORS] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Visitors");
         buttons[BT_CLOSE] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Close merchant");
+        buttons[BT_SALES] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Sales", PanelButton::TERTIARY);
         buttons[BT_LIST]->set_active(owner && !tending);
         buttons[BT_BUY]->set_active(!owner);
         buttons[BT_VISITORS]->set_active(tending);
         buttons[BT_CLOSE]->set_active(tending);
+        buttons[BT_SALES]->set_active(owner);
+        load_looks();
         refresh();
         update_screen(Constants::viewwidth(), Constants::viewheight());
     }
@@ -63,6 +76,8 @@ namespace jrc
     {
         shown = std::move(room);
         rows_stale = true;
+        load_looks();
+        layout_content();
         refresh();
     }
 
@@ -91,6 +106,13 @@ namespace jrc
         refresh();
     }
 
+    void UIPlayerShop::load_looks()
+    {
+        looks.clear();
+        for (const auto& visitor : shown.visitors)
+            looks.push_back(visitor.look ? std::optional<CharLook>(CharLook(*visitor.look)) : std::nullopt);
+    }
+
     // Button states and texts from the room, the selections and the pending command.
     void UIPlayerShop::refresh()
     {
@@ -105,8 +127,9 @@ namespace jrc
         button(BT_VISITORS).set_enabled(!pending);
         button(BT_CLOSE).set_enabled(!pending);
 
-        auto title = owner ? "Your " + noun(shown.merchant) + (shown.open ? " - Open" : " - Setting up") :
-            shown.owner_name + "'s " + noun(shown.merchant);
+        const auto open_time = owner ? player_shop::open_time(shown.opened_unix_ms, now_ms()) : std::string();
+        auto title = owner ? "Your " + noun(shown.merchant) + (!shown.open ? " - Setting up" :
+            open_time.empty() ? " - Open" : " - " + open_time) : shown.owner_name + "'s " + noun(shown.merchant);
         std::string names;
         for (const auto& visitor : shown.visitors) names += (names.empty() ? "" : ", ") + visitor.name;
         auto seated = names.empty() ? "No visitors" : "Visitors: " + names;
@@ -146,8 +169,9 @@ namespace jrc
         const auto columns = panes({55, 45});
         pane = columns[0];
         bag.set_area(columns[1]);
-        PanelButton::place_row(owner && !tending ? std::vector<PanelButton*>{button(BT_LIST), button(BT_CHAT)} :
-            std::vector<PanelButton*>{button(BT_CHAT)}, rel(bag.footer()));
+        PanelButton::place_row(owner && !tending ? std::vector<PanelButton*>{button(BT_LIST), button(BT_CHAT), button(BT_SALES)} :
+            owner ? std::vector<PanelButton*>{button(BT_CHAT), button(BT_SALES)} : std::vector<PanelButton*>{button(BT_CHAT)},
+            rel(bag.footer()));
 
         // Heading and visitors over the listings, then the room's actions.
         const auto inner = make_rect(pane.l() + pad, pane.r() - pad, pane.t() + pad, pane.b() - pad);
@@ -157,7 +181,12 @@ namespace jrc
         PanelButton::place_row(tending ? std::vector<PanelButton*>{button(BT_VISITORS), button(BT_CLOSE), button(BT_EXIT)} :
             owner ? std::vector<PanelButton*>{button(BT_OPEN), button(BT_EXIT)} :
             std::vector<PanelButton*>{button(BT_BUY), button(BT_EXIT)}, rel(footer));
-        listings.set_area(make_rect(inner.l(), inner.r(), visitors_row.b() + gap, footer.t() - gap));
+        // Visitor avatars stand between the names and the listings while the listings keep a row.
+        const bool any_look = std::any_of(looks.begin(), looks.end(), [](const auto& look) { return look.has_value(); });
+        const int band = any_look && footer.t() - visitors_row.b() - 3 * gap - px(PORTRAIT) >= px(MIN_LISTINGS) ?
+            px(PORTRAIT) : 0;
+        portraits = band ? make_rect(inner.l(), inner.r(), visitors_row.b() + gap, visitors_row.b() + gap + band) : Rect();
+        listings.set_area(make_rect(inner.l(), inner.r(), (band ? portraits.b() : visitors_row.b()) + gap, footer.t() - gap));
         fit_labels();
     }
 
@@ -165,9 +194,18 @@ namespace jrc
     {
         draw_text_in(heading, heading_row, Text::LEFT, UIStyle::TEXT);
         draw_text_in(visitors, visitors_row, Text::LEFT, UIStyle::TEXT_MUTED);
+        if (!portraits.empty() && !looks.empty())
+        {
+            const int cell = portraits.width() / static_cast<int>(looks.size());
+            for (size_t i = 0; i < looks.size(); ++i)
+                if (looks[i])
+                    looks[i]->draw({static_cast<int16_t>(portraits.l() + cell * static_cast<int>(i) + cell / 2), portraits.b()},
+                        false, Stance::STAND1, Expression::DEFAULT);
+        }
         listings.draw();
         if (shown.listings.empty())
-            draw_text_in(empty_text, make_rect(pane.l(), pane.r(), visitors_row.b(), buttons.at(BT_EXIT)->bounds(position).t()),
+            draw_text_in(empty_text, make_rect(pane.l(), pane.r(), portraits.empty() ? visitors_row.b() : portraits.b(),
+                buttons.at(BT_EXIT)->bounds(position).t()),
                 Text::CENTER, UIStyle::TEXT_MUTED);
         bag.draw(bag.header().r());
         draw_text_in(note, header_actions(), Text::RIGHT, refused ? UIStyle::HP : UIStyle::NAV_TEXT);
@@ -250,6 +288,9 @@ namespace jrc
             break;
         case BT_CLOSE:
             sent(player_shop::close(true));
+            break;
+        case BT_SALES:
+            UI::get().emplace<UIOk>(player_shop::sales_text(shown), [] {}, shown.merchant ? "Hired Merchant" : "Player Shop");
             break;
         default:
             break;

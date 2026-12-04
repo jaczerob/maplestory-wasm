@@ -39,7 +39,10 @@ namespace
     class Panel : public UIStatsinfo
     {
     public:
+        using UIStatsinfo::BT_AUTO;
         using UIStatsinfo::BT_CATEGORY;
+        using UIStatsinfo::BT_INFO;
+        using UIStatsinfo::BT_REDEEM;
         using UIStatsinfo::BT_DEX;
         using UIStatsinfo::BT_HP;
         using UIStatsinfo::BT_MP;
@@ -288,6 +291,45 @@ TEST_CASE("+ buttons show on every Abilities row only while AP is available and 
     for (uint16_t id : PLUS_IDS)
         panel.tap_button(id);
     CHECK(commands.empty());
+    viewport(800, 600);
+}
+
+TEST_CASE("Auto sends the remaining AP to the job's primary stat only for jobs with one")
+{
+    NxFile ui("UI.nx", nl::nx::ui);
+    for (const auto& view : VIEWS)
+    {
+        CAPTURE(view.width);
+        reset_doubles();
+        viewport(view.width, view.height, view.touch);
+        auto entry = make_entry(0);
+        entry.stats[Maplestat::JOB] = 110;
+        CharStats stats(entry);
+        Panel panel(stats);
+        CHECK_FALSE(panel.button(Panel::BT_AUTO).is_active());
+        panel.tap_button(Panel::BT_AUTO);
+        CHECK(commands.empty());
+
+        stats.set_stat(Maplestat::AP, 7);
+        panel.update_all_stats();
+        REQUIRE(panel.button(Panel::BT_AUTO).is_active());
+        // Auto sits in the header beside Info and Redeem EXP without covering them or the AP chip.
+        const auto box = panel.area(Panel::BT_AUTO);
+        CHECK(inside(panel.header_actions(), box));
+        for (const auto& other : {panel.area(Panel::BT_INFO), panel.area(Panel::BT_REDEEM), panel.ap_chip()})
+            CHECK_FALSE(box.overlaps(other));
+        CHECK(panel.tap_button(Panel::BT_AUTO));
+        CHECK(commands == std::vector<std::string>{call("auto_assign_ap", Maplestat::STR, 7)});
+        CHECK(disables == 1);
+
+        // A beginner has no primary stat.
+        commands.clear();
+        stats.set_stat(Maplestat::JOB, 0);
+        panel.update_all_stats();
+        CHECK_FALSE(panel.button(Panel::BT_AUTO).is_active());
+        panel.tap(box);
+        CHECK(commands.empty());
+    }
     viewport(800, 600);
 }
 
