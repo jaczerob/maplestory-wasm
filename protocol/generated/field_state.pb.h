@@ -303,6 +303,8 @@ typedef struct _kitty_game_v1_InventoryEntry {
     bool has_equipment;
     kitty_game_v1_EquipmentAttributes equipment;
     bool cash;
+    bool has_pet;
+    kitty_game_v1_InventoryPet pet;
 } kitty_game_v1_InventoryEntry;
 
 typedef struct _kitty_game_v1_InventoryChange {
@@ -582,7 +584,7 @@ extern "C" {
 #define kitty_game_v1_InventorySlot_init_default {_kitty_game_v1_InventoryKind_MIN, 0}
 #define kitty_game_v1_InventoryChange_init_default {0, {kitty_game_v1_InventoryEntry_init_default}}
 #define kitty_game_v1_QuestChange_init_default   {0, {kitty_game_v1_QuestState_init_default}}
-#define kitty_game_v1_InventoryEntry_init_default {_kitty_game_v1_InventoryKind_MIN, 0, NULL, 0, 0, 0, NULL, 0, 0, 0, NULL, false, kitty_game_v1_EquipmentAttributes_init_default, 0}
+#define kitty_game_v1_InventoryEntry_init_default {_kitty_game_v1_InventoryKind_MIN, 0, NULL, 0, 0, 0, NULL, 0, 0, 0, NULL, false, kitty_game_v1_EquipmentAttributes_init_default, 0, false, kitty_game_v1_InventoryPet_init_default}
 #define kitty_game_v1_EquipmentAttributes_init_default {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 #define kitty_game_v1_QuestState_init_default    {0, 0, 0, 0, 0, 0, 0, NULL, 0, NULL}
 #define kitty_game_v1_QuestProgress_init_default {0, NULL}
@@ -619,7 +621,7 @@ extern "C" {
 #define kitty_game_v1_InventorySlot_init_zero    {_kitty_game_v1_InventoryKind_MIN, 0}
 #define kitty_game_v1_InventoryChange_init_zero  {0, {kitty_game_v1_InventoryEntry_init_zero}}
 #define kitty_game_v1_QuestChange_init_zero      {0, {kitty_game_v1_QuestState_init_zero}}
-#define kitty_game_v1_InventoryEntry_init_zero   {_kitty_game_v1_InventoryKind_MIN, 0, NULL, 0, 0, 0, NULL, 0, 0, 0, NULL, false, kitty_game_v1_EquipmentAttributes_init_zero, 0}
+#define kitty_game_v1_InventoryEntry_init_zero   {_kitty_game_v1_InventoryKind_MIN, 0, NULL, 0, 0, 0, NULL, 0, 0, 0, NULL, false, kitty_game_v1_EquipmentAttributes_init_zero, 0, false, kitty_game_v1_InventoryPet_init_zero}
 #define kitty_game_v1_EquipmentAttributes_init_zero {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 #define kitty_game_v1_QuestState_init_zero       {0, 0, 0, 0, 0, 0, 0, NULL, 0, NULL}
 #define kitty_game_v1_QuestProgress_init_zero    {0, NULL}
@@ -773,6 +775,7 @@ extern "C" {
 #define kitty_game_v1_InventoryEntry_gift_from_tag 11
 #define kitty_game_v1_InventoryEntry_equipment_tag 12
 #define kitty_game_v1_InventoryEntry_cash_tag    13
+#define kitty_game_v1_InventoryEntry_pet_tag     850
 #define kitty_game_v1_InventoryChange_upsert_tag 1
 #define kitty_game_v1_InventoryChange_removed_tag 2
 #define kitty_game_v1_QuestState_quest_id_tag    1
@@ -1136,10 +1139,12 @@ X(a, STATIC,   SINGULAR, INT32,    flags,             9) \
 X(a, STATIC,   SINGULAR, INT64,    expiration,       10) \
 X(a, POINTER,  SINGULAR, STRING,   gift_from,        11) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  equipment,        12) \
-X(a, STATIC,   SINGULAR, BOOL,     cash,             13)
+X(a, STATIC,   SINGULAR, BOOL,     cash,             13) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  pet,             850)
 #define kitty_game_v1_InventoryEntry_CALLBACK NULL
 #define kitty_game_v1_InventoryEntry_DEFAULT NULL
 #define kitty_game_v1_InventoryEntry_equipment_MSGTYPE kitty_game_v1_EquipmentAttributes
+#define kitty_game_v1_InventoryEntry_pet_MSGTYPE kitty_game_v1_InventoryPet
 
 #define kitty_game_v1_EquipmentAttributes_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, INT32,    upgrade_slots,     1) \

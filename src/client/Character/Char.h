@@ -14,6 +14,7 @@
 #include "../Graphics/Geometry.h"
 #include "../IO/Components/ChatBalloon.h"
 #include "../Template/EnumMap.h"
+#include "../Template/Optional.h"
 #include "../Template/Rectangle.h"
 #include "../Util/TimedBool.h"
 
@@ -120,6 +121,8 @@ namespace jrc
         );
         /// Remove a pet with the specified index and reason.
         void remove_pet(uint8_t index, bool hunger);
+        /// The summoned pet in a slot, or none.
+        Optional<PetLook> get_pet(uint8_t index);
 
         /// Return if the character is facing left.
         bool getflip() const;

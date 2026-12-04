@@ -66,7 +66,7 @@ PB_BIND(kitty_game_v1_InventoryChange, kitty_game_v1_InventoryChange, AUTO)
 PB_BIND(kitty_game_v1_QuestChange, kitty_game_v1_QuestChange, AUTO)
 
 
-PB_BIND(kitty_game_v1_InventoryEntry, kitty_game_v1_InventoryEntry, AUTO)
+PB_BIND(kitty_game_v1_InventoryEntry, kitty_game_v1_InventoryEntry, 2)
 
 
 PB_BIND(kitty_game_v1_EquipmentAttributes, kitty_game_v1_EquipmentAttributes, AUTO)

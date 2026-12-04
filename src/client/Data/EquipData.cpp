@@ -22,6 +22,8 @@
 #include "nlnx/nx.hpp"
 #include "nlnx/node.hpp"
 
+#include <iterator>
+
 namespace jrc
 {
     EquipData::EquipData(int32_t id)
@@ -101,6 +103,15 @@ namespace jrc
             type = "CASH";
             eqslot = Equipslot::NONE;
         }
+
+        // Character.wz PetEquip info flags, in pets::Ability order.
+        constexpr const char* PET_FLAGS[] = {"pickupItem", "pickupMeso", "consumeHP", "consumeMP", "sweepForDrop",
+            "longRange", "pickupOthers", "ignorePickup"};
+        for (size_t flag = 0; flag < std::size(PET_FLAGS) && pet_ability == pets::Ability::NONE; ++flag)
+            if (src[PET_FLAGS[flag]].get_integer() != 0)
+                pet_ability = static_cast<pets::Ability>(flag + 1);
+        if (pet_ability != pets::Ability::NONE)
+            eqslot = static_cast<Equipslot::Id>(pets::ability_slot(pet_ability, 0));
     }
 
     bool EquipData::is_valid() const

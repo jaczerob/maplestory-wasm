@@ -45,9 +45,10 @@ namespace jrc
 
         // Equipped slots changed; icons reload on the next update.
         void modify(int16_t pos, int8_t mode, int16_t arg);
-        // Swaps between the normal and the cash layer.
-        void toggle_cash();
-        bool showing_cash() const { return cash; }
+        // Shows the normal, cash or a pet's ability layer.
+        void set_layer(EquipInventoryLayout::Layer layer, size_t pet = 0);
+        bool showing_cash() const { return layer == EquipInventoryLayout::CASH; }
+        EquipInventoryLayout::Layer get_layer() const { return layer; }
 
         const EquipInventoryLayout& slots() const { return grid; }
         // Worn item's drag icon, or null.
@@ -81,7 +82,8 @@ namespace jrc
         int16_t gap = 0;
         EnumMap<Equipslot::Id, Worn> worn;
         Text no_count;
-        bool cash = false;
+        EquipInventoryLayout::Layer layer = EquipInventoryLayout::NORMAL;
+        size_t pet = 0;
         bool stale = true;
     };
 }

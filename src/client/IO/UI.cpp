@@ -404,6 +404,7 @@ namespace jrc
             UIElement::FAMILY,
             UIElement::REPORT,
             UIElement::GMTOOLS,
+            UIElement::PETIGNORE,
             UIElement::PLAYERMENU,
             UIElement::CHARINFO,
             UIElement::STATSINFO,

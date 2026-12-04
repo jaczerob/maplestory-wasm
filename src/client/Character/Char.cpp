@@ -367,6 +367,13 @@ namespace jrc
         pets[index] = PetLook(iid, name, uniqueid, pos, stance, fhid);
     }
 
+    Optional<PetLook> Char::get_pet(uint8_t index)
+    {
+        if (index > 2 || !pets[index].get_itemid())
+            return {};
+        return pets[index];
+    }
+
     void Char::remove_pet(uint8_t index, bool hunger)
     {
         if (index > 2)

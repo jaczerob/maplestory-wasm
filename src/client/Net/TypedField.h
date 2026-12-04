@@ -106,6 +106,13 @@ public:
     void make_party_leader(int32_t cid);
     // Requests one drop pickup at a time; the removal delta and profile patches carry the result.
     void pick_up(int32_t oid);
+    // Pet commands (Net/Pets.cpp); actor pets, profile patches and PetActed carry the results.
+    void toggle_pet(int16_t slot, int32_t item_id);
+    void set_pet_ignored_items(int32_t pet_id, const std::vector<int32_t>& item_ids);
+    // One pet pickup at a time, reported from the pet's drawn pose.
+    void pet_pick_up(int32_t oid, int32_t pet_id, Point<int16_t> position, uint8_t stance, uint16_t foothold);
+    // Commands each summoned pet whose WZ command words match the owner's chat line.
+    void command_pets(const std::string& text);
     // Requests a reactor hit; reactor_updated deltas carry the outcome.
     void hit_reactor(int32_t oid, int16_t stance, int32_t skill);
     // NPC shop commands; profile patches and owner core carry the result, refusals change nothing. Buy and sell
@@ -246,6 +253,9 @@ private:
     void hit(const kitty_game_v1_PlayerHit& hit);
     void summon(const kitty_game_v1_SummonChanged& change);
     void apply_pets(const kitty_game_v1_FieldActor& actor);
+    uint64_t send_pet(ClientEnvelope& cmd);
+    void pet_result(uint64_t request, bool accepted);
+    void pet_acted(const kitty_game_v1_PetActed& acted);
     void flight(const kitty_game_v1_AttackFlightChanged& change);
     void revive_refused();
     void points(ClientEnvelope& cmd);
@@ -394,6 +404,9 @@ private:
     std::unordered_map<uint64_t, kitty_game_v1_SettingsGroup> settings_;
     // Pet IDs last shown per actor slot.
     std::unordered_map<int32_t, std::array<int32_t, 3>> pets_;
+    // Pending pet commands, the ignore list changes among them, and the pending pet pickup.
+    std::unordered_set<uint64_t> pet_commands_, pet_ignores_;
+    uint64_t pet_pickup_ = 0;
     // Wire slot and item of each shown storage entry, per tab, from the last OwnerStorage.
     struct Stored { int32_t slot, item_id; };
     std::array<std::vector<Stored>, InventoryType::LENGTH> stored_;

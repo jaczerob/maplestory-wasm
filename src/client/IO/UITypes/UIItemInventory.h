@@ -35,7 +35,7 @@ namespace jrc
     class CharLook;
     class CharStats;
 
-    // The Bag: an Equipment | Cash switch over the equipped slots around the character column on the left, the
+    // The Bag: an Equipment | Cash | Pet switch over the equipped slots around the character column on the left, the
     // inventory tab glyphs over a five-column slot grid and a footer on the right; worn and bag slots share one
     // size. Selecting a slot opens the item popup. I, E, and the HUD Bag button open it.
     // Spec: docs/mobile-ui/unified-ui.md#revision-3.
@@ -66,8 +66,9 @@ namespace jrc
 
     protected:
         static constexpr uint16_t TAB_COUNT = 5;
-        // Tabs take BT_TAB to BT_TAB + TAB_COUNT - 1.
+        // Tabs take BT_TAB to BT_TAB + TAB_COUNT - 1; the pet layer's Next and Ignore buttons follow them.
         enum Buttons : uint16_t { BT_GATHER, BT_SORT, BT_CLOSE_ITEM, BT_DROP, BT_ACTION, BT_TAB };
+        static constexpr uint16_t BT_PET_NEXT = BT_TAB + TAB_COUNT, BT_PET_IGNORE = BT_PET_NEXT + 1;
 
         // A selected slot: an inventory tab and slot, or EQUIPPED and the worn address.
         struct Selection
@@ -105,8 +106,10 @@ namespace jrc
         Rectangle<int16_t> tab_glyph(size_t index) const;
         // The character's backdrop: the preview column below the level and name.
         Rectangle<int16_t> figure_area() const;
-        // Equipment (0) or Cash (1) segment of the switch.
+        // Equipment (0), Cash (1) or Pet (2) segment of the switch.
         Rectangle<int16_t> layer_bounds(size_t index) const { return layer.segment_bounds(index); }
+        // The active pet ordinal the Pet layer shows.
+        size_t shown_pet() const { return pet; }
         // The open popup's slot; NONE while closed.
         const Selection& selection() const { return selected; }
         bool popup_open() const { return selected.tab != InventoryType::NONE; }
@@ -117,7 +120,7 @@ namespace jrc
 
     private:
         // SCROLL waits for a Legendary Spirit target: the next press on equipment applies the scroll.
-        enum class Action { NONE, EQUIP, USE, UNEQUIP, SIT, SET_UP_SHOP, PLAY, SCROLL };
+        enum class Action { NONE, EQUIP, USE, UNEQUIP, SIT, SET_UP_SHOP, PLAY, SCROLL, SUMMON };
 
         struct GridItem
         {
@@ -132,6 +135,11 @@ namespace jrc
         void layout_popup();
         void layout_footer();
         void switch_layer(size_t index);
+        // Shows the next summoned pet on the Pet layer.
+        void next_pet();
+        // Pet name and stats lines, and the Pet layer's buttons.
+        void sync_pet();
+        void draw_pet() const;
         void sync_buttons();
         Action action_for(const Selection& slot) const;
         void run(Action action, const Selection& slot);
@@ -169,13 +177,16 @@ namespace jrc
         const CharLook* look;
         const CharStats* stats;
         UIEquipInventory equips;
-        SegmentedControl layer{{"Equipment", "Cash"}};
+        SegmentedControl layer{{"Equipment", "Cash", "Pet"}};
 
         Texture projectile;
         Text mesos;
         Text used;
         Text name;
         Text level;
+        // The shown pet's name, level, closeness and fullness lines.
+        std::array<Text, 4> pet_lines;
+        size_t pet = 0;
         // Occupied-slot count per tab.
         std::array<Text, TAB_COUNT> counts;
         PanelScroll scroll;

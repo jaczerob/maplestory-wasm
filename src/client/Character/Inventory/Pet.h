@@ -16,24 +16,22 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.    //
 //////////////////////////////////////////////////////////////////////////////
 #pragma once
-#include <string>
 #include <cstdint>
+#include <string>
+#include <vector>
 
 namespace jrc
 {
-    class Pet
+    // An owned pet item's v83 stats and loot ignore list.
+    struct Pet
     {
-    public:
-        Pet(int32_t item_id, int64_t expiration, const std::string& name,
-            uint8_t level, uint16_t closeness, uint8_t fullness);
-
-    private:
-        int32_t item_id;
-        int64_t expiration;
-        std::string petname;
-        uint8_t petlevel;
-        uint16_t closeness;
-        uint8_t fullness;
+        int32_t item_id = 0;
+        int64_t expiration = 0;
+        int32_t pet_id = 0;
+        std::string name;
+        int32_t level = 1;
+        int32_t closeness = 0;
+        int32_t fullness = 100;
+        std::vector<int32_t> ignored;
     };
 }
-

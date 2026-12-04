@@ -52,7 +52,7 @@ TEST_CASE("Equipping and unequipping cash items preserves identity and expiratio
 TEST_CASE("Pet and consumable records preserve cash IDs and quantities")
 {
     Inventory inventory;
-    inventory.add_pet(InventoryType::CASH, 1, 5000000, true, EXPIRES, "", 1, 10, 100);
+    inventory.add_pet(InventoryType::CASH, 1, true, {5000000, EXPIRES, 9, "", 1, 10, 100, {}});
     inventory.set_cash_identity(InventoryType::CASH, 1, 654321, EXPIRES);
     CHECK(inventory.get_cash_id(InventoryType::CASH, 1) == 654321);
 

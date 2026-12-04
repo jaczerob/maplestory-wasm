@@ -22,6 +22,7 @@
 #include "../../Graphics/Animation.h"
 
 #include <array>
+#include <functional>
 #include <map>
 #include <queue>
 
@@ -50,8 +51,9 @@ namespace jrc
         void clear();
 
         // Claim the closest lootable drop at the position without a pending request, at most once per interval.
+        // accepts, when set, takes the drop's item ID (zero for mesos) and skips refused drops.
         using Loot = std::pair<int32_t, Point<int16_t>>;
-        Loot find_loot_at(Point<int16_t> playerpos);
+        Loot find_loot_at(Point<int16_t> playerpos, const std::function<bool(int32_t)>& accepts = {});
 
     private:
         void try_pickup(int32_t oid, const Drop& drop, Point<int16_t> playerpos,
