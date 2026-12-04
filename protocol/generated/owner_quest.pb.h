@@ -33,6 +33,8 @@ typedef struct _kitty_game_v1_OpenQuestDialogue {
 
 typedef struct _kitty_game_v1_QuestCommandResult {
     bool accepted;
+    bool has_next_quest_id;
+    int32_t next_quest_id;
 } kitty_game_v1_QuestCommandResult;
 
 
@@ -45,12 +47,12 @@ extern "C" {
 #define kitty_game_v1_CompleteQuest_init_default {0, 0, false, 0}
 #define kitty_game_v1_ForfeitQuest_init_default  {0}
 #define kitty_game_v1_OpenQuestDialogue_init_default {0, 0}
-#define kitty_game_v1_QuestCommandResult_init_default {0}
+#define kitty_game_v1_QuestCommandResult_init_default {0, false, 0}
 #define kitty_game_v1_StartQuest_init_zero       {0, 0}
 #define kitty_game_v1_CompleteQuest_init_zero    {0, 0, false, 0}
 #define kitty_game_v1_ForfeitQuest_init_zero     {0}
 #define kitty_game_v1_OpenQuestDialogue_init_zero {0, 0}
-#define kitty_game_v1_QuestCommandResult_init_zero {0}
+#define kitty_game_v1_QuestCommandResult_init_zero {0, false, 0}
 
 /* Field tags (for use in manual encoding/decoding) */
 #define kitty_game_v1_StartQuest_quest_id_tag    1
@@ -62,6 +64,7 @@ extern "C" {
 #define kitty_game_v1_OpenQuestDialogue_quest_id_tag 1
 #define kitty_game_v1_OpenQuestDialogue_npc_template_id_tag 2
 #define kitty_game_v1_QuestCommandResult_accepted_tag 1
+#define kitty_game_v1_QuestCommandResult_next_quest_id_tag 2
 
 /* Struct field encoding specification for nanopb */
 #define kitty_game_v1_StartQuest_FIELDLIST(X, a) \
@@ -89,7 +92,8 @@ X(a, STATIC,   SINGULAR, INT32,    npc_template_id,   2)
 #define kitty_game_v1_OpenQuestDialogue_DEFAULT NULL
 
 #define kitty_game_v1_QuestCommandResult_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, BOOL,     accepted,          1)
+X(a, STATIC,   SINGULAR, BOOL,     accepted,          1) \
+X(a, STATIC,   OPTIONAL, INT32,    next_quest_id,     2)
 #define kitty_game_v1_QuestCommandResult_CALLBACK NULL
 #define kitty_game_v1_QuestCommandResult_DEFAULT NULL
 
@@ -111,7 +115,7 @@ extern const pb_msgdesc_t kitty_game_v1_QuestCommandResult_msg;
 #define kitty_game_v1_CompleteQuest_size         33
 #define kitty_game_v1_ForfeitQuest_size          11
 #define kitty_game_v1_OpenQuestDialogue_size     22
-#define kitty_game_v1_QuestCommandResult_size    2
+#define kitty_game_v1_QuestCommandResult_size    13
 #define kitty_game_v1_StartQuest_size            22
 
 #ifdef __cplusplus

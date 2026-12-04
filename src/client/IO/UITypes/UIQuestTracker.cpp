@@ -217,7 +217,7 @@ namespace jrc
         refresh();
     }
 
-    void UIQuestTracker::open_journal(int16_t qid) const
+    void UIQuestTracker::open_journal(int16_t qid)
     {
         if (!UI::get().get_element<UIQuestLog>())
         {

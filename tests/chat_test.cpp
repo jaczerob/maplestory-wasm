@@ -133,6 +133,7 @@ namespace jrc
 {
     void chat::say(const std::string& text) { sent.push_back("field: " + text); }
     void chat::whisper(const std::string& target, const std::string& text) { sent.push_back("whisper " + target + ": " + text); }
+    void chat::find(const std::string& name) { sent.push_back("find " + name); }
     void chat::party(const std::string& text) { sent.push_back("party: " + text); }
     void chat::buddy(const std::string& text) { sent.push_back("buddy: " + text); }
     void chat::guild(const std::string& text) { sent.push_back("guild: " + text); }
@@ -317,6 +318,28 @@ TEST_CASE("Whisper commands send the target and message and explain a missing ar
     chat.submit("/wave hello");
     REQUIRE(sent.size() == 3);
     CHECK(sent.back() == "field: /wave hello");
+}
+
+TEST_CASE("Find commands send one name and explain a missing or extra argument")
+{
+    Fixture fixture;
+    Chat chat(1280, 720, false);
+    chat.bar.focus_chatfield();
+
+    chat.submit("/find Friend");
+    chat.submit("/FIND  Friend ");
+    CHECK(sent == std::vector<std::string>{"find Friend", "find Friend"});
+
+    const auto lines = chat.bar.lines.size();
+    chat.submit("/find");
+    chat.submit("/find Friend extra");
+    CHECK(sent.size() == 2);
+    CHECK(chat.bar.lines.size() == lines + 2);
+    CHECK(chat.bar.lines.back().text == "[Find] Usage: /find <name>");
+
+    chat.submit("/finder Friend");
+    REQUIRE(sent.size() == 3);
+    CHECK(sent.back() == "field: /finder Friend");
 }
 
 TEST_CASE("Compose opens the tray with the draft focused, a typed message completes the whisper")

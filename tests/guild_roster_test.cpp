@@ -122,6 +122,7 @@ namespace jrc::game
 
     void TypedField::say(const std::string& text, kitty_game_v1_ChatChannel channel) { said.emplace_back(text, channel); }
     void TypedField::whisper(const std::string&, const std::string&) {}
+    void TypedField::find_character(const std::string&) {}
     void TypedField::express(int32_t) {}
     void TypedField::create_party() {}
     void TypedField::leave_party() {}

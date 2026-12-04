@@ -26,6 +26,8 @@
 #include "Messaging.h"
 #include "AccountSettings.h"
 #include "../IO/UITypes/UIStatusBar.h"
+#include "../IO/UITypes/UIQuestTracker.h"
+#include "../Util/Misc.h"
 #include "../IO/UITypes/UIBuffList.h"
 #include "../IO/UITypes/UISkillBook.h"
 #include "../IO/UITypes/UINpcTalk.h"
@@ -589,10 +591,14 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_inventory_command_rejected_tag:
         inventory_result(event.in_reply_to, event.which_body == kitty_game_v1_ServerEnvelope_inventory_command_accepted_tag);
         return true;
-    case kitty_game_v1_ServerEnvelope_quest_command_result_tag:
+    case kitty_game_v1_ServerEnvelope_quest_command_result_tag: {
         // Accepted records arrive as profile patches; refusals mirror the v83 EnableActions.
-        if (quests_.erase(event.in_reply_to) && !event.body.quest_command_result.accepted) UI::get().enable();
+        const auto& result = event.body.quest_command_result;
+        if (!quests_.erase(event.in_reply_to)) return true;
+        if (!result.accepted) UI::get().enable();
+        else if (result.has_next_quest_id) UIQuestTracker::open_journal(static_cast<int16_t>(result.next_quest_id));
         return true;
+    }
     case kitty_game_v1_ServerEnvelope_shop_opened_tag:
         open_shop(event.body.shop_opened);
         return true;
@@ -741,6 +747,9 @@ bool TypedField::apply(const ServerEnvelope& event)
         return true;
     case kitty_game_v1_ServerEnvelope_chat_result_tag:
         chat_result(event.body.chat_result);
+        return true;
+    case kitty_game_v1_ServerEnvelope_find_character_result_tag:
+        find_result(event.body.find_character_result);
         return true;
     case kitty_game_v1_ServerEnvelope_chat_command_result_tag:
         // Replies arrive as server-message notices; like the v83 @dispose EnableActions, unlock the UI.
@@ -1739,6 +1748,15 @@ void TypedField::whisper(const std::string& target, const std::string& text)
     send(cmd);
 }
 
+void TypedField::find_character(const std::string& name)
+{
+    if (!active_ || !valid_name(name)) return;
+    ClientEnvelope cmd{};
+    cmd.which_body = kitty_game_v1_ClientEnvelope_find_character_tag;
+    cmd.body.find_character.name = const_cast<char*>(name.c_str());
+    send(cmd);
+}
+
 void TypedField::express(int32_t expression)
 {
     if (!active_ || expression < 1 || expression > 22) return;
@@ -1907,6 +1925,24 @@ void TypedField::chat_result(const kitty_game_v1_ChatResult& result)
     if (result.outcome != kitty_game_v1_ChatOutcome_CHAT_OUTCOME_RECIPIENT_NOT_FOUND) return;
     if (auto statusbar = UI::get().get_element<UIStatusbar>())
         statusbar->send_chatline("Unable to find " + std::string(result.target_name ? result.target_name : "") + ".", UIChatbar::RED);
+}
+
+// Prints a /find result: the map on this channel, the channel elsewhere, or not found.
+void TypedField::find_result(const kitty_game_v1_FindCharacterResult& result)
+{
+    auto statusbar = UI::get().get_element<UIStatusbar>();
+    if (!statusbar) return;
+    const std::string name = result.name ? result.name : "";
+    switch (result.outcome) {
+    case kitty_game_v1_FindCharacterOutcome_FIND_CHARACTER_OUTCOME_SAME_CHANNEL:
+        statusbar->send_chatline(name + " is at " + NxHelper::Map::get_map_info_by_id(result.map_id).full_name + ".", UIChatbar::YELLOW);
+        return;
+    case kitty_game_v1_FindCharacterOutcome_FIND_CHARACTER_OUTCOME_OTHER_CHANNEL:
+        statusbar->send_chatline(name + " is in channel " + std::to_string(result.channel_id) + ".", UIChatbar::YELLOW);
+        return;
+    default:
+        statusbar->send_chatline("Unable to find " + name + ".", UIChatbar::RED);
+    }
 }
 
 // Mirrors SHOW_STATUS_INFO gains and SERVER_MESSAGE; v83 shows nothing for a full inventory.

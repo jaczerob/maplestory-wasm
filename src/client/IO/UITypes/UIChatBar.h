@@ -133,6 +133,8 @@ namespace jrc
         int32_t resolve_party_member_id(const std::string& token) const;
         // Handles /w and /whisper <name> <message>.
         bool handle_whisper_command(const std::string& message);
+        // Handles /find <name>.
+        bool handle_find_command(const std::string& message);
         bool handle_party_command(const std::string& message);
         void send_chat_message(const std::string& message);
         void send_party_message(const std::string& message);
