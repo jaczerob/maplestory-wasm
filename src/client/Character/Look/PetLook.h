@@ -20,6 +20,7 @@
 #include "../../Graphics/Text.h"
 #include "../../IO/Components/ChatBalloon.h"
 #include "../../Graphics/Animation.h"
+#include "../../Graphics/Texture.h"
 #include "../../Template/EnumMap.h"
 #include "../../Template/Point.h"
 
@@ -76,8 +77,15 @@ namespace jrc
         void act(const std::string& action);
         // Plays the v83 pet level-up effect over the pet.
         void level_up();
+        // Wears a v83 pet accessory, drawn only when it has artwork for this pet, and the label and quote rings,
+        // which show the pet's own WZ name tag and chat balloon.
+        void set_equipment(int32_t accessory, bool label_ring, bool quote_ring);
+        // Runs for loot at target while within range of the owner; a range of 0 follows the owner again.
+        void set_loot_target(Point<int16_t> target, int16_t range);
 
     private:
+        void draw_name(Point<int16_t> position) const;
+
         int32_t itemid;
         std::string name;
         int32_t uniqueid;
@@ -92,5 +100,18 @@ namespace jrc
         Animation effect;
         bool acting = false;
         bool effecting = false;
+
+        int32_t accessory_id = 0;
+        bool label_ring = false;
+        bool quote_ring = false;
+        nl::node accessory_src;
+        EnumMap<Stance, std::vector<Texture>> accessory;
+        std::vector<Texture> act_accessory;
+        // The label ring's name tag pieces: west, center, east; empty without a ring or a WZ style.
+        std::vector<Texture> tag;
+        Text taglabel;
+
+        Point<int16_t> loot_target;
+        int16_t loot_range = 0;
     };
 }

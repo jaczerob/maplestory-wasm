@@ -36,10 +36,80 @@ TEST_CASE("Pet ability slots follow the v83 body parts for each pet")
     for (const int16_t other : {0, 1, 14, 21, 29, 32, 38, 49, 122})
         CHECK(pets::slot_ability(other) == Ability::NONE);
 
-    CHECK(pets::slots(0) == std::vector<int16_t>{22, 23, 24, 25, 26, 27, 28, 46});
-    CHECK(pets::slots(1) == std::vector<int16_t>{33, 34, 35, 36, 37, 47});
-    CHECK(pets::slots(2) == std::vector<int16_t>{41, 42, 43, 44, 45, 48});
+    CHECK(pets::slots(0) == std::vector<int16_t>{14, 21, 29, 22, 23, 24, 25, 26, 27, 28, 46});
+    CHECK(pets::slots(1) == std::vector<int16_t>{30, 31, 32, 33, 34, 35, 36, 37, 47});
+    CHECK(pets::slots(2) == std::vector<int16_t>{38, 39, 40, 41, 42, 43, 44, 45, 48});
     CHECK(pets::slots(3).empty());
+}
+
+TEST_CASE("Pet accessories and rings take the v83 wear, label and quote body parts")
+{
+    CHECK(pets::cosmetic_slot(1802000, 0) == 14);
+    CHECK(pets::cosmetic_slot(1802063, 2) == 38);
+    CHECK(pets::cosmetic_slot(1822000, 1) == 31);
+    CHECK(pets::cosmetic_slot(1832000, 0) == 29);
+    CHECK(pets::cosmetic_slot(1832000, 2) == 40);
+    for (const int32_t other : {1812000, 1842000, 1792000, 1002000, 0})
+        CHECK(pets::cosmetic_slot(other, 0) == 0);
+    CHECK(pets::cosmetic_slot(1802000, 3) == 0);
+
+    // An ability item takes its ability slot; a cosmetic its own; anything else none.
+    CHECK(pets::pet_slot(1812000, Ability::PICKUP_MESO, 1) == 34);
+    CHECK(pets::pet_slot(1832000, Ability::NONE, 1) == 32);
+    CHECK(pets::pet_slot(1002000, Ability::NONE, 0) == 0);
+
+    // Any pet's matching slot fits; another kind's slot does not.
+    CHECK(pets::fits(1802000, Ability::NONE, 30));
+    CHECK(pets::fits(1822000, Ability::NONE, 39));
+    CHECK(pets::fits(1812000, Ability::PICKUP_MESO, 42));
+    CHECK_FALSE(pets::fits(1802000, Ability::NONE, 21));
+    CHECK_FALSE(pets::fits(1822000, Ability::NONE, 29));
+    CHECK_FALSE(pets::fits(1812000, Ability::PICKUP_MESO, 22));
+    CHECK_FALSE(pets::fits(1002000, Ability::NONE, 0));
+    CHECK_FALSE(pets::fits(1812002, Ability::CONSUME_HP, 35));
+}
+
+TEST_CASE("Pets claim their side's spoils, and others' only with Magic Scales once ownership lapses")
+{
+    // Anyone's drops, the owner's and the party's are always claimable.
+    CHECK(pets::claimable(0, 0, 7, 0, false, false));
+    CHECK(pets::claimable(7, 0, 7, 0, false, false));
+    CHECK(pets::claimable(8, 3, 7, 3, false, false));
+    // Another player's drop: never without Magic Scales, and with them only after the window.
+    CHECK_FALSE(pets::claimable(8, 0, 7, 0, true, false));
+    CHECK_FALSE(pets::claimable(8, 0, 7, 0, false, true));
+    CHECK(pets::claimable(8, 0, 7, 0, true, true));
+    // Another party, and no party never matches a party drop.
+    CHECK_FALSE(pets::claimable(8, 3, 7, 4, false, false));
+    CHECK_FALSE(pets::claimable(8, 3, 7, 0, true, false));
+    CHECK_FALSE(pets::claimable(0, 3, 0, 0, false, false));
+    CHECK(pets::OWNERSHIP_MS == 15000);
+}
+
+TEST_CASE("Wing Boots set the sweep range and Binoculars double it")
+{
+    CHECK(pets::sweep_range(false, false) == 0);
+    CHECK(pets::sweep_range(false, true) == 0);
+    CHECK(pets::sweep_range(true, false) == 150);
+    CHECK(pets::sweep_range(true, true) == 300);
+}
+
+TEST_CASE("Key-config pet potion slots keep USE items on keys 91 and 92 only")
+{
+    pets::potions() = {};
+    CHECK(pets::bind_potion(91, 7, 2000000));
+    CHECK(pets::bind_potion(92, 7, 2000003));
+    CHECK(pets::potions() == std::array<int32_t, 2>{2000000, 2000003});
+    // Clearing, another type and a non-USE item empty the slot; other keys are not potion slots.
+    CHECK(pets::bind_potion(92, 0, 0));
+    CHECK(pets::potions()[1] == 0);
+    CHECK(pets::bind_potion(91, 4, 2000000));
+    CHECK(pets::potions()[0] == 0);
+    CHECK(pets::bind_potion(91, 7, 4000000));
+    CHECK(pets::potions()[0] == 0);
+    for (const int32_t key : {0, 89, 90, 93})
+        CHECK_FALSE(pets::bind_potion(key, 7, 2000000));
+    CHECK(pets::potions() == std::array<int32_t, 2>{});
 }
 
 TEST_CASE("Pet command words match the owner's chat line within the pet's level range")

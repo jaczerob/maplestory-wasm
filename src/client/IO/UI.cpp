@@ -436,10 +436,7 @@ namespace jrc
 
         if (front && front->get_type() == UIElement::GAMEOPTIONS)
         {
-            bool shift =
-                is_key_down[keyboard.shiftcode()] ||
-                is_key_down[GLFW_KEY_RIGHT_SHIFT];
-            Keyboard::Mapping mapping = keyboard.get_text_mapping(keycode, shift);
+            Keyboard::Mapping mapping = keyboard.get_text_mapping(keycode, shift_held());
             bool navigates_options = mapping.type == KeyType::ACTION &&
                 (mapping.action == KeyAction::TAB || mapping.action == KeyAction::SPACE ||
                  mapping.action == KeyAction::RETURN || mapping.action == KeyAction::LEFT ||
@@ -499,10 +496,7 @@ namespace jrc
             }
             else
             {
-                bool shift =
-                    is_key_down[keyboard.shiftcode()] ||
-                    is_key_down[GLFW_KEY_RIGHT_SHIFT];
-                Keyboard::Mapping mapping = keyboard.get_text_mapping(keycode, shift);
+                Keyboard::Mapping mapping = keyboard.get_text_mapping(keycode, shift_held());
                 focusedtextfield->send_key(mapping.type, mapping.action, pressed);
             }
         }
@@ -644,6 +638,13 @@ namespace jrc
     Keyboard& UI::get_keyboard()
     {
         return keyboard;
+    }
+
+    bool UI::shift_held() const
+    {
+        for (const int32_t key : {keyboard.shiftcode(), static_cast<int32_t>(GLFW_KEY_RIGHT_SHIFT)})
+            if (const auto down = is_key_down.find(key); down != is_key_down.end() && down->second) return true;
+        return false;
     }
 
     void UI::add_keymapping(uint8_t no, uint8_t type, int32_t action)

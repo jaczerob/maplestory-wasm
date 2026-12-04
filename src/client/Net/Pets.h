@@ -16,7 +16,7 @@ namespace jrc::pets
     // Shown when the server refuses an ignore list.
     inline constexpr const char* IGNORE_REFUSED = "The pet's item ignore list could not be changed.";
 
-    // Summons the pet in a CASH slot, or dismisses it when it is out.
+    // Summons the pet in a CASH slot, as the lead pet while Shift is held as in v83, or dismisses it when it is out.
     void toggle(int16_t slot, int32_t item_id);
     // Replaces a summoned pet's loot ignore list.
     void set_ignored(int32_t pet_id, const std::vector<int32_t>& item_ids);
@@ -26,6 +26,11 @@ namespace jrc::pets
     // Whether the owner's pet at an active ordinal wears an unexpired item granting ability.
     bool equipped(const Inventory& inventory, size_t ordinal, Ability ability);
 
-    // Runs the owner's pet auto loot and auto potion once per stage update.
+    // Runs the owner's pet sweep, auto loot and auto potion once per stage update.
     void update(Player& player, MapDrops& drops);
+
+    // Records whose spoils a field drop is, for the pets' Magic Scales rule; forget drops as they leave.
+    void track_drop(const kitty_game_v1_FieldDrop& drop);
+    void forget_drop(int32_t oid);
+    void forget_drops();
 }

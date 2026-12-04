@@ -10,8 +10,10 @@
 #include "../Components/UIStyle.h"
 
 #include "../../Constants.h"
+#include "../../Data/ItemData.h"
 #include "../../Net/AccountSettings.h"
 #include "../../Net/KeyBindings.h"
+#include "../../Net/PetRules.h"
 
 #include <algorithm>
 #include <array>
@@ -163,12 +165,20 @@ namespace jrc
         return selected_tab() == static_cast<size_t>(OptionsSection::QUICK_SLOTS);
     }
 
+    int UIKeyConfig::pet_row(size_t row) const
+    {
+        return quickslot_rows() && row >= staged_slots.size() && row < rows.size() ?
+            static_cast<int>(row - staged_slots.size()) : -1;
+    }
+
     void UIKeyConfig::build_rows()
     {
         rows = controls(static_cast<OptionsSection>(selected_tab()));
         if (quickslot_rows())
             for (size_t slot = 0; slot < staged_slots.size(); ++slot)
                 rows.push_back({"Quick Slot " + std::to_string(slot + 1)});
+        if (quickslot_rows())
+            rows.insert(rows.end(), {{"Pet HP Potion"}, {"Pet MP Potion"}});
         keys.assign(rows.size(), Text(Text::A12B, Text::LEFT, Text::WHITE));
         select(-1);
         scroll.reset();
@@ -265,6 +275,8 @@ namespace jrc
     std::string UIKeyConfig::key_label(size_t row) const
     {
         if (row >= rows.size()) return {};
+        if (const int pet = pet_row(row); pet >= 0)
+            return staged_potions[pet] ? ItemData::get(staged_potions[pet]).get_name() : "";
         if (quickslot_rows()) return Keyboard::display_name(staged_slots[row]);
         if (fixed(row)) return rows[row].fixed_key;
         const auto bound = std::find_if(staged_mappings.begin(), staged_mappings.end(),
@@ -329,7 +341,8 @@ namespace jrc
 
     void UIKeyConfig::select(int row)
     {
-        selected = row >= 0 && static_cast<size_t>(row) < rows.size() && !fixed(static_cast<size_t>(row)) ? row : -1;
+        selected = row >= 0 && static_cast<size_t>(row) < rows.size() && !fixed(static_cast<size_t>(row)) &&
+            pet_row(static_cast<size_t>(row)) < 0 ? row : -1;
         hint.change_text(selected >= 0 ? "Press a key for " + rows[selected].label + " (Esc cancels)" : "");
     }
 
@@ -350,7 +363,15 @@ namespace jrc
         if (clicked && press != row_press)
         {
             row_press = press;
-            select(row == selected ? -1 : row);
+            // A pet potion row takes a dropped item; clicking clears it.
+            if (const int pet = pet_row(static_cast<size_t>(row)); pet >= 0)
+            {
+                dirty = dirty || staged_potions[pet] != 0;
+                staged_potions[pet] = 0;
+                update_keys();
+            }
+            else
+                select(row == selected ? -1 : row);
         }
         return {clicked ? Cursor::CLICKING : Cursor::CANCLICK, true};
     }
@@ -442,6 +463,18 @@ namespace jrc
     void UIKeyConfig::stage_mapping(Point<int16_t> cursorposition, Keyboard::Mapping mapping)
     {
         const int row = row_at(cursorposition);
+        if (const int pet = row >= 0 ? pet_row(static_cast<size_t>(row)) : -1; pet >= 0)
+        {
+            const auto& item = ItemData::get(mapping.action);
+            if (mapping.type == KeyType::ITEM && pets::potion_slot_item(mapping.action) &&
+                (pet == 0 ? item.restores_hp() : item.restores_mp()))
+            {
+                staged_potions[pet] = mapping.action;
+                dirty = true;
+                update_keys();
+            }
+            return;
+        }
         if (!quickslot_rows() || row < 0 || mapping.type == KeyType::NONE ||
             staged_mapping(staged_slots[row]) == mapping)
             return;
@@ -509,6 +542,9 @@ namespace jrc
             if (staged != keyboard->get_maple_mapping(keycode))
                 updates.emplace_back(keycode, static_cast<uint8_t>(staged.type), staged.action);
         }
+        for (size_t pet = 0; pet < staged_potions.size(); ++pet)
+            if (const int32_t id = staged_potions[pet]; id != pets::potions()[pet])
+                updates.emplace_back(pets::HP_POTION_KEY + static_cast<int32_t>(pet), id ? pets::POTION_TYPE : 0, id);
         return updates;
     }
 
@@ -519,6 +555,8 @@ namespace jrc
             key_bindings::change(updates);
         for (const auto& [keycode, type, action] : updates)
         {
+            if (pets::bind_potion(keycode, type, action))
+                continue;
             if (type == KeyType::NONE)
                 keyboard->remove(static_cast<uint8_t>(keycode));
             else
@@ -537,6 +575,7 @@ namespace jrc
     {
         staged_mappings = keyboard->get_maplekeys();
         staged_slots = keyboard->get_quickslots();
+        staged_potions = pets::potions();
         dirty = false;
         select(-1);
     }
@@ -545,6 +584,7 @@ namespace jrc
     {
         staged_mappings = default_basic_mappings();
         staged_slots = Keyboard::DEFAULT_QUICKSLOTS;
+        staged_potions = {};
         dirty = true;
         update_keys();
     }
@@ -552,6 +592,7 @@ namespace jrc
     void UIKeyConfig::clear_bindings()
     {
         staged_mappings.clear();
+        staged_potions = {};
         dirty = true;
         update_keys();
     }

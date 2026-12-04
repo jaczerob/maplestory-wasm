@@ -109,11 +109,10 @@ namespace jrc
             return;
         if (equip)
         {
-            // A pet's ability slot takes any item with that ability, not only the lead pet's.
+            // Any pet's matching slot takes a pet item, not only the lead pet's.
             const auto worn = static_cast<Equipslot::Id>(source % 100);
-            const auto ability = pets::slot_ability(worn);
-            if (eqslot == worn || (ability != pets::Ability::NONE &&
-                EquipData::get(inventory.get_item_id(InventoryType::EQUIP, slot)).get_pet_ability() == ability))
+            const int32_t item_id = inventory.get_item_id(InventoryType::EQUIP, slot);
+            if (eqslot == worn || pets::fits(item_id, EquipData::get(item_id).get_pet_ability(), worn))
             {
                 Stage::get().get_player().equip_item(slot, worn);
             }

@@ -13,6 +13,7 @@
 #include "client/IO/Components/UnifiedHudLayout.h"
 #include "client/IO/UITypes/UIKeyConfig.h"
 #include "client/IO/UITypes/UISkillBook.h"
+#include "client/Net/PetRules.h"
 #include "client/Net/TypedField.h"
 #include "nlnx/nx.hpp"
 
@@ -33,6 +34,8 @@ namespace
     // Boundary recorders; panels, shell, input dispatch, seams, and NX data are production code.
     // TypedField commands, e.g. "spend_sp 1001004", "change_keys" or "save_quickslots".
     std::vector<std::string> commands;
+    // The last change_keys batch.
+    std::vector<std::tuple<int32_t, uint8_t, int32_t>> key_updates;
     std::vector<std::pair<std::string, Rectangle<int16_t>>> rendered_text;
     std::vector<Rectangle<int16_t>> shapes;
     std::vector<std::string> tooltips;
@@ -349,7 +352,11 @@ namespace jrc
         return field;
     }
     void game::TypedField::spend_sp(int32_t skill_id) { commands.push_back(::spend_sp(skill_id)); }
-    void game::TypedField::change_keys(const std::vector<std::tuple<int32_t, uint8_t, int32_t>>&) { commands.push_back("change_keys"); }
+    void game::TypedField::change_keys(const std::vector<std::tuple<int32_t, uint8_t, int32_t>>& updates)
+    {
+        commands.push_back("change_keys");
+        key_updates = updates;
+    }
     void game::TypedField::save_quickslots(const std::vector<uint8_t>&) { commands.push_back("save_quickslots"); }
     void game::TypedField::load_settings(kitty_game_v1_SettingsGroup) { commands.push_back("load_settings"); }
     void game::TypedField::save_options(const GameSettings&) { commands.push_back("save_options"); }
@@ -1288,7 +1295,9 @@ TEST_CASE("key config groups list their actions and keys, with fixed keys marked
     panel.show_section(OptionsSection::QUICK_SLOTS);
     panel.update();
     const auto& slots = UI::get().get_keyboard().get_quickslots();
-    REQUIRE(panel.row_count() == slots.size());
+    REQUIRE(panel.row_count() == slots.size() + 2);
+    CHECK(panel.row_label(slots.size()) == "Pet HP Potion");
+    CHECK(panel.row_label(slots.size() + 1) == "Pet MP Potion");
     for (size_t slot = 0; slot < slots.size(); ++slot)
     {
         CHECK(panel.row_label(slot) == "Quick Slot " + std::to_string(slot + 1));
@@ -1450,6 +1459,57 @@ TEST_CASE("quick slot rows rebind a cell's key, swapping with the cell that had 
     CHECK(commands == std::vector<std::string>{"save_quickslots"});
     CHECK(keyboard.get_quickslots() == panel.staged_quickslots());
     CHECK(keyboard.get_quickslots_needs_save());
+}
+
+TEST_CASE("key config pet potion rows take a restoring USE item, clear on click and save as keys 91 and 92")
+{
+    Assets assets;
+    test_support::NxFile items{"Item.nx", nl::nx::item};
+    viewport(800, 600, false);
+    Inventory inventory;
+    Skillbook book;
+    pets::potions() = {};
+    key_updates.clear();
+    KeyConfigProbe panel(inventory, book);
+    panel.show_section(OptionsSection::QUICK_SLOTS);
+    panel.update();
+    for (size_t i = 0; i < panel.row_count(); ++i)
+        panel.send_scroll(-1);
+    const size_t hp = panel.row_count() - 2, mp = hp + 1;
+    REQUIRE_FALSE(panel.row_bounds(mp).empty());
+    CHECK(panel.key_label(hp).empty());
+    CHECK_FALSE(panel.fixed(hp));
+
+    // Wrong stat, other item kinds and skills are refused; Red Potion fills HP, Blue Potion fills MP.
+    panel.stage_mapping(center(panel.row_bounds(hp)), {KeyType::ITEM, 2000003});
+    panel.stage_mapping(center(panel.row_bounds(mp)), {KeyType::ITEM, 2000000});
+    panel.stage_mapping(center(panel.row_bounds(hp)), {KeyType::ITEM, 4000000});
+    panel.stage_mapping(center(panel.row_bounds(hp)), {KeyType::SKILL, 2000000});
+    CHECK_FALSE(panel.has_unsaved_changes());
+    panel.stage_mapping(center(panel.row_bounds(hp)), {KeyType::ITEM, 2000000});
+    panel.stage_mapping(center(panel.row_bounds(mp)), {KeyType::ITEM, 2000003});
+    panel.update();
+    CHECK(panel.key_label(hp) == "Red Potion");
+    CHECK(panel.key_label(mp) == "Blue Potion");
+    // Clicking a filled row clears it and never starts key capture.
+    click(panel, center(panel.row_bounds(mp)));
+    panel.update();
+    CHECK(panel.key_label(mp).empty());
+    CHECK(panel.selected_row() == -1);
+
+    panel.press(KeyConfigProbe::SAVE);
+    CHECK(commands == std::vector<std::string>{"change_keys"});
+    CHECK(key_updates == std::vector<std::tuple<int32_t, uint8_t, int32_t>>{{91, 7, 2000000}});
+    CHECK(pets::potions() == std::array<int32_t, 2>{2000000, 0});
+
+    // Delete All clears the potions too.
+    commands.clear();
+    KeyConfigProbe again(inventory, book);
+    again.clear_bindings();
+    again.press(KeyConfigProbe::SAVE);
+    CHECK(std::find(key_updates.begin(), key_updates.end(), std::tuple<int32_t, uint8_t, int32_t>{91, 0, 0}) != key_updates.end());
+    CHECK(pets::potions() == std::array<int32_t, 2>{});
+    pets::potions() = {};
 }
 
 TEST_CASE("key config rows scroll on a short phone")

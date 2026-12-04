@@ -51,9 +51,13 @@ namespace jrc
         void clear();
 
         // Claim the closest lootable drop at the position without a pending request, at most once per interval.
-        // accepts, when set, takes the drop's item ID (zero for mesos) and skips refused drops.
+        // accepts, when set, takes the drop's object ID and item ID (zero for mesos) and skips refused drops.
         using Loot = std::pair<int32_t, Point<int16_t>>;
-        Loot find_loot_at(Point<int16_t> playerpos, const std::function<bool(int32_t)>& accepts = {});
+        using Accepts = std::function<bool(int32_t oid, int32_t item_id)>;
+        Loot find_loot_at(Point<int16_t> playerpos, const Accepts& accepts = {});
+        // The closest accepted lootable drop without a pending request within range of center horizontally and on
+        // about its level; claims nothing. {0, {}} when there is none.
+        Loot find_loot_near(Point<int16_t> center, int16_t range, const Accepts& accepts) const;
 
     private:
         void try_pickup(int32_t oid, const Drop& drop, Point<int16_t> playerpos,

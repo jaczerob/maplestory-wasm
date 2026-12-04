@@ -12,6 +12,7 @@
 #include "../../Character/Inventory/Inventory.h"
 #include "../../Character/SkillBook.h"
 
+#include <array>
 #include <map>
 #include <optional>
 #include <set>
@@ -44,7 +45,8 @@ namespace jrc
         // Shows a key group (KEYS to CHAT).
         void show_section(OptionsSection section) { select_tab(static_cast<size_t>(section)); }
 
-        // Stages a dropped mapping on the quick slot row under the cursor.
+        // Stages a dropped mapping on the quick slot row under the cursor; a pet potion row takes a USE item that
+        // restores its stat.
         void stage_mapping(Point<int16_t> cursorposition, Keyboard::Mapping mapping);
         void unstage_mapping(Keyboard::Mapping mapping);
         // Binds a skill or item to a quickslot key and saves it; an empty mapping clears the key.
@@ -110,10 +112,13 @@ namespace jrc
         void leave();
         int row_at(Point<int16_t> cursorpos) const;
         bool quickslot_rows() const;
+        // The pet potion (0 HP, 1 MP) a Quick Slots row sets, or -1.
+        int pet_row(size_t row) const;
 
         Keyboard* keyboard;
         std::map<int32_t, Keyboard::Mapping> staged_mappings;
         Keyboard::Quickslots staged_slots;
+        std::array<int32_t, 2> staged_potions{};
         std::vector<Control> rows;
         std::vector<Text> labels;
         std::vector<Text> keys;

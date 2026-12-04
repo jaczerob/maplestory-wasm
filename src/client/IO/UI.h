@@ -89,6 +89,8 @@ namespace jrc
         void remove_textfield();
         void drag_icon(Icon* icon);
         Keyboard& get_keyboard();
+        // Whether either Shift key is down.
+        bool shift_held() const;
         uint64_t get_cursor_press_id() const;
 
         void add_keymapping(uint8_t no, uint8_t type, int32_t action);

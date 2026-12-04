@@ -295,6 +295,7 @@ Buffstat::Id buff_stat(kitty_game_v1_BuffStat stat)
 
 void spawn_drop(const kitty_game_v1_FieldDrop& drop, int32_t owner)
 {
+    pets::track_drop(drop);
     const bool meso = drop.meso > 0;
     // Mode 2 shows an existing drop at rest; mode 1 animates a fresh drop from its source.
     const int8_t mode = drop.age_ms ? 2 : 1;
@@ -312,6 +313,7 @@ void remove_drop(const kitty_game_v1_FieldObjectRemoved& removed)
         Sound(Sound::PICKUP).play();
     }
     stage.get_drops().remove(removed.object_id, removed.looter_actor_id ? 2 : 0, looter.get());
+    pets::forget_drop(removed.object_id);
 }
 }
 
@@ -477,6 +479,7 @@ void TypedField::populate(const kitty_game_v1_FieldSnapshot& field)
 
     Stage::get().load(field.map.map_id, endpoint_);
     pets_.clear();
+    pets::forget_drops();
     field_skill_objects(field);
     for (pb_size_t i = 0; i < field.actors_count; ++i) {
         levels_[field.actors[i].character.character_id] = static_cast<uint16_t>(field.actors[i].character.level);
@@ -1198,15 +1201,17 @@ bool TypedField::warp(ClientEnvelope& cmd)
 void TypedField::apply_controls(const kitty_game_v1_OwnerControls& controls)
 {
     for (uint8_t key = 0; key < 90; ++key) UI::get().add_keymapping(key, 0, 0);
+    pets::potions() = {};
     for (pb_size_t i = 0; i < controls.bindings_count; ++i) {
         const auto& b = controls.bindings[i];
+        if (pets::bind_potion(b.key, b.type, b.action)) continue;
         UI::get().add_keymapping(static_cast<uint8_t>(b.key), static_cast<uint8_t>(b.type), b.action);
     }
 }
 
 void TypedField::change_keys(const std::vector<std::tuple<int32_t, uint8_t, int32_t>>& updates)
 {
-    if (!active_ || updates.empty() || updates.size() > 90) return;
+    if (!active_ || updates.empty() || updates.size() > 92) return;
     std::vector<kitty_game_v1_KeyBinding> bindings;
     for (const auto& [key, type, action] : updates) bindings.push_back({key, type, action});
     ClientEnvelope cmd{};
@@ -2072,6 +2077,8 @@ void TypedField::apply_pets(const kitty_game_v1_FieldActor& actor)
         if (known[pet.slot] != pet.pet_id)
             character->add_pet(static_cast<uint8_t>(pet.slot), pet.item_id, pet.name ? pet.name : "", pet.pet_id,
                                point(actor.position), 0, 0);
+        if (auto look = character->get_pet(static_cast<uint8_t>(pet.slot)))
+            look->set_equipment(pet.accessory_item_id, pet.label_ring, pet.quote_ring);
     }
     for (uint8_t slot = 0; slot < 3; ++slot)
         if (known[slot] && !next[slot]) character->remove_pet(slot, false);

@@ -258,7 +258,8 @@ if(TEST_ASSETS)
     client_test(quickslot_ui_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(quickslot_ui_test PRIVATE "${CLIENT}/IO/UITypes/UIQuickSlot.cpp" "${CLIENT}/IO/Keyboard.cpp")
     client_test(quickslot_binding_test assets test_texture_capture test_asset_client test_asset_support)
-    target_sources(quickslot_binding_test PRIVATE "${CLIENT}/IO/UITypes/UIKeyConfig.cpp" "${CLIENT}/Net/AccountSettings.cpp" "${CLIENT}/IO/Keyboard.cpp" "${CLIENT}/Data/SkillData.cpp")
+    target_sources(quickslot_binding_test PRIVATE "${CLIENT}/IO/UITypes/UIKeyConfig.cpp" "${CLIENT}/Net/AccountSettings.cpp" "${CLIENT}/IO/Keyboard.cpp" "${CLIENT}/Data/SkillData.cpp"
+        "${CLIENT}/Net/PetRules.cpp")
     client_test(mob_foothold_assets_test assets test_asset_client test_asset_support)
     client_test(autobattle_test assets test_texture_capture test_asset_client test_asset_support)
     file(GLOB AUTOBATTLE_COMBAT_SOURCES "${CLIENT}/Gameplay/Combat/*.cpp")
@@ -392,6 +393,7 @@ if(TEST_ASSETS)
     client_test(skill_key_panels_test assets test_texture_capture test_asset_client test_asset_support)
     target_sources(skill_key_panels_test PRIVATE
         "${CLIENT}/IO/UITypes/UISkillBook.cpp" "${CLIENT}/IO/UITypes/UIKeyConfig.cpp" "${CLIENT}/Net/KeyBindings.cpp"
+        "${CLIENT}/Net/PetRules.cpp"
         "${CLIENT}/Net/AccountSettings.cpp"
         "${CLIENT}/IO/UITypes/UIQuickSlot.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp"
         "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/UIStyle.cpp"

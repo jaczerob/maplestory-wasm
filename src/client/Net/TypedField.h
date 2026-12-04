@@ -112,7 +112,7 @@ public:
     // Requests one drop pickup at a time; the removal delta and profile patches carry the result.
     void pick_up(int32_t oid);
     // Pet commands (Net/Pets.cpp); actor pets, profile patches and PetActed carry the results.
-    void toggle_pet(int16_t slot, int32_t item_id);
+    void toggle_pet(int16_t slot, int32_t item_id, bool lead);
     void set_pet_ignored_items(int32_t pet_id, const std::vector<int32_t>& item_ids);
     // One pet pickup at a time, reported from the pet's drawn pose.
     void pet_pick_up(int32_t oid, int32_t pet_id, Point<int16_t> position, uint8_t stance, uint16_t foothold);

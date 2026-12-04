@@ -73,6 +73,8 @@ namespace jrc
         Point<int16_t> get_dimensions() const;
         Point<int16_t> get_head() const;
         Rectangle<int16_t> get_bounds() const;
+        // The frame now shown, for drawing a matching overlay such as a pet accessory.
+        int16_t get_frame_index() const { return frame.get(); }
 
     private:
         const Frame& get_frame() const;
