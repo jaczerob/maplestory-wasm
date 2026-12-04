@@ -27,7 +27,7 @@ PB_BIND(kitty_game_v1_FieldNpc, kitty_game_v1_FieldNpc, AUTO)
 PB_BIND(kitty_game_v1_FieldNpcSpeech, kitty_game_v1_FieldNpcSpeech, AUTO)
 
 
-PB_BIND(kitty_game_v1_FieldMob, kitty_game_v1_FieldMob, AUTO)
+PB_BIND(kitty_game_v1_FieldMob, kitty_game_v1_FieldMob, 2)
 
 
 PB_BIND(kitty_game_v1_MobStatus, kitty_game_v1_MobStatus, AUTO)

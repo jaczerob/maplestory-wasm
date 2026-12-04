@@ -5,6 +5,7 @@
 
 #include "client/Constants.h"
 #include "client/Graphics/GraphicsGL.h"
+#include "client/Data/SkillData.h"
 #include "client/Net/ActorStatePresenters.h"
 #include "nlnx/nx.hpp"
 
@@ -424,7 +425,7 @@ TEST_CASE("A new field clears every skill object")
     SkillAssets assets;
     MapSkillObjects objects;
     state::change_summon(objects.summons, summon(40, SILVER_HAWK), kitty_game_v1_SummonAction_SUMMON_ACTION_SPAWN, false, true);
-    objects.areas.add(60, POISON_MIST, {-100, 100, -50, 50}, 1000);
+    objects.areas.add(60, SkillData::source(POISON_MIST)["tile"], {-100, 100, -50, 50}, 1000);
     objects.grenades.checkpoint({70, GRENADE, {0, 0}, false});
     objects.grenades.detonate({71, GRENADE, {0, 0}, false});
     CHECK_FALSE(drawn([&] { objects.draw(0, 0, 1.0f); }).empty());
@@ -433,4 +434,25 @@ TEST_CASE("A new field clears every skill object")
     CHECK(objects.areas.size() == 0);
     CHECK_FALSE(objects.grenades.contains(70));
     CHECK(objects.grenades.explosions() == 0);
+}
+
+TEST_CASE("A mob's poison mist tiles its MobSkill.img level art and artless mob areas draw none")
+{
+    SkillAssets assets;
+    MapAreas areas;
+    kitty_game_v1_PlayerArea mist{62, 0, 131, 1, true, {0, 0}, true, {-50, -160}, true, {300, 40}, true, 0, 10000, true, 30};
+    state::add_area(areas, mist);
+    REQUIRE(areas.contains(62));
+    CHECK(areas.tiles(62) > 1);
+    CHECK(drawn([&] { areas.draw(0, 0, 1.0f); }).size() == areas.tiles(62));
+
+    mist.skill_id = 120; // Seal has no tile art.
+    state::add_area(areas, mist);
+    CHECK(areas.contains(62));
+    CHECK(areas.tiles(62) == 0);
+
+    mist.skill_id = 131;
+    mist.level = 99; // An unknown level draws nothing rather than another level's art.
+    state::add_area(areas, mist);
+    CHECK(areas.tiles(62) == 0);
 }

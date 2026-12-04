@@ -4,6 +4,7 @@
 #include "skills.pb.h"
 
 #include <cstdint>
+#include <vector>
 
 // D06 and D07 owner actions: Auto-Assign AP, buff cancel and cash item effects.
 namespace jrc::field_actions
@@ -17,8 +18,23 @@ namespace jrc::field_actions
     // The primary stat of a job's branch (warrior, magician, bowman, thief, pirate, their Cygnus and Aran
     // counterparts); Maplestat::LENGTH for beginners and GMs, which Auto-Assign leaves alone.
     Maplestat::Id primary_stat(int32_t job);
-    // Sends all remaining AP, at most MAX_GRANT, to the job's primary stat; false when nothing was sent.
-    bool auto_assign(int32_t job, int32_t ap);
+
+    struct Grant
+    {
+        Maplestat::Id stat;
+        int32_t amount;
+        bool operator==(const Grant& other) const { return stat == other.stat && amount == other.amount; }
+    };
+    // The owner's level and base stats that Auto-Assign reads.
+    struct Base
+    {
+        int32_t level = 0, str = 0, dex = 0, luk = 0;
+    };
+    // v83 Auto-Assign by Cosmic's level targets (equipment ignored): the secondary stat rises to its target,
+    // the rest of the AP, at most MAX_GRANT in all, goes to the primary stat. Zero grants are left out.
+    std::vector<Grant> distribute(int32_t job, const Base& base, int32_t ap);
+    // Sends the distribution; false when nothing was sent.
+    bool auto_assign(int32_t job, const Base& base, int32_t ap);
 
     // Cancels the owner's buff from source: a skill ID, or a negated item ID (the buff list's item keys).
     void cancel_buff(int32_t source);

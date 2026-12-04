@@ -6,12 +6,14 @@
 // TypedField members of the D06 and D07 owner actions; the seams live in FieldActions.cpp.
 namespace jrc::game
 {
-    bool TypedField::auto_assign_ap(Maplestat::Id stat, int32_t amount)
+    bool TypedField::auto_assign_ap(const std::vector<field_actions::Grant>& grants)
     {
-        kitty_game_v1_AbilityPointGrant grant{field_actions::ability_stat(stat), static_cast<uint32_t>(amount)};
+        std::vector<kitty_game_v1_AbilityPointGrant> wire;
+        for (const auto& grant : grants)
+            wire.push_back({field_actions::ability_stat(grant.stat), static_cast<uint32_t>(grant.amount)});
         ClientEnvelope cmd{};
         cmd.which_body = kitty_game_v1_ClientEnvelope_auto_assign_ability_points_tag;
-        cmd.body.auto_assign_ability_points = {1, &grant};
+        cmd.body.auto_assign_ability_points = {static_cast<pb_size_t>(wire.size()), wire.data()};
         points(cmd);
         return points_ != 0;
     }

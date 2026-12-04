@@ -95,7 +95,10 @@ namespace jrc::actor_state
     void add_area(MapAreas& areas, const kitty_game_v1_PlayerArea& area)
     {
         const auto lt = point(area.left_top), rb = point(area.right_bottom);
-        areas.add(area.object_id, area.skill_id, {lt.x(), rb.x(), lt.y(), rb.y()}, remaining(area.remaining_ms));
+        // A mob's area (D13 poison mist) draws its MobSkill.img level's tiles; a player's its skill's.
+        const nl::node tile = area.owner_mob_object_id ? nl::nx::skill["MobSkill.img"][std::to_string(area.skill_id)]["level"]
+            [std::to_string(area.level)]["tile"] : SkillData::source(area.skill_id)["tile"];
+        areas.add(area.object_id, tile, {lt.x(), rb.x(), lt.y(), rb.y()}, remaining(area.remaining_ms));
     }
 
     void change_area(MapAreas& areas, const kitty_game_v1_PlayerAreaChanged& change)

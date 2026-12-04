@@ -97,6 +97,8 @@ typedef struct _kitty_game_v1_OwnerSkills {
     struct _kitty_game_v1_OwnerBuff *buffs;
     pb_size_t ailments_count;
     struct _kitty_game_v1_PlayerAilment *ailments;
+    bool has_battleship_hp;
+    uint32_t battleship_hp;
 } kitty_game_v1_OwnerSkills;
 
 typedef struct _kitty_game_v1_LearnedSkill {
@@ -307,6 +309,7 @@ typedef struct _kitty_game_v1_PlayerArea {
     uint32_t age_ms;
     uint32_t remaining_ms;
     bool poison;
+    int32_t owner_mob_object_id;
 } kitty_game_v1_PlayerArea;
 
 typedef struct _kitty_game_v1_PlayerAreaChanged {
@@ -390,7 +393,7 @@ extern "C" {
 
 
 /* Initializer values for message structs */
-#define kitty_game_v1_OwnerSkills_init_default   {0, 0, NULL, 0, NULL, 0, NULL, 0, NULL}
+#define kitty_game_v1_OwnerSkills_init_default   {0, 0, NULL, 0, NULL, 0, NULL, 0, NULL, false, 0}
 #define kitty_game_v1_LearnedSkill_init_default  {0, 0, 0, 0}
 #define kitty_game_v1_SkillCooldown_init_default {0, 0}
 #define kitty_game_v1_BuffStatValue_init_default {_kitty_game_v1_BuffStat_MIN, 0}
@@ -418,9 +421,9 @@ extern "C" {
 #define kitty_game_v1_PlayerHit_init_default     {0, 0, false, kitty_game_v1_MotionPosition_init_default, 0, 0, 0, 0, false, kitty_game_v1_MotionPosition_init_default}
 #define kitty_game_v1_SummonState_init_default   {0, 0, 0, 0, false, kitty_game_v1_MotionPosition_init_default, 0, 0, 0, 0}
 #define kitty_game_v1_SummonChanged_init_default {false, kitty_game_v1_SummonState_init_default, _kitty_game_v1_SummonAction_MIN, 0, 0}
-#define kitty_game_v1_PlayerArea_init_default    {0, 0, 0, 0, false, kitty_game_v1_MotionPosition_init_default, false, kitty_game_v1_MotionPosition_init_default, false, kitty_game_v1_MotionPosition_init_default, 0, 0, 0, 0}
+#define kitty_game_v1_PlayerArea_init_default    {0, 0, 0, 0, false, kitty_game_v1_MotionPosition_init_default, false, kitty_game_v1_MotionPosition_init_default, false, kitty_game_v1_MotionPosition_init_default, 0, 0, 0, 0, 0}
 #define kitty_game_v1_PlayerAreaChanged_init_default {0, {kitty_game_v1_PlayerArea_init_default}}
-#define kitty_game_v1_OwnerSkills_init_zero      {0, 0, NULL, 0, NULL, 0, NULL, 0, NULL}
+#define kitty_game_v1_OwnerSkills_init_zero      {0, 0, NULL, 0, NULL, 0, NULL, 0, NULL, false, 0}
 #define kitty_game_v1_LearnedSkill_init_zero     {0, 0, 0, 0}
 #define kitty_game_v1_SkillCooldown_init_zero    {0, 0}
 #define kitty_game_v1_BuffStatValue_init_zero    {_kitty_game_v1_BuffStat_MIN, 0}
@@ -448,7 +451,7 @@ extern "C" {
 #define kitty_game_v1_PlayerHit_init_zero        {0, 0, false, kitty_game_v1_MotionPosition_init_zero, 0, 0, 0, 0, false, kitty_game_v1_MotionPosition_init_zero}
 #define kitty_game_v1_SummonState_init_zero      {0, 0, 0, 0, false, kitty_game_v1_MotionPosition_init_zero, 0, 0, 0, 0}
 #define kitty_game_v1_SummonChanged_init_zero    {false, kitty_game_v1_SummonState_init_zero, _kitty_game_v1_SummonAction_MIN, 0, 0}
-#define kitty_game_v1_PlayerArea_init_zero       {0, 0, 0, 0, false, kitty_game_v1_MotionPosition_init_zero, false, kitty_game_v1_MotionPosition_init_zero, false, kitty_game_v1_MotionPosition_init_zero, 0, 0, 0, 0}
+#define kitty_game_v1_PlayerArea_init_zero       {0, 0, 0, 0, false, kitty_game_v1_MotionPosition_init_zero, false, kitty_game_v1_MotionPosition_init_zero, false, kitty_game_v1_MotionPosition_init_zero, 0, 0, 0, 0, 0}
 #define kitty_game_v1_PlayerAreaChanged_init_zero {0, {kitty_game_v1_PlayerArea_init_zero}}
 
 /* Field tags (for use in manual encoding/decoding) */
@@ -457,6 +460,7 @@ extern "C" {
 #define kitty_game_v1_OwnerSkills_cooldowns_tag  3
 #define kitty_game_v1_OwnerSkills_buffs_tag      4
 #define kitty_game_v1_OwnerSkills_ailments_tag   5
+#define kitty_game_v1_OwnerSkills_battleship_hp_tag 912
 #define kitty_game_v1_LearnedSkill_skill_id_tag  1
 #define kitty_game_v1_LearnedSkill_level_tag     2
 #define kitty_game_v1_LearnedSkill_master_level_tag 3
@@ -563,6 +567,7 @@ extern "C" {
 #define kitty_game_v1_PlayerArea_age_ms_tag      9
 #define kitty_game_v1_PlayerArea_remaining_ms_tag 10
 #define kitty_game_v1_PlayerArea_poison_tag      11
+#define kitty_game_v1_PlayerArea_owner_mob_object_id_tag 911
 #define kitty_game_v1_PlayerAreaChanged_spawned_tag 1
 #define kitty_game_v1_PlayerAreaChanged_removed_object_id_tag 2
 
@@ -572,7 +577,8 @@ X(a, STATIC,   SINGULAR, UINT64,   revision,          1) \
 X(a, POINTER,  REPEATED, MESSAGE,  skills,            2) \
 X(a, POINTER,  REPEATED, MESSAGE,  cooldowns,         3) \
 X(a, POINTER,  REPEATED, MESSAGE,  buffs,             4) \
-X(a, POINTER,  REPEATED, MESSAGE,  ailments,          5)
+X(a, POINTER,  REPEATED, MESSAGE,  ailments,          5) \
+X(a, STATIC,   OPTIONAL, UINT32,   battleship_hp,   912)
 #define kitty_game_v1_OwnerSkills_CALLBACK NULL
 #define kitty_game_v1_OwnerSkills_DEFAULT NULL
 #define kitty_game_v1_OwnerSkills_skills_MSGTYPE kitty_game_v1_LearnedSkill
@@ -816,7 +822,8 @@ X(a, STATIC,   OPTIONAL, MESSAGE,  right_bottom,      7) \
 X(a, STATIC,   SINGULAR, BOOL,     facing_right,      8) \
 X(a, STATIC,   SINGULAR, UINT32,   age_ms,            9) \
 X(a, STATIC,   SINGULAR, UINT32,   remaining_ms,     10) \
-X(a, STATIC,   SINGULAR, BOOL,     poison,           11)
+X(a, STATIC,   SINGULAR, BOOL,     poison,           11) \
+X(a, STATIC,   SINGULAR, INT32,    owner_mob_object_id, 911)
 #define kitty_game_v1_PlayerArea_CALLBACK NULL
 #define kitty_game_v1_PlayerArea_DEFAULT NULL
 #define kitty_game_v1_PlayerArea_position_MSGTYPE kitty_game_v1_MotionPosition
@@ -912,8 +919,8 @@ extern const pb_msgdesc_t kitty_game_v1_PlayerAreaChanged_msg;
 #define kitty_game_v1_LearnedSkill_size          44
 #define kitty_game_v1_MonsterCaught_size         22
 #define kitty_game_v1_PlayerAilment_size         36
-#define kitty_game_v1_PlayerAreaChanged_size     104
-#define kitty_game_v1_PlayerArea_size            102
+#define kitty_game_v1_PlayerAreaChanged_size     116
+#define kitty_game_v1_PlayerArea_size            114
 #define kitty_game_v1_PlayerHit_size             89
 #define kitty_game_v1_SkillCast_size             65
 #define kitty_game_v1_SkillCooldown_size         17

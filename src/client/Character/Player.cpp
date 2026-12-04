@@ -107,12 +107,12 @@ namespace jrc
             return;
         }
 
-        const PlayerState* pst = get_state(state);
-        if (pst)
-        {
-            pst->send_action(*this, action, down);
-        }
         keysdown[action] = down;
+        const PlayerState* pst = get_state(state);
+        if (pst && ailments.allows(action))
+        {
+            pst->send_action(*this, ailments.remap(action), down);
+        }
     }
 
     void Player::recalc_stats(bool equipchanged)
@@ -236,6 +236,11 @@ namespace jrc
         else
         {
             const PlayerState* pst = get_state(state);
+            if (pst && state == STAND && ailments.forced_walk() != KeyAction::NOACTION)
+            {
+                pst->send_action(*this, ailments.forced_walk(), true); // Seduce walks a standing owner.
+                pst = get_state(state);
+            }
             if (pst)
             {
                 pst->update(*this);
@@ -303,7 +308,8 @@ namespace jrc
 
     bool Player::can_attack() const
     {
-        return !attacking && !is_dead() && !is_climbing() && !is_sitting() && look.get_equips().has_weapon();
+        return !attacking && !is_dead() && !is_climbing() && !is_sitting() && look.get_equips().has_weapon() &&
+            ailments.can_attack();
     }
 
     SpecialMove::ForbidReason Player::can_use(const SpecialMove& move) const
@@ -313,7 +319,7 @@ namespace jrc
             return SpecialMove::FBR_OTHER;
         }
 
-        if (move.is_skill() && state == PRONE)
+        if (move.is_skill() && (state == PRONE || !ailments.can_use_skill()))
         {
             return SpecialMove::FBR_OTHER;
         }
@@ -381,7 +387,7 @@ namespace jrc
         }
         attack.critical    = stats.get_critical();
         attack.ignoredef   = stats.get_ignoredef();
-        attack.accuracy    = stats.get_total(Equipstat::ACC);
+        attack.accuracy    = ailments.accuracy(stats.get_total(Equipstat::ACC));
         attack.playerlevel = stats.get_stat(Maplestat::LEVEL);
         attack.range       = stats.get_range();
         attack.bullet      = inventory.get_bulletid();
@@ -623,7 +629,7 @@ namespace jrc
 
     float Player::get_walkforce() const
     {
-        return 0.05f + 0.11f * static_cast<float>(stats.get_total(Equipstat::SPEED)) / 100;
+        return 0.05f + 0.11f * static_cast<float>(ailments.speed(stats.get_total(Equipstat::SPEED))) / 100;
     }
 
     float Player::get_jumpforce() const
@@ -633,7 +639,7 @@ namespace jrc
 
     float Player::get_climbforce() const
     {
-        return static_cast<float>(stats.get_total(Equipstat::SPEED)) / 100;
+        return static_cast<float>(ailments.speed(stats.get_total(Equipstat::SPEED))) / 100;
     }
 
     float Player::get_flyforce() const
@@ -648,7 +654,10 @@ namespace jrc
 
     bool Player::is_key_down(KeyAction::Id action) const
     {
-        return keysdown.count(action) ? keysdown.at(action) : false;
+        if (action == ailments.forced_walk()) return true;
+        if (!ailments.allows(action)) return false;
+        const auto key = ailments.remap(action); // Confused: the left key acts as right.
+        return keysdown.count(key) ? keysdown.at(key) : false;
     }
 
     CharStats& Player::get_stats()

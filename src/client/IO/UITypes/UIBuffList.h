@@ -36,6 +36,8 @@ namespace jrc
         void draw(const Rectangle<int16_t>& bounds, float alpha) const;
         // Loads the icon on first call; true once the buff has expired.
         bool update();
+        // Shades the spent share (0 to 1) of a gauge, such as Battleship durability, instead of time.
+        void set_gauge(float spent) { gauge = spent; }
 
     private:
         static const uint16_t FLASH_TIME = 3'000;
@@ -47,6 +49,7 @@ namespace jrc
         int32_t duration;
         Linear<float> opacity;
         float opcstep;
+        float gauge = -1.0f;
     };
 
 
@@ -68,6 +71,8 @@ namespace jrc
 
         void add_buff(int32_t buffid, int32_t duration);
         void remove_buff(int32_t buffid);
+        // Shades a shown buff's icon by a gauge's spent share; unknown buffs are ignored.
+        void set_gauge(int32_t buffid, float spent);
         // The buff whose icon covers position, or zero.
         int32_t buff_at(Point<int16_t> position) const;
 

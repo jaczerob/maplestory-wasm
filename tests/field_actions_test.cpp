@@ -175,36 +175,66 @@ TEST_CASE("AP targets map to their wire stats and other stats to none")
         CHECK(ability_stat(stat) == kitty_game_v1_AbilityStat_ABILITY_STAT_UNSPECIFIED);
 }
 
-TEST_CASE("Auto-Assign sends every remaining AP to the primary stat as one grant and locks the UI")
+TEST_CASE("Auto-Assign raises the secondary stat to its level target and the primary stat with the rest")
+{
+    using field_actions::distribute;
+    using field_actions::Grant;
+    using G = std::vector<Grant>;
+    const auto STR = Maplestat::STR, DEX = Maplestat::DEX, INT = Maplestat::INT, LUK = Maplestat::LUK;
+    struct Case { const char* name; int32_t job; field_actions::Base base; int32_t ap; G want; };
+    const Case cases[] = {
+        {"warrior below 2x level DEX", 110, {30, 50, 20, 4}, 50, G{{STR, 10}, {DEX, 40}}},
+        {"high-DEX warrior targets 2.4x level", 110, {30, 50, 62, 4}, 15, G{{STR, 5}, {DEX, 10}}},
+        {"warrior from 40 targets level + 40", 110, {50, 50, 80, 4}, 5, G{{DEX, 5}}},
+        {"high-DEX warrior from 40 targets 96 + 1.2x", 110, {50, 50, 92, 4}, 20, G{{STR, 4}, {DEX, 16}}},
+        {"warrior at its DEX target", 110, {30, 50, 60, 4}, 7, G{{STR, 7}}},
+        {"Aran follows warriors", 2110, {30, 50, 20, 4}, 50, G{{STR, 10}, {DEX, 40}}},
+        {"magician LUK to level + 3", 230, {50, 4, 4, 40}, 20, G{{INT, 7}, {LUK, 13}}},
+        {"hunter STR to level + 5", 310, {30, 20, 60, 4}, 20, G{{DEX, 5}, {STR, 15}}},
+        {"Wind Archer STR to level + 5", 1310, {30, 20, 60, 4}, 20, G{{DEX, 5}, {STR, 15}}},
+        {"crossbowman STR to level", 320, {30, 20, 60, 4}, 20, G{{DEX, 10}, {STR, 10}}},
+        {"gunslinger STR to level", 520, {30, 25, 60, 4}, 10, G{{DEX, 5}, {STR, 5}}},
+        {"brawler DEX like a warrior", 510, {30, 50, 50, 4}, 10, G{{DEX, 10}}},
+        {"Thunder Breaker DEX like a warrior", 1510, {30, 50, 50, 4}, 10, G{{DEX, 10}}},
+        {"thief DEX to level + 40", 420, {50, 4, 85, 50}, 10, G{{LUK, 5}, {DEX, 5}}},
+        {"thief over its DEX target", 420, {30, 4, 80, 50}, 4, G{{LUK, 4}}},
+        {"total capped at the wire limit", 110, {200, 4, 4, 4}, 40'000, G{{STR, field_actions::MAX_GRANT - 236}, {DEX, 236}}},
+        {"beginner", 0, {30, 4, 4, 4}, 5, G{}},
+        {"Noblesse", 1000, {30, 4, 4, 4}, 5, G{}},
+        {"GM", 900, {30, 4, 4, 4}, 5, G{}},
+        {"no AP", 110, {30, 4, 4, 4}, 0, G{}},
+        {"negative AP", 110, {30, 4, 4, 4}, -3, G{}},
+    };
+    for (const auto& c : cases)
+    {
+        CAPTURE(c.name);
+        CHECK(distribute(c.job, c.base, c.ap) == c.want);
+    }
+}
+
+TEST_CASE("Auto-Assign sends its grants in one command and locks the UI")
 {
     Fixture fixture;
-    CHECK(field_actions::auto_assign(312, 5));
+    CHECK(field_actions::auto_assign(322, {30, 20, 60, 4}, 20)); // Marksman: STR to level.
     const auto cmd = only();
     CHECK(cmd.which_body == kitty_game_v1_ClientEnvelope_auto_assign_ability_points_tag);
-    REQUIRE(sent.front().grants.size() == 1);
+    REQUIRE(sent.front().grants.size() == 2);
     CHECK(sent.front().grants[0].stat == kitty_game_v1_AbilityStat_ABILITY_STAT_DEXTERITY);
-    CHECK(sent.front().grants[0].amount == 5);
+    CHECK(sent.front().grants[0].amount == 10);
+    CHECK(sent.front().grants[1].stat == kitty_game_v1_AbilityStat_ABILITY_STAT_STRENGTH);
+    CHECK(sent.front().grants[1].amount == 10);
     CHECK(disables == 1);
     CHECK(enables == 0);
     CHECK(TypedField::get().points_ == 1);
 }
 
-TEST_CASE("Auto-Assign caps a grant at the wire's limit")
-{
-    Fixture fixture;
-    CHECK(field_actions::auto_assign(110, 40'000));
-    REQUIRE(sent.size() == 1);
-    CHECK(sent.front().grants[0].amount == field_actions::MAX_GRANT);
-    CHECK(sent.front().grants[0].stat == kitty_game_v1_AbilityStat_ABILITY_STAT_STRENGTH);
-}
-
 TEST_CASE("Auto-Assign sends nothing without AP or a primary stat and leaves the UI unlocked")
 {
     Fixture fixture;
-    CHECK_FALSE(field_actions::auto_assign(110, 0));
-    CHECK_FALSE(field_actions::auto_assign(110, -3));
-    CHECK_FALSE(field_actions::auto_assign(0, 5));
-    CHECK_FALSE(field_actions::auto_assign(2000, 5));
+    CHECK_FALSE(field_actions::auto_assign(110, {30, 4, 4, 4}, 0));
+    CHECK_FALSE(field_actions::auto_assign(110, {30, 4, 4, 4}, -3));
+    CHECK_FALSE(field_actions::auto_assign(0, {30, 4, 4, 4}, 5));
+    CHECK_FALSE(field_actions::auto_assign(2000, {30, 4, 4, 4}, 5));
     CHECK(sent.empty());
     CHECK(disables == 0);
 }
@@ -213,13 +243,13 @@ TEST_CASE("Auto-Assign unlocks the UI when nothing could be sent")
 {
     Fixture inactive;
     TypedField::get().active_ = false;
-    CHECK_FALSE(field_actions::auto_assign(210, 3));
+    CHECK_FALSE(field_actions::auto_assign(210, {30, 4, 4, 4}, 3));
     CHECK(sent.empty());
     CHECK(enables == 1);
 
     Fixture closed;
     send_ok = false;
-    CHECK_FALSE(field_actions::auto_assign(210, 3));
+    CHECK_FALSE(field_actions::auto_assign(210, {30, 4, 4, 4}, 3));
     CHECK(enables == 1);
 }
 

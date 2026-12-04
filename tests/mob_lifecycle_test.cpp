@@ -1,4 +1,5 @@
 #include "support/assets.h"
+#include "support/render_capture.h"
 
 #include <doctest/doctest.h>
 
@@ -145,4 +146,77 @@ TEST_CASE("rank one fixed damage stays ten and a predicted hit cannot kill a liv
         snail.apply_damage(damage[0].first, false);
         CHECK(snail.is_alive());
     }
+}
+
+namespace
+{
+    size_t draws_of(const jrc::Mob& mob)
+    {
+        test_support::draws.clear();
+        mob.draw(0, 0, 1.0f);
+        return test_support::draws.size();
+    }
+}
+
+TEST_CASE("mob skill buffs draw their MobSkill.img mob art; player-caused or artless statuses draw nothing")
+{
+    test_support::NxFile mobs("Mob.nx", nl::nx::mob);
+    test_support::NxFile strings("String.nx", nl::nx::string);
+    test_support::NxFile skills("Skill.nx", nl::nx::skill);
+    jrc::Mob snail(5, 100100, 0, 4, 0, false, 0, {0, 0});
+    const size_t plain = draws_of(snail);
+    REQUIRE(plain > 0);
+
+    snail.set_buffs({{100, 150, true}, {142, 1, false}}); // Weapon attack up icon and Hard Skin body art.
+    CHECK(draws_of(snail) == plain + 2);
+    snail.set_buffs({{100, 150, true}, {100, 150, true}}); // One art per skill.
+    CHECK(draws_of(snail) == plain + 1);
+    snail.set_buffs({{2101003, -12, false}, {120, 1, false}}); // A player's slow; Seal has no mob art.
+    CHECK(draws_of(snail) == plain);
+    snail.set_buffs({});
+    CHECK(draws_of(snail) == plain);
+}
+
+TEST_CASE("a weapon attack up raises the predicted touch attack by percent or addition")
+{
+    test_support::NxFile mobs("Mob.nx", nl::nx::mob);
+    test_support::NxFile strings("String.nx", nl::nx::string);
+    test_support::NxFile skills("Skill.nx", nl::nx::skill);
+    const int32_t pad = nl::nx::mob["0100100.img"]["info"]["PADamage"];
+    REQUIRE(pad > 0);
+    jrc::Mob snail(5, 100100, 0, 4, 0, false, 0, {0, 0});
+    const auto within = [&](int32_t top) {
+        for (int i = 0; i < 50; ++i)
+        {
+            const auto attack = snail.create_touch_attack();
+            REQUIRE(attack);
+            CHECK(attack.watk <= top);
+            CHECK(attack.watk >= static_cast<int32_t>(top * 0.8f));
+        }
+    };
+    within(pad);
+    snail.set_buffs({{100, 200, true}});
+    within(pad * 2);
+    snail.set_buffs({{150, 30, true}});
+    within(pad + 30);
+    snail.set_buffs({{150, -10'000, true}});
+    within(0);
+    snail.set_buffs({{140, 1, false}}); // Immunity does not change the attack.
+    within(pad);
+}
+
+TEST_CASE("a mob skill summon plays its Summon.img effect; zero or unknown effects play nothing")
+{
+    test_support::NxFile mobs("Mob.nx", nl::nx::mob);
+    test_support::NxFile strings("String.nx", nl::nx::string);
+    test_support::NxFile effects("Effect.nx", nl::nx::effect);
+    jrc::Mob plain(5, 100100, 0, 4, 0, false, 0, {0, 0});
+    const size_t base = draws_of(plain);
+    jrc::Mob none(6, 100100, 0, 4, 0, false, 0, {0, 0});
+    none.show_summon(0);
+    none.show_summon(9'999);
+    CHECK(draws_of(none) == base);
+    jrc::Mob summoned(7, 100100, 0, 4, 0, false, 0, {0, 0});
+    summoned.show_summon(1);
+    CHECK(draws_of(summoned) > base);
 }

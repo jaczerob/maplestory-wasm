@@ -319,6 +319,7 @@ namespace jrc
         }
 
         effects.update();
+        for (auto& art : buffart) art.animation.update();
         showhp.update();
         if (is_casting && casting.update())
         {
@@ -554,6 +555,12 @@ namespace jrc
                 DrawArgument(absp, flip && !noflip, interopc),
                 alpha
             );
+
+            for (const auto& art : buffart)
+            {
+                const auto at = art.anchor == HEAD ? headpos : art.anchor == BODY ? get_body_position(absp) : absp;
+                art.animation.draw(DrawArgument(at, flip && !noflip), alpha);
+            }
 
             if (showhp)
             {
@@ -834,6 +841,38 @@ namespace jrc
         }
     }
 
+    void Mob::set_buffs(std::vector<mob_buffs::Buff> next)
+    {
+        std::vector<BuffArt> shown;
+        for (const auto& buff : next)
+        {
+            const auto same = [&](const BuffArt& a) { return a.skill_id == buff.skill_id; };
+            if (std::any_of(shown.begin(), shown.end(), same)) continue; // One art per skill.
+            const auto kept = std::find_if(buffart.begin(), buffart.end(), same);
+            if (kept != buffart.end())
+            {
+                shown.push_back(std::move(*kept));
+                continue;
+            }
+            const auto learned = std::find_if(skills.begin(), skills.end(), [&](const mob_skills::Skill& s) { return s.id == buff.skill_id; });
+            const nl::node art = mob_buffs::art(buff.skill_id, learned != skills.end() ? learned->level : 1);
+            if (!art) continue;
+            const Anchor anchor = art["icon"].get_integer() == 1 ? HEAD : art["pos"].get_integer() == 2 ? BODY : FEET;
+            shown.push_back({buff.skill_id, Animation(art), anchor});
+        }
+        buffs = std::move(next);
+        buffart = std::move(shown);
+    }
+
+    void Mob::show_summon(int32_t summon_effect)
+    {
+        const nl::node art = nl::nx::effect["Summon.img"][std::to_string(summon_effect)];
+        if (summon_effect > 0 && art.size() > 0)
+        {
+            effects.add(Animation(art), {Point<int16_t>{}, false}, 1);
+        }
+    }
+
     MobAttack Mob::create_touch_attack() const
     {
         if (!touchdamage)
@@ -841,8 +880,8 @@ namespace jrc
             return {};
         }
 
-        auto minattack = static_cast<int32_t>(watk * 0.8f);
-        int32_t maxattack = watk;
+        const int32_t maxattack = mob_buffs::touch_attack(watk, buffs);
+        auto minattack = static_cast<int32_t>(maxattack * 0.8f);
         int32_t attack = randomizer.next_int(minattack, maxattack);
         return { attack, get_position(), id, oid };
     }

@@ -220,6 +220,47 @@ TEST_CASE("Active skills track zero-value toggles and summon destruction")
     CHECK_FALSE(player.has_active_skill(3111005));
 }
 
+TEST_CASE("The owner's ailments steer its keys, attacks, speed and accuracy")
+{
+    Assets assets;
+    Player player(entry());
+    const float walk = player.get_walkforce(), climb = player.get_climbforce();
+    const int32_t accuracy = player.prepare_attack(false).accuracy;
+    player.send_action(KeyAction::LEFT, true);
+    CHECK(player.is_key_down(KeyAction::LEFT));
+
+    OwnerAilments::State state;
+    state.confuse = true;
+    player.get_ailments().set(state);
+    CHECK(player.is_key_down(KeyAction::RIGHT)); // The held left key walks right.
+    CHECK_FALSE(player.is_key_down(KeyAction::LEFT));
+
+    state = {};
+    state.stun = true;
+    player.get_ailments().set(state);
+    CHECK_FALSE(player.is_key_down(KeyAction::LEFT));
+    CHECK_FALSE(player.can_attack());
+
+    state = {};
+    state.seduce = 1;
+    player.get_ailments().set(state);
+    CHECK(player.is_key_down(KeyAction::RIGHT)); // Seduce holds the walk toward its caster.
+    CHECK_FALSE(player.is_key_down(KeyAction::LEFT));
+
+    state = {};
+    state.slow = 50;
+    state.darkness = true;
+    player.get_ailments().set(state);
+    CHECK(player.get_walkforce() < walk);
+    CHECK(player.get_climbforce() < climb);
+    CHECK(player.prepare_attack(false).accuracy == accuracy * 80 / 100);
+
+    player.get_ailments().set({});
+    CHECK(player.is_key_down(KeyAction::LEFT));
+    CHECK(player.get_walkforce() == doctest::Approx(walk));
+    CHECK(player.prepare_attack(false).accuracy == accuracy);
+}
+
 TEST_CASE("Server cooldowns expire and can be cancelled")
 {
     Assets assets;

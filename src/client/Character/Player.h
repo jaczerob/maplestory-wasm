@@ -25,6 +25,7 @@
 #include "Buff.h"
 #include "ActiveBuffs.h"
 #include "PassiveBuffs.h"
+#include "OwnerAilments.h"
 
 #include "Look/CharLook.h"
 #include "Inventory/Inventory.h"
@@ -145,8 +146,10 @@ namespace jrc
 
         /// Return wether the player is underwater.
         bool is_underwater() const;
-        /// Returns if a Keyaction is currently active.
+        /// Returns if a Keyaction is currently active, as the owner's ailments let it act.
         bool is_key_down(KeyAction::Id action) const;
+        /// The owner's mob skill ailments.
+        OwnerAilments& get_ailments() { return ailments; }
         /// Return a pointer to the ladder the player is on.
         Optional<const Ladder> get_ladder() const;
 
@@ -191,6 +194,7 @@ namespace jrc
         std::unordered_map<int32_t, int32_t> summons;
 
         std::map<KeyAction::Id, bool> keysdown;
+        OwnerAilments ailments;
 
         Movement lastmove;
 

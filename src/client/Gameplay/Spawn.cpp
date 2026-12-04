@@ -41,8 +41,9 @@ namespace jrc
     }
 
 
-    MobSpawn::MobSpawn(int32_t o, int32_t i, int8_t m, int8_t st, uint16_t f, bool ns, int8_t t, Point<int16_t> p)
-        : oid(o), id(i), mode(m), stance(st), fh(f), newspawn(ns), team(t), position(p) {}
+    MobSpawn::MobSpawn(int32_t o, int32_t i, int8_t m, int8_t st, uint16_t f, bool ns, int8_t t, Point<int16_t> p,
+        std::vector<mob_buffs::Buff> b, int32_t se)
+        : oid(o), id(i), mode(m), stance(st), fh(f), newspawn(ns), team(t), position(p), buffs(std::move(b)), summon_effect(se) {}
 
     int8_t MobSpawn::get_mode() const
     {
@@ -56,7 +57,10 @@ namespace jrc
 
     std::unique_ptr<MapObject> MobSpawn::instantiate() const
     {
-        return std::make_unique<Mob>(oid, id, mode, stance, fh, newspawn, team, position);
+        auto mob = std::make_unique<Mob>(oid, id, mode, stance, fh, newspawn, team, position);
+        mob->set_buffs(buffs);
+        mob->show_summon(summon_effect);
+        return mob;
     }
 
 

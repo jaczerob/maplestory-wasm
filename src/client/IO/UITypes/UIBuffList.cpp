@@ -44,7 +44,7 @@ namespace jrc
         icon.draw(DrawArgument(bounds.getlt() + icon.get_origin(), bounds.getlt() + icon.get_origin(),
             bounds.getrb() - bounds.getlt(), 1.0f, 1.0f, opacity.get(alpha), 0.0f));
         // The elapsed share shades the icon from the bottom, full by the final blinking seconds.
-        const float elapsed = total > FLASH_TIME ?
+        const float elapsed = gauge >= 0.0f ? gauge : total > FLASH_TIME ?
             std::clamp(1.0f - static_cast<float>(duration - FLASH_TIME) / (total - FLASH_TIME), 0.0f, 1.0f) : 1.0f;
         const auto shade = static_cast<int16_t>(bounds.height() * elapsed);
         if (shade > 0)
@@ -176,6 +176,11 @@ namespace jrc
     void UIBuffList::remove_buff(int32_t buffid)
     {
         icons.erase(buffid);
+    }
+
+    void UIBuffList::set_gauge(int32_t buffid, float spent)
+    {
+        if (const auto icon = icons.find(buffid); icon != icons.end()) icon->second.set_gauge(spent);
     }
 
     void UIBuffList::add_buff(int32_t buffid, int32_t duration)

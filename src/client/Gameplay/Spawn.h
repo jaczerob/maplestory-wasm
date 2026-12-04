@@ -17,6 +17,7 @@
 //////////////////////////////////////////////////////////////////////////////
 #pragma once
 #include "MapleMap/MapObject.h"
+#include "MapleMap/MobBuffs.h"
 
 #include "../Character/Mount.h"
 #include "../Graphics/Animation.h"
@@ -59,10 +60,13 @@ namespace jrc
                  uint16_t fh,
                  bool newspawn,
                  int8_t team,
-                 Point<int16_t> position);
+                 Point<int16_t> position,
+                 std::vector<mob_buffs::Buff> buffs = {},
+                 int32_t summon_effect = 0);
 
         int8_t get_mode() const;
         int32_t get_oid() const;
+        // The mob with its statuses, playing its summon effect if it has one.
         std::unique_ptr<MapObject> instantiate() const;
 
     private:
@@ -74,6 +78,8 @@ namespace jrc
         bool newspawn;
         int8_t team;
         Point<int16_t> position;
+        std::vector<mob_buffs::Buff> buffs;
+        int32_t summon_effect;
     };
 
 

@@ -1,5 +1,6 @@
 #pragma once
 #include "LivingObject.h"
+#include "MobBuffs.h"
 #include "MobSkillBook.h"
 
 #include "../Combat/Attack.h"
@@ -79,6 +80,10 @@ namespace jrc
         void show_effect(const Animation& animation, int8_t pos, int8_t z, bool flip);
         /// Play another controller's accepted skill: its skill animation and MobSkill.img effect.
         void show_skill(int32_t skill_id, int32_t level);
+        /// Replace the mob's statuses; mob skill buffs draw their MobSkill.img `mob` art.
+        void set_buffs(std::vector<mob_buffs::Buff> buffs);
+        /// Play the Effect.wz Summon.img entry of a mob skill summon; zero plays nothing.
+        void show_summon(int32_t summon_effect);
 
         /// Calculate the damage to this mob with the spcecified attack.
         std::vector<std::pair<int32_t, bool>> calculate_damage(const Attack& attack);
@@ -196,5 +201,16 @@ namespace jrc
         Animation casting;
         bool is_casting = false;
         std::pair<int32_t, int32_t> pending_skill;
+
+        // Persistent mob skill art: `icon` art stands over the head, `pos` 2 on the body, the rest at the feet.
+        enum Anchor : uint8_t { FEET, BODY, HEAD };
+        struct BuffArt
+        {
+            int32_t skill_id;
+            Animation animation;
+            Anchor anchor;
+        };
+        std::vector<mob_buffs::Buff> buffs;
+        std::vector<BuffArt> buffart;
     };
 }
