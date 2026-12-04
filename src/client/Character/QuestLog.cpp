@@ -245,7 +245,8 @@ namespace jrc
         {
             const int16_t info_id = requirements.info_number > 0 ? requirements.info_number : qid;
             const std::string expected = std::accumulate(requirements.info.begin(), requirements.info.end(), std::string{});
-            if (get_progress(info_id) != expected)
+            const auto area = area_info.find(info_id);
+            if ((area != area_info.end() ? area->second : get_progress(info_id)) != expected)
                 return Eligibility::UNAVAILABLE;
         }
         return requirements.needs_server_check ? Eligibility::SERVER_CHECK : Eligibility::AVAILABLE;

@@ -272,7 +272,7 @@ if(TEST_ASSETS)
         "${CLIENT}/Character/Player.cpp" "${CLIENT}/Character/PlayerStates.cpp" "${CLIENT}/Character/Char.cpp"
         "${CLIENT}/Character/Chair.cpp" "${CLIENT}/Character/Mount.cpp" "${CLIENT}/Character/Morph.cpp"
         "${CLIENT}/Character/OtherChar.cpp" "${CLIENT}/Character/SkillBook.cpp"
-        "${CLIENT}/Character/MonsterBook.cpp" "${CLIENT}/Character/CharEffect.cpp"
+        "${CLIENT}/Character/MonsterBook.cpp" "${CLIENT}/Character/CharEffect.cpp" "${CLIENT}/IO/Components/GuildMark.cpp"
         "${CLIENT}/Character/ActiveBuffs.cpp" "${CLIENT}/Character/PassiveBuffs.cpp" "${CLIENT}/Character/Buff.cpp"
         "${CLIENT}/Character/Look/Afterimage.cpp" "${CLIENT}/Character/Look/PetLook.cpp"
         "${CLIENT}/Graphics/EffectLayer.cpp" "${CLIENT}/Graphics/Geometry.cpp"
@@ -454,6 +454,12 @@ if(TEST_ASSETS)
     client_test(field_action_assets_test assets test_asset_support)
     target_sources(field_action_assets_test PRIVATE "${CLIENT}/Character/CharEffect.cpp")
 endif()
+
+# D14 field presentation: whisper, find, Gachapon and card text, and the TypedField glue for guild tags,
+# item effects, monster cards, script item buffs, summon hits, area records and Gachapon tooltips.
+client_test(field_presentation_test unit test_hud_doubles test_inventory_stub)
+target_sources(field_presentation_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/Net/FieldPresentation.cpp"
+    "${CLIENT}/Net/TypedPresentation.cpp")
 
 # Catch item data read from a synthetic Item tree.
 client_test(catch_info_test unit test_nx)

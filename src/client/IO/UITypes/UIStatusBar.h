@@ -48,6 +48,8 @@ namespace jrc
         void send_scroll(double yoffset) override;
 
         void send_chatline(const std::string& line, UIChatbar::LineType type);
+        // A chat line that shows tooltip while hovered in the history.
+        void send_tooltip_line(const std::string& line, UIChatbar::LineType type, const std::string& tooltip);
         void focus_chatfield();
         void compose(const std::string& draft);
         bool is_chat_open() const;

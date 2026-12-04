@@ -38,7 +38,8 @@ add_library(kitty_game_protocol STATIC
     generated/owner_cash_shop_account.pb.c
     generated/field_actions.pb.c
     generated/field_item_effect.pb.c
-    generated/field_mob_skill.pb.c)
+    generated/field_mob_skill.pb.c
+    generated/field_presentation.pb.c)
 target_compile_features(kitty_game_protocol PUBLIC cxx_std_17)
 target_include_directories(kitty_game_protocol PUBLIC . generated nanopb)
 target_compile_definitions(kitty_game_protocol PUBLIC PB_ENABLE_MALLOC PB_FIELD_32BIT PB_VALIDATE_UTF8)

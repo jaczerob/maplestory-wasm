@@ -6,6 +6,7 @@
 #include <pb.h>
 #include "movement.pb.h"
 #include "field_item_effect.pb.h"
+#include "field_presentation.pb.h"
 
 #if PB_PROTO_HEADER_VERSION != 40
 #error Regenerate this file with the current version of nanopb generator.
@@ -255,6 +256,8 @@ typedef struct _kitty_game_v1_ActorEffect {
         kitty_game_v1_HpRecovered hp_recovered;
         kitty_game_v1_MonsterCaught monster_caught;
         kitty_game_v1_ActorItemEffect item_effect;
+        kitty_game_v1_MonsterCardGained monster_card_gained;
+        kitty_game_v1_ItemBuffShown item_buff;
     } effect;
 } kitty_game_v1_ActorEffect;
 
@@ -282,6 +285,8 @@ typedef struct _kitty_game_v1_SummonState {
     uint32_t movement;
     bool puppet;
     bool moving;
+    bool has_projectile;
+    kitty_game_v1_SummonProjectile projectile;
 } kitty_game_v1_SummonState;
 
 typedef struct _kitty_game_v1_SummonChanged {
@@ -290,6 +295,8 @@ typedef struct _kitty_game_v1_SummonChanged {
     kitty_game_v1_SummonAction action;
     bool removed;
     bool animated;
+    pb_size_t target_mob_object_ids_count;
+    int32_t *target_mob_object_ids;
 } kitty_game_v1_SummonChanged;
 
 typedef struct _kitty_game_v1_PlayerArea {
@@ -416,8 +423,8 @@ extern "C" {
 #define kitty_game_v1_EnergyChargeState_init_default {0, 0, 0, 0, 0}
 #define kitty_game_v1_ActorMount_init_default    {0, 0, 0}
 #define kitty_game_v1_PlayerHit_init_default     {0, 0, false, kitty_game_v1_MotionPosition_init_default, 0, 0, 0, 0, false, kitty_game_v1_MotionPosition_init_default}
-#define kitty_game_v1_SummonState_init_default   {0, 0, 0, 0, false, kitty_game_v1_MotionPosition_init_default, 0, 0, 0, 0}
-#define kitty_game_v1_SummonChanged_init_default {false, kitty_game_v1_SummonState_init_default, _kitty_game_v1_SummonAction_MIN, 0, 0}
+#define kitty_game_v1_SummonState_init_default   {0, 0, 0, 0, false, kitty_game_v1_MotionPosition_init_default, 0, 0, 0, 0, false, kitty_game_v1_SummonProjectile_init_default}
+#define kitty_game_v1_SummonChanged_init_default {false, kitty_game_v1_SummonState_init_default, _kitty_game_v1_SummonAction_MIN, 0, 0, 0, NULL}
 #define kitty_game_v1_PlayerArea_init_default    {0, 0, 0, 0, false, kitty_game_v1_MotionPosition_init_default, false, kitty_game_v1_MotionPosition_init_default, false, kitty_game_v1_MotionPosition_init_default, 0, 0, 0, 0}
 #define kitty_game_v1_PlayerAreaChanged_init_default {0, {kitty_game_v1_PlayerArea_init_default}}
 #define kitty_game_v1_OwnerSkills_init_zero      {0, 0, NULL, 0, NULL, 0, NULL, 0, NULL}
@@ -446,8 +453,8 @@ extern "C" {
 #define kitty_game_v1_EnergyChargeState_init_zero {0, 0, 0, 0, 0}
 #define kitty_game_v1_ActorMount_init_zero       {0, 0, 0}
 #define kitty_game_v1_PlayerHit_init_zero        {0, 0, false, kitty_game_v1_MotionPosition_init_zero, 0, 0, 0, 0, false, kitty_game_v1_MotionPosition_init_zero}
-#define kitty_game_v1_SummonState_init_zero      {0, 0, 0, 0, false, kitty_game_v1_MotionPosition_init_zero, 0, 0, 0, 0}
-#define kitty_game_v1_SummonChanged_init_zero    {false, kitty_game_v1_SummonState_init_zero, _kitty_game_v1_SummonAction_MIN, 0, 0}
+#define kitty_game_v1_SummonState_init_zero      {0, 0, 0, 0, false, kitty_game_v1_MotionPosition_init_zero, 0, 0, 0, 0, false, kitty_game_v1_SummonProjectile_init_zero}
+#define kitty_game_v1_SummonChanged_init_zero    {false, kitty_game_v1_SummonState_init_zero, _kitty_game_v1_SummonAction_MIN, 0, 0, 0, NULL}
 #define kitty_game_v1_PlayerArea_init_zero       {0, 0, 0, 0, false, kitty_game_v1_MotionPosition_init_zero, false, kitty_game_v1_MotionPosition_init_zero, false, kitty_game_v1_MotionPosition_init_zero, 0, 0, 0, 0}
 #define kitty_game_v1_PlayerAreaChanged_init_zero {0, {kitty_game_v1_PlayerArea_init_zero}}
 
@@ -531,6 +538,8 @@ extern "C" {
 #define kitty_game_v1_ActorEffect_hp_recovered_tag 760
 #define kitty_game_v1_ActorEffect_monster_caught_tag 761
 #define kitty_game_v1_ActorEffect_item_effect_tag 790
+#define kitty_game_v1_ActorEffect_monster_card_gained_tag 930
+#define kitty_game_v1_ActorEffect_item_buff_tag  931
 #define kitty_game_v1_PlayerHit_actor_id_tag     1
 #define kitty_game_v1_PlayerHit_damage_tag       2
 #define kitty_game_v1_PlayerHit_position_tag     3
@@ -548,10 +557,12 @@ extern "C" {
 #define kitty_game_v1_SummonState_movement_tag   7
 #define kitty_game_v1_SummonState_puppet_tag     8
 #define kitty_game_v1_SummonState_moving_tag     9
+#define kitty_game_v1_SummonState_projectile_tag 930
 #define kitty_game_v1_SummonChanged_state_tag    1
 #define kitty_game_v1_SummonChanged_action_tag   2
 #define kitty_game_v1_SummonChanged_removed_tag  3
 #define kitty_game_v1_SummonChanged_animated_tag 4
+#define kitty_game_v1_SummonChanged_target_mob_object_ids_tag 930
 #define kitty_game_v1_PlayerArea_object_id_tag   1
 #define kitty_game_v1_PlayerArea_owner_actor_id_tag 2
 #define kitty_game_v1_PlayerArea_skill_id_tag    3
@@ -674,7 +685,9 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (effect,mount,effect.mount),   8) \
 X(a, STATIC,   ONEOF,    UENUM,    (effect,skill_book,effect.skill_book),  20) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (effect,hp_recovered,effect.hp_recovered), 760) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (effect,monster_caught,effect.monster_caught), 761) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (effect,item_effect,effect.item_effect), 790)
+X(a, STATIC,   ONEOF,    MESSAGE,  (effect,item_effect,effect.item_effect), 790) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (effect,monster_card_gained,effect.monster_card_gained), 930) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (effect,item_buff,effect.item_buff), 931)
 #define kitty_game_v1_ActorEffect_CALLBACK NULL
 #define kitty_game_v1_ActorEffect_DEFAULT NULL
 #define kitty_game_v1_ActorEffect_effect_skill_cast_MSGTYPE kitty_game_v1_SkillCast
@@ -686,6 +699,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (effect,item_effect,effect.item_effect), 790)
 #define kitty_game_v1_ActorEffect_effect_hp_recovered_MSGTYPE kitty_game_v1_HpRecovered
 #define kitty_game_v1_ActorEffect_effect_monster_caught_MSGTYPE kitty_game_v1_MonsterCaught
 #define kitty_game_v1_ActorEffect_effect_item_effect_MSGTYPE kitty_game_v1_ActorItemEffect
+#define kitty_game_v1_ActorEffect_effect_monster_card_gained_MSGTYPE kitty_game_v1_MonsterCardGained
+#define kitty_game_v1_ActorEffect_effect_item_buff_MSGTYPE kitty_game_v1_ItemBuffShown
 
 #define kitty_game_v1_HpRecovered_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, INT32,    amount,            1)
@@ -791,16 +806,19 @@ X(a, STATIC,   OPTIONAL, MESSAGE,  position,          5) \
 X(a, STATIC,   SINGULAR, INT32,    stance,            6) \
 X(a, STATIC,   SINGULAR, UINT32,   movement,          7) \
 X(a, STATIC,   SINGULAR, BOOL,     puppet,            8) \
-X(a, STATIC,   SINGULAR, BOOL,     moving,            9)
+X(a, STATIC,   SINGULAR, BOOL,     moving,            9) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  projectile,      930)
 #define kitty_game_v1_SummonState_CALLBACK NULL
 #define kitty_game_v1_SummonState_DEFAULT NULL
 #define kitty_game_v1_SummonState_position_MSGTYPE kitty_game_v1_MotionPosition
+#define kitty_game_v1_SummonState_projectile_MSGTYPE kitty_game_v1_SummonProjectile
 
 #define kitty_game_v1_SummonChanged_FIELDLIST(X, a) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  state,             1) \
 X(a, STATIC,   SINGULAR, UENUM,    action,            2) \
 X(a, STATIC,   SINGULAR, BOOL,     removed,           3) \
-X(a, STATIC,   SINGULAR, BOOL,     animated,          4)
+X(a, STATIC,   SINGULAR, BOOL,     animated,          4) \
+X(a, POINTER,  REPEATED, INT32,    target_mob_object_ids, 930)
 #define kitty_game_v1_SummonChanged_CALLBACK NULL
 #define kitty_game_v1_SummonChanged_DEFAULT NULL
 #define kitty_game_v1_SummonChanged_state_MSGTYPE kitty_game_v1_SummonState
@@ -899,7 +917,8 @@ extern const pb_msgdesc_t kitty_game_v1_PlayerAreaChanged_msg;
 /* kitty_game_v1_OwnerSkillsChanged_size depends on runtime parameters */
 /* kitty_game_v1_ActorEffect_size depends on runtime parameters */
 /* kitty_game_v1_ActorAilments_size depends on runtime parameters */
-#define KITTY_GAME_V1_SKILLS_PB_H_MAX_SIZE       kitty_game_v1_PlayerAreaChanged_size
+/* kitty_game_v1_SummonChanged_size depends on runtime parameters */
+#define KITTY_GAME_V1_SKILLS_PB_H_MAX_SIZE       kitty_game_v1_SummonState_size
 #define kitty_game_v1_AbilityPointResult_size    2
 #define kitty_game_v1_ActorMount_size            33
 #define kitty_game_v1_BuffStatValue_size         8
@@ -921,8 +940,7 @@ extern const pb_msgdesc_t kitty_game_v1_PlayerAreaChanged_msg;
 #define kitty_game_v1_SkillUseResult_size        2
 #define kitty_game_v1_SpendAbilityPoint_size     2
 #define kitty_game_v1_SpendSkillPoint_size       11
-#define kitty_game_v1_SummonChanged_size         87
-#define kitty_game_v1_SummonState_size           79
+#define kitty_game_v1_SummonState_size           115
 #define kitty_game_v1_TeleportDirection_size     12
 #define kitty_game_v1_UseSkill_size              25
 

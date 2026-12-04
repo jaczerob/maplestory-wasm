@@ -18,6 +18,7 @@
 #include "MapMobs.h"
 
 #include "Mob.h"
+#include "../../Data/SkillData.h"
 
 #include <algorithm>
 #include <iostream>
@@ -101,6 +102,13 @@ namespace jrc
         {
             mob->show_skill(skill_id, level);
         }
+    }
+
+    void MapMobs::show_summon_hit(int32_t oid, int32_t skill_id)
+    {
+        const auto art = SkillData::source(skill_id)["summon"]["attack1"]["info"]["hit"];
+        if (art.size() == 0) return;
+        if (Optional<Mob> mob = mobs.get(oid)) mob->show_effect(Animation(art), 0, 1, false);
     }
 
     void MapMobs::send_movement(int32_t oid, Point<int16_t> start, std::vector<Movement>&& movements)

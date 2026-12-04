@@ -49,6 +49,8 @@ namespace jrc
         void send_mobhp(int32_t oid, int8_t percent, uint16_t playerlevel);
         // Play a mob skill another controller cast.
         void show_skill(int32_t oid, int32_t skill_id, int32_t level);
+        // Plays a summon skill's `summon/attack1/info/hit` art on the mob when the skill has one (D14).
+        void show_summon_hit(int32_t oid, int32_t skill_id);
         // Update a mob's movements.
         void send_movement(int32_t oid, Point<int16_t> start, std::vector<Movement>&& movements);
 

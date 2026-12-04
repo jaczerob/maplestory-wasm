@@ -34,7 +34,7 @@ namespace test_support
     inline std::vector<float> text_scales;
     // Text::Alignment of each drawn_text entry.
     inline std::vector<int> text_alignments;
-    // Tooltip requests as "skill:<id>:<level>", "item:<id>", or "clear".
+    // Tooltip requests as "skill:<id>:<level>", "item:<id>", "text:<text>", or "clear".
     inline std::vector<std::string> tooltips;
     inline std::vector<std::pair<uint8_t, jrc::Keyboard::Mapping>> bound_quickslots;
     inline std::set<int32_t> hp_potions;

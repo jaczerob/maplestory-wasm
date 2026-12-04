@@ -39,7 +39,8 @@ namespace jrc
         // Remove a reactor.
         void remove(int32_t oid, int8_t state, Point<int16_t> position);
         // Update a reactor after a server-confirmed hit.
-        void hit(int32_t oid, int8_t state, Point<int16_t> position);
+        // An odd v83 hit stance faces left and mirrors the hit animation.
+        void hit(int32_t oid, int8_t state, Point<int16_t> position, bool flip = false);
         // Whether a reactor is present and not yet destroyed.
         bool is_active(int32_t oid) const;
         // Send hits to reactors inside a close attack's range.

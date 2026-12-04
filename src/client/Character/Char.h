@@ -13,6 +13,7 @@
 #include "../Graphics/EffectLayer.h"
 #include "../Graphics/Geometry.h"
 #include "../IO/Components/ChatBalloon.h"
+#include "../IO/Components/GuildMark.h"
 #include "../Template/EnumMap.h"
 #include "../Template/Optional.h"
 #include "../Template/Rectangle.h"
@@ -98,6 +99,11 @@ namespace jrc
         // Loops the cash item effect Effect/ItemEff.img/<item_id> on the character; zero clears it.
         void set_item_effect(int32_t item_id);
         int32_t get_item_effect() const { return itemeffect_id; }
+        // Plays a script item buff's art once over the character (D14).
+        void show_item_buff(int32_t item_id);
+        // The guild name tag under the name, its emblem on the left; an empty name hides it (D14).
+        void set_guild(const std::string& name, const kitty_game_v1_GuildEmblem& emblem);
+        const std::string& get_guild() const;
         // Ailment, combo, energy and charge auras on the character (Net/ActorStatePresenters.cpp).
         ActorAuras& get_auras() { return auras; }
         /// Display a chat bubble with the specified line in it, wrapped at width pixels.
@@ -174,6 +180,9 @@ namespace jrc
 
     private:
         Text namelabel;
+        std::string guild;
+        Text guildlabel;
+        GuildMark guildmark;
         ChatBalloon chatballoon;
         EffectLayer effects;
         Animation itemeffect;

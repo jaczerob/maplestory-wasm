@@ -27,6 +27,8 @@ typedef struct _kitty_game_v1_FindCharacterResult {
     char *name;
     int32_t channel_id;
     int32_t map_id;
+    int32_t x;
+    int32_t y;
 } kitty_game_v1_FindCharacterResult;
 
 
@@ -45,9 +47,9 @@ extern "C" {
 
 /* Initializer values for message structs */
 #define kitty_game_v1_FindCharacter_init_default {NULL}
-#define kitty_game_v1_FindCharacterResult_init_default {_kitty_game_v1_FindCharacterOutcome_MIN, NULL, 0, 0}
+#define kitty_game_v1_FindCharacterResult_init_default {_kitty_game_v1_FindCharacterOutcome_MIN, NULL, 0, 0, 0, 0}
 #define kitty_game_v1_FindCharacter_init_zero    {NULL}
-#define kitty_game_v1_FindCharacterResult_init_zero {_kitty_game_v1_FindCharacterOutcome_MIN, NULL, 0, 0}
+#define kitty_game_v1_FindCharacterResult_init_zero {_kitty_game_v1_FindCharacterOutcome_MIN, NULL, 0, 0, 0, 0}
 
 /* Field tags (for use in manual encoding/decoding) */
 #define kitty_game_v1_FindCharacter_name_tag     1
@@ -55,6 +57,8 @@ extern "C" {
 #define kitty_game_v1_FindCharacterResult_name_tag 2
 #define kitty_game_v1_FindCharacterResult_channel_id_tag 3
 #define kitty_game_v1_FindCharacterResult_map_id_tag 4
+#define kitty_game_v1_FindCharacterResult_x_tag  930
+#define kitty_game_v1_FindCharacterResult_y_tag  931
 
 /* Struct field encoding specification for nanopb */
 #define kitty_game_v1_FindCharacter_FIELDLIST(X, a) \
@@ -66,7 +70,9 @@ X(a, POINTER,  SINGULAR, STRING,   name,              1)
 X(a, STATIC,   SINGULAR, UENUM,    outcome,           1) \
 X(a, POINTER,  SINGULAR, STRING,   name,              2) \
 X(a, STATIC,   SINGULAR, INT32,    channel_id,        3) \
-X(a, STATIC,   SINGULAR, INT32,    map_id,            4)
+X(a, STATIC,   SINGULAR, INT32,    map_id,            4) \
+X(a, STATIC,   SINGULAR, SINT32,   x,               930) \
+X(a, STATIC,   SINGULAR, SINT32,   y,               931)
 #define kitty_game_v1_FindCharacterResult_CALLBACK NULL
 #define kitty_game_v1_FindCharacterResult_DEFAULT NULL
 

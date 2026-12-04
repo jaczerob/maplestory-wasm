@@ -35,6 +35,7 @@ namespace jrc::game
     {
         const auto id = actor.character.character_id;
         if (auto character = Stage::get().get_character(id)) actor_state::show_actor(character->get_auras(), actor, id != owner_);
+        show_actor_tags(actor); // Net/TypedPresentation.cpp
     }
 
     // Like SPAWN_SUMMON and the area and grenade spawns, a new field shows the ones already there.
