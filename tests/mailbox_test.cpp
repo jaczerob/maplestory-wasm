@@ -48,8 +48,8 @@ namespace
     std::vector<std::pair<Text::Color, std::string>> lines;
     uint64_t next_sequence = 1;
     uint8_t next_operation = 1;
-    // False makes the session refuse sends, as a closed socket does; false random refuses operation IDs.
-    bool connected = true, random = true;
+    // False makes the session refuse sends, as a closed socket does; false ids_ready refuses operation IDs.
+    bool connected = true, ids_ready = true;
 
     constexpr int32_t POTION = 2000000, ELIXIR = 2000004, ORE = 4010000, SWORD = 1302000, CAPE = 1102000, GIFT = 5150000;
     constexpr pb_size_t OPEN = kitty_game_v1_ClientEnvelope_open_mailbox_tag, SEND = kitty_game_v1_ClientEnvelope_send_parcel_tag,
@@ -79,7 +79,7 @@ namespace jrc::game
 
     bool random_operation_id(uint8_t* bytes)
     {
-        if (!random) return false;
+        if (!ids_ready) return false;
         std::fill(bytes, bytes + 16, next_operation++);
         return true;
     }
@@ -305,7 +305,7 @@ namespace
             next_sequence = 1;
             next_operation = 1;
             connected = true;
-            random = true;
+            ids_ready = true;
             field().active_ = true;
             field().mail_.clear();
             const_cast<ItemData&>(ItemData::get(POTION)).name = "Red Potion";
@@ -456,11 +456,11 @@ TEST_CASE("Send refuses names, notes, meso and items outside the wire bounds and
     CHECK(sent.empty());
     CHECK(field().mail_.empty());
 
-    random = false;
+    ids_ready = false;
     CHECK(mailbox::send("Friend", InventoryType::NONE, 0, 0, 0, 10, "") == 0);
     CHECK(mailbox::claim(101) == 0);
     CHECK(sent.empty());
-    random = true;
+    ids_ready = true;
     field().active_ = false;
     CHECK(mailbox::send("Friend", InventoryType::NONE, 0, 0, 0, 10, "") == 0);
     CHECK(sent.empty());

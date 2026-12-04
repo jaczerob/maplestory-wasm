@@ -53,8 +53,8 @@ namespace
     uint64_t next_sequence = 1;
     uint8_t next_operation = 1;
     int leaves = 0;
-    // False makes the session refuse sends, as a closed socket does; false random refuses operation IDs.
-    bool connected = true, random = true;
+    // False makes the session refuse sends, as a closed socket does; false ids_ready refuses operation IDs.
+    bool connected = true, ids_ready = true;
 
     constexpr int32_t POTION = 2000000, ORE = 4010000, SWORD = 1302000, CHAIR = 3010000;
     constexpr pb_size_t SEARCH = kitty_game_v1_ClientEnvelope_search_market_tag,
@@ -88,7 +88,7 @@ namespace jrc::game
 
     bool random_operation_id(uint8_t* bytes)
     {
-        if (!random) return false;
+        if (!ids_ready) return false;
         std::fill(bytes, bytes + 16, next_operation++);
         return true;
     }
@@ -339,7 +339,7 @@ namespace
             next_sequence = 1;
             next_operation = 1;
             leaves = 0;
-            connected = random = true;
+            connected = ids_ready = true;
             field().active_ = true;
             field().market_.clear();
             auto& shop = CashShop::get();
@@ -476,14 +476,14 @@ TEST_CASE("Listing actions send nothing from an inactive field or without an ope
     CHECK(sent.empty());
 
     field().active_ = true;
-    random = false;
+    ids_ready = false;
     CHECK(market::list(InventoryType::USE, 1, POTION, 1, 1000) == 0);
     CHECK(market::buy(41, 1000) == 0);
     CHECK(market::claim(40, ORE) == 0);
     CHECK(sent.empty());
     CHECK(market::cancel(41) != 0); // Cancel needs no operation ID.
 
-    random = true;
+    ids_ready = true;
     connected = false;
     sent.clear();
     CHECK(market::buy(41, 1000) == 0);

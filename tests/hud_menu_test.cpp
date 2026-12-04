@@ -359,12 +359,6 @@ TEST_CASE("Menu drawer holds every action as a 44 px target at the right of the 
         {
             CAPTURE(id);
             if (hidden(id)) continue;
-            // On a short phone the grid rows that do not fit at the minimum tile height hide.
-            if (size.touch && !menu.button_active(id))
-            {
-                CHECK(id >= UIMainMenu::MONSTER_BOOK);
-                continue;
-            }
             REQUIRE(menu.button_active(id));
             const auto bounds = menu.button_bounds(id);
             CHECK(bounds.width() >= target);
@@ -375,17 +369,20 @@ TEST_CASE("Menu drawer holds every action as a 44 px target at the right of the 
                 CHECK_FALSE(bounds.overlaps(menu.button_bounds(other)));
         }
 
-        // Tiles form a four-column grid between the top glyphs and the system glyphs.
+        // Tiles form a grid between the top glyphs and the system glyphs: four columns, five on the short
+        // phone so its last row is not hidden.
+        const size_t columns = size.touch ? 5 : 4;
+        CHECK(menu.button_bounds(tiles[columns - 1]).t() == menu.button_bounds(tiles[0]).t());
+        CHECK(menu.button_bounds(tiles[columns]).t() > menu.button_bounds(tiles[0]).b());
         for (size_t i = 0; i < tiles.size(); ++i)
         {
             CAPTURE(i);
-            if (!menu.button_active(tiles[i])) continue;
             const auto tile = menu.button_bounds(tiles[i]);
             CHECK(tile.t() > menu.button_bounds(UIMainMenu::CASH_SHOP).b());
             CHECK(tile.b() < menu.button_bounds(UIMainMenu::OPTIONS).t());
-            CHECK(tile.t() == menu.button_bounds(tiles[i - i % 4]).t());
-            if (i >= 4) CHECK(tile.t() > menu.button_bounds(tiles[i - 4]).b());
-            if (i % 4) CHECK(tile.l() > menu.button_bounds(tiles[i - 1]).r());
+            CHECK(tile.t() == menu.button_bounds(tiles[i - i % columns]).t());
+            if (i >= columns) CHECK(tile.t() > menu.button_bounds(tiles[i - columns]).b());
+            if (i % columns) CHECK(tile.l() > menu.button_bounds(tiles[i - 1]).r());
             else CHECK(tile.l() == menu.button_bounds(tiles[0]).l());
         }
         // The system row lines Options, Keys, and Quit up from the right.
@@ -501,9 +498,9 @@ TEST_CASE("Hidden, disabled, and blank Menu areas dispatch nothing, outside taps
     ProbeMainMenu short_menu;
     REQUIRE(short_menu.button_active(UIMainMenu::CHARACTER));
     REQUIRE(short_menu.button_active(UIMainMenu::QUIT));
-    REQUIRE_FALSE(short_menu.button_active(UIMainMenu::QUESTS));
+    REQUIRE_FALSE(short_menu.button_active(UIMainMenu::FAMILY));
     CHECK(short_menu.button_bounds(UIMainMenu::CHARACTER).height() >= Constants::ui_pixels(44));
-    tap(short_menu, short_menu.button_center(UIMainMenu::QUESTS));
+    tap(short_menu, short_menu.button_center(UIMainMenu::FAMILY));
     CHECK(actions.empty());
     CHECK(opened_panels.empty());
 

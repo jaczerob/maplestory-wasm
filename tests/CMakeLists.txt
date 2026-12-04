@@ -51,7 +51,9 @@ target_include_directories(test_options INTERFACE
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     # Match the client's existing allowances for legacy headers. Keep warnings fatal.
     target_compile_options(test_options INTERFACE -Werror -Wno-deprecated-declarations
-        $<$<COMPILE_LANGUAGE:CXX>:-Wno-narrowing> -ffunction-sections -fdata-sections)
+        $<$<COMPILE_LANGUAGE:CXX>:-Wno-narrowing> -ffunction-sections -fdata-sections
+        # doctest CAPTURE takes structured bindings by reference, which GCC accepts and Clang flags as C++20.
+        $<$<CXX_COMPILER_ID:Clang>:-Wno-c++20-extensions>)
     # Some production translation units contain unrelated graphics entrypoints.
     # Discard those unused functions instead of supplying fake implementations.
     if(APPLE)

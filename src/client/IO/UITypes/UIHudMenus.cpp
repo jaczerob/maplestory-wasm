@@ -202,13 +202,17 @@ namespace jrc
                 top_left += target + gap;
             }
 
-        // A four-column tile grid between the rows; rows that do not fit at the minimum tile height hide.
-        constexpr int COLUMNS = 4;
-        const int grid_top = top_row.b() + pad, grid_bottom = system_top - pad;
-        const int tile_width = std::max(0, (drawer_area.width() - 2 * pad - (COLUMNS - 1) * gap) / COLUMNS);
+        // A tile grid between the rows: four columns, more while the rows do not fit and tiles stay at least
+        // the minimum size; rows that still do not fit hide.
+        const int grid_top = top_row.b() + pad, grid_bottom = system_top - pad, tile_min = px(TILE_MIN);
+        const auto width_for = [&](int columns) { return (drawer_area.width() - 2 * pad - (columns - 1) * gap) / columns; };
         int tiles = 0;
         for (uint16_t id = 0; id < ENTRY_COUNT; ++id) tiles += offered(id);
-        const int rows = (tiles + COLUMNS - 1) / COLUMNS;
+        const auto rows_for = [&](int columns) { return std::max(1, (tiles + columns - 1) / columns); };
+        int columns = 4;
+        while (rows_for(columns) * (tile_min + gap) - gap > grid_bottom - grid_top && width_for(columns + 1) >= tile_min)
+            ++columns;
+        const int tile_width = std::max(0, width_for(columns)), rows = rows_for(columns);
         const int fitting = (grid_bottom - grid_top + gap) / rows - gap;
         const int tile_height = std::max<int>(px(TILE_MIN), std::min(fitting, tile_width * 4 / 5));
         const int visible_rows = (grid_bottom - grid_top + gap) / (tile_height + gap);
@@ -220,7 +224,7 @@ namespace jrc
                 if (ENTRIES[id].place == GRID) buttons.at(id)->set_active(false);
                 continue;
             }
-            const int row = index / COLUMNS, column = index++ % COLUMNS;
+            const int row = index / columns, column = index++ % columns;
             const int left = drawer_area.l() + pad + column * (tile_width + gap), top = grid_top + row * (tile_height + gap);
             auto& tile = static_cast<MenuTile&>(*buttons.at(id));
             tile.set_active(row < visible_rows);
