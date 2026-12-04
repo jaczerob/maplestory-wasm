@@ -123,6 +123,8 @@ namespace jrc
         {
             animsrc = src;
         }
+        animsource = animsrc;
+        skills = mob_skills::load(info);
 
         nl::node flysrc = animsrc["fly"].size() > 0 ? animsrc["fly"] : src["fly"];
         nl::node standsrc = animsrc["stand"].size() > 0 ? animsrc["stand"] : src["stand"];
@@ -318,6 +320,10 @@ namespace jrc
 
         effects.update();
         showhp.update();
+        if (is_casting && casting.update())
+        {
+            is_casting = false;
+        }
 
         if (!dying)
         {
@@ -392,7 +398,7 @@ namespace jrc
                     break;
                 }
 
-                if (next)
+                if (next && !is_casting)
                 {
                     next_move();
                     update_movement();
@@ -411,6 +417,11 @@ namespace jrc
 
     void Mob::next_move()
     {
+        if (control && cast_skill())
+        {
+            return;
+        }
+
         if (canmove)
         {
             switch (stance)
@@ -463,7 +474,69 @@ namespace jrc
 
     void Mob::update_movement()
     {
-        game::TypedField::get().report_mob(oid, phobj, stance, flip);
+        auto& field = game::TypedField::get();
+        field.report_mob(oid, phobj, stance, flip);
+        if (pending_skill.first)
+        {
+            field.request_mob_skill(oid, pending_skill.first, pending_skill.second);
+            pending_skill = {};
+        }
+    }
+
+    bool Mob::cast_skill()
+    {
+        if (pending_skill.first)
+        {
+            return false; // Report the last request first.
+        }
+
+        const int64_t now = mob_skills::now_ms();
+        const int index = mob_skills::choose(skills, now, hppercent > 0 ? hppercent : 100,
+            [this](size_t count) { return randomizer.next_int(count); });
+        if (index < 0)
+        {
+            return false;
+        }
+
+        mob_skills::Skill& skill = skills[index];
+        skill.ready_at = now + skill.interval_ms;
+        pending_skill = { skill.id, skill.level };
+        start_cast(skill);
+        return true;
+    }
+
+    void Mob::start_cast(const mob_skills::Skill& skill)
+    {
+        set_stance(STAND);
+        counter = 0;
+        nl::node source = animsource["skill" + std::to_string(skill.action)];
+        if (source.size() > 0)
+        {
+            casting = source;
+            is_casting = true;
+        }
+
+        nl::node effect = mob_skills::level_node(skill.id, skill.level)["effect"];
+        if (effect.size() > 0)
+        {
+            show_effect(effect, 0, 1, flip);
+        }
+    }
+
+    void Mob::show_skill(int32_t skill_id, int32_t level)
+    {
+        if (control || is_casting || !is_alive())
+        {
+            return; // A controller plays its own cast.
+        }
+
+        auto known = std::find_if(skills.begin(), skills.end(), [&](const mob_skills::Skill& skill) {
+            return skill.id == skill_id && skill.level == level;
+        });
+        mob_skills::Skill shown = known != skills.end() ? *known : mob_skills::Skill{};
+        shown.id = skill_id;
+        shown.level = level;
+        start_cast(shown);
     }
 
     void Mob::draw(double viewx, double viewy, float alpha) const
@@ -477,7 +550,7 @@ namespace jrc
         {
             float interopc = opacity.get(alpha);
 
-            animations.at(stance).draw(
+            (is_casting ? casting : animations.at(stance)).draw(
                 DrawArgument(absp, flip && !noflip, interopc),
                 alpha
             );
@@ -776,6 +849,7 @@ namespace jrc
 
     void Mob::apply_death()
     {
+        is_casting = false;
         set_stance(DIE);
         diesound.play();
         dying = true;

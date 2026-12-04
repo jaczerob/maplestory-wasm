@@ -128,13 +128,13 @@ namespace
 
 TEST_CASE("Held skills are the v83 charges and continuous attacks")
 {
-    for (int32_t id : {2121001, 2221001, 2321001, 5201002, 14111006, 3121004, 13111002, 5221004})
+    for (int32_t id : {2121001, 2221001, 2321001, 5201002, 14111006, 5101004, 15101003, 3121004, 13111002, 5221004})
         CHECK(held_skills::held(id));
     for (int32_t id : {3121004, 13111002, 5221004})
         CHECK(held_skills::continuous(id));
-    for (int32_t id : {2121001, 5201002, 14111006})
+    for (int32_t id : {2121001, 5201002, 14111006, 5101004, 15101003})
         CHECK_FALSE(held_skills::continuous(id));
-    for (int32_t id : {0, 2001004, 2101002, 3121003, 5101004, 15101003, -2121001})
+    for (int32_t id : {0, 2001004, 2101002, 3121003, 5101003, 15101002, -2121001})
         CHECK_FALSE(held_skills::held(id));
 }
 
@@ -169,6 +169,28 @@ TEST_CASE("A charge opens on press and fires on release with the server's nonce"
     REQUIRE(sent_release(commands.back(), GRENADE, 5));
     field.held_result(next_sequence, result(true));
     CHECK(releases.size() == 2);
+}
+
+TEST_CASE("A Corkscrew Blow charge opens and releases like the other charges")
+{
+    constexpr int32_t CORKSCREW = 5101004;
+    Fixture fixture;
+    auto& field = TypedField::get();
+    open(CORKSCREW, 6);
+    CHECK(field.pulse_due() == 0); // A charge never pulses.
+    field.release_hold(CORKSCREW);
+    REQUIRE(sent_release(commands.back(), CORKSCREW, 6));
+    kitty_game_v1_HeldSkillResult fired = result(true);
+    fired.charge_ms = 300;
+    field.held_result(next_sequence, fired);
+    REQUIRE(releases.size() == 1);
+    CHECK(releases[0].first == CORKSCREW);
+
+    open(CORKSCREW, 7);
+    field.release_hold(CORKSCREW);
+    field.held_result(next_sequence, result(false)); // A refused release shows no pose.
+    CHECK(releases.size() == 1);
+    CHECK(field.hold_.skill == 0);
 }
 
 TEST_CASE("Refused, nonce-less, failed and errored holds close without a pose")

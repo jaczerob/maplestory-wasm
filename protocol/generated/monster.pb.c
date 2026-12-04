@@ -9,13 +9,13 @@
 PB_BIND(kitty_game_v1_ReportMobMovementBatch, kitty_game_v1_ReportMobMovementBatch, AUTO)
 
 
-PB_BIND(kitty_game_v1_MobMovementReport, kitty_game_v1_MobMovementReport, AUTO)
+PB_BIND(kitty_game_v1_MobMovementReport, kitty_game_v1_MobMovementReport, 2)
 
 
 PB_BIND(kitty_game_v1_MobMovementBatchResult, kitty_game_v1_MobMovementBatchResult, AUTO)
 
 
-PB_BIND(kitty_game_v1_MobMovementResult, kitty_game_v1_MobMovementResult, AUTO)
+PB_BIND(kitty_game_v1_MobMovementResult, kitty_game_v1_MobMovementResult, 2)
 
 
 

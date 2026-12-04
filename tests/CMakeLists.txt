@@ -249,7 +249,7 @@ if(TEST_ASSETS)
         "${CLIENT}/Gameplay/Physics/Physics.cpp" "${CLIENT}/Gameplay/Physics/FootholdTree.cpp")
     client_test(mob_animation_assets_test assets test_texture_capture test_asset_client test_asset_support)
     client_test(mob_lifecycle_test assets test_texture_capture test_asset_client test_asset_support)
-    target_sources(mob_lifecycle_test PRIVATE "${CLIENT}/Gameplay/MapleMap/Mob.cpp"
+    target_sources(mob_lifecycle_test PRIVATE "${CLIENT}/Gameplay/MapleMap/Mob.cpp" "${CLIENT}/Gameplay/MapleMap/MobSkillBook.cpp"
         "${CLIENT}/Graphics/EffectLayer.cpp" "${CLIENT}/Gameplay/Physics/Physics.cpp"
         "${CLIENT}/Gameplay/Physics/FootholdTree.cpp")
     client_test(icon_mapping_test assets test_texture_capture test_asset_client test_asset_support)
@@ -265,7 +265,8 @@ if(TEST_ASSETS)
         "${CLIENT}/Gameplay/Physics/Physics.cpp" "${CLIENT}/Gameplay/Physics/FootholdTree.cpp"
         "${CLIENT}/Gameplay/MapleMap/MapInfo.cpp" "${CLIENT}/Gameplay/MapleMap/MapMobs.cpp"
         "${CLIENT}/Gameplay/MapleMap/MapObjects.cpp" "${CLIENT}/Gameplay/MapleMap/MapChars.cpp"
-        "${CLIENT}/Gameplay/MapleMap/MapReactors.cpp" "${CLIENT}/Gameplay/MapleMap/Mob.cpp" "${CLIENT}/Gameplay/Spawn.cpp"
+        "${CLIENT}/Gameplay/MapleMap/MapReactors.cpp" "${CLIENT}/Gameplay/MapleMap/Mob.cpp"
+        "${CLIENT}/Gameplay/MapleMap/MobSkillBook.cpp" "${CLIENT}/Gameplay/Spawn.cpp"
         "${CLIENT}/Character/Player.cpp" "${CLIENT}/Character/PlayerStates.cpp" "${CLIENT}/Character/Char.cpp"
         "${CLIENT}/Character/Chair.cpp" "${CLIENT}/Character/Mount.cpp" "${CLIENT}/Character/Morph.cpp"
         "${CLIENT}/Character/OtherChar.cpp" "${CLIENT}/Character/SkillBook.cpp"
@@ -415,6 +416,11 @@ target_sources(chair_test PRIVATE "${CLIENT}/Net/Seating.cpp")
 # TypedField send double.
 client_test(held_skill_test unit)
 target_sources(held_skill_test PRIVATE "${CLIENT}/Net/HeldSkills.cpp")
+
+# Mob skills: the WZ skill book and the AI's choice, the skill request on a queued mob report, Body Pressure
+# touches and their throttle, and cast, heal and owner ailment presenters, against a TypedField send double.
+client_test(mob_skill_test unit test_nx)
+target_sources(mob_skill_test PRIVATE "${CLIENT}/Net/MobSkills.cpp" "${CLIENT}/Gameplay/MapleMap/MobSkillBook.cpp")
 
 # Mounts and morphs: the mount seam's envelopes and results against a TypedField send double, actor
 # mounts, and the mount and morph art read from a synthetic NX tree.

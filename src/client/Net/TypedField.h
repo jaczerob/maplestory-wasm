@@ -199,6 +199,10 @@ public:
     uint64_t merchant(kitty_game_v1_MerchantCommand& command);
     // Queues a controlled mob's AI transition for the next batch.
     void report_mob(int32_t oid, const PhysicsObject& body, uint8_t pose, bool facing_right);
+    // Mob skills and Body Pressure (Net/MobSkills.cpp). Attaches a skill request to the mob's queued report.
+    void request_mob_skill(int32_t oid, int32_t skill_id, int32_t level);
+    // Reports the owner's Body Pressure touch of a mob, at most once a second per mob.
+    void body_pressure(int32_t oid, int64_t now_ms);
     // Player report (Net/Report.cpp), one at a time: the request sequence, zero when nothing was sent.
     uint64_t report_player(const std::string& name, uint32_t reason, const std::string& description);
     // GM commands (Net/GmTools.cpp), one at a time and only at gm_tools::MIN_LEVEL: the request sequence, zero when
@@ -229,6 +233,10 @@ private:
     bool mob_results(uint64_t request, const kitty_game_v1_MobMovementBatchResult& result);
     bool flush_mobs();
     void damaged(const kitty_game_v1_MobDamaged& hit);
+    void mob_skill_cast(const kitty_game_v1_MobSkillCast& cast);
+    void mob_healed(const kitty_game_v1_MobHealed& heal);
+    // Presents the owner's new ailments.
+    void ailments(int32_t actor_id, const kitty_game_v1_ActorAilments& list);
     void apply_controls(const kitty_game_v1_OwnerControls& controls);
     void send_inventory(ClientEnvelope& cmd, kitty_game_v1_InventoryArrangement arrangement);
     void inventory_result(uint64_t request, bool accepted);
@@ -368,6 +376,9 @@ private:
     std::unordered_set<int32_t> skill_ids_, cooldown_ids_, buff_sources_;
     std::unordered_set<Buffstat::Id> buff_stats_;
     std::vector<kitty_game_v1_MobMovementReport> mob_reports_;
+    // Last Body Pressure report per mob, and the owner's ailment kinds already presented.
+    std::unordered_map<int32_t, int64_t> body_pressure_;
+    std::unordered_set<int32_t> ailments_;
     std::unordered_set<uint64_t> mob_batches_;
     std::unordered_map<uint64_t, kitty_game_v1_InventoryArrangement> inventory_;
     std::unordered_set<uint64_t> quests_, reactor_hits_, buddy_;

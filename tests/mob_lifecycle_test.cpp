@@ -2,6 +2,9 @@
 
 #include <doctest/doctest.h>
 
+#include <tuple>
+#include <vector>
+
 #include "client/Gameplay/MapleMap/Mob.h"
 #include "client/Gameplay/Physics/Physics.h"
 #include "client/Net/TypedField.h"
@@ -26,6 +29,42 @@ namespace jrc
         return field;
     }
     void game::TypedField::report_mob(int32_t, const PhysicsObject&, uint8_t, bool) {}
+}
+
+namespace
+{
+    // Skill requests the mob AI attached to its reports, as (mob, skill, level).
+    std::vector<std::tuple<int32_t, int32_t, int32_t>> skill_requests;
+}
+
+void jrc::game::TypedField::request_mob_skill(int32_t oid, int32_t skill_id, int32_t level)
+{
+    skill_requests.emplace_back(oid, skill_id, level);
+}
+
+TEST_CASE("a controlled Mano casts one listed skill on its WZ animation and reports it; an observed one never does")
+{
+    test_support::NxFile mobs("Mob.nx", nl::nx::mob);
+    test_support::NxFile strings("String.nx", nl::nx::string);
+    test_support::NxFile skills("Skill.nx", nl::nx::skill);
+    const jrc::Physics physics;
+    for (int8_t control : {1, 0})
+    {
+        skill_requests.clear();
+        jrc::Mob mano(9, 2220000, control, 4, 0, false, 0, {0, 0});
+        for (int tick = 0; tick < 2000 && skill_requests.empty(); ++tick)
+            mano.update(physics);
+        if (!control)
+        {
+            CHECK(skill_requests.empty());
+            continue;
+        }
+        REQUIRE(skill_requests.size() == 1);
+        const auto [oid, skill, level] = skill_requests[0];
+        CHECK(oid == 9);
+        // Slow and the two defense buffs; the summon waits for 90% HP.
+        CHECK(((skill == 126 && level == 7) || (skill == 112 && level == 1) || (skill == 113 && level == 1)));
+    }
 }
 
 TEST_CASE("a server kill removes a snail without depending on a predicted hit")

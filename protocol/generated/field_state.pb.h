@@ -42,7 +42,16 @@ typedef enum _kitty_game_v1_MobStatusKind {
     kitty_game_v1_MobStatusKind_MOB_STATUS_KIND_STUN = 5,
     kitty_game_v1_MobStatusKind_MOB_STATUS_KIND_FREEZE = 6,
     kitty_game_v1_MobStatusKind_MOB_STATUS_KIND_POISON = 7,
-    kitty_game_v1_MobStatusKind_MOB_STATUS_KIND_SEAL = 8
+    kitty_game_v1_MobStatusKind_MOB_STATUS_KIND_SEAL = 8,
+    kitty_game_v1_MobStatusKind_MOB_STATUS_KIND_WEAPON_ATTACK_UP = 890,
+    kitty_game_v1_MobStatusKind_MOB_STATUS_KIND_MAGIC_ATTACK_UP = 891,
+    kitty_game_v1_MobStatusKind_MOB_STATUS_KIND_WEAPON_DEFENSE_UP = 892,
+    kitty_game_v1_MobStatusKind_MOB_STATUS_KIND_MAGIC_DEFENSE_UP = 893,
+    kitty_game_v1_MobStatusKind_MOB_STATUS_KIND_ACCURACY = 894,
+    kitty_game_v1_MobStatusKind_MOB_STATUS_KIND_WEAPON_IMMUNITY = 895,
+    kitty_game_v1_MobStatusKind_MOB_STATUS_KIND_MAGIC_IMMUNITY = 896,
+    kitty_game_v1_MobStatusKind_MOB_STATUS_KIND_WEAPON_REFLECT = 897,
+    kitty_game_v1_MobStatusKind_MOB_STATUS_KIND_MAGIC_REFLECT = 898
 } kitty_game_v1_MobStatusKind;
 
 typedef enum _kitty_game_v1_MobPose {
@@ -493,8 +502,8 @@ extern "C" {
 #define _kitty_game_v1_ActorPose_ARRAYSIZE ((kitty_game_v1_ActorPose)(kitty_game_v1_ActorPose_ACTOR_POSE_ALERT+1))
 
 #define _kitty_game_v1_MobStatusKind_MIN kitty_game_v1_MobStatusKind_MOB_STATUS_KIND_UNSPECIFIED
-#define _kitty_game_v1_MobStatusKind_MAX kitty_game_v1_MobStatusKind_MOB_STATUS_KIND_SEAL
-#define _kitty_game_v1_MobStatusKind_ARRAYSIZE ((kitty_game_v1_MobStatusKind)(kitty_game_v1_MobStatusKind_MOB_STATUS_KIND_SEAL+1))
+#define _kitty_game_v1_MobStatusKind_MAX kitty_game_v1_MobStatusKind_MOB_STATUS_KIND_MAGIC_REFLECT
+#define _kitty_game_v1_MobStatusKind_ARRAYSIZE ((kitty_game_v1_MobStatusKind)(kitty_game_v1_MobStatusKind_MOB_STATUS_KIND_MAGIC_REFLECT+1))
 
 #define _kitty_game_v1_MobPose_MIN kitty_game_v1_MobPose_MOB_POSE_UNSPECIFIED
 #define _kitty_game_v1_MobPose_MAX kitty_game_v1_MobPose_MOB_POSE_DIE
@@ -1429,7 +1438,7 @@ extern const pb_msgdesc_t kitty_game_v1_KeyBindingsChanged_msg;
 #define kitty_game_v1_MobDamageLine_size         13
 #define kitty_game_v1_MobHealthPercent_size      17
 #define kitty_game_v1_MobRemoved_size            13
-#define kitty_game_v1_MobStatus_size             19
+#define kitty_game_v1_MobStatus_size             20
 #define kitty_game_v1_OwnerDropChange_size       91
 #define kitty_game_v1_OwnerMovementStats_size    33
 

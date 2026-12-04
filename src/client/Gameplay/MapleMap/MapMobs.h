@@ -47,6 +47,8 @@ namespace jrc
         void set_control(int32_t oid, bool control);
         // Update a mob's hp display.
         void send_mobhp(int32_t oid, int8_t percent, uint16_t playerlevel);
+        // Play a mob skill another controller cast.
+        void show_skill(int32_t oid, int32_t skill_id, int32_t level);
         // Update a mob's movements.
         void send_movement(int32_t oid, Point<int16_t> start, std::vector<Movement>&& movements);
 
