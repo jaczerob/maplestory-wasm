@@ -88,6 +88,7 @@ public:
     // Chat commands; the server echoes delivered lines and refuses text the wire would reject.
     void say(const std::string& text, kitty_game_v1_ChatChannel channel = kitty_game_v1_ChatChannel_CHAT_CHANNEL_FIELD);
     void whisper(const std::string& target, const std::string& text);
+    void find_character(const std::string& name);
     void express(int32_t expression);
     // Seat commands (Net/Seating.cpp), one at a time; an accepted change arrives as a movement reset.
     void sit();
@@ -242,6 +243,7 @@ private:
     void points(ClientEnvelope& cmd);
     void chat(const kitty_game_v1_ChatReceived& line);
     void chat_result(const kitty_game_v1_ChatResult& result);
+    void find_result(const kitty_game_v1_FindCharacterResult& result);
     void notice(const kitty_game_v1_GameplayNotice& notice);
     void script_hint(const kitty_game_v1_ScriptHintShown& hint);
     void party(const kitty_game_v1_PartyUpdated& update);

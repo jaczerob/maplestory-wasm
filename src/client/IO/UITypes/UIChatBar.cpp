@@ -126,7 +126,7 @@ namespace jrc
 
             if (AutoBattle::command(msg))
                 send_line(Stage::get().toggle_autobattle() ? "Auto-battle enabled." : UIAutoBattleButton::REJECTED, YELLOW);
-            else if (!handle_whisper_command(msg) && !handle_party_command(msg))
+            else if (!handle_whisper_command(msg) && !handle_find_command(msg) && !handle_party_command(msg))
             {
                 send_chat_message(msg);
             }
@@ -634,6 +634,26 @@ namespace jrc
         }
 
         chat::whisper(target, text);
+        return true;
+    }
+
+    bool UIChatbar::handle_find_command(const std::string& message)
+    {
+        std::istringstream whole(message);
+        std::string command, target, extra;
+        whole >> command >> target >> extra;
+        if (lowercase(command) != "/find")
+        {
+            return false;
+        }
+
+        if (target.empty() || !extra.empty())
+        {
+            send_line("[Find] Usage: /find <name>", YELLOW);
+            return true;
+        }
+
+        chat::find(target);
         return true;
     }
 

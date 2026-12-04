@@ -30,6 +30,8 @@ namespace jrc
         // Rebuilds the rows on the next update.
         void refresh();
         void toggle_quest(int16_t qid);
+        // Opens the quest log on qid, creating it when absent.
+        static void open_journal(int16_t qid);
 
     protected:
         CursorResult send_window_cursor(bool down, Point<int16_t> cursorpos) override;
@@ -47,7 +49,6 @@ namespace jrc
 
         void reanchor();
         void rebuild();
-        void open_journal(int16_t qid) const;
         // Tab chip, collapse button hit box, and the visible rows (the first one even when empty).
         Rectangle<int16_t> chip() const;
         Rectangle<int16_t> toggle() const;
