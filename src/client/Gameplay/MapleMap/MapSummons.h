@@ -18,6 +18,9 @@ namespace jrc
             int32_t oid = 0, owner = 0, skill = 0;
             Point<int16_t> position;
             bool left = false, moving = false, flying = false;
+            // A bullet in flight draws the skill's `attack1/info/ball` at ball_position (D14).
+            bool ball = false;
+            Point<int16_t> ball_position;
         };
 
         // Moves or adds the summon and plays the action's pose once; removal plays `die` first when it has one.
@@ -30,6 +33,7 @@ namespace jrc
         size_t size() const { return summons.size(); }
         // The pose the summon shows, or empty without one.
         std::string pose(int32_t oid) const;
+        bool has_ball(int32_t oid) const;
 
     private:
         struct Summon
@@ -37,7 +41,7 @@ namespace jrc
             State state;
             nl::node art;
             std::string pose;
-            Animation animation;
+            Animation animation, ball;
             bool once = false, dying = false;
         };
 

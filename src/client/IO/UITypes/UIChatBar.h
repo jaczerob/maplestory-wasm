@@ -80,7 +80,8 @@ namespace jrc
         CursorResult send_cursor(bool pressed, Point<int16_t> cursorpos) override;
         void send_scroll(double yoffset) override;
 
-        void send_line(const std::string& line, LineType type);
+        // A line with a tooltip shows it while the pointer rests on the line in the history.
+        void send_line(const std::string& line, LineType type, const std::string& tooltip = {});
         void focus_chatfield();
         // Opens the tray with the composer focused on draft, such as a "/w <name> " whisper.
         void compose(const std::string& draft);
@@ -116,6 +117,7 @@ namespace jrc
         {
             std::string text;
             LineType type;
+            std::string tooltip;
         };
 
         static constexpr int16_t CHATROWHEIGHT = 16;
@@ -140,6 +142,9 @@ namespace jrc
         void send_party_message(const std::string& message);
         uint16_t row_width() const;
         int16_t row_height(size_t index) const;
+        // The history line under y, or -1.
+        int32_t row_at(int16_t y) const;
+        void show_line_tooltip(Point<int16_t> cursorpos) const;
         size_t visible_rows() const;
         Rectangle<int16_t> thumb() const;
         void scroll_to(int32_t newest);

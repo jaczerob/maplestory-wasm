@@ -9,7 +9,7 @@
 PB_BIND(kitty_game_v1_FindCharacter, kitty_game_v1_FindCharacter, AUTO)
 
 
-PB_BIND(kitty_game_v1_FindCharacterResult, kitty_game_v1_FindCharacterResult, AUTO)
+PB_BIND(kitty_game_v1_FindCharacterResult, kitty_game_v1_FindCharacterResult, 2)
 
 
 

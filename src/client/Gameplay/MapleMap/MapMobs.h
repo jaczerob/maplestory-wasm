@@ -51,6 +51,8 @@ namespace jrc
         void show_skill(int32_t oid, int32_t skill_id, int32_t level);
         // Replaces a spawned mob's statuses.
         void set_buffs(int32_t oid, std::vector<mob_buffs::Buff> buffs);
+        // Plays a summon skill's `summon/attack1/info/hit` art on the mob when the skill has one (D14).
+        void show_summon_hit(int32_t oid, int32_t skill_id);
         // Update a mob's movements.
         void send_movement(int32_t oid, Point<int16_t> start, std::vector<Movement>&& movements);
 

@@ -4,6 +4,7 @@
 #ifndef PB_KITTY_GAME_V1_NOTICE_PB_H_INCLUDED
 #define PB_KITTY_GAME_V1_NOTICE_PB_H_INCLUDED
 #include <pb.h>
+#include "field_state.pb.h"
 
 #if PB_PROTO_HEADER_VERSION != 40
 #error Regenerate this file with the current version of nanopb generator.
@@ -33,6 +34,8 @@ typedef struct _kitty_game_v1_GachaponNotice {
     char *town;
     int32_t item_id;
     int32_t quantity;
+    bool has_equipment;
+    kitty_game_v1_EquipmentAttributes equipment;
 } kitty_game_v1_GachaponNotice;
 
 typedef struct _kitty_game_v1_ItemQuantityNotice {
@@ -104,7 +107,7 @@ extern "C" {
 
 /* Initializer values for message structs */
 #define kitty_game_v1_GameplayNotice_init_default {0, {kitty_game_v1_ItemQuantityNotice_init_default}}
-#define kitty_game_v1_GachaponNotice_init_default {NULL, NULL, 0, 0}
+#define kitty_game_v1_GachaponNotice_init_default {NULL, NULL, 0, 0, false, kitty_game_v1_EquipmentAttributes_init_default}
 #define kitty_game_v1_ItemQuantityNotice_init_default {0, 0, 0}
 #define kitty_game_v1_MesoChangeNotice_init_default {0}
 #define kitty_game_v1_ExperienceNotice_init_default {0, 0}
@@ -112,7 +115,7 @@ extern "C" {
 #define kitty_game_v1_ServerMessageNotice_init_default {_kitty_game_v1_ServerMessageStyle_MIN, NULL}
 #define kitty_game_v1_ScriptMessageNotice_init_default {_kitty_game_v1_ScriptMessageKind_MIN, NULL}
 #define kitty_game_v1_GameplayNotice_init_zero   {0, {kitty_game_v1_ItemQuantityNotice_init_zero}}
-#define kitty_game_v1_GachaponNotice_init_zero   {NULL, NULL, 0, 0}
+#define kitty_game_v1_GachaponNotice_init_zero   {NULL, NULL, 0, 0, false, kitty_game_v1_EquipmentAttributes_init_zero}
 #define kitty_game_v1_ItemQuantityNotice_init_zero {0, 0, 0}
 #define kitty_game_v1_MesoChangeNotice_init_zero {0}
 #define kitty_game_v1_ExperienceNotice_init_zero {0, 0}
@@ -125,6 +128,7 @@ extern "C" {
 #define kitty_game_v1_GachaponNotice_town_tag    2
 #define kitty_game_v1_GachaponNotice_item_id_tag 3
 #define kitty_game_v1_GachaponNotice_quantity_tag 4
+#define kitty_game_v1_GachaponNotice_equipment_tag 930
 #define kitty_game_v1_ItemQuantityNotice_item_id_tag 1
 #define kitty_game_v1_ItemQuantityNotice_amount_tag 2
 #define kitty_game_v1_ItemQuantityNotice_in_chat_tag 3
@@ -166,9 +170,11 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (notice,gachapon,notice.gachapon),   7)
 X(a, POINTER,  SINGULAR, STRING,   winner_name,       1) \
 X(a, POINTER,  SINGULAR, STRING,   town,              2) \
 X(a, STATIC,   SINGULAR, INT32,    item_id,           3) \
-X(a, STATIC,   SINGULAR, INT32,    quantity,          4)
+X(a, STATIC,   SINGULAR, INT32,    quantity,          4) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  equipment,       930)
 #define kitty_game_v1_GachaponNotice_CALLBACK NULL
 #define kitty_game_v1_GachaponNotice_DEFAULT NULL
+#define kitty_game_v1_GachaponNotice_equipment_MSGTYPE kitty_game_v1_EquipmentAttributes
 
 #define kitty_game_v1_ItemQuantityNotice_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, INT32,    item_id,           1) \

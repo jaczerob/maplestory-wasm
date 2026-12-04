@@ -6,13 +6,13 @@
 #error Regenerate this file with the current version of nanopb generator.
 #endif
 
-PB_BIND(kitty_game_v1_SendChat, kitty_game_v1_SendChat, AUTO)
+PB_BIND(kitty_game_v1_SendChat, kitty_game_v1_SendChat, 2)
 
 
 PB_BIND(kitty_game_v1_ChatResult, kitty_game_v1_ChatResult, AUTO)
 
 
-PB_BIND(kitty_game_v1_ChatReceived, kitty_game_v1_ChatReceived, AUTO)
+PB_BIND(kitty_game_v1_ChatReceived, kitty_game_v1_ChatReceived, 2)
 
 
 PB_BIND(kitty_game_v1_ChangeExpression, kitty_game_v1_ChangeExpression, AUTO)

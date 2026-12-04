@@ -35,7 +35,8 @@ namespace jrc
 
         bool is_attackable() const;
         Rectangle<int16_t> get_bounds() const;
-        void hit(int8_t newstate, Point<int16_t> position);
+        // flip mirrors the hit animation for a left-facing hit stance (D14).
+        void hit(int8_t newstate, Point<int16_t> position, bool flip = false);
         void destroy(int8_t state, Point<int16_t> position);
 
     private:
@@ -47,6 +48,7 @@ namespace jrc
         Animation normal;
         Animation hitanimation;
         bool playing_hit = false;
+        bool hitflip = false;
         bool destroying = false;
     };
 }

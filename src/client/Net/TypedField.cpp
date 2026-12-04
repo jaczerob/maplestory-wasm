@@ -13,6 +13,7 @@
 #include "Pets.h"
 #include "ActorStatePresenters.h"
 #include "CombatStatus.h"
+#include "FieldPresentation.h"
 #include "FieldActions.h"
 
 #include "../Audio/Audio.h"
@@ -458,6 +459,7 @@ void TypedField::populate(const kitty_game_v1_FieldSnapshot& field)
         inventory.set_slotmax(kinds[i], static_cast<uint8_t>(field.owner_core.inventory_capacities[i]));
     for (pb_size_t i = 0; i < field.owner_profile.items_count; ++i) add_item(inventory, field.owner_profile.items[i]);
     for (pb_size_t i = 0; i < field.owner_profile.quests_count; ++i) add_quest(player.get_quests(), field.owner_profile.quests[i]);
+    area_info(field.owner_area_info); // Absent clears the records.
     if (field.has_owner_controls) apply_controls(field.owner_controls);
     if (field.has_owner_social && !social_changed(field.owner_social)) failed_ = true;
     guild_invited(false);
@@ -723,6 +725,12 @@ bool TypedField::apply(const ServerEnvelope& event)
         return true;
     case kitty_game_v1_ServerEnvelope_mob_healed_tag:
         mob_healed(event.body.mob_healed);
+        return true;
+    case kitty_game_v1_ServerEnvelope_guild_emblem_shown_tag:
+        guild_emblem(event.body.guild_emblem_shown);
+        return true;
+    case kitty_game_v1_ServerEnvelope_area_info_changed_tag:
+        area_info_changed(event.body.area_info_changed);
         return true;
     case kitty_game_v1_ServerEnvelope_portal_rejected_tag:
         if (event.in_reply_to != portal_) return false;
@@ -1065,7 +1073,7 @@ bool TypedField::delta(const kitty_game_v1_FieldDelta& d)
         const auto& r = d.change.reactor_updated;
         auto& reactors = stage.get_reactors();
         if (r.broken || reactors.is_active(r.object_id))
-            reactors.hit(r.object_id, static_cast<int8_t>(r.state), point(r.position));
+            reactors.hit(r.object_id, static_cast<int8_t>(r.state), point(r.position), r.has_hit_stance && (r.hit_stance & 1));
         else
             reactors.spawn({r.object_id, r.template_id, static_cast<int8_t>(r.state), point(r.position)});
         return true;
@@ -1322,7 +1330,7 @@ void TypedField::effect(const kitty_game_v1_ActorEffect& e)
     if (e.which_effect == kitty_game_v1_ActorEffect_enhancement_tag) return enhanced(e.actor_id, e.effect.enhancement);
     if (e.which_effect == kitty_game_v1_ActorEffect_mount_tag) return mount(e.actor_id, mounts::look_of(e.effect.mount));
     if (e.which_effect == kitty_game_v1_ActorEffect_ailments_tag) ailments(e.actor_id, e.effect.ailments); // The owner's new ailments animate.
-    if (field_action_effect(e) || actor_status_effect(e)) return; // Net/TypedFieldActions.cpp, Net/ActorStatus.cpp
+    if (field_action_effect(e) || actor_status_effect(e) || presentation_effect(e)) return; // TypedFieldActions, ActorStatus, TypedPresentation
     if (e.which_effect == kitty_game_v1_ActorEffect_charged_skill_tag) {
         // Like a v83 attack broadcast, another actor's released charge shows its pose; a held one its prepare pose
         // (Net/ActorStatus.cpp). Continuous pulses arrive as skill casts.
@@ -1365,6 +1373,7 @@ void TypedField::summon(const kitty_game_v1_SummonChanged& change)
     if (!change.has_state) return;
     actor_state::change_summon(Stage::get().get_skill_objects().summons, change.state, change.action, change.removed,
         change.animated);
+    summon_hits(change);
     // Like SPAWN_SUMMON and REMOVE_SUMMON, only the owner's summons are tracked for its buffs.
     if (change.state.owner_actor_id != owner_) return;
     auto& player = Stage::get().get_player();
@@ -1942,14 +1951,13 @@ void TypedField::chat(const kitty_game_v1_ChatReceived& line)
     const std::string text = line.text ? line.text : "", sender = line.sender_name ? line.sender_name : "";
     switch (line.channel) {
     case kitty_game_v1_ChatChannel_CHAT_CHANNEL_FIELD:
-        messaging::show_chat(line.sender_id, text, UIChatbar::WHITE);
+        messaging::show_chat(line.sender_id, text, UIChatbar::WHITE, line.balloon_only);
         return;
-    case kitty_game_v1_ChatChannel_CHAT_CHANNEL_WHISPER: {
-        const std::string to = line.recipient_name ? line.recipient_name : "";
+    case kitty_game_v1_ChatChannel_CHAT_CHANNEL_WHISPER:
         if (auto statusbar = UI::get().get_element<UIStatusbar>())
-            statusbar->send_chatline((to.empty() ? "[From " + sender : "[To " + to) + "] " + text, UIChatbar::BLUE);
+            statusbar->send_chatline(presentation::whisper_line(sender, line.recipient_name ? line.recipient_name : "",
+                line.sender_channel_id, text), UIChatbar::BLUE);
         return;
-    }
     case kitty_game_v1_ChatChannel_CHAT_CHANNEL_BUDDY: messaging::show_multi_chat(0, sender, text); return;
     case kitty_game_v1_ChatChannel_CHAT_CHANNEL_PARTY: messaging::show_multi_chat(1, sender, text); return;
     case kitty_game_v1_ChatChannel_CHAT_CHANNEL_GUILD: messaging::show_multi_chat(2, sender, text); return;
@@ -1979,7 +1987,8 @@ void TypedField::find_result(const kitty_game_v1_FindCharacterResult& result)
     const std::string name = result.name ? result.name : "";
     switch (result.outcome) {
     case kitty_game_v1_FindCharacterOutcome_FIND_CHARACTER_OUTCOME_SAME_CHANNEL:
-        statusbar->send_chatline(name + " is at " + NxHelper::Map::get_map_info_by_id(result.map_id).full_name + ".", UIChatbar::YELLOW);
+        statusbar->send_chatline(presentation::find_line(name, NxHelper::Map::get_map_info_by_id(result.map_id).full_name,
+            result.x, result.y), UIChatbar::YELLOW);
         return;
     case kitty_game_v1_FindCharacterOutcome_FIND_CHARACTER_OUTCOME_OTHER_CHANNEL:
         statusbar->send_chatline(name + " is in channel " + std::to_string(result.channel_id) + ".", UIChatbar::YELLOW);
@@ -2013,6 +2022,9 @@ void TypedField::notice(const kitty_game_v1_GameplayNotice& n)
     case kitty_game_v1_GameplayNotice_script_message_tag:
         // Progress (v83 top-center text) and status text both become status toasts.
         if (n.notice.script_message.text) messaging::show_status(Text::WHITE, n.notice.script_message.text);
+        break;
+    case kitty_game_v1_GameplayNotice_gachapon_tag:
+        gachapon(n.notice.gachapon);
         break;
     default:
         break;

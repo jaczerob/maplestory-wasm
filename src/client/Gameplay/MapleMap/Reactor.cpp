@@ -65,7 +65,7 @@ namespace jrc
     {
         Point<int16_t> absp = phobj.get_absolute(viewx, viewy, alpha);
         const Animation& animation = playing_hit ? hitanimation : normal;
-        animation.draw(absp, alpha);
+        animation.draw(DrawArgument(absp, playing_hit && hitflip), alpha);
     }
 
     bool Reactor::is_attackable() const
@@ -86,8 +86,9 @@ namespace jrc
         };
     }
 
-    void Reactor::hit(int8_t newstate, Point<int16_t> position)
+    void Reactor::hit(int8_t newstate, Point<int16_t> position, bool flip)
     {
+        hitflip = flip;
         nl::node hit = source[std::to_string(state)]["hit"];
         nl::node next = source[std::to_string(newstate)];
         set_position(position);

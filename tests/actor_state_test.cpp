@@ -26,7 +26,7 @@ namespace
     // Real Skill.wz art: Seduce (128) stands on the feet; Slow (126), Darkness (121) and Seal (120) sit above the head.
     constexpr int32_t SEDUCE = 128, SLOW = 126, DARKNESS = 121, SEAL = 120, COMBO = 1111002, ENERGY = 5110001, BIG_BANG = 2121001,
         GRENADE = 5201002, SILVER_HAWK = 3111005, PUPPET = 3111002, BEHOLDER = 1321007, POISON_MIST = 2111003,
-        FLAME_GEAR = 12111005, SLASH = 1001005;
+        FLAME_GEAR = 12111005, SLASH = 1001005, OCTOPUS = 5211001;
     constexpr Point<int16_t> FEET{500, 300};
 
     struct SkillAssets
@@ -331,6 +331,33 @@ TEST_CASE("Summon removals of unknown or artless summons end at once")
     state::change_summon(summons, summon(52, SILVER_HAWK), kitty_game_v1_SummonAction_SUMMON_ACTION_SPAWN, false, true);
     summons.clear();
     CHECK(summons.size() == 0);
+}
+
+TEST_CASE("A summon's projectile draws its ball art at the projectile until it lands")
+{
+    SkillAssets assets;
+    MapSummons summons;
+    auto octopus = summon(60, OCTOPUS);
+    state::change_summon(summons, octopus, kitty_game_v1_SummonAction_SUMMON_ACTION_SPAWN, false, false);
+    CHECK_FALSE(summons.has_ball(60));
+    CHECK(drawn([&] { summons.draw(10, 20, 1.0f); }).size() == 1);
+
+    octopus.has_projectile = true;
+    octopus.projectile.has_position = true;
+    octopus.projectile.position = {400, 150};
+    octopus.projectile.target_mob_object_id = 9;
+    state::change_summon(summons, octopus, kitty_game_v1_SummonAction_SUMMON_ACTION_ATTACK, false, true);
+    CHECK(summons.has_ball(60));
+    const auto draws = drawn([&] { summons.draw(10, 20, 1.0f); });
+    REQUIRE(draws.size() == 2);
+    CHECK(covers(draws.back().bounds, {410, draws.back().bounds.t()}));
+    CHECK(draws.back().bounds.l() > 200); // Far from the summon at x 110.
+
+    octopus.has_projectile = false;
+    state::change_summon(summons, octopus, kitty_game_v1_SummonAction_SUMMON_ACTION_UNSPECIFIED, false, false);
+    CHECK_FALSE(summons.has_ball(60));
+    CHECK(drawn([&] { summons.draw(10, 20, 1.0f); }).size() == 1);
+    CHECK_FALSE(summons.has_ball(61)); // Unknown summon.
 }
 
 TEST_CASE("Ground areas tile their bounds until removed or expired")

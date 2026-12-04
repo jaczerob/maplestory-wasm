@@ -80,6 +80,11 @@ namespace jrc
         chatbar.send_line(line, type);
     }
 
+    void UIStatusbar::send_tooltip_line(const std::string& line, UIChatbar::LineType type, const std::string& tooltip)
+    {
+        chatbar.send_line(line, type, tooltip);
+    }
+
     void UIStatusbar::focus_chatfield()
     {
         chatbar.focus_chatfield();

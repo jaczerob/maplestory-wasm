@@ -84,10 +84,10 @@ PB_BIND(kitty_game_v1_ActorMount, kitty_game_v1_ActorMount, AUTO)
 PB_BIND(kitty_game_v1_PlayerHit, kitty_game_v1_PlayerHit, AUTO)
 
 
-PB_BIND(kitty_game_v1_SummonState, kitty_game_v1_SummonState, AUTO)
+PB_BIND(kitty_game_v1_SummonState, kitty_game_v1_SummonState, 2)
 
 
-PB_BIND(kitty_game_v1_SummonChanged, kitty_game_v1_SummonChanged, AUTO)
+PB_BIND(kitty_game_v1_SummonChanged, kitty_game_v1_SummonChanged, 2)
 
 
 PB_BIND(kitty_game_v1_PlayerArea, kitty_game_v1_PlayerArea, 2)

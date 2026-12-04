@@ -39,4 +39,10 @@ namespace jrc
                 return art;
         return effect;
     }
+
+    nl::node CharEffect::item_buff(int32_t item_id)
+    {
+        const nl::node art = nl::nx::effect["ItemEff.img"][std::to_string(item_id)];
+        return art.size() > 0 ? art : nl::nx::effect["BasicEff.img"]["Buff"];
+    }
 }

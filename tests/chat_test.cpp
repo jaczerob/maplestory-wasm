@@ -596,6 +596,36 @@ TEST_CASE("The wheel scrolls the history within bounds and only while open")
     CHECK(empty.newest == -1);
 }
 
+TEST_CASE("Resting on a history line with a tooltip shows it, and other lines and places clear it")
+{
+    Fixture fixture;
+    Chat chat(1280, 720, false, true);
+    chat.lines(2);
+    chat.bar.send_line("prize", UIChatbar::YELLOW, "STR: +12");
+    chat.bar.update();
+    const auto newest = Point<int16_t>{chat.bar.history.get_horizontal().center(),
+        static_cast<int16_t>(chat.bar.history.b() - UIChatbar::CHATROWHEIGHT / 2)};
+    const auto older = Point<int16_t>{newest.x(), static_cast<int16_t>(newest.y() - UIChatbar::CHATROWHEIGHT)};
+
+    chat.bar.send_cursor(false, newest);
+    chat.bar.send_cursor(false, older);
+    chat.bar.send_cursor(false, {0, 0});
+    CHECK(test_support::tooltips == std::vector<std::string>{"text:STR: +12", "clear", "clear"});
+
+    // Pressing never shows it, and a closed tray shows none.
+    test_support::tooltips.clear();
+    ++test_support::cursor_press_id;
+    chat.bar.send_cursor(true, newest);
+    CHECK(test_support::tooltips.empty());
+    chat.bar.send_cursor(false, newest);
+    Chat closed(1280, 720, false);
+    closed.bar.send_line("prize", UIChatbar::YELLOW, "STR: +12");
+    closed.bar.update();
+    test_support::tooltips.clear();
+    closed.bar.send_cursor(false, newest);
+    CHECK(std::count(test_support::tooltips.begin(), test_support::tooltips.end(), "text:STR: +12") == 0);
+}
+
 TEST_CASE("Dragging the history moves it with the pointer and a release ends the drag")
 {
     Fixture fixture;

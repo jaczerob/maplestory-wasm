@@ -41,6 +41,16 @@ TEST_CASE("The catch effect is an animation")
     CHECK(frames(nl::nx::effect["BasicEff.img"]["Catch"]["Missing"]) == 0);
 }
 
+TEST_CASE("Script item buffs play their ItemEff art or the basic buff effect")
+{
+    test_support::NxFile effect("Effect.nx", nl::nx::effect);
+    CHECK(frames(jrc::CharEffect::item_buff(2022109)) > 0);
+    CHECK(jrc::CharEffect::item_buff(2022109) != nl::nx::effect["BasicEff.img"]["Buff"]);
+    CHECK(jrc::CharEffect::item_buff(2000000) == nl::nx::effect["BasicEff.img"]["Buff"]); // No ItemEff art.
+    CHECK(jrc::CharEffect::item_buff(0) == nl::nx::effect["BasicEff.img"]["Buff"]);
+    CHECK(frames(nl::nx::effect["BasicEff.img"]["Buff"]) > 0);
+}
+
 TEST_CASE("Cash effect items resolve to drawable art in each layout")
 {
     test_support::NxFile item("Item.nx", nl::nx::item);

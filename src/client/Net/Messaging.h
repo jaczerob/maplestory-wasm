@@ -22,8 +22,8 @@ namespace jrc
         void show_exp_gain(bool white, int32_t gain, int32_t bonus);
         // v83 SERVER_MESSAGE types: 4 scrolls the header, 5 and 6 print a white chat line.
         void show_server_message(int8_t type, const std::string& message);
-        // Prefixes the speaker's name and shows a balloon when the character is in the field.
-        void show_chat(int32_t charid, std::string message, int8_t linetype);
+        // Prefixes the speaker's name and shows a balloon when the character is in the field; balloon_only skips the log.
+        void show_chat(int32_t charid, std::string message, int8_t linetype, bool balloon_only = false);
         // v83 MULTI_CHAT modes: 0 buddy, 1 party, 2 guild, 3 alliance.
         void show_multi_chat(int8_t mode, const std::string& name, const std::string& message);
         // Replaces the party roster in the status bar and party window and hides on-map HP bars.

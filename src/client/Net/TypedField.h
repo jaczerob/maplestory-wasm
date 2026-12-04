@@ -261,6 +261,15 @@ private:
     // Net/ActorStatus.cpp: ailments, combo_skill, energy_charge).
     bool field_action_effect(const kitty_game_v1_ActorEffect& effect);
     bool actor_status_effect(const kitty_game_v1_ActorEffect& effect);
+    // D14 presentation (Net/TypedPresentation.cpp): guild tags, item effects, card gains, item buffs, summon hits,
+    // area records and Gachapon prizes.
+    bool presentation_effect(const kitty_game_v1_ActorEffect& effect);
+    void show_actor_tags(const kitty_game_v1_FieldActor& actor);
+    void guild_emblem(const kitty_game_v1_GuildEmblemShown& shown);
+    void summon_hits(const kitty_game_v1_SummonChanged& change);
+    void area_info(const kitty_game_v1_OwnerAreaInfo& records);
+    void area_info_changed(const kitty_game_v1_AreaInfoChanged& changed);
+    void gachapon(const kitty_game_v1_GachaponNotice& notice);
     void enhanced(int32_t actor_id, kitty_game_v1_EnhancementOutcome outcome);
     void hit(const kitty_game_v1_PlayerHit& hit);
     void summon(const kitty_game_v1_SummonChanged& change);

@@ -73,6 +73,11 @@ namespace jrc
         void set_timer(int16_t qid, int32_t seconds);
         void clear_timer(int16_t qid);
 
+        // Script area records (v83 QuestRecordEx); a quest's infoex reads its infoNumber record first.
+        void set_area_info(int32_t area, const std::string& info) { area_info[area] = info; }
+        void clear_area_info() { area_info.clear(); }
+        const std::map<int32_t, std::string>& get_area_info() const { return area_info; }
+
         // Read access for the user interface.
         const std::map<int16_t, std::string>& get_started() const;
         const std::map<int16_t, std::pair<int16_t, std::string>>& get_in_progress() const;
@@ -84,6 +89,7 @@ namespace jrc
         std::map<int16_t, std::pair<int16_t, std::string>> in_progress;
         std::map<int16_t, int64_t> completed;
         std::map<int16_t, int32_t> timers;
+        std::map<int32_t, std::string> area_info;
         int64_t server_filetime = 0;
         std::chrono::steady_clock::time_point server_time_received;
         int64_t current_server_time() const;

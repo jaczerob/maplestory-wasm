@@ -35,6 +35,7 @@ typedef struct _kitty_game_v1_SendChat {
     kitty_game_v1_ChatChannel channel;
     char *text;
     char *target_name;
+    bool balloon_only;
 } kitty_game_v1_SendChat;
 
 typedef struct _kitty_game_v1_ChatResult {
@@ -49,6 +50,8 @@ typedef struct _kitty_game_v1_ChatReceived {
     char *sender_name;
     char *text;
     char *recipient_name;
+    bool balloon_only;
+    int32_t sender_channel_id;
 } kitty_game_v1_ChatReceived;
 
 typedef struct _kitty_game_v1_ChangeExpression {
@@ -90,15 +93,15 @@ extern "C" {
 
 
 /* Initializer values for message structs */
-#define kitty_game_v1_SendChat_init_default      {_kitty_game_v1_ChatChannel_MIN, NULL, NULL}
+#define kitty_game_v1_SendChat_init_default      {_kitty_game_v1_ChatChannel_MIN, NULL, NULL, 0}
 #define kitty_game_v1_ChatResult_init_default    {_kitty_game_v1_ChatChannel_MIN, _kitty_game_v1_ChatOutcome_MIN, NULL}
-#define kitty_game_v1_ChatReceived_init_default  {_kitty_game_v1_ChatChannel_MIN, 0, NULL, NULL, NULL}
+#define kitty_game_v1_ChatReceived_init_default  {_kitty_game_v1_ChatChannel_MIN, 0, NULL, NULL, NULL, 0, 0}
 #define kitty_game_v1_ChangeExpression_init_default {0}
 #define kitty_game_v1_ExpressionResult_init_default {0}
 #define kitty_game_v1_ActorExpression_init_default {0, 0}
-#define kitty_game_v1_SendChat_init_zero         {_kitty_game_v1_ChatChannel_MIN, NULL, NULL}
+#define kitty_game_v1_SendChat_init_zero         {_kitty_game_v1_ChatChannel_MIN, NULL, NULL, 0}
 #define kitty_game_v1_ChatResult_init_zero       {_kitty_game_v1_ChatChannel_MIN, _kitty_game_v1_ChatOutcome_MIN, NULL}
-#define kitty_game_v1_ChatReceived_init_zero     {_kitty_game_v1_ChatChannel_MIN, 0, NULL, NULL, NULL}
+#define kitty_game_v1_ChatReceived_init_zero     {_kitty_game_v1_ChatChannel_MIN, 0, NULL, NULL, NULL, 0, 0}
 #define kitty_game_v1_ChangeExpression_init_zero {0}
 #define kitty_game_v1_ExpressionResult_init_zero {0}
 #define kitty_game_v1_ActorExpression_init_zero  {0, 0}
@@ -107,6 +110,7 @@ extern "C" {
 #define kitty_game_v1_SendChat_channel_tag       1
 #define kitty_game_v1_SendChat_text_tag          2
 #define kitty_game_v1_SendChat_target_name_tag   3
+#define kitty_game_v1_SendChat_balloon_only_tag  930
 #define kitty_game_v1_ChatResult_channel_tag     1
 #define kitty_game_v1_ChatResult_outcome_tag     2
 #define kitty_game_v1_ChatResult_target_name_tag 3
@@ -115,6 +119,8 @@ extern "C" {
 #define kitty_game_v1_ChatReceived_sender_name_tag 3
 #define kitty_game_v1_ChatReceived_text_tag      4
 #define kitty_game_v1_ChatReceived_recipient_name_tag 5
+#define kitty_game_v1_ChatReceived_balloon_only_tag 930
+#define kitty_game_v1_ChatReceived_sender_channel_id_tag 931
 #define kitty_game_v1_ChangeExpression_expression_tag 1
 #define kitty_game_v1_ExpressionResult_accepted_tag 1
 #define kitty_game_v1_ActorExpression_actor_id_tag 1
@@ -124,7 +130,8 @@ extern "C" {
 #define kitty_game_v1_SendChat_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UENUM,    channel,           1) \
 X(a, POINTER,  SINGULAR, STRING,   text,              2) \
-X(a, POINTER,  SINGULAR, STRING,   target_name,       3)
+X(a, POINTER,  SINGULAR, STRING,   target_name,       3) \
+X(a, STATIC,   SINGULAR, BOOL,     balloon_only,    930)
 #define kitty_game_v1_SendChat_CALLBACK NULL
 #define kitty_game_v1_SendChat_DEFAULT NULL
 
@@ -140,7 +147,9 @@ X(a, STATIC,   SINGULAR, UENUM,    channel,           1) \
 X(a, STATIC,   SINGULAR, INT32,    sender_id,         2) \
 X(a, POINTER,  SINGULAR, STRING,   sender_name,       3) \
 X(a, POINTER,  SINGULAR, STRING,   text,              4) \
-X(a, POINTER,  SINGULAR, STRING,   recipient_name,    5)
+X(a, POINTER,  SINGULAR, STRING,   recipient_name,    5) \
+X(a, STATIC,   SINGULAR, BOOL,     balloon_only,    930) \
+X(a, STATIC,   SINGULAR, INT32,    sender_channel_id, 931)
 #define kitty_game_v1_ChatReceived_CALLBACK NULL
 #define kitty_game_v1_ChatReceived_DEFAULT NULL
 

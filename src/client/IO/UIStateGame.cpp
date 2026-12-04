@@ -79,6 +79,8 @@ namespace jrc
                 return Tooltip::WORLDMAP;
             case UIElement::ACTIONBAR:
                 return Tooltip::ACTIONBAR;
+            case UIElement::STATUSBAR:
+                return Tooltip::CHAT;
             default:
                 return Tooltip::NONE;
             }

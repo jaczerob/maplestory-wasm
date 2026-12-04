@@ -42,5 +42,7 @@ namespace jrc
 
         // A cash effect item's animation (Item/Cash/0501.img): default, standing or first layer, else its own frames.
         nl::node item_effect(int32_t item_id);
+        // A script item buff's art (D14): Effect/ItemEff.img/<item> when it has frames, else BasicEff.img/Buff.
+        nl::node item_buff(int32_t item_id);
     }
 }

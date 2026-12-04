@@ -402,7 +402,12 @@ namespace jrc
             return {Cursor::CLICKING, true};
         }
 
-        if (!is_in_range(cursorpos)) return {};
+        if (!is_in_range(cursorpos))
+        {
+            UI::get().clear_tooltip(Tooltip::CHAT);
+            return {};
+        }
+        if (!clicking) show_line_tooltip(cursorpos);
 
         const auto press = UI::get().get_cursor_press_id();
         const bool fresh = clicking && press != seen_press;
@@ -481,10 +486,28 @@ namespace jrc
         return {scrollbar.l(), scrollbar.r(), static_cast<int16_t>(top), static_cast<int16_t>(top + size)};
     }
 
-    void UIChatbar::send_line(const std::string& line, LineType type)
+    int32_t UIChatbar::row_at(int16_t y) const
+    {
+        auto bottom = history.b();
+        for (int32_t row = newest; row >= 0 && bottom > history.t(); --row)
+        {
+            bottom = static_cast<int16_t>(bottom - row_height(row));
+            if (y >= bottom) return row;
+        }
+        return -1;
+    }
+
+    void UIChatbar::show_line_tooltip(Point<int16_t> cursorpos) const
+    {
+        const auto row = chatopen && history.contains(cursorpos) ? row_at(cursorpos.y()) : -1;
+        if (row >= 0 && !lines[row].tooltip.empty()) UI::get().show_text(Tooltip::CHAT, lines[row].tooltip);
+        else UI::get().clear_tooltip(Tooltip::CHAT);
+    }
+
+    void UIChatbar::send_line(const std::string& line, LineType type, const std::string& tooltip)
     {
         const bool follow_latest = newest + 1 >= static_cast<int32_t>(lines.size());
-        lines.push_back({line, type});
+        lines.push_back({line, type, tooltip});
         if (follow_latest) newest = static_cast<int32_t>(lines.size()) - 1;
         if (!chatopen) unread = true;
     }

@@ -42,7 +42,7 @@ PB_BIND(kitty_game_v1_MobDamaged, kitty_game_v1_MobDamaged, AUTO)
 PB_BIND(kitty_game_v1_MobDamageLine, kitty_game_v1_MobDamageLine, AUTO)
 
 
-PB_BIND(kitty_game_v1_FieldReactor, kitty_game_v1_FieldReactor, AUTO)
+PB_BIND(kitty_game_v1_FieldReactor, kitty_game_v1_FieldReactor, 2)
 
 
 PB_BIND(kitty_game_v1_FieldReactorOffer, kitty_game_v1_FieldReactorOffer, AUTO)

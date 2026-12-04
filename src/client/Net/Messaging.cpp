@@ -339,7 +339,7 @@ namespace jrc
             }
         }
 
-        void show_chat(int32_t charid, std::string message, int8_t linetype)
+        void show_chat(int32_t charid, std::string message, int8_t linetype, bool balloon_only)
         {
             if (auto character = Stage::get().get_character(charid))
             {
@@ -347,6 +347,7 @@ namespace jrc
                 character->speak(message);
             }
 
+            if (balloon_only) return;
             if (auto statusbar = UI::get().get_element<UIStatusbar>())
                 statusbar->send_chatline(message, static_cast<UIChatbar::LineType>(linetype));
         }

@@ -57,11 +57,11 @@ namespace jrc
         }
     }
 
-    void MapReactors::hit(int32_t oid, int8_t state, Point<int16_t> position)
+    void MapReactors::hit(int32_t oid, int8_t state, Point<int16_t> position, bool flip)
     {
         if (Optional<Reactor> reactor = reactors.get(oid))
         {
-            reactor->hit(state, position);
+            reactor->hit(state, position, flip);
         }
     }
 

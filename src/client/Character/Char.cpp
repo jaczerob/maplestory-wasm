@@ -13,6 +13,12 @@
 
 namespace jrc
 {
+    namespace
+    {
+        // The guild tag's offset below the name tag and its emblem's square side (D14).
+        constexpr int16_t GUILD_TAG_OFFSET = 16, GUILD_MARK_SIZE = 14;
+    }
+
     Char::Char(int32_t o, const CharLook& lk, const std::string& name)
         : LivingObject(o, { false, true, true }),
           look(lk),
@@ -92,6 +98,15 @@ namespace jrc
         }
 
         namelabel.draw(absp);
+        if (!guild.empty())
+        {
+            // The tag sits one name row below; the emblem fills its height left of the text.
+            const auto tag = absp + Point<int16_t>(0, GUILD_TAG_OFFSET);
+            guildlabel.draw(tag);
+            const auto left = static_cast<int16_t>(tag.x() - guildlabel.width() / 2 - GUILD_MARK_SIZE - 3);
+            const auto top = static_cast<int16_t>(tag.y() + 2);
+            guildmark.draw({left, static_cast<int16_t>(left + GUILD_MARK_SIZE), top, static_cast<int16_t>(top + GUILD_MARK_SIZE)});
+        }
         chatballoon.draw(absp - Point<int16_t>(0, 85));
 
         effects.drawabove(absp, alpha);
@@ -229,6 +244,23 @@ namespace jrc
     {
         itemeffect_id = item_id;
         itemeffect = item_id ? Animation(CharEffect::item_effect(item_id)) : Animation();
+    }
+
+    void Char::show_item_buff(int32_t item_id)
+    {
+        effects.add(Animation(CharEffect::item_buff(item_id)));
+    }
+
+    const std::string& Char::get_guild() const
+    {
+        return guild;
+    }
+
+    void Char::set_guild(const std::string& name, const kitty_game_v1_GuildEmblem& emblem)
+    {
+        guild = name;
+        guildlabel = name.empty() ? Text() : Text(Text::A13M, Text::CENTER, Text::WHITE, Text::NAMETAG, name);
+        guildmark = name.empty() ? GuildMark() : GuildMark(emblem);
     }
 
     void Char::speak(const std::string& line, uint16_t width)

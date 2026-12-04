@@ -70,7 +70,8 @@ namespace jrc
             SHOP,
             MINIMAP,
             WORLDMAP,
-            ACTIONBAR
+            ACTIONBAR,
+            CHAT
         };
 
         virtual ~Tooltip() = default;

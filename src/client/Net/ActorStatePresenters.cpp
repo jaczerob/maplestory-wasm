@@ -84,7 +84,7 @@ namespace jrc::actor_state
     {
         // v83 stances: odd faces left. Movement 3 hovers above the owner.
         const MapSummons::State shown{state.object_id, state.owner_actor_id, state.skill_id, point(state.position),
-            (state.stance & 1) != 0, state.moving, state.movement == 3};
+            (state.stance & 1) != 0, state.moving, state.movement == 3, state.has_projectile, point(state.projectile.position)};
         const auto kind = action == kitty_game_v1_SummonAction_SUMMON_ACTION_SPAWN ? MapSummons::SPAWN
             : action == kitty_game_v1_SummonAction_SUMMON_ACTION_ATTACK ? MapSummons::ATTACK
             : action == kitty_game_v1_SummonAction_SUMMON_ACTION_HIT ? MapSummons::HIT
