@@ -915,7 +915,8 @@ TEST_CASE("A cash effect item's popup offers Effect and other cash items offer n
     Inventory inventory;
     stock(inventory);
     inventory.add_item(InventoryType::CASH, 1, 5010000, true, -1, 1, "", 0);
-    inventory.add_item(InventoryType::CASH, 2, 5000000, true, -1, 1, "", 0);
+    // A hair coupon: neither an effect item, a pet nor a shop permit.
+    inventory.add_item(InventoryType::CASH, 2, 5150000, true, -1, 1, "", 0);
     Panel panel(inventory);
 
     panel.show_tab(CASH_TAB);
