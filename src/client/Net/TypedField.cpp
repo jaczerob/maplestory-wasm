@@ -703,6 +703,12 @@ bool TypedField::apply(const ServerEnvelope& event)
         return true;
     case kitty_game_v1_ServerEnvelope_mob_movement_batch_result_tag:
         return mob_results(event.in_reply_to, event.body.mob_movement_batch_result);
+    case kitty_game_v1_ServerEnvelope_mob_skill_cast_tag:
+        mob_skill_cast(event.body.mob_skill_cast);
+        return true;
+    case kitty_game_v1_ServerEnvelope_mob_healed_tag:
+        mob_healed(event.body.mob_healed);
+        return true;
     case kitty_game_v1_ServerEnvelope_portal_rejected_tag:
         if (event.in_reply_to != portal_) return false;
         portal_ = 0;
@@ -1283,6 +1289,7 @@ void TypedField::effect(const kitty_game_v1_ActorEffect& e)
 {
     if (e.which_effect == kitty_game_v1_ActorEffect_enhancement_tag) return enhanced(e.actor_id, e.effect.enhancement);
     if (e.which_effect == kitty_game_v1_ActorEffect_mount_tag) return mount(e.actor_id, mounts::look_of(e.effect.mount));
+    if (e.which_effect == kitty_game_v1_ActorEffect_ailments_tag) return ailments(e.actor_id, e.effect.ailments);
     if (e.which_effect == kitty_game_v1_ActorEffect_charged_skill_tag) {
         // Like a v83 attack broadcast, another actor's released charge shows its pose; the v83 client has no hold
         // presenter, and continuous pulses arrive as skill casts.

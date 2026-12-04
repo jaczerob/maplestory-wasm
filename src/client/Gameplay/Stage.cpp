@@ -34,6 +34,8 @@
 #include "../Net/PlayerShop.h"
 #include "../Net/Seating.h"
 #include "../Net/Warp.h"
+#include "../Net/TypedField.h"
+#include "MapleMap/MobSkillBook.h"
 #include "../Util/Misc.h"
 
 #include "nlnx/nx.hpp"
@@ -224,14 +226,20 @@ namespace jrc
         portals.update(player.get_position());
         camera.update(player.get_position());
 
+        const int32_t touched = mobs.find_colliding(player.get_phobj());
+        if (touched)
+        {
+            game::TypedField::get().body_pressure(touched, mob_skills::now_ms());
+        }
+
         if (player.is_invincible())
         {
             return;
         }
 
-        if (int32_t oid_id = mobs.find_colliding(player.get_phobj()))
+        if (touched)
         {
-            if (MobAttack attack = mobs.create_attack(oid_id))
+            if (MobAttack attack = mobs.create_attack(touched))
             {
                 player_combat::touched(player.damage(attack));
             }

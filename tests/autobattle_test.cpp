@@ -149,6 +149,7 @@ namespace jrc
     void game::TypedField::teleport(int32_t skill_id, int32_t, int32_t) { used_skills.push_back(skill_id); }
     void game::TypedField::report(const PhysicsObject&, uint8_t, bool, uint32_t, bool) {}
     void game::TypedField::report_mob(int32_t, const PhysicsObject&, uint8_t, bool) {}
+    void game::TypedField::request_mob_skill(int32_t, int32_t, int32_t) {}
     void game::TypedField::use_skill(int32_t skill_id) { used_skills.push_back(skill_id); }
     void inventory_commands::use(int16_t, int32_t item_id) { used_items.push_back(item_id); }
     void inventory_commands::equip(int16_t, Equipslot::Id, bool) {}

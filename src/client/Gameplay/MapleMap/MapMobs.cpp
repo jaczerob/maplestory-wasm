@@ -95,6 +95,14 @@ namespace jrc
         }
     }
 
+    void MapMobs::show_skill(int32_t oid, int32_t skill_id, int32_t level)
+    {
+        if (Optional<Mob> mob = mobs.get(oid))
+        {
+            mob->show_skill(skill_id, level);
+        }
+    }
+
     void MapMobs::send_movement(int32_t oid, Point<int16_t> start, std::vector<Movement>&& movements)
     {
         if (Optional<Mob> mob = mobs.get(oid))

@@ -25,6 +25,7 @@
 #include "../../Net/HeldSkills.h"
 #include "../../Net/Mounts.h"
 #include "../../Net/PlayerSkills.h"
+#include "../MapleMap/MobSkillBook.h"
 
 #include "nlnx/nx.hpp"
 
@@ -538,6 +539,22 @@ namespace jrc
     {
         get_move(skillid)
             .apply_useeffects(player);
+    }
+
+    void Combat::show_mob_heal(int32_t oid, int32_t amount)
+    {
+        if (!mobs.contains(oid))
+            return;
+
+        const Point<int16_t> head = mobs.get_mob_head_position(oid);
+        damagenumbers.emplace_back(DamageNumber::HEAL, amount, head.y(), head.x());
+    }
+
+    void Combat::show_affected(int32_t mob_skill_id, int32_t level)
+    {
+        nl::node affected = mob_skills::level_node(mob_skill_id, level)["affected"];
+        if (affected.size() > 0)
+            player.show_attack_effect(affected, 1);
     }
 
     const SpecialMove& Combat::get_move(int32_t move_id)

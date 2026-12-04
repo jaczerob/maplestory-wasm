@@ -45,6 +45,7 @@
 #include "social_wedding.pb.h"
 #include "field_item_effect.pb.h"
 #include "field_actions.pb.h"
+#include "field_mob_skill.pb.h"
 
 #if PB_PROTO_HEADER_VERSION != 40
 #error Regenerate this file with the current version of nanopb generator.
@@ -205,6 +206,7 @@ typedef struct _kitty_game_v1_ClientEnvelope {
         kitty_game_v1_CancelSkillBuff cancel_skill_buff;
         kitty_game_v1_SetItemEffect set_item_effect;
         kitty_game_v1_CancelItemBuff cancel_item_buff;
+        kitty_game_v1_ReportBodyPressureHit report_body_pressure_hit;
     } body;
 } kitty_game_v1_ClientEnvelope;
 
@@ -334,6 +336,8 @@ typedef struct _kitty_game_v1_ServerEnvelope {
         kitty_game_v1_GuildRankingShown guild_ranking_shown;
         kitty_game_v1_WeddingProgressed wedding_progressed;
         kitty_game_v1_MessengerInviteDeclined messenger_invite_declined;
+        kitty_game_v1_MobSkillCast mob_skill_cast;
+        kitty_game_v1_MobHealed mob_healed;
     } body;
 } kitty_game_v1_ServerEnvelope;
 
@@ -500,6 +504,7 @@ extern "C" {
 #define kitty_game_v1_ClientEnvelope_cancel_skill_buff_tag 762
 #define kitty_game_v1_ClientEnvelope_set_item_effect_tag 790
 #define kitty_game_v1_ClientEnvelope_cancel_item_buff_tag 791
+#define kitty_game_v1_ClientEnvelope_report_body_pressure_hit_tag 890
 #define kitty_game_v1_ServerEnvelope_sequence_tag 1
 #define kitty_game_v1_ServerEnvelope_in_reply_to_tag 2
 #define kitty_game_v1_ServerEnvelope_field_epoch_tag 3
@@ -623,6 +628,8 @@ extern "C" {
 #define kitty_game_v1_ServerEnvelope_guild_ranking_shown_tag 821
 #define kitty_game_v1_ServerEnvelope_wedding_progressed_tag 822
 #define kitty_game_v1_ServerEnvelope_messenger_invite_declined_tag 823
+#define kitty_game_v1_ServerEnvelope_mob_skill_cast_tag 890
+#define kitty_game_v1_ServerEnvelope_mob_healed_tag 891
 
 /* Struct field encoding specification for nanopb */
 #define kitty_game_v1_ClientEnvelope_FIELDLIST(X, a) \
@@ -776,7 +783,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,auto_assign_ability_points,body.auto_as
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,report_summon_hit,body.report_summon_hit), 761) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,cancel_skill_buff,body.cancel_skill_buff), 762) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,set_item_effect,body.set_item_effect), 790) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (body,cancel_item_buff,body.cancel_item_buff), 791)
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,cancel_item_buff,body.cancel_item_buff), 791) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,report_body_pressure_hit,body.report_body_pressure_hit), 890)
 #define kitty_game_v1_ClientEnvelope_CALLBACK NULL
 #define kitty_game_v1_ClientEnvelope_DEFAULT NULL
 #define kitty_game_v1_ClientEnvelope_body_hello_MSGTYPE kitty_game_v1_Hello
@@ -927,6 +935,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,cancel_item_buff,body.cancel_item_buff)
 #define kitty_game_v1_ClientEnvelope_body_cancel_skill_buff_MSGTYPE kitty_game_v1_CancelSkillBuff
 #define kitty_game_v1_ClientEnvelope_body_set_item_effect_MSGTYPE kitty_game_v1_SetItemEffect
 #define kitty_game_v1_ClientEnvelope_body_cancel_item_buff_MSGTYPE kitty_game_v1_CancelItemBuff
+#define kitty_game_v1_ClientEnvelope_body_report_body_pressure_hit_MSGTYPE kitty_game_v1_ReportBodyPressureHit
 
 #define kitty_game_v1_ServerEnvelope_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UINT64,   sequence,          1) \
@@ -1051,7 +1060,9 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,item_effect_result,body.item_effect_res
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,guild_emblem_shown,body.guild_emblem_shown), 820) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,guild_ranking_shown,body.guild_ranking_shown), 821) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,wedding_progressed,body.wedding_progressed), 822) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (body,messenger_invite_declined,body.messenger_invite_declined), 823)
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,messenger_invite_declined,body.messenger_invite_declined), 823) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,mob_skill_cast,body.mob_skill_cast), 890) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,mob_healed,body.mob_healed), 891)
 #define kitty_game_v1_ServerEnvelope_CALLBACK NULL
 #define kitty_game_v1_ServerEnvelope_DEFAULT NULL
 #define kitty_game_v1_ServerEnvelope_body_welcome_MSGTYPE kitty_game_v1_Welcome
@@ -1173,6 +1184,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,messenger_invite_declined,body.messenge
 #define kitty_game_v1_ServerEnvelope_body_guild_ranking_shown_MSGTYPE kitty_game_v1_GuildRankingShown
 #define kitty_game_v1_ServerEnvelope_body_wedding_progressed_MSGTYPE kitty_game_v1_WeddingProgressed
 #define kitty_game_v1_ServerEnvelope_body_messenger_invite_declined_MSGTYPE kitty_game_v1_MessengerInviteDeclined
+#define kitty_game_v1_ServerEnvelope_body_mob_skill_cast_MSGTYPE kitty_game_v1_MobSkillCast
+#define kitty_game_v1_ServerEnvelope_body_mob_healed_MSGTYPE kitty_game_v1_MobHealed
 
 extern const pb_msgdesc_t kitty_game_v1_ClientEnvelope_msg;
 extern const pb_msgdesc_t kitty_game_v1_ServerEnvelope_msg;

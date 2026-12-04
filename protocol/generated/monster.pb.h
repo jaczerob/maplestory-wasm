@@ -6,6 +6,7 @@
 #include <pb.h>
 #include "movement.pb.h"
 #include "field_state.pb.h"
+#include "field_mob_skill.pb.h"
 
 #if PB_PROTO_HEADER_VERSION != 40
 #error Regenerate this file with the current version of nanopb generator.
@@ -38,6 +39,8 @@ typedef struct _kitty_game_v1_MobMovementReport {
     bool has_foothold_id;
     uint32_t foothold_id;
     uint32_t last_foothold_id;
+    bool has_skill;
+    kitty_game_v1_MobSkillRequest skill;
 } kitty_game_v1_MobMovementReport;
 
 typedef struct _kitty_game_v1_MobMovementBatchResult {
@@ -50,6 +53,7 @@ typedef struct _kitty_game_v1_MobMovementResult {
     uint64_t control_generation;
     uint64_t report_sequence;
     kitty_game_v1_MobMovementOutcome outcome;
+    kitty_game_v1_MobSkillOutcome skill_outcome;
 } kitty_game_v1_MobMovementResult;
 
 
@@ -67,17 +71,18 @@ extern "C" {
 
 
 #define kitty_game_v1_MobMovementResult_outcome_ENUMTYPE kitty_game_v1_MobMovementOutcome
+#define kitty_game_v1_MobMovementResult_skill_outcome_ENUMTYPE kitty_game_v1_MobSkillOutcome
 
 
 /* Initializer values for message structs */
 #define kitty_game_v1_ReportMobMovementBatch_init_default {0, NULL}
-#define kitty_game_v1_MobMovementReport_init_default {0, 0, 0, false, kitty_game_v1_MotionPosition_init_default, _kitty_game_v1_MobPose_MIN, 0, false, 0, 0}
+#define kitty_game_v1_MobMovementReport_init_default {0, 0, 0, false, kitty_game_v1_MotionPosition_init_default, _kitty_game_v1_MobPose_MIN, 0, false, 0, 0, false, kitty_game_v1_MobSkillRequest_init_default}
 #define kitty_game_v1_MobMovementBatchResult_init_default {0, NULL}
-#define kitty_game_v1_MobMovementResult_init_default {0, 0, 0, _kitty_game_v1_MobMovementOutcome_MIN}
+#define kitty_game_v1_MobMovementResult_init_default {0, 0, 0, _kitty_game_v1_MobMovementOutcome_MIN, _kitty_game_v1_MobSkillOutcome_MIN}
 #define kitty_game_v1_ReportMobMovementBatch_init_zero {0, NULL}
-#define kitty_game_v1_MobMovementReport_init_zero {0, 0, 0, false, kitty_game_v1_MotionPosition_init_zero, _kitty_game_v1_MobPose_MIN, 0, false, 0, 0}
+#define kitty_game_v1_MobMovementReport_init_zero {0, 0, 0, false, kitty_game_v1_MotionPosition_init_zero, _kitty_game_v1_MobPose_MIN, 0, false, 0, 0, false, kitty_game_v1_MobSkillRequest_init_zero}
 #define kitty_game_v1_MobMovementBatchResult_init_zero {0, NULL}
-#define kitty_game_v1_MobMovementResult_init_zero {0, 0, 0, _kitty_game_v1_MobMovementOutcome_MIN}
+#define kitty_game_v1_MobMovementResult_init_zero {0, 0, 0, _kitty_game_v1_MobMovementOutcome_MIN, _kitty_game_v1_MobSkillOutcome_MIN}
 
 /* Field tags (for use in manual encoding/decoding) */
 #define kitty_game_v1_ReportMobMovementBatch_reports_tag 1
@@ -89,11 +94,13 @@ extern "C" {
 #define kitty_game_v1_MobMovementReport_facing_right_tag 6
 #define kitty_game_v1_MobMovementReport_foothold_id_tag 7
 #define kitty_game_v1_MobMovementReport_last_foothold_id_tag 8
+#define kitty_game_v1_MobMovementReport_skill_tag 890
 #define kitty_game_v1_MobMovementBatchResult_results_tag 1
 #define kitty_game_v1_MobMovementResult_object_id_tag 1
 #define kitty_game_v1_MobMovementResult_control_generation_tag 2
 #define kitty_game_v1_MobMovementResult_report_sequence_tag 3
 #define kitty_game_v1_MobMovementResult_outcome_tag 4
+#define kitty_game_v1_MobMovementResult_skill_outcome_tag 890
 
 /* Struct field encoding specification for nanopb */
 #define kitty_game_v1_ReportMobMovementBatch_FIELDLIST(X, a) \
@@ -110,10 +117,12 @@ X(a, STATIC,   OPTIONAL, MESSAGE,  position,          4) \
 X(a, STATIC,   SINGULAR, UENUM,    pose,              5) \
 X(a, STATIC,   SINGULAR, BOOL,     facing_right,      6) \
 X(a, STATIC,   OPTIONAL, UINT32,   foothold_id,       7) \
-X(a, STATIC,   SINGULAR, UINT32,   last_foothold_id,   8)
+X(a, STATIC,   SINGULAR, UINT32,   last_foothold_id,   8) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  skill,           890)
 #define kitty_game_v1_MobMovementReport_CALLBACK NULL
 #define kitty_game_v1_MobMovementReport_DEFAULT NULL
 #define kitty_game_v1_MobMovementReport_position_MSGTYPE kitty_game_v1_MotionPosition
+#define kitty_game_v1_MobMovementReport_skill_MSGTYPE kitty_game_v1_MobSkillRequest
 
 #define kitty_game_v1_MobMovementBatchResult_FIELDLIST(X, a) \
 X(a, POINTER,  REPEATED, MESSAGE,  results,           1)
@@ -125,7 +134,8 @@ X(a, POINTER,  REPEATED, MESSAGE,  results,           1)
 X(a, STATIC,   SINGULAR, INT32,    object_id,         1) \
 X(a, STATIC,   SINGULAR, UINT64,   control_generation,   2) \
 X(a, STATIC,   SINGULAR, UINT64,   report_sequence,   3) \
-X(a, STATIC,   SINGULAR, UENUM,    outcome,           4)
+X(a, STATIC,   SINGULAR, UENUM,    outcome,           4) \
+X(a, STATIC,   SINGULAR, UENUM,    skill_outcome,   890)
 #define kitty_game_v1_MobMovementResult_CALLBACK NULL
 #define kitty_game_v1_MobMovementResult_DEFAULT NULL
 
@@ -144,8 +154,8 @@ extern const pb_msgdesc_t kitty_game_v1_MobMovementResult_msg;
 /* kitty_game_v1_ReportMobMovementBatch_size depends on runtime parameters */
 /* kitty_game_v1_MobMovementBatchResult_size depends on runtime parameters */
 #define KITTY_GAME_V1_MONSTER_PB_H_MAX_SIZE      kitty_game_v1_MobMovementReport_size
-#define kitty_game_v1_MobMovementReport_size     63
-#define kitty_game_v1_MobMovementResult_size     35
+#define kitty_game_v1_MobMovementReport_size     88
+#define kitty_game_v1_MobMovementResult_size     38
 
 #ifdef __cplusplus
 } /* extern "C" */

@@ -1,5 +1,6 @@
 #pragma once
 #include "LivingObject.h"
+#include "MobSkillBook.h"
 
 #include "../Combat/Attack.h"
 #include "../Combat/Bullet.h"
@@ -76,6 +77,8 @@ namespace jrc
         void show_hp(int8_t percentage, uint16_t playerlevel);
         /// Show an effect at the mob's position.
         void show_effect(const Animation& animation, int8_t pos, int8_t z, bool flip);
+        /// Play another controller's accepted skill: its skill animation and MobSkill.img effect.
+        void show_skill(int32_t skill_id, int32_t level);
 
         /// Calculate the damage to this mob with the spcecified attack.
         std::vector<std::pair<int32_t, bool>> calculate_damage(const Attack& attack);
@@ -115,6 +118,10 @@ namespace jrc
         void next_move();
         /// Send the current position and state to the server.
         void update_movement();
+        /// As controller, start a ready skill from the WZ list, as the v83 AI did.
+        bool cast_skill();
+        /// Play a skill's animation and effect.
+        void start_cast(const mob_skills::Skill& skill);
 
         /// Calculate the hit chance.
         float calculate_hitchance(int16_t leveldelta, int32_t accuracy) const;
@@ -182,5 +189,12 @@ namespace jrc
         bool fading;
         bool fadein;
         Linear<float> opacity;
+
+        // The animation source, skill list and the cast in progress; pending_skill rides the next report.
+        nl::node animsource;
+        std::vector<mob_skills::Skill> skills;
+        Animation casting;
+        bool is_casting = false;
+        std::pair<int32_t, int32_t> pending_skill;
     };
 }

@@ -73,6 +73,10 @@ namespace jrc
         void show_buff(int32_t cid, int32_t skillid, int8_t level);
         // Show a buff effect.
         void show_player_buff(int32_t skillid);
+        // Shows a mob skill heal's amount over the mob.
+        void show_mob_heal(int32_t oid, int32_t amount);
+        // Plays a mob skill's MobSkill.img `affected` animation on the owner.
+        void show_affected(int32_t mob_skill_id, int32_t level);
 
     private:
         struct DamageEffect
