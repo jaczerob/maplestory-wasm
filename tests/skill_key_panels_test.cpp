@@ -38,12 +38,43 @@ namespace
     std::vector<std::tuple<int32_t, uint8_t, int32_t>> key_updates;
     std::vector<std::pair<std::string, Rectangle<int16_t>>> rendered_text;
     std::vector<Rectangle<int16_t>> shapes;
+
     std::vector<std::string> tooltips;
     std::vector<UIElement::Type> added;
     Icon* dragged = nullptr;
     UIElement* open_key_config = nullptr;
     uint64_t press_id = 0;
     int disables = 0;
+
+    // Each case starts with empty recorders, also when one process runs the whole file (ctest runs cases alone).
+    struct RecorderReset : doctest::IReporter
+    {
+        explicit RecorderReset(const doctest::ContextOptions&) {}
+        void test_case_start(const doctest::TestCaseData&) override { reset(); }
+        void test_case_reenter(const doctest::TestCaseData&) override { reset(); }
+        void report_query(const doctest::QueryData&) override {}
+        void test_run_start() override {}
+        void test_run_end(const doctest::TestRunStats&) override {}
+        void test_case_end(const doctest::CurrentTestCaseStats&) override {}
+        void test_case_exception(const doctest::TestCaseException&) override {}
+        void subcase_start(const doctest::SubcaseSignature&) override {}
+        void subcase_end() override {}
+        void log_assert(const doctest::AssertData&) override {}
+        void log_message(const doctest::MessageData&) override {}
+        void test_case_skipped(const doctest::TestCaseData&) override {}
+
+        static void reset()
+        {
+            commands.clear();
+            key_updates.clear();
+            rendered_text.clear();
+            shapes.clear();
+            tooltips.clear();
+            added.clear();
+            disables = 0;
+        }
+    };
+    REGISTER_LISTENER("recorder_reset", 1, RecorderReset);
 
     // Resolves the key config for icon drops and records which elements the panels try to open.
     class TestState : public UIStateNull
