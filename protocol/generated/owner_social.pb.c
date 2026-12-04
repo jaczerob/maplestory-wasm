@@ -57,6 +57,9 @@ PB_BIND(kitty_game_v1_MessengerRoom, kitty_game_v1_MessengerRoom, AUTO)
 PB_BIND(kitty_game_v1_MessengerInvite, kitty_game_v1_MessengerInvite, AUTO)
 
 
+PB_BIND(kitty_game_v1_MessengerInviteDeclined, kitty_game_v1_MessengerInviteDeclined, AUTO)
+
+
 PB_BIND(kitty_game_v1_MessengerState, kitty_game_v1_MessengerState, AUTO)
 
 

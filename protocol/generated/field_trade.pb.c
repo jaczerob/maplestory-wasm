@@ -87,6 +87,9 @@ PB_BIND(kitty_game_v1_PlayerShopVisitor, kitty_game_v1_PlayerShopVisitor, AUTO)
 PB_BIND(kitty_game_v1_PlayerShopRoom, kitty_game_v1_PlayerShopRoom, AUTO)
 
 
+PB_BIND(kitty_game_v1_PlayerShopSale, kitty_game_v1_PlayerShopSale, AUTO)
+
+
 PB_BIND(kitty_game_v1_PlayerShopMessage, kitty_game_v1_PlayerShopMessage, AUTO)
 
 

@@ -48,7 +48,13 @@ PB_BIND(kitty_game_v1_SkillPointResult, kitty_game_v1_SkillPointResult, AUTO)
 PB_BIND(kitty_game_v1_OwnerSkillsChanged, kitty_game_v1_OwnerSkillsChanged, AUTO)
 
 
-PB_BIND(kitty_game_v1_ActorEffect, kitty_game_v1_ActorEffect, AUTO)
+PB_BIND(kitty_game_v1_ActorEffect, kitty_game_v1_ActorEffect, 2)
+
+
+PB_BIND(kitty_game_v1_HpRecovered, kitty_game_v1_HpRecovered, AUTO)
+
+
+PB_BIND(kitty_game_v1_MonsterCaught, kitty_game_v1_MonsterCaught, AUTO)
 
 
 PB_BIND(kitty_game_v1_SkillCast, kitty_game_v1_SkillCast, AUTO)

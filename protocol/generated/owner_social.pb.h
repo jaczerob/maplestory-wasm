@@ -4,6 +4,7 @@
 #ifndef PB_KITTY_GAME_V1_OWNER_SOCIAL_PB_H_INCLUDED
 #define PB_KITTY_GAME_V1_OWNER_SOCIAL_PB_H_INCLUDED
 #include <pb.h>
+#include "session.pb.h"
 #include "social_family.pb.h"
 #include "social_guild.pb.h"
 
@@ -95,6 +96,8 @@ typedef struct _kitty_game_v1_MessengerMember {
     char *name;
     int32_t position;
     int32_t channel_id;
+    bool has_appearance;
+    kitty_game_v1_CharacterAppearance appearance;
 } kitty_game_v1_MessengerMember;
 
 typedef struct _kitty_game_v1_MessengerRoom {
@@ -108,6 +111,10 @@ typedef struct _kitty_game_v1_MessengerInvite {
     int32_t inviter_id;
     char *inviter_name;
 } kitty_game_v1_MessengerInvite;
+
+typedef struct _kitty_game_v1_MessengerInviteDeclined {
+    char *character_name;
+} kitty_game_v1_MessengerInviteDeclined;
 
 typedef struct _kitty_game_v1_MessengerState {
     bool has_room;
@@ -202,6 +209,7 @@ extern "C" {
 
 
 
+
 /* Initializer values for message structs */
 #define kitty_game_v1_AddBuddy_init_default      {NULL, NULL}
 #define kitty_game_v1_AcceptBuddyRequest_init_default {0}
@@ -217,9 +225,10 @@ extern "C" {
 #define kitty_game_v1_BuddyEntry_init_default    {0, NULL, NULL, 0, 0}
 #define kitty_game_v1_BuddyRequest_init_default  {0, NULL}
 #define kitty_game_v1_BuddyList_init_default     {0, 0, NULL, 0, NULL}
-#define kitty_game_v1_MessengerMember_init_default {0, NULL, 0, 0}
+#define kitty_game_v1_MessengerMember_init_default {0, NULL, 0, 0, false, kitty_game_v1_CharacterAppearance_init_default}
 #define kitty_game_v1_MessengerRoom_init_default {0, 0, NULL}
 #define kitty_game_v1_MessengerInvite_init_default {0, 0, NULL}
+#define kitty_game_v1_MessengerInviteDeclined_init_default {NULL}
 #define kitty_game_v1_MessengerState_init_default {false, kitty_game_v1_MessengerRoom_init_default, false, kitty_game_v1_MessengerInvite_init_default}
 #define kitty_game_v1_TradeInvite_init_default   {0, NULL, 0, 0}
 #define kitty_game_v1_TradeItem_init_default     {0, 0}
@@ -241,9 +250,10 @@ extern "C" {
 #define kitty_game_v1_BuddyEntry_init_zero       {0, NULL, NULL, 0, 0}
 #define kitty_game_v1_BuddyRequest_init_zero     {0, NULL}
 #define kitty_game_v1_BuddyList_init_zero        {0, 0, NULL, 0, NULL}
-#define kitty_game_v1_MessengerMember_init_zero  {0, NULL, 0, 0}
+#define kitty_game_v1_MessengerMember_init_zero  {0, NULL, 0, 0, false, kitty_game_v1_CharacterAppearance_init_zero}
 #define kitty_game_v1_MessengerRoom_init_zero    {0, 0, NULL}
 #define kitty_game_v1_MessengerInvite_init_zero  {0, 0, NULL}
+#define kitty_game_v1_MessengerInviteDeclined_init_zero {NULL}
 #define kitty_game_v1_MessengerState_init_zero   {false, kitty_game_v1_MessengerRoom_init_zero, false, kitty_game_v1_MessengerInvite_init_zero}
 #define kitty_game_v1_TradeInvite_init_zero      {0, NULL, 0, 0}
 #define kitty_game_v1_TradeItem_init_zero        {0, 0}
@@ -277,11 +287,13 @@ extern "C" {
 #define kitty_game_v1_MessengerMember_name_tag   2
 #define kitty_game_v1_MessengerMember_position_tag 3
 #define kitty_game_v1_MessengerMember_channel_id_tag 4
+#define kitty_game_v1_MessengerMember_appearance_tag 5
 #define kitty_game_v1_MessengerRoom_room_id_tag  1
 #define kitty_game_v1_MessengerRoom_members_tag  2
 #define kitty_game_v1_MessengerInvite_room_id_tag 1
 #define kitty_game_v1_MessengerInvite_inviter_id_tag 2
 #define kitty_game_v1_MessengerInvite_inviter_name_tag 3
+#define kitty_game_v1_MessengerInviteDeclined_character_name_tag 1
 #define kitty_game_v1_MessengerState_room_tag    1
 #define kitty_game_v1_MessengerState_invite_tag  2
 #define kitty_game_v1_TradeInvite_inviter_id_tag 1
@@ -391,9 +403,11 @@ X(a, POINTER,  REPEATED, MESSAGE,  requests,          3)
 X(a, STATIC,   SINGULAR, INT32,    character_id,      1) \
 X(a, POINTER,  SINGULAR, STRING,   name,              2) \
 X(a, STATIC,   SINGULAR, INT32,    position,          3) \
-X(a, STATIC,   SINGULAR, INT32,    channel_id,        4)
+X(a, STATIC,   SINGULAR, INT32,    channel_id,        4) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  appearance,        5)
 #define kitty_game_v1_MessengerMember_CALLBACK NULL
 #define kitty_game_v1_MessengerMember_DEFAULT NULL
+#define kitty_game_v1_MessengerMember_appearance_MSGTYPE kitty_game_v1_CharacterAppearance
 
 #define kitty_game_v1_MessengerRoom_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, INT32,    room_id,           1) \
@@ -408,6 +422,11 @@ X(a, STATIC,   SINGULAR, INT32,    inviter_id,        2) \
 X(a, POINTER,  SINGULAR, STRING,   inviter_name,      3)
 #define kitty_game_v1_MessengerInvite_CALLBACK NULL
 #define kitty_game_v1_MessengerInvite_DEFAULT NULL
+
+#define kitty_game_v1_MessengerInviteDeclined_FIELDLIST(X, a) \
+X(a, POINTER,  SINGULAR, STRING,   character_name,    1)
+#define kitty_game_v1_MessengerInviteDeclined_CALLBACK NULL
+#define kitty_game_v1_MessengerInviteDeclined_DEFAULT NULL
 
 #define kitty_game_v1_MessengerState_FIELDLIST(X, a) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  room,              1) \
@@ -490,6 +509,7 @@ extern const pb_msgdesc_t kitty_game_v1_BuddyList_msg;
 extern const pb_msgdesc_t kitty_game_v1_MessengerMember_msg;
 extern const pb_msgdesc_t kitty_game_v1_MessengerRoom_msg;
 extern const pb_msgdesc_t kitty_game_v1_MessengerInvite_msg;
+extern const pb_msgdesc_t kitty_game_v1_MessengerInviteDeclined_msg;
 extern const pb_msgdesc_t kitty_game_v1_MessengerState_msg;
 extern const pb_msgdesc_t kitty_game_v1_TradeInvite_msg;
 extern const pb_msgdesc_t kitty_game_v1_TradeItem_msg;
@@ -516,6 +536,7 @@ extern const pb_msgdesc_t kitty_game_v1_OwnerSocial_msg;
 #define kitty_game_v1_MessengerMember_fields &kitty_game_v1_MessengerMember_msg
 #define kitty_game_v1_MessengerRoom_fields &kitty_game_v1_MessengerRoom_msg
 #define kitty_game_v1_MessengerInvite_fields &kitty_game_v1_MessengerInvite_msg
+#define kitty_game_v1_MessengerInviteDeclined_fields &kitty_game_v1_MessengerInviteDeclined_msg
 #define kitty_game_v1_MessengerState_fields &kitty_game_v1_MessengerState_msg
 #define kitty_game_v1_TradeInvite_fields &kitty_game_v1_TradeInvite_msg
 #define kitty_game_v1_TradeItem_fields &kitty_game_v1_TradeItem_msg
@@ -533,6 +554,7 @@ extern const pb_msgdesc_t kitty_game_v1_OwnerSocial_msg;
 /* kitty_game_v1_MessengerMember_size depends on runtime parameters */
 /* kitty_game_v1_MessengerRoom_size depends on runtime parameters */
 /* kitty_game_v1_MessengerInvite_size depends on runtime parameters */
+/* kitty_game_v1_MessengerInviteDeclined_size depends on runtime parameters */
 /* kitty_game_v1_MessengerState_size depends on runtime parameters */
 /* kitty_game_v1_TradeInvite_size depends on runtime parameters */
 /* kitty_game_v1_TradeOffer_size depends on runtime parameters */

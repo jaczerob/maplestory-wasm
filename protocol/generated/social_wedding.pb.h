@@ -59,6 +59,13 @@ typedef struct _kitty_game_v1_WeddingGiftResult {
     kitty_game_v1_WeddingGiftRegistry registry;
 } kitty_game_v1_WeddingGiftResult;
 
+typedef struct _kitty_game_v1_WeddingProgressed {
+    uint32_t step;
+    int32_t groom_id;
+    int32_t bride_id;
+    bool ceremony_ended;
+} kitty_game_v1_WeddingProgressed;
+
 
 #ifdef __cplusplus
 extern "C" {
@@ -77,6 +84,7 @@ extern "C" {
 #define kitty_game_v1_WeddingGiftResult_status_ENUMTYPE kitty_game_v1_WeddingGiftStatus
 
 
+
 /* Initializer values for message structs */
 #define kitty_game_v1_WeddingGiftCommand_init_default {0, {kitty_game_v1_ViewWeddingGifts_init_default}}
 #define kitty_game_v1_ViewWeddingGifts_init_default {0}
@@ -84,12 +92,14 @@ extern "C" {
 #define kitty_game_v1_ClaimWeddingGift_init_default {0, 0}
 #define kitty_game_v1_WeddingGiftRegistry_init_default {0, NULL, 0, NULL}
 #define kitty_game_v1_WeddingGiftResult_init_default {_kitty_game_v1_WeddingGiftStatus_MIN, false, kitty_game_v1_WeddingGiftRegistry_init_default}
+#define kitty_game_v1_WeddingProgressed_init_default {0, 0, 0, 0}
 #define kitty_game_v1_WeddingGiftCommand_init_zero {0, {kitty_game_v1_ViewWeddingGifts_init_zero}}
 #define kitty_game_v1_ViewWeddingGifts_init_zero {0}
 #define kitty_game_v1_SendWeddingGift_init_zero  {false, kitty_game_v1_InventorySlot_init_zero, 0, 0}
 #define kitty_game_v1_ClaimWeddingGift_init_zero {0, 0}
 #define kitty_game_v1_WeddingGiftRegistry_init_zero {0, NULL, 0, NULL}
 #define kitty_game_v1_WeddingGiftResult_init_zero {_kitty_game_v1_WeddingGiftStatus_MIN, false, kitty_game_v1_WeddingGiftRegistry_init_zero}
+#define kitty_game_v1_WeddingProgressed_init_zero {0, 0, 0, 0}
 
 /* Field tags (for use in manual encoding/decoding) */
 #define kitty_game_v1_SendWeddingGift_source_tag 1
@@ -104,6 +114,10 @@ extern "C" {
 #define kitty_game_v1_WeddingGiftRegistry_gifts_tag 2
 #define kitty_game_v1_WeddingGiftResult_status_tag 1
 #define kitty_game_v1_WeddingGiftResult_registry_tag 2
+#define kitty_game_v1_WeddingProgressed_step_tag 1
+#define kitty_game_v1_WeddingProgressed_groom_id_tag 2
+#define kitty_game_v1_WeddingProgressed_bride_id_tag 3
+#define kitty_game_v1_WeddingProgressed_ceremony_ended_tag 4
 
 /* Struct field encoding specification for nanopb */
 #define kitty_game_v1_WeddingGiftCommand_FIELDLIST(X, a) \
@@ -149,12 +163,21 @@ X(a, STATIC,   OPTIONAL, MESSAGE,  registry,          2)
 #define kitty_game_v1_WeddingGiftResult_DEFAULT NULL
 #define kitty_game_v1_WeddingGiftResult_registry_MSGTYPE kitty_game_v1_WeddingGiftRegistry
 
+#define kitty_game_v1_WeddingProgressed_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, UINT32,   step,              1) \
+X(a, STATIC,   SINGULAR, INT32,    groom_id,          2) \
+X(a, STATIC,   SINGULAR, INT32,    bride_id,          3) \
+X(a, STATIC,   SINGULAR, BOOL,     ceremony_ended,    4)
+#define kitty_game_v1_WeddingProgressed_CALLBACK NULL
+#define kitty_game_v1_WeddingProgressed_DEFAULT NULL
+
 extern const pb_msgdesc_t kitty_game_v1_WeddingGiftCommand_msg;
 extern const pb_msgdesc_t kitty_game_v1_ViewWeddingGifts_msg;
 extern const pb_msgdesc_t kitty_game_v1_SendWeddingGift_msg;
 extern const pb_msgdesc_t kitty_game_v1_ClaimWeddingGift_msg;
 extern const pb_msgdesc_t kitty_game_v1_WeddingGiftRegistry_msg;
 extern const pb_msgdesc_t kitty_game_v1_WeddingGiftResult_msg;
+extern const pb_msgdesc_t kitty_game_v1_WeddingProgressed_msg;
 
 /* Defines for backwards compatibility with code written before nanopb-0.4.0 */
 #define kitty_game_v1_WeddingGiftCommand_fields &kitty_game_v1_WeddingGiftCommand_msg
@@ -163,6 +186,7 @@ extern const pb_msgdesc_t kitty_game_v1_WeddingGiftResult_msg;
 #define kitty_game_v1_ClaimWeddingGift_fields &kitty_game_v1_ClaimWeddingGift_msg
 #define kitty_game_v1_WeddingGiftRegistry_fields &kitty_game_v1_WeddingGiftRegistry_msg
 #define kitty_game_v1_WeddingGiftResult_fields &kitty_game_v1_WeddingGiftResult_msg
+#define kitty_game_v1_WeddingProgressed_fields &kitty_game_v1_WeddingProgressed_msg
 
 /* Maximum encoded size of messages (where known) */
 /* kitty_game_v1_WeddingGiftRegistry_size depends on runtime parameters */
@@ -172,6 +196,7 @@ extern const pb_msgdesc_t kitty_game_v1_WeddingGiftResult_msg;
 #define kitty_game_v1_SendWeddingGift_size       32
 #define kitty_game_v1_ViewWeddingGifts_size      0
 #define kitty_game_v1_WeddingGiftCommand_size    34
+#define kitty_game_v1_WeddingProgressed_size     30
 
 #ifdef __cplusplus
 } /* extern "C" */

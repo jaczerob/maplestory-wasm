@@ -28,7 +28,11 @@ typedef enum _kitty_game_v1_GuildOutcome {
 
 typedef enum _kitty_game_v1_GuildNoticeKind {
     kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_UNSPECIFIED = 0,
-    kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_INVITE_DECLINED = 1
+    kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_INVITE_DECLINED = 1,
+    kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_JOINED = 2,
+    kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_LEFT = 3,
+    kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_EXPELLED = 4,
+    kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_DISBANDED = 5
 } kitty_game_v1_GuildNoticeKind;
 
 /* Struct definitions */
@@ -96,6 +100,25 @@ typedef struct _kitty_game_v1_GuildNotice {
     kitty_game_v1_GuildNoticeKind kind;
     char *character_name;
 } kitty_game_v1_GuildNotice;
+
+typedef struct _kitty_game_v1_GuildEmblemShown {
+    int32_t character_id;
+    bool has_emblem;
+    kitty_game_v1_GuildEmblem emblem;
+} kitty_game_v1_GuildEmblemShown;
+
+typedef struct _kitty_game_v1_GuildRanking {
+    char *name;
+    int32_t points;
+    bool has_emblem;
+    kitty_game_v1_GuildEmblem emblem;
+} kitty_game_v1_GuildRanking;
+
+typedef struct _kitty_game_v1_GuildRankingShown {
+    int32_t npc_id;
+    pb_size_t guilds_count;
+    struct _kitty_game_v1_GuildRanking *guilds;
+} kitty_game_v1_GuildRankingShown;
 
 typedef struct _kitty_game_v1_GuildMember {
     int32_t character_id;
@@ -239,8 +262,8 @@ extern "C" {
 #define _kitty_game_v1_GuildOutcome_ARRAYSIZE ((kitty_game_v1_GuildOutcome)(kitty_game_v1_GuildOutcome_GUILD_OUTCOME_UNAVAILABLE+1))
 
 #define _kitty_game_v1_GuildNoticeKind_MIN kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_UNSPECIFIED
-#define _kitty_game_v1_GuildNoticeKind_MAX kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_INVITE_DECLINED
-#define _kitty_game_v1_GuildNoticeKind_ARRAYSIZE ((kitty_game_v1_GuildNoticeKind)(kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_INVITE_DECLINED+1))
+#define _kitty_game_v1_GuildNoticeKind_MAX kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_DISBANDED
+#define _kitty_game_v1_GuildNoticeKind_ARRAYSIZE ((kitty_game_v1_GuildNoticeKind)(kitty_game_v1_GuildNoticeKind_GUILD_NOTICE_KIND_DISBANDED+1))
 
 
 
@@ -274,6 +297,9 @@ extern "C" {
 
 
 
+
+
+
 /* Initializer values for message structs */
 #define kitty_game_v1_CreateGuild_init_default   {NULL}
 #define kitty_game_v1_InviteToGuild_init_default {NULL}
@@ -288,6 +314,9 @@ extern "C" {
 #define kitty_game_v1_DisbandGuild_init_default  {0}
 #define kitty_game_v1_GuildCommandResult_init_default {_kitty_game_v1_GuildOutcome_MIN}
 #define kitty_game_v1_GuildNotice_init_default   {_kitty_game_v1_GuildNoticeKind_MIN, NULL}
+#define kitty_game_v1_GuildEmblemShown_init_default {0, false, kitty_game_v1_GuildEmblem_init_default}
+#define kitty_game_v1_GuildRanking_init_default  {NULL, 0, false, kitty_game_v1_GuildEmblem_init_default}
+#define kitty_game_v1_GuildRankingShown_init_default {0, 0, NULL}
 #define kitty_game_v1_GuildMember_init_default   {0, NULL, 0, 0, 0, 0, 0}
 #define kitty_game_v1_GuildState_init_default    {0, NULL, 0, 0, 0, NULL, 0, NULL, false, kitty_game_v1_GuildEmblem_init_default, 0, 0, 0, NULL}
 #define kitty_game_v1_GuildInvite_init_default   {0, NULL, 0, NULL}
@@ -317,6 +346,9 @@ extern "C" {
 #define kitty_game_v1_DisbandGuild_init_zero     {0}
 #define kitty_game_v1_GuildCommandResult_init_zero {_kitty_game_v1_GuildOutcome_MIN}
 #define kitty_game_v1_GuildNotice_init_zero      {_kitty_game_v1_GuildNoticeKind_MIN, NULL}
+#define kitty_game_v1_GuildEmblemShown_init_zero {0, false, kitty_game_v1_GuildEmblem_init_zero}
+#define kitty_game_v1_GuildRanking_init_zero     {NULL, 0, false, kitty_game_v1_GuildEmblem_init_zero}
+#define kitty_game_v1_GuildRankingShown_init_zero {0, 0, NULL}
 #define kitty_game_v1_GuildMember_init_zero      {0, NULL, 0, 0, 0, 0, 0}
 #define kitty_game_v1_GuildState_init_zero       {0, NULL, 0, 0, 0, NULL, 0, NULL, false, kitty_game_v1_GuildEmblem_init_zero, 0, 0, 0, NULL}
 #define kitty_game_v1_GuildInvite_init_zero      {0, NULL, 0, NULL}
@@ -354,6 +386,13 @@ extern "C" {
 #define kitty_game_v1_GuildCommandResult_outcome_tag 1
 #define kitty_game_v1_GuildNotice_kind_tag       1
 #define kitty_game_v1_GuildNotice_character_name_tag 2
+#define kitty_game_v1_GuildEmblemShown_character_id_tag 1
+#define kitty_game_v1_GuildEmblemShown_emblem_tag 2
+#define kitty_game_v1_GuildRanking_name_tag      1
+#define kitty_game_v1_GuildRanking_points_tag    2
+#define kitty_game_v1_GuildRanking_emblem_tag    3
+#define kitty_game_v1_GuildRankingShown_npc_id_tag 1
+#define kitty_game_v1_GuildRankingShown_guilds_tag 2
 #define kitty_game_v1_GuildMember_character_id_tag 1
 #define kitty_game_v1_GuildMember_name_tag       2
 #define kitty_game_v1_GuildMember_level_tag      3
@@ -502,6 +541,28 @@ X(a, STATIC,   SINGULAR, UENUM,    kind,              1) \
 X(a, POINTER,  SINGULAR, STRING,   character_name,    2)
 #define kitty_game_v1_GuildNotice_CALLBACK NULL
 #define kitty_game_v1_GuildNotice_DEFAULT NULL
+
+#define kitty_game_v1_GuildEmblemShown_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    character_id,      1) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  emblem,            2)
+#define kitty_game_v1_GuildEmblemShown_CALLBACK NULL
+#define kitty_game_v1_GuildEmblemShown_DEFAULT NULL
+#define kitty_game_v1_GuildEmblemShown_emblem_MSGTYPE kitty_game_v1_GuildEmblem
+
+#define kitty_game_v1_GuildRanking_FIELDLIST(X, a) \
+X(a, POINTER,  SINGULAR, STRING,   name,              1) \
+X(a, STATIC,   SINGULAR, INT32,    points,            2) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  emblem,            3)
+#define kitty_game_v1_GuildRanking_CALLBACK NULL
+#define kitty_game_v1_GuildRanking_DEFAULT NULL
+#define kitty_game_v1_GuildRanking_emblem_MSGTYPE kitty_game_v1_GuildEmblem
+
+#define kitty_game_v1_GuildRankingShown_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    npc_id,            1) \
+X(a, POINTER,  REPEATED, MESSAGE,  guilds,            2)
+#define kitty_game_v1_GuildRankingShown_CALLBACK NULL
+#define kitty_game_v1_GuildRankingShown_DEFAULT NULL
+#define kitty_game_v1_GuildRankingShown_guilds_MSGTYPE kitty_game_v1_GuildRanking
 
 #define kitty_game_v1_GuildMember_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, INT32,    character_id,      1) \
@@ -666,6 +727,9 @@ extern const pb_msgdesc_t kitty_game_v1_EditGuild_msg;
 extern const pb_msgdesc_t kitty_game_v1_DisbandGuild_msg;
 extern const pb_msgdesc_t kitty_game_v1_GuildCommandResult_msg;
 extern const pb_msgdesc_t kitty_game_v1_GuildNotice_msg;
+extern const pb_msgdesc_t kitty_game_v1_GuildEmblemShown_msg;
+extern const pb_msgdesc_t kitty_game_v1_GuildRanking_msg;
+extern const pb_msgdesc_t kitty_game_v1_GuildRankingShown_msg;
 extern const pb_msgdesc_t kitty_game_v1_GuildMember_msg;
 extern const pb_msgdesc_t kitty_game_v1_GuildState_msg;
 extern const pb_msgdesc_t kitty_game_v1_GuildInvite_msg;
@@ -697,6 +761,9 @@ extern const pb_msgdesc_t kitty_game_v1_GuildBbsResult_msg;
 #define kitty_game_v1_DisbandGuild_fields &kitty_game_v1_DisbandGuild_msg
 #define kitty_game_v1_GuildCommandResult_fields &kitty_game_v1_GuildCommandResult_msg
 #define kitty_game_v1_GuildNotice_fields &kitty_game_v1_GuildNotice_msg
+#define kitty_game_v1_GuildEmblemShown_fields &kitty_game_v1_GuildEmblemShown_msg
+#define kitty_game_v1_GuildRanking_fields &kitty_game_v1_GuildRanking_msg
+#define kitty_game_v1_GuildRankingShown_fields &kitty_game_v1_GuildRankingShown_msg
 #define kitty_game_v1_GuildMember_fields &kitty_game_v1_GuildMember_msg
 #define kitty_game_v1_GuildState_fields &kitty_game_v1_GuildState_msg
 #define kitty_game_v1_GuildInvite_fields &kitty_game_v1_GuildInvite_msg
@@ -720,6 +787,8 @@ extern const pb_msgdesc_t kitty_game_v1_GuildBbsResult_msg;
 /* kitty_game_v1_GuildRankTitles_size depends on runtime parameters */
 /* kitty_game_v1_EditGuild_size depends on runtime parameters */
 /* kitty_game_v1_GuildNotice_size depends on runtime parameters */
+/* kitty_game_v1_GuildRanking_size depends on runtime parameters */
+/* kitty_game_v1_GuildRankingShown_size depends on runtime parameters */
 /* kitty_game_v1_GuildMember_size depends on runtime parameters */
 /* kitty_game_v1_GuildState_size depends on runtime parameters */
 /* kitty_game_v1_GuildInvite_size depends on runtime parameters */
@@ -732,7 +801,7 @@ extern const pb_msgdesc_t kitty_game_v1_GuildBbsResult_msg;
 /* kitty_game_v1_GuildBbsReplyEntry_size depends on runtime parameters */
 /* kitty_game_v1_GuildBoard_size depends on runtime parameters */
 /* kitty_game_v1_GuildBbsResult_size depends on runtime parameters */
-#define KITTY_GAME_V1_SOCIAL_GUILD_PB_H_MAX_SIZE kitty_game_v1_GuildEmblem_size
+#define KITTY_GAME_V1_SOCIAL_GUILD_PB_H_MAX_SIZE kitty_game_v1_GuildEmblemShown_size
 #define kitty_game_v1_AnswerGuildInvite_size     13
 #define kitty_game_v1_ChangeGuildMemberRank_size 22
 #define kitty_game_v1_DisbandGuild_size          0
@@ -742,6 +811,7 @@ extern const pb_msgdesc_t kitty_game_v1_GuildBbsResult_msg;
 #define kitty_game_v1_GuildBbsList_size          11
 #define kitty_game_v1_GuildBbsRead_size          22
 #define kitty_game_v1_GuildCommandResult_size    2
+#define kitty_game_v1_GuildEmblemShown_size      57
 #define kitty_game_v1_GuildEmblem_size           44
 #define kitty_game_v1_IncreaseGuildCapacity_size 0
 #define kitty_game_v1_LeaveGuild_size            0

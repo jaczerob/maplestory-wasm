@@ -45,6 +45,15 @@ PB_BIND(kitty_game_v1_GuildCommandResult, kitty_game_v1_GuildCommandResult, AUTO
 PB_BIND(kitty_game_v1_GuildNotice, kitty_game_v1_GuildNotice, AUTO)
 
 
+PB_BIND(kitty_game_v1_GuildEmblemShown, kitty_game_v1_GuildEmblemShown, AUTO)
+
+
+PB_BIND(kitty_game_v1_GuildRanking, kitty_game_v1_GuildRanking, AUTO)
+
+
+PB_BIND(kitty_game_v1_GuildRankingShown, kitty_game_v1_GuildRankingShown, AUTO)
+
+
 PB_BIND(kitty_game_v1_GuildMember, kitty_game_v1_GuildMember, AUTO)
 
 

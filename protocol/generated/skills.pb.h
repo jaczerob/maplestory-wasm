@@ -5,6 +5,7 @@
 #define PB_KITTY_GAME_V1_SKILLS_PB_H_INCLUDED
 #include <pb.h>
 #include "movement.pb.h"
+#include "field_item_effect.pb.h"
 
 #if PB_PROTO_HEADER_VERSION != 40
 #error Regenerate this file with the current version of nanopb generator.
@@ -168,6 +169,15 @@ typedef struct _kitty_game_v1_OwnerSkillsChanged {
     kitty_game_v1_OwnerSkills skills;
 } kitty_game_v1_OwnerSkillsChanged;
 
+typedef struct _kitty_game_v1_HpRecovered {
+    int32_t amount;
+} kitty_game_v1_HpRecovered;
+
+typedef struct _kitty_game_v1_MonsterCaught {
+    int32_t mob_object_id;
+    int32_t item_id;
+} kitty_game_v1_MonsterCaught;
+
 typedef struct _kitty_game_v1_SkillCast {
     int32_t skill_id;
     int32_t level;
@@ -242,6 +252,9 @@ typedef struct _kitty_game_v1_ActorEffect {
         kitty_game_v1_EnergyCharge energy_charge;
         kitty_game_v1_ActorMount mount;
         kitty_game_v1_SkillBookOutcome skill_book;
+        kitty_game_v1_HpRecovered hp_recovered;
+        kitty_game_v1_MonsterCaught monster_caught;
+        kitty_game_v1_ActorItemEffect item_effect;
     } effect;
 } kitty_game_v1_ActorEffect;
 
@@ -360,6 +373,8 @@ extern "C" {
 
 
 
+
+
 #define kitty_game_v1_ChargedSkill_phase_ENUMTYPE kitty_game_v1_ChargedSkillPhase
 
 
@@ -390,6 +405,8 @@ extern "C" {
 #define kitty_game_v1_SkillPointResult_init_default {0}
 #define kitty_game_v1_OwnerSkillsChanged_init_default {false, kitty_game_v1_OwnerSkills_init_default}
 #define kitty_game_v1_ActorEffect_init_default   {0, 0, {kitty_game_v1_SkillCast_init_default}}
+#define kitty_game_v1_HpRecovered_init_default   {0}
+#define kitty_game_v1_MonsterCaught_init_default {0, 0}
 #define kitty_game_v1_SkillCast_init_default     {0, 0, false, kitty_game_v1_MotionPosition_init_default, 0, false, kitty_game_v1_MotionPosition_init_default, 0, 0}
 #define kitty_game_v1_ActorAilments_init_default {0, NULL}
 #define kitty_game_v1_ChargedSkill_init_default  {_kitty_game_v1_ChargedSkillPhase_MIN, 0, 0, 0, 0, 0, false, kitty_game_v1_MotionPosition_init_default, 0}
@@ -418,6 +435,8 @@ extern "C" {
 #define kitty_game_v1_SkillPointResult_init_zero {0}
 #define kitty_game_v1_OwnerSkillsChanged_init_zero {false, kitty_game_v1_OwnerSkills_init_zero}
 #define kitty_game_v1_ActorEffect_init_zero      {0, 0, {kitty_game_v1_SkillCast_init_zero}}
+#define kitty_game_v1_HpRecovered_init_zero      {0}
+#define kitty_game_v1_MonsterCaught_init_zero    {0, 0}
 #define kitty_game_v1_SkillCast_init_zero        {0, 0, false, kitty_game_v1_MotionPosition_init_zero, 0, false, kitty_game_v1_MotionPosition_init_zero, 0, 0}
 #define kitty_game_v1_ActorAilments_init_zero    {0, NULL}
 #define kitty_game_v1_ChargedSkill_init_zero     {_kitty_game_v1_ChargedSkillPhase_MIN, 0, 0, 0, 0, 0, false, kitty_game_v1_MotionPosition_init_zero, 0}
@@ -465,6 +484,9 @@ extern "C" {
 #define kitty_game_v1_SpendSkillPoint_skill_id_tag 1
 #define kitty_game_v1_SkillPointResult_accepted_tag 1
 #define kitty_game_v1_OwnerSkillsChanged_skills_tag 1
+#define kitty_game_v1_HpRecovered_amount_tag     1
+#define kitty_game_v1_MonsterCaught_mob_object_id_tag 1
+#define kitty_game_v1_MonsterCaught_item_id_tag  2
 #define kitty_game_v1_SkillCast_skill_id_tag     1
 #define kitty_game_v1_SkillCast_level_tag        2
 #define kitty_game_v1_SkillCast_position_tag     3
@@ -506,6 +528,9 @@ extern "C" {
 #define kitty_game_v1_ActorEffect_energy_charge_tag 7
 #define kitty_game_v1_ActorEffect_mount_tag      8
 #define kitty_game_v1_ActorEffect_skill_book_tag 20
+#define kitty_game_v1_ActorEffect_hp_recovered_tag 760
+#define kitty_game_v1_ActorEffect_monster_caught_tag 761
+#define kitty_game_v1_ActorEffect_item_effect_tag 790
 #define kitty_game_v1_PlayerHit_actor_id_tag     1
 #define kitty_game_v1_PlayerHit_damage_tag       2
 #define kitty_game_v1_PlayerHit_position_tag     3
@@ -646,7 +671,10 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (effect,charged_skill,effect.charged_skill), 
 X(a, STATIC,   ONEOF,    MESSAGE,  (effect,combo_skill,effect.combo_skill),   6) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (effect,energy_charge,effect.energy_charge),   7) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (effect,mount,effect.mount),   8) \
-X(a, STATIC,   ONEOF,    UENUM,    (effect,skill_book,effect.skill_book),  20)
+X(a, STATIC,   ONEOF,    UENUM,    (effect,skill_book,effect.skill_book),  20) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (effect,hp_recovered,effect.hp_recovered), 760) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (effect,monster_caught,effect.monster_caught), 761) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (effect,item_effect,effect.item_effect), 790)
 #define kitty_game_v1_ActorEffect_CALLBACK NULL
 #define kitty_game_v1_ActorEffect_DEFAULT NULL
 #define kitty_game_v1_ActorEffect_effect_skill_cast_MSGTYPE kitty_game_v1_SkillCast
@@ -655,6 +683,20 @@ X(a, STATIC,   ONEOF,    UENUM,    (effect,skill_book,effect.skill_book),  20)
 #define kitty_game_v1_ActorEffect_effect_combo_skill_MSGTYPE kitty_game_v1_ComboSkill
 #define kitty_game_v1_ActorEffect_effect_energy_charge_MSGTYPE kitty_game_v1_EnergyCharge
 #define kitty_game_v1_ActorEffect_effect_mount_MSGTYPE kitty_game_v1_ActorMount
+#define kitty_game_v1_ActorEffect_effect_hp_recovered_MSGTYPE kitty_game_v1_HpRecovered
+#define kitty_game_v1_ActorEffect_effect_monster_caught_MSGTYPE kitty_game_v1_MonsterCaught
+#define kitty_game_v1_ActorEffect_effect_item_effect_MSGTYPE kitty_game_v1_ActorItemEffect
+
+#define kitty_game_v1_HpRecovered_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    amount,            1)
+#define kitty_game_v1_HpRecovered_CALLBACK NULL
+#define kitty_game_v1_HpRecovered_DEFAULT NULL
+
+#define kitty_game_v1_MonsterCaught_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, INT32,    mob_object_id,     1) \
+X(a, STATIC,   SINGULAR, INT32,    item_id,           2)
+#define kitty_game_v1_MonsterCaught_CALLBACK NULL
+#define kitty_game_v1_MonsterCaught_DEFAULT NULL
 
 #define kitty_game_v1_SkillCast_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, INT32,    skill_id,          1) \
@@ -803,6 +845,8 @@ extern const pb_msgdesc_t kitty_game_v1_SpendSkillPoint_msg;
 extern const pb_msgdesc_t kitty_game_v1_SkillPointResult_msg;
 extern const pb_msgdesc_t kitty_game_v1_OwnerSkillsChanged_msg;
 extern const pb_msgdesc_t kitty_game_v1_ActorEffect_msg;
+extern const pb_msgdesc_t kitty_game_v1_HpRecovered_msg;
+extern const pb_msgdesc_t kitty_game_v1_MonsterCaught_msg;
 extern const pb_msgdesc_t kitty_game_v1_SkillCast_msg;
 extern const pb_msgdesc_t kitty_game_v1_ActorAilments_msg;
 extern const pb_msgdesc_t kitty_game_v1_ChargedSkill_msg;
@@ -833,6 +877,8 @@ extern const pb_msgdesc_t kitty_game_v1_PlayerAreaChanged_msg;
 #define kitty_game_v1_SkillPointResult_fields &kitty_game_v1_SkillPointResult_msg
 #define kitty_game_v1_OwnerSkillsChanged_fields &kitty_game_v1_OwnerSkillsChanged_msg
 #define kitty_game_v1_ActorEffect_fields &kitty_game_v1_ActorEffect_msg
+#define kitty_game_v1_HpRecovered_fields &kitty_game_v1_HpRecovered_msg
+#define kitty_game_v1_MonsterCaught_fields &kitty_game_v1_MonsterCaught_msg
 #define kitty_game_v1_SkillCast_fields &kitty_game_v1_SkillCast_msg
 #define kitty_game_v1_ActorAilments_fields &kitty_game_v1_ActorAilments_msg
 #define kitty_game_v1_ChargedSkill_fields &kitty_game_v1_ChargedSkill_msg
@@ -862,7 +908,9 @@ extern const pb_msgdesc_t kitty_game_v1_PlayerAreaChanged_msg;
 #define kitty_game_v1_ComboSkill_size            63
 #define kitty_game_v1_EnergyChargeState_size     50
 #define kitty_game_v1_EnergyCharge_size          52
+#define kitty_game_v1_HpRecovered_size           11
 #define kitty_game_v1_LearnedSkill_size          44
+#define kitty_game_v1_MonsterCaught_size         22
 #define kitty_game_v1_PlayerAilment_size         36
 #define kitty_game_v1_PlayerAreaChanged_size     104
 #define kitty_game_v1_PlayerArea_size            102

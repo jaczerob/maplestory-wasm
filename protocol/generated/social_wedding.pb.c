@@ -24,6 +24,9 @@ PB_BIND(kitty_game_v1_WeddingGiftRegistry, kitty_game_v1_WeddingGiftRegistry, AU
 PB_BIND(kitty_game_v1_WeddingGiftResult, kitty_game_v1_WeddingGiftResult, AUTO)
 
 
+PB_BIND(kitty_game_v1_WeddingProgressed, kitty_game_v1_WeddingProgressed, AUTO)
+
+
 
 
 
