@@ -154,16 +154,18 @@ namespace
                cmd.body.report_body_pressure_hit.mob_object_id == oid;
     }
 
+    // The repeated field is a pointer (malloc nanopb); each list keeps its rows alive for the test run.
     kitty_game_v1_ActorAilments ailments(std::initializer_list<std::tuple<kitty_game_v1_AilmentKind, int32_t, int32_t>> rows)
     {
-        kitty_game_v1_ActorAilments list{};
+        static std::deque<std::vector<kitty_game_v1_PlayerAilment>> storage;
+        auto& items = storage.emplace_back();
         for (const auto& [kind, skill, level] : rows) {
-            auto& ailment = list.ailments[list.ailments_count++];
+            auto& ailment = items.emplace_back();
             ailment.kind = kind;
             ailment.mob_skill_id = skill;
             ailment.mob_skill_level = level;
         }
-        return list;
+        return {static_cast<pb_size_t>(items.size()), items.data()};
     }
 }
 
