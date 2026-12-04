@@ -10,6 +10,8 @@
 #include "MiniRoom.h"
 #include "PlayerShop.h"
 #include "Mailbox.h"
+#include "ActorStatePresenters.h"
+#include "FieldActions.h"
 
 #include "../Audio/Audio.h"
 #include "../Gameplay/CashShop.h"
@@ -290,19 +292,6 @@ Buffstat::Id buff_stat(kitty_game_v1_BuffStat stat)
     }
 }
 
-kitty_game_v1_AbilityStat ability_stat(Maplestat::Id stat)
-{
-    switch (stat) {
-    case Maplestat::STR: return kitty_game_v1_AbilityStat_ABILITY_STAT_STRENGTH;
-    case Maplestat::DEX: return kitty_game_v1_AbilityStat_ABILITY_STAT_DEXTERITY;
-    case Maplestat::INT: return kitty_game_v1_AbilityStat_ABILITY_STAT_INTELLIGENCE;
-    case Maplestat::LUK: return kitty_game_v1_AbilityStat_ABILITY_STAT_LUCK;
-    case Maplestat::MAXHP: return kitty_game_v1_AbilityStat_ABILITY_STAT_MAX_HP;
-    case Maplestat::MAXMP: return kitty_game_v1_AbilityStat_ABILITY_STAT_MAX_MP;
-    default: return kitty_game_v1_AbilityStat_ABILITY_STAT_UNSPECIFIED;
-    }
-}
-
 void spawn_drop(const kitty_game_v1_FieldDrop& drop, int32_t owner)
 {
     const bool meso = drop.meso > 0;
@@ -486,12 +475,14 @@ void TypedField::populate(const kitty_game_v1_FieldSnapshot& field)
 
     Stage::get().load(field.map.map_id, endpoint_);
     pets_.clear();
+    field_skill_objects(field);
     for (pb_size_t i = 0; i < field.actors_count; ++i) {
         levels_[field.actors[i].character.character_id] = static_cast<uint16_t>(field.actors[i].character.level);
         if (field.actors[i].character.character_id != owner_) spawn_actor(field.actors[i]);
         apply_pets(field.actors[i]);
         seat(field.actors[i]);
         mount(field.actors[i].character.character_id, mounts::look_of(field.actors[i]));
+        show_actor_state(field.actors[i]);
     }
     // Like SPAWN_SUMMON, only the owner's summons are tracked; the stage load has cleared the old ones.
     for (pb_size_t i = 0; i < field.summons_count; ++i)
@@ -686,6 +677,9 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_skill_use_result_tag:
         teleport_result(event.in_reply_to);
         return true;
+    case kitty_game_v1_ServerEnvelope_aran_combo_changed_tag:
+        Stage::get().set_aran_combo(static_cast<int32_t>(event.body.aran_combo_changed.count));
+        return true;
     case kitty_game_v1_ServerEnvelope_ability_point_result_tag:
     case kitty_game_v1_ServerEnvelope_skill_point_result_tag:
         if (event.in_reply_to != points_) return false;
@@ -700,6 +694,12 @@ bool TypedField::apply(const ServerEnvelope& event)
         return true;
     case kitty_game_v1_ServerEnvelope_summon_changed_tag:
         summon(event.body.summon_changed);
+        return true;
+    case kitty_game_v1_ServerEnvelope_player_area_changed_tag:
+        area_changed(event.body.player_area_changed);
+        return true;
+    case kitty_game_v1_ServerEnvelope_projectile_changed_tag:
+        projectile_changed(event.body.projectile_changed);
         return true;
     case kitty_game_v1_ServerEnvelope_mob_movement_batch_result_tag:
         return mob_results(event.in_reply_to, event.body.mob_movement_batch_result);
@@ -834,6 +834,15 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_guild_notice_tag:
         guild_notice(event.body.guild_notice);
         return true;
+    case kitty_game_v1_ServerEnvelope_guild_ranking_shown_tag:
+        guild_ranking_shown(event.body.guild_ranking_shown);
+        return true;
+    case kitty_game_v1_ServerEnvelope_wedding_progressed_tag:
+        wedding_progressed(event.body.wedding_progressed);
+        return true;
+    case kitty_game_v1_ServerEnvelope_messenger_invite_declined_tag:
+        messenger_declined(event.body.messenger_invite_declined);
+        return true;
     case kitty_game_v1_ServerEnvelope_seat_result_tag:
         seat_result(event.in_reply_to, event.body.seat_result.accepted);
         return true;
@@ -967,11 +976,13 @@ bool TypedField::delta(const kitty_game_v1_FieldDelta& d)
         apply_pets(d.change.actor_added);
         seat(d.change.actor_added);
         mount(d.change.actor_added.character.character_id, mounts::look_of(d.change.actor_added));
+        show_actor_state(d.change.actor_added);
         return true;
     case kitty_game_v1_FieldDelta_actor_updated_tag: {
         apply_pets(d.change.actor_updated);
         seat(d.change.actor_updated);
         mount(d.change.actor_updated.character.character_id, mounts::look_of(d.change.actor_updated));
+        show_actor_state(d.change.actor_updated);
         const auto& summary = d.change.actor_updated.character;
         const auto level = static_cast<uint16_t>(summary.level);
         if (summary.character_id == owner_) {
@@ -1268,6 +1279,8 @@ bool TypedField::apply_skills(const kitty_game_v1_OwnerSkills& s)
         }
         if (bufflist && !buff_sources_.count(buff.source_id)) bufflist->add_buff(buff.source_id, remaining);
     }
+    for (const auto id : buff_sources_)
+        if (bufflist && !sources.count(id)) bufflist->remove_buff(id); // Cancelled or replaced early.
     for (const auto stat : buff_stats_)
         if (!stats.count(stat)) player.cancel_buff(stat);
     skill_ids_ = std::move(skills);
@@ -1283,10 +1296,12 @@ void TypedField::effect(const kitty_game_v1_ActorEffect& e)
 {
     if (e.which_effect == kitty_game_v1_ActorEffect_enhancement_tag) return enhanced(e.actor_id, e.effect.enhancement);
     if (e.which_effect == kitty_game_v1_ActorEffect_mount_tag) return mount(e.actor_id, mounts::look_of(e.effect.mount));
+    if (field_action_effect(e) || actor_status_effect(e)) return; // Net/TypedFieldActions.cpp, Net/ActorStatus.cpp
     if (e.which_effect == kitty_game_v1_ActorEffect_charged_skill_tag) {
-        // Like a v83 attack broadcast, another actor's released charge shows its pose; the v83 client has no hold
-        // presenter, and continuous pulses arrive as skill casts.
+        // Like a v83 attack broadcast, another actor's released charge shows its pose; a held one its prepare pose
+        // (Net/ActorStatus.cpp). Continuous pulses arrive as skill casts.
         const auto& charged = e.effect.charged_skill;
+        this->charged(e.actor_id, charged);
         if (e.actor_id != owner_ && charged.phase == kitty_game_v1_ChargedSkillPhase_CHARGED_SKILL_PHASE_RELEASED &&
             !held_skills::continuous(charged.skill_id))
             Stage::get().get_combat().show_buff(e.actor_id, charged.skill_id, static_cast<int8_t>(charged.level));
@@ -1321,8 +1336,11 @@ void TypedField::hit(const kitty_game_v1_PlayerHit& h)
 
 void TypedField::summon(const kitty_game_v1_SummonChanged& change)
 {
-    // Like SPAWN_SUMMON and REMOVE_SUMMON, only the owner's summons are tracked.
-    if (!change.has_state || change.state.owner_actor_id != owner_) return;
+    if (!change.has_state) return;
+    actor_state::change_summon(Stage::get().get_skill_objects().summons, change.state, change.action, change.removed,
+        change.animated);
+    // Like SPAWN_SUMMON and REMOVE_SUMMON, only the owner's summons are tracked for its buffs.
+    if (change.state.owner_actor_id != owner_) return;
     auto& player = Stage::get().get_player();
     if (change.removed) player.remove_summon(change.state.object_id);
     else player.add_summon(change.state.object_id, change.state.skill_id);
@@ -1347,7 +1365,7 @@ void TypedField::spend_ap(Maplestat::Id stat)
 {
     ClientEnvelope cmd{};
     cmd.which_body = kitty_game_v1_ClientEnvelope_spend_ability_point_tag;
-    cmd.body.spend_ability_point.stat = ability_stat(stat);
+    cmd.body.spend_ability_point.stat = field_actions::ability_stat(stat);
     if (cmd.body.spend_ability_point.stat == kitty_game_v1_AbilityStat_ABILITY_STAT_UNSPECIFIED) {
         UI::get().enable();
         return;

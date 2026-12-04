@@ -117,7 +117,7 @@ namespace jrc
 
     private:
         // SCROLL waits for a Legendary Spirit target: the next press on equipment applies the scroll.
-        enum class Action { NONE, EQUIP, USE, UNEQUIP, SIT, SET_UP_SHOP, PLAY, SCROLL };
+        enum class Action { NONE, EQUIP, USE, UNEQUIP, SIT, SET_UP_SHOP, PLAY, SCROLL, EFFECT };
 
         struct GridItem
         {

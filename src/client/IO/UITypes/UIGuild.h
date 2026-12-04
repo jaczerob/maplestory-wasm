@@ -1,4 +1,5 @@
 #pragma once
+#include "../Components/GuildMark.h"
 #include "../Components/PanelControls.h"
 #include "../Components/PanelField.h"
 #include "../Components/PanelScroll.h"
@@ -194,7 +195,7 @@ namespace jrc
         std::array<Text, 4> emblem_labels;
         std::array<Rectangle<int16_t>, 4> emblem_rows;
         Rectangle<int16_t> emblem_preview, segment_area, manage_rows[2];
-        Texture emblem_background, emblem_mark;
+        GuildMark emblem_art;
         std::pair<int32_t, int32_t> emblem_loaded{-1, -1};
         Text capacity_line, disband_line;
     };

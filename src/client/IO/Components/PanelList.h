@@ -83,6 +83,8 @@ namespace jrc
         int row_at(Point<int16_t> pos) const;
         // Screen rectangle of a row; empty when scrolled out.
         Rectangle<int16_t> row_bounds(size_t index) const;
+        // Screen rectangle of a row's icon well; empty when scrolled out or without wells.
+        Rectangle<int16_t> icon_bounds(size_t index) const;
         // Reserves width (UI pixels) at each card's right for buttons the owner places.
         void set_action_width(int16_t width);
         // Actions column of a row, vertically centred; empty when scrolled out or without an action width.

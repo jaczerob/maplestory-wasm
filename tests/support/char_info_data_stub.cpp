@@ -7,6 +7,7 @@ namespace jrc
     // A look without art: nothing loads, and draws only record their position.
     CharEquips::CharEquips() {}
     CharLook::CharLook() : body(nullptr), hair(nullptr), face(nullptr) {}
+    CharLook::CharLook(const LookEntry& entry) : CharLook() { test_support::built_looks.push_back(entry); }
     void CharLook::draw(Point<int16_t> pos, bool, Stance::Id, Expression::Id) const
     {
         test_support::look_draws.push_back(pos);

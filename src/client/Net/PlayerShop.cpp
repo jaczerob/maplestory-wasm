@@ -10,6 +10,9 @@
 #include "../IO/UITypes/UIStatusBar.h"
 #include "Messaging.h"
 #include "MiniRoom.h"
+#include "Appearance.h"
+#include "../Data/ItemData.h"
+#include "../IO/Components/PanelList.h"
 
 #include <algorithm>
 #include <utility>
@@ -71,10 +74,42 @@ namespace jrc::player_shop
             copy.listings.push_back({l.item_id, l.per_bundle, l.bundles, l.price});
         }
         for (pb_size_t i = 0; i < wire.visitors_count; ++i)
-            copy.visitors.push_back({wire.visitors[i].character_id, str(wire.visitors[i].name)});
+        {
+            const auto& v = wire.visitors[i];
+            copy.visitors.push_back({v.character_id, str(v.name),
+                v.has_appearance ? std::optional<LookEntry>(game::look_entry(v.appearance)) : std::nullopt});
+        }
         for (pb_size_t i = 0; i < wire.messages_count; ++i)
             copy.messages.emplace_back(str(wire.messages[i].sender_name), str(wire.messages[i].text));
+        for (pb_size_t i = 0; i < wire.sales_count; ++i)
+        {
+            const auto& s = wire.sales[i];
+            copy.sales.push_back({s.item_id, s.quantity, s.meso, str(s.buyer_name)});
+        }
+        copy.opened_unix_ms = wire.opened_unix_ms;
         return copy;
+    }
+
+    std::string open_time(int64_t opened_unix_ms, int64_t now_unix_ms)
+    {
+        if (opened_unix_ms <= 0 || now_unix_ms < opened_unix_ms) return {};
+        const int64_t minutes = (now_unix_ms - opened_unix_ms) / 60000, hours = minutes / 60;
+        if (!minutes) return "Open for under a minute";
+        return "Open for " + (hours ? std::to_string(hours) + " h " : std::string()) + std::to_string(minutes % 60) + " min";
+    }
+
+    std::string sales_text(const Room& room)
+    {
+        if (room.sales.empty()) return "No sales yet.";
+        std::string text = "Sales:";
+        for (const auto& sale : room.sales)
+        {
+            const auto& name = ItemData::get(sale.item_id).get_name();
+            text += "\n" + (name.empty() ? "Item " + std::to_string(sale.item_id) : name) + " x" +
+                std::to_string(sale.quantity) + " for " + PanelList::mesos(sale.meso) +
+                (sale.buyer.empty() ? "" : " to " + sale.buyer);
+        }
+        return text;
     }
 
     Collection collection(const kitty_game_v1_MerchantCollectionOpened& wire)

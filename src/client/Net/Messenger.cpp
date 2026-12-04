@@ -92,6 +92,15 @@ namespace jrc::game
             statusbar->send_chatline(text, accepted ? UIChatbar::WHITE : UIChatbar::RED);
     }
 
+    // Like v83 MessengerNote mode 5 to the inviter; a nameless decline shows nothing.
+    void TypedField::messenger_declined(const kitty_game_v1_MessengerInviteDeclined& declined)
+    {
+        const auto name = str(declined.character_name);
+        if (name.empty()) return;
+        if (auto statusbar = UI::get().get_element<UIStatusbar>())
+            statusbar->send_chatline(name + " declined your messenger invitation.", UIChatbar::WHITE);
+    }
+
     // Keeps the room's last lines; while the window is hidden a line also reaches the chat log.
     void TypedField::messenger_chat(const std::string& sender, const std::string& text)
     {

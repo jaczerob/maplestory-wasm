@@ -17,12 +17,26 @@
 //////////////////////////////////////////////////////////////////////////////
 #include "CharEffect.h"
 
+#include "nlnx/nx.hpp"
+
+#include <string>
+
 namespace jrc
 {
     const EnumMap<CharEffect::Id, const char*> CharEffect::PATHS =
     {
         "LevelUp", "JobChanged",
         "Enchant/Success", "Enchant/Failure",
-        "MonsterBook/cardGet"
+        "MonsterBook/cardGet", "Catch/Success"
     };
+
+    nl::node CharEffect::item_effect(int32_t item_id)
+    {
+        const nl::node effect = nl::nx::item["Cash"]["0" + std::to_string(item_id / 10000) + ".img"]
+            ["0" + std::to_string(item_id)]["effect"];
+        for (const char* name : {"default", "stand1", "0"})
+            if (const nl::node art = effect[name]; art.size() > 0 && art.data_type() != nl::node::type::bitmap)
+                return art;
+        return effect;
+    }
 }

@@ -22,6 +22,8 @@
 #include "../../Graphics/Texture.h"
 
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace jrc
 {
@@ -61,10 +63,18 @@ namespace jrc
         void update() override;
         bool is_in_range(Point<int16_t> cursorposition) const override;
         CursorResult send_cursor(bool pressed, Point<int16_t> position) override;
+        // Right-click, or a long press on touch, cancels the buff under the cursor (v83 CANCEL_BUFF).
+        void rightclick(Point<int16_t> position) override;
 
         void add_buff(int32_t buffid, int32_t duration);
+        void remove_buff(int32_t buffid);
+        // The buff whose icon covers position, or zero.
+        int32_t buff_at(Point<int16_t> position) const;
 
     private:
+        // Each shown icon's buff and screen bounds.
+        std::vector<std::pair<int32_t, Rectangle<int16_t>>> placed() const;
+
         std::unordered_map<int32_t, BuffIcon> icons;
     };
 }

@@ -2,6 +2,7 @@
 
 #include "../Components/TextFit.h"
 #include "../../Constants.h"
+#include "../../Net/Appearance.h"
 #include "../../Net/SocialState.h"
 #include "../../Util/Misc.h"
 
@@ -17,6 +18,9 @@ namespace jrc
         constexpr double TARGET = 44;
         constexpr double GAP = 8;
         constexpr double PLATE = 44;
+        // Avatar band above a seat's name, and the log rows it must leave.
+        constexpr double PORTRAIT = 72;
+        constexpr int PORTRAIT_LOG_LINES = 3;
         constexpr double PAD = 10;
         constexpr double LINE = 16;
         constexpr double NOTE = 20;
@@ -153,7 +157,9 @@ namespace jrc
         {
             const auto& member = state.room.members[i];
             if (member.position >= 0 && member.position < static_cast<int32_t>(messenger::SEATS))
-                seat_list[member.position] = {str(member.name), "Channel " + std::to_string(member.channel_id)};
+                seat_list[member.position] = {str(member.name), "Channel " + std::to_string(member.channel_id),
+                    member.has_appearance ? std::optional<CharLook>(CharLook(game::look_entry(member.appearance))) :
+                    std::nullopt};
         }
         invite_room = !room && state.has_invite ? state.invite.room_id : 0;
         const auto inviter = str(state.invite.inviter_name);
@@ -209,7 +215,10 @@ namespace jrc
                 footer - gap)));
             PanelButton::place_row({&panel_button(buttons.at(BT_LEAVE))}, rel(make_rect(area.l(), area.r(), row, footer - gap)));
             note_area = make_rect(area.l(), area.r(), row - gap - px(NOTE), row - gap);
-            plates = make_rect(area.l(), area.r(), area.t(), area.t() + px(PLATE));
+            const bool looks = std::any_of(seat_list.begin(), seat_list.end(), [](const Seat& seat) { return seat.look.has_value(); });
+            const int spare = note_area.t() - 2 * gap - area.t() - px(PLATE) - px(PORTRAIT);
+            const int portrait = looks && spare >= PORTRAIT_LOG_LINES * px(LINE) ? px(PORTRAIT) : 0;
+            plates = make_rect(area.l(), area.r(), area.t(), area.t() + portrait + px(PLATE));
             invite_card = {};
             log = make_rect(area.l(), area.r(), plates.b() + gap, note_area.t() - gap);
         }
@@ -277,7 +286,12 @@ namespace jrc
                 const auto plate = seat_rect(i);
                 const bool open = seat_list[i].name.empty();
                 UIStyle::draw_rounded(plate, UIStyle::CARD_RADIUS, open ? UIStyle::WELL : UIStyle::CARD);
-                const int y = plate.t() + (plate.height() - 2 * line) / 2;
+                // The name and channel sit in the plate's bottom band, an avatar stands on it.
+                const int band = std::min<int>(plate.height(), px(PLATE));
+                if (seat_list[i].look && plate.height() > band)
+                    seat_list[i].look->draw({plate.get_horizontal().center(), static_cast<int16_t>(plate.b() - band)}, false,
+                        Stance::STAND1, Expression::DEFAULT);
+                const int y = plate.b() - band + (band - 2 * line) / 2;
                 const auto text = make_rect(plate.l() + pad, plate.r() - pad, y, y + line);
                 draw_text_in(seat_names[i], open ? make_rect(text.l(), text.r(), plate.t(), plate.b()) : text, Text::LEFT,
                     open ? UIStyle::TEXT_MUTED : UIStyle::TEXT);

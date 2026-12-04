@@ -62,6 +62,11 @@ public:
     // Point commands re-enable the UI the caller disabled once answered.
     void spend_ap(Maplestat::Id stat);
     void spend_sp(int32_t skill_id);
+    // D10 owner actions (Net/TypedFieldActions.cpp). Auto-Assign answers like spend_ap; false when unsent.
+    // Buff and item effect commands are never retried; owner skills and actor effects carry their outcome.
+    bool auto_assign_ap(Maplestat::Id stat, int32_t amount);
+    void cancel_buff(int32_t source);
+    void set_item_effect(int32_t item_id);
     void talk(int32_t oid);
     void advance(bool forward);
     void answer(bool accepted);
@@ -234,9 +239,19 @@ private:
     void inventory_result(uint64_t request, bool accepted);
     bool apply_skills(const kitty_game_v1_OwnerSkills& skills);
     void effect(const kitty_game_v1_ActorEffect& effect);
+    // D10: true when the effect was presented (Net/TypedFieldActions.cpp: hp_recovered, monster_caught, item_effect;
+    // Net/ActorStatus.cpp: ailments, combo_skill, energy_charge).
+    bool field_action_effect(const kitty_game_v1_ActorEffect& effect);
+    bool actor_status_effect(const kitty_game_v1_ActorEffect& effect);
     void enhanced(int32_t actor_id, kitty_game_v1_EnhancementOutcome outcome);
     void hit(const kitty_game_v1_PlayerHit& hit);
     void summon(const kitty_game_v1_SummonChanged& change);
+    // D10 actor state (Net/ActorStatus.cpp): snapshot and spawned actors' status, areas, grenades and charges.
+    void show_actor_state(const kitty_game_v1_FieldActor& actor);
+    void field_skill_objects(const kitty_game_v1_FieldSnapshot& field);
+    void area_changed(const kitty_game_v1_PlayerAreaChanged& change);
+    void projectile_changed(const kitty_game_v1_ProjectileChanged& change);
+    void charged(int32_t actor_id, const kitty_game_v1_ChargedSkill& charge);
     void apply_pets(const kitty_game_v1_FieldActor& actor);
     void flight(const kitty_game_v1_AttackFlightChanged& change);
     void revive_refused();
@@ -285,6 +300,11 @@ private:
     // The invited junior answered the owner's family invitation.
     void family_answered(const kitty_game_v1_FamilyInviteAnswered& answered);
     void family_synced(bool prompt);
+    // D10 social presenters: the messenger invitee's decline (Net/Messenger.cpp), an NPC's guild ranking board
+    // (Net/Guild.cpp) and a wedding ceremony step (Net/Wedding.cpp).
+    void messenger_declined(const kitty_game_v1_MessengerInviteDeclined& declined);
+    void guild_ranking_shown(const kitty_game_v1_GuildRankingShown& shown);
+    void wedding_progressed(const kitty_game_v1_WeddingProgressed& progressed);
     static FamilyCommand entitlement_texts(int32_t id, const std::string& target);
     void spouse_chat(const std::string& sender, const std::string& text);
     void spouse_result(kitty_game_v1_ChatOutcome outcome);

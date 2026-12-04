@@ -5,10 +5,7 @@
 #include "../../Net/Guild.h"
 #include "../../Util/Misc.h"
 
-#include "nlnx/nx.hpp"
-
 #include <algorithm>
-#include <cstdio>
 
 // The Guild panel's Settings tab: the notice for the leader and jr. masters; the rank titles, the emblem, the capacity
 // and Disband for the leader.
@@ -20,15 +17,7 @@ namespace jrc
     {
         constexpr guild::EmblemPart PARTS[] = {guild::EmblemPart::BACKGROUND, guild::EmblemPart::BACKGROUND_COLOR,
             guild::EmblemPart::MARK, guild::EmblemPart::MARK_COLOR};
-        // GuildMark.img art is 17 px square.
         constexpr double PREVIEW = 88;
-
-        std::string padded(int32_t id)
-        {
-            char text[16];
-            std::snprintf(text, sizeof(text), "%08d", static_cast<int>(id));
-            return text;
-        }
     }
 
     bool UIGuild::section_shown(Section shown) const
@@ -81,11 +70,7 @@ namespace jrc
             emblem_draft.logo * 100 + emblem_draft.logo_color};
         if (key == emblem_loaded) return;
         emblem_loaded = key;
-        const auto mark = nl::nx::ui["GuildMark.img"];
-        emblem_background = Texture(mark["BackGround"][padded(emblem_draft.logo_bg)][std::to_string(emblem_draft.logo_bg_color)]);
-        const char* family = guild::mark_family(emblem_draft.logo);
-        emblem_mark = family ? Texture(mark["Mark"][family][padded(emblem_draft.logo)][std::to_string(emblem_draft.logo_color)]) :
-            Texture();
+        emblem_art = GuildMark(emblem_draft);
     }
 
     void UIGuild::layout_settings()
@@ -182,10 +167,8 @@ namespace jrc
         case EMBLEM:
         {
             UIStyle::draw_rounded(emblem_preview, UIStyle::SLOT_RADIUS, UIStyle::CARD);
-            const float scale = static_cast<float>(emblem_preview.width() - 2 * px(PAD)) / 17;
-            const Point<int16_t> at(emblem_preview.l() + px(PAD), emblem_preview.t() + px(PAD));
-            for (const auto* art : {&emblem_background, &emblem_mark})
-                if (art->is_valid()) art->draw(DrawArgument(at, scale, scale));
+            emblem_art.draw(make_rect(emblem_preview.l() + px(PAD), emblem_preview.r() - px(PAD),
+                emblem_preview.t() + px(PAD), emblem_preview.b() - px(PAD)));
             for (size_t part = 0; part < emblem_rows.size(); ++part)
                 draw_text_in(emblem_labels[part], emblem_rows[part], Text::CENTER, UIStyle::TEXT);
             break;

@@ -221,6 +221,7 @@ if(TEST_ASSETS)
         "${CLIENT}/IO/Components/Slider.cpp" "${CLIENT}/IO/Components/NpcText.cpp"
         "${CLIENT}/IO/Components/QuestText.cpp" "${CLIENT}/IO/UIElement.cpp"
         "${CLIENT}/IO/UITypes/UIStatsInfo.cpp" "${CLIENT}/Net/PlayerSkills.cpp" "${CLIENT}/Net/PlayerInfo.cpp"
+        "${CLIENT}/Net/FieldActions.cpp"
         "${CLIENT}/Net/SpecialItems.cpp"
         "${CLIENT}/Graphics/Texture.cpp" "${CLIENT}/Graphics/Text.cpp"
         "${CLIENT}/Graphics/Sprite.cpp" "${CLIENT}/Graphics/Animation.cpp"
@@ -437,6 +438,16 @@ target_sources(special_items_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE
     "${CLIENT}/Net/InventoryCommands.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
     "${CLIENT}/IO/Components/PanelControls.cpp" "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp"
     "${CLIENT}/IO/Components/Button.cpp")
+# D10 owner actions: Auto-Assign, buff cancel and item effect envelopes against a TypedField send double, the
+# heal, catch and item effect presenters, and the Aran combo counter.
+client_test(field_actions_test unit test_hud_doubles test_inventory_stub)
+target_sources(field_actions_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/Net/FieldActions.cpp"
+    "${CLIENT}/Net/TypedFieldActions.cpp" "${CLIENT}/Gameplay/ComboCounter.cpp")
+if(TEST_ASSETS)
+    client_test(field_action_assets_test assets test_asset_support)
+    target_sources(field_action_assets_test PRIVATE "${CLIENT}/Character/CharEffect.cpp")
+endif()
+
 # Catch item data read from a synthetic Item tree.
 client_test(catch_info_test unit test_nx)
 target_sources(catch_info_test PRIVATE "${CLIENT}/Net/CatchInfo.cpp")
@@ -493,8 +504,10 @@ target_sources(player_menu_test PRIVATE ${PLAYER_INFO_SOURCES} "${CLIENT}/Gamepl
 # Guild roster: the guild section of the social model, the rank rules, the guild seam's envelopes and
 # results against a TypedField send double, the invitation dialog, the panel, and the chat bar's Guild tab.
 set(GUILD_PANEL_SOURCES "${CLIENT}/IO/UITypes/UIGuild.cpp" "${CLIENT}/IO/UITypes/UIGuildMembers.cpp"
-    "${CLIENT}/IO/UITypes/UIGuildBoard.cpp" "${CLIENT}/IO/UITypes/UIGuildSettings.cpp")
-client_test(guild_roster_test unit test_hud_doubles test_inventory_stub)
+    "${CLIENT}/IO/UITypes/UIGuildBoard.cpp" "${CLIENT}/IO/UITypes/UIGuildSettings.cpp"
+    "${CLIENT}/IO/UITypes/UIGuildRanking.cpp" "${CLIENT}/IO/Components/GuildMark.cpp"
+    "${CLIENT}/IO/Components/PanelList.cpp")
+client_test(guild_roster_test unit test_hud_doubles)
 target_sources(guild_roster_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/SocialState.cpp"
     "${CLIENT}/Net/Guild.cpp" "${CLIENT}/Net/Chat.cpp" "${CLIENT}/Net/Party.cpp" ${GUILD_PANEL_SOURCES}
     "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/IO/UITypes/UIChatBar.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
@@ -503,7 +516,7 @@ target_sources(guild_roster_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE}
 
 # Guild settings and board: the settings and board envelopes against a TypedField send double, their
 # results, the stored board, the emblem steps, and the panel's Board and Settings tabs by rank.
-client_test(guild_board_test unit test_hud_doubles test_inventory_stub)
+client_test(guild_board_test unit test_hud_doubles)
 target_sources(guild_board_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/SocialState.cpp"
     "${CLIENT}/Net/Guild.cpp" "${CLIENT}/Net/Chat.cpp" "${CLIENT}/Net/Party.cpp" ${GUILD_PANEL_SOURCES}
     "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/IO/UITypes/UIChatBar.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
@@ -521,9 +534,9 @@ target_sources(report_gm_tools_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOUR
 
 # Messenger: the messenger section of the social model, the seam's envelopes and results against a
 # TypedField send double, the invitation dialog, the room's chat log and the window.
-client_test(messenger_test unit test_hud_doubles test_inventory_stub)
+client_test(messenger_test unit test_hud_doubles test_inventory_stub test_char_info_data)
 target_sources(messenger_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/SocialState.cpp"
-    "${CLIENT}/Net/Messenger.cpp" "${CLIENT}/IO/UITypes/UIMessenger.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp"
+    "${CLIENT}/Net/Appearance.cpp" "${CLIENT}/Net/Messenger.cpp" "${CLIENT}/IO/UITypes/UIMessenger.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp"
     "${CLIENT}/IO/Components/PanelShell.cpp" "${CLIENT}/IO/Components/PanelControls.cpp"
     "${CLIENT}/IO/Components/Textfield.cpp" "${CLIENT}/IO/UIElement.cpp" "${CLIENT}/IO/Components/Button.cpp")
 
@@ -560,8 +573,9 @@ target_sources(trade_window_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE}
 
 # Player shop room: the shop seam's envelopes and results against a TypedField send double, the title
 # dialog, and the room panel for its owner and visitors beside the shared Bag pane.
-client_test(player_shop_room_test unit test_hud_doubles test_inventory_stub)
+client_test(player_shop_room_test unit test_hud_doubles test_inventory_stub test_char_info_data)
 target_sources(player_shop_room_test PRIVATE ${HUD_MODEL_SOURCES} ${UI_ICONS_SOURCE} "${CLIENT}/Net/PlayerShop.cpp"
+    "${CLIENT}/Net/Appearance.cpp"
     "${CLIENT}/IO/UITypes/UIPlayerShop.cpp" "${CLIENT}/IO/UITypes/UIMerchantCollection.cpp"
     "${CLIENT}/IO/Components/BagPane.cpp" "${CLIENT}/IO/Components/PanelList.cpp"
     "${CLIENT}/IO/Components/PanelControls.cpp" "${CLIENT}/IO/UITypes/UINotice.cpp" "${CLIENT}/IO/Components/PanelShell.cpp"
@@ -635,4 +649,23 @@ if(TEST_ASSETS)
     endforeach()
     target_sources(quest_map_party_panels_test PRIVATE "${CLIENT}/IO/Components/PanelList.cpp")
     target_sources(skill_key_panels_test PRIVATE "${CLIENT}/IO/UITypes/UIGameOptions.cpp" "${CLIENT}/Configuration.cpp")
+endif()
+
+# D10 social presenters: the wire appearance to client look, wedding ceremony lines against a status bar double,
+# and (with assets) the GuildMark.img art the emblem component loads.
+client_test(social_presenters_test unit test_hud_doubles test_inventory_stub)
+target_sources(social_presenters_test PRIVATE ${HUD_MODEL_SOURCES} "${CLIENT}/Net/Appearance.cpp" "${CLIENT}/Net/Wedding.cpp")
+if(TEST_ASSETS)
+    client_test(guild_mark_assets_test assets test_texture_capture test_asset_client test_asset_support)
+    target_sources(guild_mark_assets_test PRIVATE "${CLIENT}/IO/Components/GuildMark.cpp")
+endif()
+
+# D10 actor state: other actors' ailments, combo orbs, energy charge and held charges, every summon's poses,
+# ground areas and grenades, each from its real Skill.wz art.
+if(TEST_ASSETS)
+    client_test(actor_state_test assets test_texture_capture test_asset_client test_asset_support)
+    target_sources(actor_state_test PRIVATE "${CLIENT}/Character/ActorAuras.cpp" "${CLIENT}/Data/SkillData.cpp"
+        "${CLIENT}/Gameplay/MapleMap/MapSummons.cpp" "${CLIENT}/Gameplay/MapleMap/MapAreas.cpp"
+        "${CLIENT}/Gameplay/MapleMap/MapGrenades.cpp" "${CLIENT}/Net/ActorStatePresenters.cpp")
+    target_sources(autobattle_test PRIVATE "${CLIENT}/Character/ActorAuras.cpp")
 endif()

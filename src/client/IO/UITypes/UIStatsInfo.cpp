@@ -26,6 +26,7 @@
 #include "../../Character/Look/CharLook.h"
 #include "../../Net/PlayerInfo.h"
 #include "../../Net/PlayerSkills.h"
+#include "../../Net/FieldActions.h"
 #include "../../Net/SpecialItems.h"
 
 #include <algorithm>
@@ -123,6 +124,7 @@ namespace jrc
 
         buttons[BT_INFO] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Info", PanelButton::SECONDARY);
         buttons[BT_REDEEM] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Redeem EXP", PanelButton::SECONDARY);
+        buttons[BT_AUTO] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Auto", PanelButton::SECONDARY);
 
         select_category(ABILITIES);
         update_all_stats();
@@ -189,10 +191,10 @@ namespace jrc
             row_top += height;
         }
         update_ap();
-        // Info, then Redeem EXP, sit left of the AP chip in the header.
+        // Info, Redeem EXP, then Auto sit left of the AP chip in the header.
         const auto strip = header_actions();
         int right = ap_chip().l() - gap;
-        for (const uint16_t id : {BT_INFO, BT_REDEEM})
+        for (const uint16_t id : {BT_INFO, BT_REDEEM, BT_AUTO})
             if (buttons.count(id))
             {
                 const int left = std::max<int>(strip.l(), right - static_cast<PanelButton&>(*buttons.at(id)).natural_width());
@@ -311,6 +313,7 @@ namespace jrc
         {
         case Maplestat::JOB:
             statlabels[JOB].change_text(stats.get_jobname());
+            update_ap(); // Auto-Assign follows the job's primary stat.
             break;
         case Maplestat::FAME:
             // Fame is signed on the wire, although the shared stat store uses uint16_t.
@@ -349,6 +352,9 @@ namespace jrc
         case BT_REDEEM:
             special_items::redeem();
             break;
+        case BT_AUTO:
+            field_actions::auto_assign(stats.get_stat(Maplestat::JOB), stats.get_stat(Maplestat::AP));
+            break;
         default:
             select_category(static_cast<Category>(id - BT_CATEGORY));
             break;
@@ -373,6 +379,9 @@ namespace jrc
         hasap = stats.get_stat(Maplestat::AP) > 0;
         for (const auto& row : categories()[ABILITIES])
             buttons.at(static_cast<uint16_t>(row.button))->set_active(hasap && current == ABILITIES);
+        // v83 AUTO_DISTRIBUTE_AP: only jobs with a primary stat.
+        buttons.at(BT_AUTO)->set_active(hasap &&
+            field_actions::primary_stat(stats.get_stat(Maplestat::JOB)) != Maplestat::LENGTH);
     }
 
     void UIStatsinfo::update_basevstotal(StatLabel label, Maplestat::Id bstat, Equipstat::Id tstat)

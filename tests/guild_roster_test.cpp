@@ -34,6 +34,7 @@
 #include "client/Net/SocialState.h"
 #include "client/Net/TypedField.h"
 #undef private
+#include "client/Util/Misc.h"
 
 using namespace jrc;
 using game::SocialState;
@@ -138,6 +139,8 @@ namespace jrc
     void UI::blur_textfield(Textfield*) {}
     void UI::remove_textfield() {}
     const std::string& ItemData::get_name() const { return name; }
+    // The ranking board compiles PanelList, whose mesos labels only need digit grouping.
+    void string_format::split_number(std::string&) {}
     uint16_t Text::advance(size_t position) const { return static_cast<uint16_t>(position * 6); }
     bool AutoBattle::command(const std::string&) { return false; }
     Stage& Stage::get() { throw std::logic_error("unexpected stage access"); }

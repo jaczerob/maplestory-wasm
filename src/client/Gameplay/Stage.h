@@ -21,6 +21,7 @@
 
 #include "Combat/Combat.h"
 #include "AutoBattle.h"
+#include "ComboCounter.h"
 #include "EventClock.h"
 #include "ScriptGuide.h"
 #include "MapleMap/MapInfo.h"
@@ -35,6 +36,7 @@
 #include "MapleMap/MapNpcs.h"
 #include "MapleMap/MapDrops.h"
 #include "MapleMap/MapMiniRooms.h"
+#include "MapleMap/MapSkillObjects.h"
 #include "Physics/Physics.h"
 
 #include "../Character/Player.h"
@@ -76,6 +78,8 @@ namespace jrc
         void set_weather(int32_t item_id);
         // Starts the event countdown (v83 CLOCK); zero clears it.
         void set_event_timer(uint32_t seconds);
+        // Shows the owner's Aran combo count (v83 ARAN_COMBO_COUNTER).
+        void set_aran_combo(int32_t count);
         // Schedule a timed map-warp request used by intro scene scripts.
         void schedule_intro_warp(int32_t mapid, int32_t delay_ms);
 
@@ -113,6 +117,8 @@ namespace jrc
         ScriptGuide& get_guide() { return guide; }
         // Returns the mini-room balloons on the current map.
         MapMiniRooms& get_minirooms();
+        // Summons, ground areas and grenades (Net/ActorStatePresenters.cpp).
+        MapSkillObjects& get_skill_objects() { return skillobjects; }
 
         // Return a pointer to a character, possibly the player.
         Optional<Char> get_character(int32_t cid);
@@ -163,6 +169,8 @@ namespace jrc
         MapEffect effect;
         MapWeather weather;
         EventClock clock;
+        ComboCounter combo;
+        MapSkillObjects skillobjects;
 
         Combat combat;
         AutoBattle autobattle;

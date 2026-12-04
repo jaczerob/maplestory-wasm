@@ -145,6 +145,14 @@ namespace jrc
         return {list.l(), list.r(), top, static_cast<int16_t>(top + row_height)};
     }
 
+    Rectangle<int16_t> PanelList::icon_bounds(size_t index) const
+    {
+        const auto card = row_bounds(index);
+        if (!wells || card.empty()) return {};
+        const int well = px(WELL), top = card.t() + (card.height() - well) / 2, left = card.l() + px(PAD);
+        return make_rect(left, left + well, top, top + well);
+    }
+
     int PanelList::row_at(Point<int16_t> pos) const
     {
         for (size_t i = scroll.first(); i < rows.size() && i < scroll.first() + visible_rows; ++i)
@@ -155,7 +163,7 @@ namespace jrc
 
     void PanelList::draw() const
     {
-        const int pad = px(PAD), well = px(WELL), line = px(LINE);
+        const int pad = px(PAD), line = px(LINE);
         for (size_t i = scroll.first(); i < rows.size() && i < scroll.first() + visible_rows; ++i)
         {
             const auto card = row_bounds(i);
@@ -168,8 +176,7 @@ namespace jrc
             int left = card.l() + pad;
             if (wells)
             {
-                const int top = card.t() + (card.height() - well) / 2;
-                const auto icon_well = make_rect(left, left + well, top, top + well);
+                const auto icon_well = icon_bounds(i);
                 UIStyle::draw_rounded(icon_well, UIStyle::SLOT_RADIUS, UIStyle::WELL);
                 if (rows[i].icon.is_valid())
                     rows[i].icon.draw(Point<int16_t>(icon_well.get_horizontal().center(),

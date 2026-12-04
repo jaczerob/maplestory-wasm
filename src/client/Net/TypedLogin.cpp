@@ -2,6 +2,7 @@
 #include "TypedField.h"
 #include "LoginChannels.h"
 #include "TypedLoginError.h"
+#include "Appearance.h"
 
 #include "../Configuration.h"
 #include "../IO/UI.h"
@@ -43,24 +44,7 @@ CharEntry character_entry(const kitty_game_v1_CharacterSummary& summary)
     entry.stats.name = value(summary.name);
     entry.stats.stats[Maplestat::LEVEL] = summary.level;
     entry.stats.stats[Maplestat::JOB] = summary.job_id;
-    const auto& look = summary.appearance;
-    entry.look.female = look.gender != 0;
-    entry.look.skin = look.skin_color;
-    entry.look.faceid = look.face_id;
-    entry.look.hairid = look.hair_id;
-    for (pb_size_t i = 0; i < look.equipped_items_count; ++i) {
-        const auto& item = look.equipped_items[i];
-        if (item.slot < 0 && item.slot > -100)
-            entry.look.equips[-item.slot] = item.item_id;
-    }
-    for (pb_size_t i = 0; i < look.equipped_items_count; ++i) {
-        const auto& item = look.equipped_items[i];
-        if (item.slot <= -101 && item.slot >= -199) {
-            const auto slot = -item.slot - 100;
-            if (entry.look.equips.count(slot)) entry.look.maskedequips[slot] = entry.look.equips[slot];
-            entry.look.equips[slot] = item.item_id;
-        }
-    }
+    entry.look = look_entry(summary.appearance);
     return entry;
 }
 

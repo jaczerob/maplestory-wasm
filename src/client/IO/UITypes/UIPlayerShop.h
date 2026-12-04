@@ -3,16 +3,21 @@
 #include "../Components/PanelList.h"
 #include "../Components/PanelShell.h"
 
+#include "../../Character/Look/CharLook.h"
 #include "../../Net/PlayerShop.h"
 
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace jrc
 {
     // Player shop or hired merchant room for its owner and visitors: the listings, the seated visitors and the room's
     // actions beside the shared Bag pane. The owner lists bag items (per bundle, bundles, price), opens and closes the
     // shop (a merchant before opening: it then runs without its owner); a visitor buys bundles and leaves. An owner back
-    // inside its open merchant views the last visitors, closes it or steps out. Everyone in the room can chat.
+    // inside its open merchant views the last visitors, closes it or steps out. Everyone in the room can chat. The owner
+    // sees its sales log (Sales) and a merchant's time open; seated visitors with a look stand above the listings when
+    // the pane is tall enough.
     // player_shop::changed opens, refreshes and hides it; closing it leaves or closes.
     class UIPlayerShop : public UIPanel
     {
@@ -41,7 +46,7 @@ namespace jrc
         void buy(size_t index, int32_t item_id, int32_t bundles);
 
     protected:
-        enum Buttons : uint16_t { BT_LIST, BT_OPEN, BT_BUY, BT_EXIT, BT_CHAT, BT_VISITORS, BT_CLOSE };
+        enum Buttons : uint16_t { BT_LIST, BT_OPEN, BT_BUY, BT_EXIT, BT_CHAT, BT_VISITORS, BT_CLOSE, BT_SALES };
 
         // Sends LeavePlayerShop, or ClosePlayerShop for the owner (leave again when tending), then hides.
         void close() override;
@@ -58,6 +63,8 @@ namespace jrc
         // The status note as drawn: the last command, else the room's state.
         const std::string& status() const { return note_text; }
         uint64_t pending_request() const { return pending; }
+        // The band of visitor avatars, empty when none is drawn.
+        Rectangle<int16_t> portrait_band() const { return portraits; }
 
     private:
         // A bag stack being listed; each quantity dialog fills the next step.
@@ -71,6 +78,7 @@ namespace jrc
         };
 
         void refresh();
+        void load_looks();
         void fit_labels();
         std::string state_text() const;
         void sent(uint64_t request);
@@ -90,7 +98,9 @@ namespace jrc
         uint64_t pending = 0, row_press = 0;
         std::string message, heading_text, visitors_text, note_text;
         Text heading, visitors, note, empty_text;
-        Rectangle<int16_t> pane, heading_row, visitors_row;
+        // Avatars of shown.visitors, in order.
+        std::vector<std::optional<CharLook>> looks;
+        Rectangle<int16_t> pane, heading_row, visitors_row, portraits;
         Point<int16_t> last_cursor;
     };
 }

@@ -404,6 +404,7 @@ namespace jrc
             UIElement::FAMILY,
             UIElement::REPORT,
             UIElement::GMTOOLS,
+            UIElement::GUILDRANKING,
             UIElement::PLAYERMENU,
             UIElement::CHARINFO,
             UIElement::STATSINFO,

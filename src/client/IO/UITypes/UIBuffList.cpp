@@ -25,6 +25,7 @@
 
 #include "../../Data/ItemData.h"
 #include "../../Data/SkillData.h"
+#include "../../Net/FieldActions.h"
 
 #include "nlnx/node.hpp"
 
@@ -80,6 +81,11 @@ namespace jrc
 
     void UIBuffList::draw(float alpha) const
     {
+        for (const auto& [buff, bounds] : placed()) icons.at(buff).draw(bounds, alpha);
+    }
+
+    std::vector<std::pair<int32_t, Rectangle<int16_t>>> UIBuffList::placed() const
+    {
         // Fill rows from the buff row beneath the status panel, skipping other HUD rectangles.
         const auto layout = UnifiedHudLayout::current();
         std::vector<Rectangle<int16_t>> reserved{layout.status, layout.quest, layout.band, layout.map_row,
@@ -99,7 +105,8 @@ namespace jrc
         const auto left = layout.buffs.l();
         const auto top = layout.buffs.t();
         const int32_t size = layout.buffs.height(), step = size + Constants::hud_pixels(4);
-        if (size <= 0) return;
+        std::vector<std::pair<int32_t, Rectangle<int16_t>>> shown;
+        if (size <= 0) return shown;
         const int32_t columns = std::max(0, (usable.r() - left - size) / step + 1);
         const int32_t rows = std::max(0, (usable.b() - top - size) / step + 1);
         size_t slot = 0;
@@ -118,11 +125,12 @@ namespace jrc
                         return !area.empty() && bounds.overlaps(area);
                 }))
                 {
-                    icon.second.draw(bounds, alpha);
+                    shown.emplace_back(icon.first, bounds);
                     break;
                 }
             }
         }
+        return shown;
     }
 
     void UIBuffList::update()
@@ -141,15 +149,33 @@ namespace jrc
         }
     }
 
-    UIElement::CursorResult UIBuffList::send_cursor(bool pressed, Point<int16_t> cursorposition)
+    UIElement::CursorResult UIBuffList::send_cursor(bool, Point<int16_t> cursorposition)
     {
-        return UIElement::send_cursor(pressed, cursorposition);
+        // CANGRAB lets a touch long press reach rightclick.
+        return buff_at(cursorposition) ? CursorResult(Cursor::CANGRAB, true) : CursorResult();
     }
 
-    bool UIBuffList::is_in_range(Point<int16_t>) const
+    bool UIBuffList::is_in_range(Point<int16_t> cursorposition) const
     {
-        // Buff icons never capture input, so clicks and taps reach the world.
-        return false;
+        // Only icons capture input, so clicks and taps elsewhere reach the world.
+        return buff_at(cursorposition) != 0;
+    }
+
+    void UIBuffList::rightclick(Point<int16_t> cursorposition)
+    {
+        if (const int32_t buff = buff_at(cursorposition)) field_actions::cancel_buff(buff);
+    }
+
+    int32_t UIBuffList::buff_at(Point<int16_t> position) const
+    {
+        for (const auto& [buff, bounds] : placed())
+            if (bounds.contains(position)) return buff;
+        return 0;
+    }
+
+    void UIBuffList::remove_buff(int32_t buffid)
+    {
+        icons.erase(buffid);
     }
 
     void UIBuffList::add_buff(int32_t buffid, int32_t duration)

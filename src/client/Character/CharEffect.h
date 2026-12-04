@@ -18,6 +18,10 @@
 #pragma once
 #include "../Template/EnumMap.h"
 
+#include "nlnx/node.hpp"
+
+#include <cstdint>
+
 namespace jrc
 {
     namespace CharEffect
@@ -30,9 +34,13 @@ namespace jrc
             SCROLL_SUCCESS,
             SCROLL_FAILURE,
             MONSTER_CARD,
+            CATCH_SUCCESS,
             LENGTH
         };
 
         extern const EnumMap<Id, const char*> PATHS;
+
+        // A cash effect item's animation (Item/Cash/0501.img): default, standing or first layer, else its own frames.
+        nl::node item_effect(int32_t item_id);
     }
 }

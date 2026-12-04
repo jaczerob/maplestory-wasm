@@ -47,9 +47,9 @@ namespace jrc
 
     protected:
         enum Category : size_t { ABILITIES, ATTACK, DEFENSE, OTHER, NUM_CATEGORIES };
-        // BT_INFO and BT_REDEEM: the header's Info and Redeem EXP buttons.
+        // BT_INFO, BT_REDEEM and BT_AUTO: the header's Info, Redeem EXP and Auto-Assign buttons.
         enum Buttons : uint16_t { BT_HP, BT_MP, BT_STR, BT_DEX, BT_INT, BT_LUK, BT_CATEGORY,
-            BT_INFO = BT_CATEGORY + NUM_CATEGORIES, BT_REDEEM };
+            BT_INFO = BT_CATEGORY + NUM_CATEGORIES, BT_REDEEM, BT_AUTO };
 
         void layout_content() override;
         void draw_content(float alpha) const override;
