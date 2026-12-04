@@ -6,7 +6,7 @@
 #error Regenerate this file with the current version of nanopb generator.
 #endif
 
-PB_BIND(kitty_game_v1_OwnerSkills, kitty_game_v1_OwnerSkills, AUTO)
+PB_BIND(kitty_game_v1_OwnerSkills, kitty_game_v1_OwnerSkills, 2)
 
 
 PB_BIND(kitty_game_v1_LearnedSkill, kitty_game_v1_LearnedSkill, AUTO)
@@ -90,7 +90,7 @@ PB_BIND(kitty_game_v1_SummonState, kitty_game_v1_SummonState, AUTO)
 PB_BIND(kitty_game_v1_SummonChanged, kitty_game_v1_SummonChanged, AUTO)
 
 
-PB_BIND(kitty_game_v1_PlayerArea, kitty_game_v1_PlayerArea, AUTO)
+PB_BIND(kitty_game_v1_PlayerArea, kitty_game_v1_PlayerArea, 2)
 
 
 PB_BIND(kitty_game_v1_PlayerAreaChanged, kitty_game_v1_PlayerAreaChanged, AUTO)

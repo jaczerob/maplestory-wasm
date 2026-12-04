@@ -12,6 +12,7 @@ namespace jrc::game
         // The server damages one mob at most once a second; pruning keeps the throttle small.
         constexpr int64_t BODY_PRESSURE_MS = 1000;
         constexpr size_t BODY_PRESSURE_PRUNE = 64;
+        constexpr int32_t SEDUCE = 128;
     }
 
     // Only a report already queued this batch carries a skill; the AI casts again later otherwise.
@@ -40,6 +41,7 @@ namespace jrc::game
 
     void TypedField::mob_skill_cast(const kitty_game_v1_MobSkillCast& cast)
     {
+        if (cast.skill_id == SEDUCE) seducer_ = cast.object_id;
         Stage::get().get_mobs().show_skill(cast.object_id, cast.skill_id, cast.level);
     }
 

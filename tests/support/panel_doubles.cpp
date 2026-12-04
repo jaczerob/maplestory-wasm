@@ -78,9 +78,10 @@ namespace jrc
         test_support::commands.push_back(test_support::call("send", cmd.which_body));
         return 0;
     }
-    bool game::TypedField::auto_assign_ap(Maplestat::Id stat, int32_t amount)
+    bool game::TypedField::auto_assign_ap(const std::vector<field_actions::Grant>& grants)
     {
-        test_support::commands.push_back(test_support::call("auto_assign_ap", stat, amount));
+        for (const auto& grant : grants)
+            test_support::commands.push_back(test_support::call("auto_assign_ap", grant.stat, grant.amount));
         return true;
     }
     void game::TypedField::cancel_buff(int32_t source) { test_support::commands.push_back(test_support::call("cancel_buff", source)); }

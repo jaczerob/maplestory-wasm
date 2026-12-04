@@ -103,6 +103,14 @@ namespace jrc
         }
     }
 
+    void MapMobs::set_buffs(int32_t oid, std::vector<mob_buffs::Buff> buffs)
+    {
+        if (Optional<Mob> mob = mobs.get(oid))
+        {
+            mob->set_buffs(std::move(buffs));
+        }
+    }
+
     void MapMobs::send_movement(int32_t oid, Point<int16_t> start, std::vector<Movement>&& movements)
     {
         if (Optional<Mob> mob = mobs.get(oid))

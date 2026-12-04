@@ -1,7 +1,6 @@
 #include "MapAreas.h"
 
 #include "../../Constants.h"
-#include "../../Data/SkillData.h"
 
 #include <cmath>
 
@@ -14,11 +13,11 @@ namespace jrc
     }
 
     // One tile stands on the area's bottom centre; several fill the area on a grid, cycling through the tiles.
-    void MapAreas::add(int32_t oid, int32_t skill, Rectangle<int16_t> bounds, int32_t remaining_ms)
+    void MapAreas::add(int32_t oid, nl::node tile, Rectangle<int16_t> bounds, int32_t remaining_ms)
     {
         if (remaining_ms <= 0) return remove(oid);
         std::vector<Animation> art;
-        for (const auto tile : SkillData::source(skill)["tile"]) art.emplace_back(tile);
+        for (const auto frame : tile) art.emplace_back(frame);
         Area area{{}, remaining_ms};
         if (art.size() == 1)
             area.tiles.emplace_back(art.front(), Point<int16_t>(bounds.get_horizontal().center(), bounds.b()));

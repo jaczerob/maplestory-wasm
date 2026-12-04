@@ -353,7 +353,9 @@ namespace jrc
             special_items::redeem();
             break;
         case BT_AUTO:
-            field_actions::auto_assign(stats.get_stat(Maplestat::JOB), stats.get_stat(Maplestat::AP));
+            field_actions::auto_assign(stats.get_stat(Maplestat::JOB), {stats.get_stat(Maplestat::LEVEL),
+                stats.get_stat(Maplestat::STR), stats.get_stat(Maplestat::DEX), stats.get_stat(Maplestat::LUK)},
+                stats.get_stat(Maplestat::AP));
             break;
         default:
             select_category(static_cast<Category>(id - BT_CATEGORY));

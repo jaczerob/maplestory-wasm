@@ -289,3 +289,16 @@ TEST_CASE("Casts, heals and the owner's new ailments reach their presenters")
     CHECK(affected[1] == std::make_pair(123, 1));
     CHECK(affected[2] == std::make_pair(126, 7));
 }
+
+TEST_CASE("Only a Seduce cast names the mob a seduced owner walks toward")
+{
+    Fixture fixture;
+    auto& field = TypedField::get();
+    field.seducer_ = 0;
+    field.mob_skill_cast({30, 126, 7});
+    CHECK(field.seducer_ == 0);
+    field.mob_skill_cast({31, 128, 1});
+    CHECK(field.seducer_ == 31);
+    field.mob_skill_cast({32, 129, 1});
+    CHECK(field.seducer_ == 31);
+}

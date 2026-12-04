@@ -4,6 +4,7 @@
 #include "FieldTransfer.h"
 #include "MiniGame.h"
 #include "TypedDialogue.h"
+#include "FieldActions.h"
 #include "../Configuration.h"
 #include "../Character/Inventory/InventoryType.h"
 #include "../Character/Buff.h"
@@ -64,7 +65,7 @@ public:
     void spend_sp(int32_t skill_id);
     // D10 owner actions (Net/TypedFieldActions.cpp). Auto-Assign answers like spend_ap; false when unsent.
     // Buff and item effect commands are never retried; owner skills and actor effects carry their outcome.
-    bool auto_assign_ap(Maplestat::Id stat, int32_t amount);
+    bool auto_assign_ap(const std::vector<field_actions::Grant>& grants);
     void cancel_buff(int32_t source);
     void set_item_effect(int32_t item_id);
     void talk(int32_t oid);
@@ -249,6 +250,8 @@ private:
     void mob_healed(const kitty_game_v1_MobHealed& heal);
     // Presents the owner's new ailments.
     void ailments(int32_t actor_id, const kitty_game_v1_ActorAilments& list);
+    // Applies the owner's ailments to input and stats and shows the Battleship's durability (D13).
+    void owner_combat(const kitty_game_v1_OwnerSkills& skills);
     void apply_controls(const kitty_game_v1_OwnerControls& controls);
     void send_inventory(ClientEnvelope& cmd, kitty_game_v1_InventoryArrangement arrangement);
     void inventory_result(uint64_t request, bool accepted);
@@ -385,6 +388,8 @@ private:
     uint64_t info_ = 0, fame_ = 0, seat_ = 0, visit_ = 0, mount_ = 0, special_ = 0;
     // The owner's MONSTER_RIDING buff source, or zero while not riding.
     int32_t owner_ = 0, riding_skill_ = 0;
+    // The mob that last cast Seduce (MobSkill 128), which a seduced owner walks toward.
+    int32_t seducer_ = 0;
     size_t idle_ = 0;
     bool active_ = false, loading_ = false, failed_ = false, entered_ = false, standing_ = false, feeding_ = false;
     bool catching_ = false;

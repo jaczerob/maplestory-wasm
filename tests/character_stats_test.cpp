@@ -319,7 +319,8 @@ TEST_CASE("Auto sends the remaining AP to the job's primary stat only for jobs w
         for (const auto& other : {panel.area(Panel::BT_INFO), panel.area(Panel::BT_REDEEM), panel.ap_chip()})
             CHECK_FALSE(box.overlaps(other));
         CHECK(panel.tap_button(Panel::BT_AUTO));
-        CHECK(commands == std::vector<std::string>{call("auto_assign_ap", Maplestat::STR, 7)});
+        // A level 34 warrior with 9 DEX is below its DEX target (68), so all 7 AP raise DEX.
+        CHECK(commands == std::vector<std::string>{call("auto_assign_ap", Maplestat::DEX, 7)});
         CHECK(disables == 1);
 
         // A beginner has no primary stat.

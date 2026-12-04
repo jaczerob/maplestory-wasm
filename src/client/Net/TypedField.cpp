@@ -12,6 +12,7 @@
 #include "Mailbox.h"
 #include "Pets.h"
 #include "ActorStatePresenters.h"
+#include "CombatStatus.h"
 #include "FieldActions.h"
 
 #include "../Audio/Audio.h"
@@ -267,7 +268,8 @@ void spawn_mob(const kitty_game_v1_FieldMob& mob)
     const auto stance = static_cast<int8_t>(mob.pose * 2 + (mob.facing_right ? 0 : 1));
     Stage::get().get_mobs().spawn({mob.object_id, mob.template_id, 0, stance,
                                    static_cast<uint16_t>(mob.has_foothold_id ? mob.foothold_id : 0), false,
-                                   static_cast<int8_t>(mob.team), point(mob.position)});
+                                   static_cast<int8_t>(mob.team), point(mob.position),
+                                   combat_status::mob_buffs(mob), mob.summon_effect});
 }
 
 Buffstat::Id buff_stat(kitty_game_v1_BuffStat stat)
@@ -1039,6 +1041,7 @@ bool TypedField::delta(const kitty_game_v1_FieldDelta& d)
     case kitty_game_v1_FieldDelta_mob_updated_tag: {
         const auto& mob = d.change.mob_updated;
         control(mob);
+        stage.get_mobs().set_buffs(mob.object_id, combat_status::mob_buffs(mob));
         if (mob.controller_character_id != owner_) {
             const auto at = point(mob.position);
             const auto fh = static_cast<uint16_t>(mob.has_foothold_id ? mob.foothold_id : 0);
@@ -1309,6 +1312,7 @@ bool TypedField::apply_skills(const kitty_game_v1_OwnerSkills& s)
     buff_sources_ = std::move(sources);
     buff_stats_ = std::move(stats);
     riding_skill_ = riding;
+    owner_combat(s);
     player.recalc_stats(false);
     return true;
 }

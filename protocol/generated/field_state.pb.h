@@ -177,6 +177,7 @@ typedef struct _kitty_game_v1_FieldMob {
     pb_size_t statuses_count;
     struct _kitty_game_v1_MobStatus *statuses;
     uint64_t movement_sequence;
+    int32_t summon_effect;
 } kitty_game_v1_FieldMob;
 
 typedef struct _kitty_game_v1_MobStatus {
@@ -571,7 +572,7 @@ extern "C" {
 #define kitty_game_v1_FieldActor_init_default    {false, kitty_game_v1_CharacterSummary_init_default, false, kitty_game_v1_MotionPosition_init_default, _kitty_game_v1_ActorPose_MIN, 0, false, kitty_game_v1_MeleeAttackState_init_default, 0, NULL, false, kitty_game_v1_ActorSeat_init_default, false, kitty_game_v1_ActorMount_init_default, 0, NULL, false, kitty_game_v1_ComboSkillState_init_default, false, kitty_game_v1_EnergyChargeState_init_default}
 #define kitty_game_v1_FieldNpc_init_default      {0, 0, false, kitty_game_v1_MotionPosition_init_default, false, 0, 0, NULL, 0, false, kitty_game_v1_FieldNpcSpeech_init_default}
 #define kitty_game_v1_FieldNpcSpeech_init_default {0, 0, NULL, 0}
-#define kitty_game_v1_FieldMob_init_default      {0, 0, false, kitty_game_v1_MotionPosition_init_default, _kitty_game_v1_MobPose_MIN, 0, false, 0, 0, 0, 0, 0, NULL, false, 0, false, 0, 0, 0, 0, 0, NULL, 0}
+#define kitty_game_v1_FieldMob_init_default      {0, 0, false, kitty_game_v1_MotionPosition_init_default, _kitty_game_v1_MobPose_MIN, 0, false, 0, 0, 0, 0, 0, NULL, false, 0, false, 0, 0, 0, 0, 0, NULL, 0, 0}
 #define kitty_game_v1_MobStatus_init_default     {_kitty_game_v1_MobStatusKind_MIN, 0, 0}
 #define kitty_game_v1_MobHealthPercent_init_default {0, 0}
 #define kitty_game_v1_MobDamaged_init_default    {0, false, kitty_game_v1_MotionPosition_init_default, 0, NULL, 0, false, kitty_game_v1_MeleeImpact_init_default, false, kitty_game_v1_AttackImpact_init_default}
@@ -608,7 +609,7 @@ extern "C" {
 #define kitty_game_v1_FieldActor_init_zero       {false, kitty_game_v1_CharacterSummary_init_zero, false, kitty_game_v1_MotionPosition_init_zero, _kitty_game_v1_ActorPose_MIN, 0, false, kitty_game_v1_MeleeAttackState_init_zero, 0, NULL, false, kitty_game_v1_ActorSeat_init_zero, false, kitty_game_v1_ActorMount_init_zero, 0, NULL, false, kitty_game_v1_ComboSkillState_init_zero, false, kitty_game_v1_EnergyChargeState_init_zero}
 #define kitty_game_v1_FieldNpc_init_zero         {0, 0, false, kitty_game_v1_MotionPosition_init_zero, false, 0, 0, NULL, 0, false, kitty_game_v1_FieldNpcSpeech_init_zero}
 #define kitty_game_v1_FieldNpcSpeech_init_zero   {0, 0, NULL, 0}
-#define kitty_game_v1_FieldMob_init_zero         {0, 0, false, kitty_game_v1_MotionPosition_init_zero, _kitty_game_v1_MobPose_MIN, 0, false, 0, 0, 0, 0, 0, NULL, false, 0, false, 0, 0, 0, 0, 0, NULL, 0}
+#define kitty_game_v1_FieldMob_init_zero         {0, 0, false, kitty_game_v1_MotionPosition_init_zero, _kitty_game_v1_MobPose_MIN, 0, false, 0, 0, 0, 0, 0, NULL, false, 0, false, 0, 0, 0, 0, 0, NULL, 0, 0}
 #define kitty_game_v1_MobStatus_init_zero        {_kitty_game_v1_MobStatusKind_MIN, 0, 0}
 #define kitty_game_v1_MobHealthPercent_init_zero {0, 0}
 #define kitty_game_v1_MobDamaged_init_zero       {0, false, kitty_game_v1_MotionPosition_init_zero, 0, NULL, 0, false, kitty_game_v1_MeleeImpact_init_zero, false, kitty_game_v1_AttackImpact_init_zero}
@@ -698,6 +699,7 @@ extern "C" {
 #define kitty_game_v1_FieldMob_control_generation_tag 16
 #define kitty_game_v1_FieldMob_statuses_tag      17
 #define kitty_game_v1_FieldMob_movement_sequence_tag 18
+#define kitty_game_v1_FieldMob_summon_effect_tag 910
 #define kitty_game_v1_MobStatus_kind_tag         1
 #define kitty_game_v1_MobStatus_value_tag        2
 #define kitty_game_v1_MobStatus_source_skill_id_tag 3
@@ -1011,7 +1013,8 @@ X(a, STATIC,   SINGULAR, BOOL,     one_shot,         14) \
 X(a, STATIC,   SINGULAR, INT32,    controller_character_id,  15) \
 X(a, STATIC,   SINGULAR, UINT64,   control_generation,  16) \
 X(a, POINTER,  REPEATED, MESSAGE,  statuses,         17) \
-X(a, STATIC,   SINGULAR, UINT64,   movement_sequence,  18)
+X(a, STATIC,   SINGULAR, UINT64,   movement_sequence,  18) \
+X(a, STATIC,   SINGULAR, INT32,    summon_effect,   910)
 #define kitty_game_v1_FieldMob_CALLBACK NULL
 #define kitty_game_v1_FieldMob_DEFAULT NULL
 #define kitty_game_v1_FieldMob_position_MSGTYPE kitty_game_v1_MotionPosition
