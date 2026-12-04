@@ -18,6 +18,7 @@
 #pragma once
 #include "../../Gameplay/Physics/Physics.h"
 #include "../../Graphics/Text.h"
+#include "../../IO/Components/ChatBalloon.h"
 #include "../../Graphics/Animation.h"
 #include "../../Template/EnumMap.h"
 #include "../../Template/Point.h"
@@ -62,7 +63,19 @@ namespace jrc
         void set_stance(uint8_t stancebyte);
 
         int32_t get_itemid() const;
+        int32_t get_petid() const { return uniqueid; }
         Stance get_stance() const;
+        Point<int16_t> get_position() const { return phobj.get_position(); }
+        uint16_t get_foothold() const { return phobj.fhid; }
+        // The v83 pet stance byte: twice the stance, plus one when flipped.
+        uint8_t get_stancebyte() const { return static_cast<uint8_t>(stance * 2 + (flip ? 1 : 0)); }
+
+        // Shows a chat balloon over the pet.
+        void speak(const std::string& line);
+        // Plays the pet's named Item.wz animation once, then resumes its stance.
+        void act(const std::string& action);
+        // Plays the v83 pet level-up effect over the pet.
+        void level_up();
 
     private:
         int32_t itemid;
@@ -74,5 +87,10 @@ namespace jrc
         EnumMap<Stance, Animation> animations;
         PhysicsObject phobj;
         Text namelabel;
+        ChatBalloon balloon;
+        Animation action;
+        Animation effect;
+        bool acting = false;
+        bool effecting = false;
     };
 }

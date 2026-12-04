@@ -29,6 +29,8 @@
 #include "client/IO/UITypes/UINotice.h"
 #include "client/Net/InventoryCommands.h"
 #include "client/Net/MiniGame.h"
+#include "client/Net/Pets.h"
+#include "client/IO/UITypes/UIPetIgnore.h"
 #include "client/Net/PlayerShop.h"
 #include "client/Net/Seating.h"
 #include "client/Net/SpecialItems.h"
@@ -85,6 +87,9 @@ namespace
     {
     public:
         using UIItemInventory::BT_ACTION;
+        using UIItemInventory::BT_PET_IGNORE;
+        using UIItemInventory::BT_PET_NEXT;
+        using UIItemInventory::shown_pet;
         using UIItemInventory::BT_CLOSE_ITEM;
         using UIItemInventory::BT_DROP;
         using UIItemInventory::BT_GATHER;
@@ -291,6 +296,14 @@ namespace jrc
     using test_support::call;
     using test_support::commands;
 
+    // Pets: the ability the test marks worn per pet ordinal, and the commands the Bag sends.
+    std::set<std::pair<size_t, pets::Ability>> worn_pet_abilities;
+    void pets::toggle(int16_t slot, int32_t item_id) { commands.push_back(call("toggle_pet", slot, item_id)); }
+    bool pets::equipped(const Inventory&, size_t ordinal, pets::Ability ability)
+    {
+        return worn_pet_abilities.count({ordinal, ability}) > 0;
+    }
+    void open_pet_ignore(int32_t pet_id) { commands.push_back(call("open_pet_ignore", pet_id)); }
     bool player_shop::permit(int32_t) { return false; }
     void player_shop::start(int32_t item_id) { commands.push_back(call("start_shop", item_id)); }
     void mini_game::play(int32_t item_id) { commands.push_back(call("play", item_id)); }
@@ -1143,7 +1156,8 @@ TEST_CASE("Equipment layout places 18 unique slots in two columns on each side o
         for (const auto& area : areas)
         {
             CAPTURE(area.height());
-            const EquipInventoryLayout layout(area, CELL, GAP, cash);
+            const EquipInventoryLayout layout(area, CELL, GAP,
+                cash ? EquipInventoryLayout::CASH : EquipInventoryLayout::NORMAL);
             const auto& slots = layout.get_slots();
             REQUIRE(slots.size() == 18);
 
@@ -1175,15 +1189,15 @@ TEST_CASE("Equipment layout places 18 unique slots in two columns on each side o
         }
 
     // A short area keeps one pitch between rows.
-    const EquipInventoryLayout tight({0, 400, 0, 200}, CELL, GAP, false);
+    const EquipInventoryLayout tight({0, 400, 0, 200}, CELL, GAP, EquipInventoryLayout::NORMAL);
     CHECK(tight.get_slots()[1].bounds.t() - tight.get_slots()[0].bounds.t() == CELL + GAP);
 
     // Points between slots miss; too narrow an area has no preview.
-    const EquipInventoryLayout layout({0, 400, 0, 220}, CELL, GAP, false);
+    const EquipInventoryLayout layout({0, 400, 0, 220}, CELL, GAP, EquipInventoryLayout::NORMAL);
     const auto& first = layout.get_slots().front();
     CHECK(layout.slot_at({static_cast<int16_t>(first.bounds.r() + GAP / 2), first.bounds.get_vertical().center()}) == nullptr);
     CHECK(layout.slot_at({-1, -1}) == nullptr);
-    CHECK(EquipInventoryLayout({0, 200, 0, 220}, CELL, GAP, false).get_preview().empty());
+    CHECK(EquipInventoryLayout({0, 200, 0, 220}, CELL, GAP, EquipInventoryLayout::NORMAL).get_preview().empty());
 }
 
 TEST_CASE("Worn items show their tooltip and empty slots and gaps clear it")
@@ -1332,13 +1346,16 @@ TEST_CASE("The switch, equipped slots and character column fill the left pane wi
         const auto left = panel.left_pane();
         CHECK(left.r() <= panel.right_pane().l());
         CHECK(left.width() > panel.right_pane().width());
-        // The switch spans the top of the pane in two equal segments.
-        const auto equipment = panel.layer_bounds(0), cash = panel.layer_bounds(1);
+        // The switch spans the top of the pane in three equal segments.
+        const auto equipment = panel.layer_bounds(0), cash = panel.layer_bounds(1), pet = panel.layer_bounds(2);
         CHECK(inside(left, equipment));
         CHECK(inside(left, cash));
+        CHECK(inside(left, pet));
         CHECK(equipment.height() >= Constants::ui_pixels(view.touch ? 44 : 32));
         CHECK(cash.l() >= equipment.r());
+        CHECK(pet.l() >= cash.r());
         CHECK(std::abs(cash.width() - equipment.width()) <= 1);
+        CHECK(std::abs(pet.width() - equipment.width()) <= 1);
 
         // Square slots of one size inside the pane, below the switch, overlapping nothing.
         const auto& slots = panel.get_equips().slots().get_slots();
@@ -1375,7 +1392,7 @@ TEST_CASE("The switch, equipped slots and character column fill the left pane wi
         CHECK((bottom - equipment.t()) * 100 >= left.height() * 85);
         CHECK((r - l) * 10 >= left.width() * 9);
         CHECK(equipment.l() == l);
-        CHECK(cash.r() == r);
+        CHECK(pet.r() == r);
         snapshot(artifact("bag-equips-" + view_name() + ".ppm"), Constants::viewwidth(), Constants::viewheight());
     }
     viewport(800, 600);
@@ -1384,7 +1401,7 @@ TEST_CASE("The switch, equipped slots and character column fill the left pane wi
 TEST_CASE("Each equipment slot shows its item type's glyph and only the four rings share one")
 {
     using UIIcons::Glyph;
-    const EquipInventoryLayout layout({0, 400, 0, 240}, CELL, GAP, false);
+    const EquipInventoryLayout layout({0, 400, 0, 240}, CELL, GAP, EquipInventoryLayout::NORMAL);
     std::map<Glyph, int> uses;
     std::map<Equipslot::Id, Glyph> by_slot;
     for (const auto& slot : layout.get_slots())
@@ -1402,7 +1419,7 @@ TEST_CASE("Each equipment slot shows its item type's glyph and only the four rin
     CHECK((by_slot[Equipslot::CAP] == Glyph::CAP));
     CHECK((by_slot[Equipslot::RING4] == Glyph::RING));
     // The cash layer shows the same types.
-    const EquipInventoryLayout cash({0, 400, 0, 240}, CELL, GAP, true);
+    const EquipInventoryLayout cash({0, 400, 0, 240}, CELL, GAP, EquipInventoryLayout::CASH);
     for (size_t i = 0; i < cash.get_slots().size(); ++i)
         CHECK((cash.get_slots()[i].glyph == layout.get_slots()[i].glyph));
 }
@@ -1540,3 +1557,134 @@ TEST_CASE("Close button and Escape close the bag and drop the drag")
     CHECK(panel.is_active());
     viewport(800, 600);
 }
+
+namespace
+{
+    constexpr int32_t PET_ITEM = 5000000, PET_ID = 9, SECOND_PET_ID = 11;
+
+    // Two owned pets in CASH slots 1 and 2; the first is summoned as the lead pet.
+    void own_pets(Inventory& inventory)
+    {
+        inventory.add_pet(InventoryType::CASH, 1, true, {PET_ITEM, -1, PET_ID, "Kitty", 7, 120, 80, {}});
+        inventory.add_pet(InventoryType::CASH, 2, true, {PET_ITEM, -1, SECOND_PET_ID, "", 1, 0, 100, {}});
+        pets::summoned() = {PET_ID, 0, 0};
+    }
+}
+
+TEST_CASE("Pet items summon and dismiss from the Bag; other cash items do not")
+{
+    Assets assets;
+    reset_doubles();
+    viewport(1280, 720);
+    Inventory inventory;
+    stock(inventory);
+    own_pets(inventory);
+    inventory.add_item(InventoryType::CASH, 3, 5040000, true, -1, 1, "", 0);
+    Panel panel(inventory);
+    panel.show_tab(CASH_TAB);
+
+    // The summoned pet offers Dismiss, the other one Summon; both send the toggle.
+    panel.click(panel.center(1));
+    REQUIRE(panel.popup_open());
+    CHECK(panel.active(Panel::BT_ACTION));
+    panel.render();
+    CHECK(drawn("Dismiss"));
+    CHECK(panel.tap_button(Panel::BT_ACTION));
+    CHECK(commands == std::vector<std::string>{call("toggle_pet", 1, PET_ITEM)});
+
+    commands.clear();
+    panel.click(panel.center(2));
+    panel.render();
+    CHECK(drawn("Summon"));
+    CHECK(panel.tap_button(Panel::BT_ACTION));
+    CHECK(commands == std::vector<std::string>{call("toggle_pet", 2, PET_ITEM)});
+
+    commands.clear();
+    panel.doubleclick(panel.center(1));
+    CHECK(commands == std::vector<std::string>{call("toggle_pet", 1, PET_ITEM)});
+
+    // A non-pet cash item has no action.
+    commands.clear();
+    panel.click(panel.center(3));
+    CHECK_FALSE(panel.active(Panel::BT_ACTION));
+    panel.doubleclick(panel.center(3));
+    CHECK(commands.empty());
+    pets::summoned() = {};
+    viewport(800, 600);
+}
+
+TEST_CASE("The Pet layer shows the shown pet's ability slots, stats and buttons")
+{
+    Assets assets;
+    reset_doubles();
+    viewport(1280, 720);
+    Inventory inventory;
+    stock(inventory);
+    own_pets(inventory);
+    worn_pet_abilities.clear();
+    Panel panel(inventory);
+
+    // Outside the Pet layer its buttons stay hidden.
+    CHECK_FALSE(panel.active(Panel::BT_PET_NEXT));
+    CHECK_FALSE(panel.active(Panel::BT_PET_IGNORE));
+
+    REQUIRE(panel.tap(panel.layer_bounds(2)));
+    panel.update();
+    CHECK(panel.get_equips().get_layer() == EquipInventoryLayout::PET);
+    std::vector<int16_t> shown;
+    for (const auto& slot : panel.get_equips().slots().get_slots())
+        shown.push_back(slot.inventory_slot);
+    CHECK(shown == std::vector<int16_t>{122, 123, 124, 125, 126, 127, 128, 146});
+    panel.render();
+    CHECK(drawn("Kitty"));
+    CHECK(drawn("Lv. 7"));
+    CHECK(drawn("Closeness 120"));
+    CHECK(drawn("Fullness 80"));
+    // One pet out: no Next; no pendant: no Ignore.
+    CHECK_FALSE(panel.active(Panel::BT_PET_NEXT));
+    CHECK_FALSE(panel.active(Panel::BT_PET_IGNORE));
+
+    worn_pet_abilities.insert({0, pets::Ability::IGNORE_PICKUP});
+    panel.update();
+    REQUIRE(panel.active(Panel::BT_PET_IGNORE));
+    CHECK(panel.tap_button(Panel::BT_PET_IGNORE));
+    CHECK(commands == std::vector<std::string>{call("open_pet_ignore", PET_ID)});
+
+    // With a second pet out, Next shows it and its six slots; its name falls back to the item name.
+    pets::summoned() = {PET_ID, SECOND_PET_ID, 0};
+    panel.update();
+    REQUIRE(panel.active(Panel::BT_PET_NEXT));
+    CHECK(panel.tap_button(Panel::BT_PET_NEXT));
+    panel.update();
+    CHECK(panel.shown_pet() == 1);
+    CHECK(panel.get_equips().slots().get_slots().size() == 6);
+    CHECK(panel.get_equips().slots().get_slots().front().inventory_slot == 133);
+    CHECK_FALSE(panel.active(Panel::BT_PET_IGNORE));
+    panel.render();
+    CHECK(drawn("Lv. 1"));
+    CHECK(panel.tap_button(Panel::BT_PET_NEXT));
+    CHECK(panel.shown_pet() == 0);
+
+    // Under a popup the Pet layer's buttons are out of reach; leaving the layer hides them.
+    panel.show_tab(USE_TAB);
+    panel.click(panel.center(1));
+    REQUIRE(panel.popup_open());
+    CHECK_FALSE(panel.active(Panel::BT_PET_NEXT));
+    panel.tap_button(Panel::BT_CLOSE_ITEM);
+    REQUIRE(panel.tap(panel.layer_bounds(0)));
+    panel.update();
+    CHECK_FALSE(panel.active(Panel::BT_PET_IGNORE));
+    CHECK(panel.get_equips().get_layer() == EquipInventoryLayout::NORMAL);
+
+    // No pet out.
+    pets::summoned() = {};
+    REQUIRE(panel.tap(panel.layer_bounds(2)));
+    panel.update();
+    panel.render();
+    CHECK(drawn("No pet is out."));
+    CHECK_FALSE(panel.active(Panel::BT_PET_IGNORE));
+    CHECK_FALSE(panel.active(Panel::BT_PET_NEXT));
+    worn_pet_abilities.clear();
+    viewport(800, 600);
+}
+

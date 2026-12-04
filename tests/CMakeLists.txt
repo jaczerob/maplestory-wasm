@@ -79,7 +79,6 @@ add_library(test_core STATIC
     "${CLIENT}/Character/Inventory/InventoryType.cpp"
     "${CLIENT}/Character/Inventory/Equip.cpp"
     "${CLIENT}/Character/Inventory/Item.cpp"
-    "${CLIENT}/Character/Inventory/Pet.cpp"
     "${CLIENT}/Character/Job.cpp"
     "${CLIENT}/IO/UIWindow.cpp"
     "${CLIENT}/IO/Components/NpcMenu.cpp"
@@ -101,6 +100,8 @@ endfunction()
 
 client_test(reactor_test unit)
 client_test(cash_shop_test unit)
+client_test(pet_rules_test unit)
+target_sources(pet_rules_test PRIVATE "${CLIENT}/Net/PetRules.cpp")
 client_test(ui_window_test unit)
 client_test(keyboard_quickslots_test unit)
 target_sources(keyboard_quickslots_test PRIVATE "${CLIENT}/IO/Keyboard.cpp")
@@ -221,7 +222,7 @@ if(TEST_ASSETS)
         "${CLIENT}/IO/Components/Slider.cpp" "${CLIENT}/IO/Components/NpcText.cpp"
         "${CLIENT}/IO/Components/QuestText.cpp" "${CLIENT}/IO/UIElement.cpp"
         "${CLIENT}/IO/UITypes/UIStatsInfo.cpp" "${CLIENT}/Net/PlayerSkills.cpp" "${CLIENT}/Net/PlayerInfo.cpp"
-        "${CLIENT}/Net/SpecialItems.cpp"
+        "${CLIENT}/Net/SpecialItems.cpp" "${CLIENT}/Net/PetRules.cpp"
         "${CLIENT}/Graphics/Texture.cpp" "${CLIENT}/Graphics/Text.cpp"
         "${CLIENT}/Graphics/Sprite.cpp" "${CLIENT}/Graphics/Animation.cpp"
         "${CLIENT}/Util/Misc.cpp")

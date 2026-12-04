@@ -64,8 +64,10 @@ namespace jrc
     {
         Point<int16_t> absp = phobj.get_absolute(viewx, viewy, alpha);
 
-        animations[stance].draw(DrawArgument(absp, flip), alpha);
+        (acting ? action : animations[stance]).draw(DrawArgument(absp, flip), alpha);
         namelabel.draw(absp);
+        if (effecting) effect.draw(DrawArgument(absp), alpha);
+        balloon.draw(absp - Point<int16_t>(0, 40));
     }
 
     void PetLook::update(const Physics& physics, Point<int16_t> charpos)
@@ -155,6 +157,26 @@ namespace jrc
         physics.move_object(phobj);
 
         animations[stance].update();
+        if (acting && action.update()) acting = false;
+        if (effecting && effect.update()) effecting = false;
+        balloon.update();
+    }
+
+    void PetLook::speak(const std::string& line)
+    {
+        balloon.change_text(line);
+    }
+
+    void PetLook::act(const std::string& name)
+    {
+        action = nl::nx::item["Pet"][std::to_string(itemid) + ".img"][name];
+        acting = !name.empty();
+    }
+
+    void PetLook::level_up()
+    {
+        effect = nl::nx::effect["PetEff.img"]["Basic"]["LevelUp"];
+        effecting = true;
     }
 
     void PetLook::set_position(int16_t x, int16_t y)

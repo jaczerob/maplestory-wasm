@@ -13,6 +13,9 @@ namespace jrc
     class EquipInventoryLayout
     {
     public:
+        // The normal or cash equipment, or one pet's v83 ability equipment.
+        enum Layer : uint8_t { NORMAL, CASH, PET };
+
         struct Slot
         {
             Equipslot::Id equip_slot;
@@ -31,7 +34,8 @@ namespace jrc
 
         EquipInventoryLayout() = default;
         // Square slots of the given size, rows spread over area's height; the middle remains for the preview.
-        EquipInventoryLayout(const Rectangle<int16_t>& area, int16_t cell, int16_t gap, bool cash);
+        // pet is the active pet ordinal the PET layer shows.
+        EquipInventoryLayout(const Rectangle<int16_t>& area, int16_t cell, int16_t gap, Layer layer, size_t pet = 0);
 
         const std::vector<Slot>& get_slots() const;
         const Slot* slot_at(Point<int16_t> position) const;

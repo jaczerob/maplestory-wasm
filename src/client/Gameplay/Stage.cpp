@@ -26,6 +26,7 @@
 #include "../IO/UI.h"
 #include "../IO/UITypes/UIPlayerMenu.h"
 #include "../Configuration.h"
+#include "../Net/Pets.h"
 #include "../Net/Chat.h"
 #include "../Net/Loot.h"
 #include "../Net/MiniRoom.h"
@@ -220,6 +221,7 @@ namespace jrc
         handle_held_actions();
         update_directional_context();
         check_drops();
+        if (accepts_touch_actions()) pets::update(player, drops);
 
         portals.update(player.get_position());
         camera.update(player.get_position());

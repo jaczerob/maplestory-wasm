@@ -72,8 +72,7 @@ namespace jrc
         void add_item(InventoryType::Id type, int16_t slot, int32_t itemid, bool cash, int64_t expire,
             int32_t count, const std::string& owner, int16_t flag);
         // Add a pet item.
-        void add_pet(InventoryType::Id type, int16_t slot, int32_t itemid, bool cash, int64_t expire,
-            const std::string& name, int8_t level, int16_t closeness, int8_t fullness);
+        void add_pet(InventoryType::Id type, int16_t slot, bool cash, Pet pet);
         // Add an equip item.
         void add_equip(InventoryType::Id type, int16_t slot, int32_t itemid, bool cash, int64_t expire,
             uint8_t slots, uint8_t level, const EnumMap<Equipstat::Id, uint16_t>& stats,
@@ -117,6 +116,10 @@ namespace jrc
 
         // Return a pointer to an equip.
         Optional<const Equip> get_equip(InventoryType::Id type, int16_t slot) const;
+        // The pet in a CASH slot, or none.
+        Optional<const Pet> get_pet(int16_t slot) const;
+        // The CASH slot holding the pet, or 0.
+        int16_t find_pet(int32_t pet_id) const;
 
     private:
         // Add an inventory slot and return the unique_id.

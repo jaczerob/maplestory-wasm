@@ -395,12 +395,15 @@ names, town placement and rotation, prefetch chunks, Settings round trip), `-R l
 
 The Bag (`UIItemInventory`, opened by `INVENTORY`, `EQUIPS`, and the HUD Bag
 button) draws the equipped slots of its `UIEquipInventory` member on the left,
-under an Equipment | Cash switch for the cash layer, and the inventory grid on the
+under an Equipment | Cash | Pet switch, and the inventory grid on the
 right over a footer with the used-slot chip, Sort (enabled by Gather's response),
 and Gather; equipped-inventory packets reach the member
-through `get_equips()`. A click or tap on a slot opens the item popup
+through `get_equips()`. The Pet layer shows one summoned pet's v83 ability slots (Meso Magnet,
+Item Pouch, the HP and MP pouches on the first pet, the Item Ignore Pendant), its name, level, closeness
+and fullness, Next while several pets are out and Ignore, which opens `UIPetIgnore`, while the pendant
+is worn. A click or tap on a slot opens the item popup
 (`ItemCard`, `IO/Components/ItemCard.h`) with Drop and Use, Equip, Unequip, Sit (portable
-chairs) or Play (Omok and Match Cards sets; both typed only);
+chairs), Play (Omok and Match Cards sets; both typed only) or Summon and Dismiss (pets);
 stacks drop through `UIEnterNumber`. Desktop double-click and drag still work.
 `UIStatsinfo` is the Character Stats window (an AP chip in the header; Abilities,
 Attack, Defense, and Other category buttons; the selected category's striped table,

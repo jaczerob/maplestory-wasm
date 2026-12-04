@@ -141,7 +141,7 @@ namespace jrc
         closest_loot = { oid, position };
     }
 
-    MapDrops::Loot MapDrops::find_loot_at(Point<int16_t> playerpos)
+    MapDrops::Loot MapDrops::find_loot_at(Point<int16_t> playerpos, const std::function<bool(int32_t)>& accepts)
     {
         if (elapsed < next_request)
             return { 0, {} };
@@ -155,7 +155,7 @@ namespace jrc
         for (auto& mmo : drops)
         {
             Optional<const Drop> drop = mmo.second.get();
-            if (!drop || !drop->lootable() || requests.count(mmo.first))
+            if (!drop || !drop->lootable() || requests.count(mmo.first) || (accepts && !accepts(drop->get_itemid())))
             {
                 continue;
             }

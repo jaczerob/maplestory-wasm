@@ -10,6 +10,7 @@
 #include "MiniRoom.h"
 #include "PlayerShop.h"
 #include "Mailbox.h"
+#include "Pets.h"
 
 #include "../Audio/Audio.h"
 #include "../Gameplay/CashShop.h"
@@ -178,7 +179,7 @@ void add_item(Inventory& inventory, const kitty_game_v1_InventoryEntry& entry)
         inventory.add_equip(type, slot, entry.item_id, entry.cash, entry.expiration, e.upgrade_slots, e.level,
                             stats, owner, entry.flags, e.item_level, e.item_exp, e.vicious);
     } else if (entry.pet_id) {
-        inventory.add_pet(type, slot, entry.item_id, entry.cash, entry.expiration, owner, 1, 0, 100);
+        inventory.add_pet(type, slot, entry.cash, pets::stats(entry));
     } else {
         inventory.add_item(type, slot, entry.item_id, entry.cash, entry.expiration, entry.quantity, owner, entry.flags);
     }
@@ -336,6 +337,7 @@ void TypedField::clear()
     const auto generation = generation_ + 1; // Fence any pending field fade.
     *this = TypedField{};
     generation_ = generation;
+    pets::summoned() = {};
     Stage::get().get_guide().clear(); // The guide follows one session.
     SocialState::get().clear();
 }
@@ -627,8 +629,19 @@ bool TypedField::apply(const ServerEnvelope& event)
     case kitty_game_v1_ServerEnvelope_drop_picked_up_tag:
     case kitty_game_v1_ServerEnvelope_pickup_rejected_tag:
         // The removal delta animates the loot; profile and core deltas carry the gain.
+        if (event.in_reply_to == pet_pickup_ && pet_pickup_) {
+            pet_pickup_ = 0;
+            return true;
+        }
         if (event.in_reply_to != pickup_) return false;
         pickup_ = 0;
+        return true;
+    case kitty_game_v1_ServerEnvelope_pet_command_accepted_tag:
+    case kitty_game_v1_ServerEnvelope_pet_command_rejected_tag:
+        pet_result(event.in_reply_to, event.which_body == kitty_game_v1_ServerEnvelope_pet_command_accepted_tag);
+        return true;
+    case kitty_game_v1_ServerEnvelope_pet_acted_tag:
+        pet_acted(event.body.pet_acted);
         return true;
     case kitty_game_v1_ServerEnvelope_reactor_command_accepted_tag:
     case kitty_game_v1_ServerEnvelope_reactor_command_rejected_tag:
@@ -876,6 +889,8 @@ bool TypedField::apply(const ServerEnvelope& event)
         std::printf("Typed field error %d: %s\n", static_cast<int>(event.body.error.code), event.body.error.safe_message ? event.body.error.safe_message : "");
         if (event.in_reply_to && event.in_reply_to == melee_) melee_ = 0;
         if (event.in_reply_to && event.in_reply_to == pickup_) pickup_ = 0;
+        if (event.in_reply_to && event.in_reply_to == pet_pickup_) pet_pickup_ = 0;
+        pet_result(event.in_reply_to, false);
         if (event.in_reply_to && event.in_reply_to == attack_) attack_ = 0;
         if (event.in_reply_to && event.in_reply_to == revive_) revive_refused();
         held_result(event.in_reply_to, {});
@@ -1734,7 +1749,7 @@ void TypedField::say(const std::string& text, kitty_game_v1_ChatChannel channel)
     cmd.which_body = kitty_game_v1_ClientEnvelope_send_chat_tag;
     cmd.body.send_chat.channel = channel;
     cmd.body.send_chat.text = const_cast<char*>(text.c_str());
-    send(cmd);
+    if (send(cmd) && channel == kitty_game_v1_ChatChannel_CHAT_CHANNEL_FIELD) command_pets(text);
 }
 
 void TypedField::whisper(const std::string& target, const std::string& text)
@@ -2036,6 +2051,7 @@ void TypedField::apply_pets(const kitty_game_v1_FieldActor& actor)
     for (uint8_t slot = 0; slot < 3; ++slot)
         if (known[slot] && !next[slot]) character->remove_pet(slot, false);
     known = next;
+    if (id == owner_) pets::summoned() = next;
 }
 
 bool TypedField::flush()

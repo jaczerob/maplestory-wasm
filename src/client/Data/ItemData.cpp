@@ -106,6 +106,10 @@ namespace jrc
         {
             return "Weapon";
         }
+        else if (index == 80 || index == 81)
+        {
+            return "PetEquip";
+        }
         else
         {
             return "";

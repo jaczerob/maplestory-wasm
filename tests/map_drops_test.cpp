@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <vector>
 #include "support/assets.h"
 #include "support/map_fixture.h"
 
@@ -108,4 +110,22 @@ TEST_CASE("Clearing the map forgets pending requests")
     world.spawn(1, 100);
     world.wait(150);
     CHECK(world.loot(100) == 1);
+}
+
+TEST_CASE("Pet auto-loot skips drops its filter refuses and claims the ones it accepts")
+{
+    DropWorld world;
+    world.spawn(1, 100);
+    world.spawn(2, 104, 2, 2000000, false);
+    std::vector<int32_t> offered;
+    const auto items_only = [&](int32_t item_id) { offered.push_back(item_id); return item_id != 0; };
+    // The meso is refused and the item beside it is claimed; the filter saw both, the meso as zero.
+    CHECK(world.drops.find_loot_at({118, FLOOR}, items_only).first == 2);
+    CHECK(std::find(offered.begin(), offered.end(), 0) != offered.end());
+    CHECK(std::find(offered.begin(), offered.end(), 2000000) != offered.end());
+
+    // Refusing everything claims nothing and starts no interval: an unfiltered search still loots the meso.
+    world.wait(1000);
+    CHECK(world.drops.find_loot_at({116, FLOOR}, [](int32_t) { return false; }).first == 0);
+    CHECK(world.drops.find_loot_at({116, FLOOR}).first == 1);
 }

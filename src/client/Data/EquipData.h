@@ -21,6 +21,7 @@
 #include "../Character/Look/EquipSlot.h"
 #include "../Character/EquipStat.h"
 #include "../Character/MapleStat.h"
+#include "../Net/PetRules.h"
 #include "../Template/EnumMap.h"
 
 namespace jrc
@@ -50,6 +51,8 @@ namespace jrc
         float get_recovery() const;
         // Returns the equip slot.
         Equipslot::Id get_eqslot() const;
+        // The pet skill of a PetEquip item; its slot is the lead pet's body part.
+        pets::Ability get_pet_ability() const { return pet_ability; }
         // Returns the category name.
         const std::string& get_type() const;
         // Returns the general item data (name, price, etc.).
@@ -67,6 +70,7 @@ namespace jrc
         EnumMap<Equipstat::Id, int16_t> defstats;
         std::string type;
         Equipslot::Id eqslot;
+        pets::Ability pet_ability = pets::Ability::NONE;
         uint8_t slots;
         float recovery = 1.0f;
         bool cash;

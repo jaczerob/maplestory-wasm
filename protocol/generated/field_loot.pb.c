@@ -39,7 +39,7 @@ PB_BIND(kitty_game_v1_PetCommandRejected, kitty_game_v1_PetCommandRejected, AUTO
 PB_BIND(kitty_game_v1_FieldPet, kitty_game_v1_FieldPet, AUTO)
 
 
-PB_BIND(kitty_game_v1_PetActed, kitty_game_v1_PetActed, AUTO)
+PB_BIND(kitty_game_v1_PetActed, kitty_game_v1_PetActed, 2)
 
 
 PB_BIND(kitty_game_v1_PetSpoke, kitty_game_v1_PetSpoke, AUTO)
@@ -55,6 +55,12 @@ PB_BIND(kitty_game_v1_PetFed, kitty_game_v1_PetFed, AUTO)
 
 
 PB_BIND(kitty_game_v1_PetStarved, kitty_game_v1_PetStarved, AUTO)
+
+
+PB_BIND(kitty_game_v1_PetExpired, kitty_game_v1_PetExpired, AUTO)
+
+
+PB_BIND(kitty_game_v1_InventoryPet, kitty_game_v1_InventoryPet, AUTO)
 
 
 

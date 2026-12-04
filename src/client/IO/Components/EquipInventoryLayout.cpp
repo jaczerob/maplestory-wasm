@@ -1,5 +1,7 @@
 #include "EquipInventoryLayout.h"
 
+#include "../../Net/PetRules.h"
+
 #include <algorithm>
 
 namespace jrc
@@ -24,6 +26,21 @@ namespace jrc
             {Equipslot::WEAPON, Glyph::SWORD}, {Equipslot::SHIELD, Glyph::SHIELD}, {Equipslot::RING, Glyph::RING},
             {Equipslot::RING2, Glyph::RING}, {Equipslot::RING3, Glyph::RING}, {Equipslot::RING4, Glyph::RING},
             {Equipslot::PENDANT, Glyph::PENDANT}, {Equipslot::MEDAL, Glyph::MEDAL}, {Equipslot::BELT, Glyph::BELT}};
+
+        // A pet ability slot's outline: potions for the pouches, a cross for the ignore pendant, else pickup.
+        Glyph pet_glyph(int16_t body_part)
+        {
+            switch (pets::slot_ability(body_part))
+            {
+            case pets::Ability::CONSUME_HP:
+            case pets::Ability::CONSUME_MP:
+                return Glyph::POTION;
+            case pets::Ability::IGNORE_PICKUP:
+                return Glyph::CLOSE;
+            default:
+                return Glyph::PICKUP;
+            }
+        }
     }
 
     Point<int16_t> EquipInventoryLayout::Slot::icon_position() const
@@ -31,24 +48,40 @@ namespace jrc
         return bounds.getlt() + Point<int16_t>((bounds.width() - 32) / 2, (bounds.height() - 32) / 2);
     }
 
-    EquipInventoryLayout::EquipInventoryLayout(const Rectangle<int16_t>& area, int16_t cell, int16_t gap, bool cash)
+    EquipInventoryLayout::EquipInventoryLayout(const Rectangle<int16_t>& area, int16_t cell, int16_t gap, Layer layer,
+        size_t pet)
     {
         const int pitch = cell + gap;
         // Rows spread over the area's height, never closer than one pitch.
         const int row_pitch = std::max(pitch, (area.height() - cell) / (ROWS - 1));
         const int span = (ROWS - 1) * row_pitch + cell;
         const int top = area.t() + (area.height() - span) / 2;
-        const int16_t offset = cash ? 100 : 0;
+        const int16_t offset = layer == NORMAL ? 0 : 100;
+
+        // A pet's ability slots fill the left side first, one column at a time.
+        std::vector<Entry> sides[2];
+        if (layer == PET)
+        {
+            const auto parts = pets::slots(pet);
+            for (size_t i = 0; i < parts.size(); ++i)
+                sides[i < parts.size() / 2 + parts.size() % 2 ? 0 : 1].push_back(
+                    {static_cast<Equipslot::Id>(parts[i]), pet_glyph(parts[i])});
+        }
+        else
+        {
+            sides[0].assign(LEFT, LEFT + PER_SIDE);
+            sides[1].assign(RIGHT, RIGHT + PER_SIDE);
+        }
 
         for (int side = 0; side < 2; ++side)
         {
-            const Entry* entries = side ? RIGHT : LEFT;
-            for (int i = 0; i < static_cast<int>(PER_SIDE); ++i)
+            for (int i = 0; i < static_cast<int>(sides[side].size()); ++i)
             {
+                const Entry& entry = sides[side][i];
                 const int column = i / ROWS;
                 const int x = side ? area.r() - cell - column * pitch : area.l() + column * pitch;
                 const int y = top + (i % ROWS) * row_pitch;
-                slots.push_back({entries[i].id, static_cast<int16_t>(entries[i].id + offset), entries[i].glyph,
+                slots.push_back({entry.id, static_cast<int16_t>(entry.id + offset), entry.glyph,
                     {static_cast<int16_t>(x), static_cast<int16_t>(x + cell), static_cast<int16_t>(y),
                         static_cast<int16_t>(y + cell)}});
             }

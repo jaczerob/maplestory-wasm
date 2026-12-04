@@ -104,6 +104,7 @@ namespace jrc
             FAMILY,
             REPORT,
             GMTOOLS,
+            PETIGNORE,
             NUM_TYPES
         };
 

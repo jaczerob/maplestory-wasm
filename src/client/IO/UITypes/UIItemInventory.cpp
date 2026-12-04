@@ -19,6 +19,7 @@
 
 #include "UIKeyConfig.h"
 #include "UINotice.h"
+#include "UIPetIgnore.h"
 
 #include "../UI.h"
 #include "../Components/PanelControls.h"
@@ -29,10 +30,12 @@
 #include "../../Constants.h"
 #include "../../Character/CharStats.h"
 #include "../../Character/Look/CharLook.h"
+#include "../../Data/EquipData.h"
 #include "../../Data/ItemData.h"
 #include "../../Gameplay/Stage.h"
 #include "../../Net/InventoryCommands.h"
 #include "../../Net/MiniGame.h"
+#include "../../Net/Pets.h"
 #include "../../Net/PlayerShop.h"
 #include "../../Net/Seating.h"
 #include "../../Net/SpecialItems.h"
@@ -112,6 +115,19 @@ namespace jrc
         {
             return count > 1 ? std::to_string(count) : "";
         }
+
+        bool summoned(int32_t pet_id)
+        {
+            const auto& ids = pets::summoned();
+            return pet_id && std::find(ids.begin(), ids.end(), pet_id) != ids.end();
+        }
+
+        // Whether an equipment item fits a worn slot: its own, or the same pet ability on any pet.
+        bool fits(int32_t item_id, Equipslot::Id own, Equipslot::Id slot)
+        {
+            const auto ability = pets::slot_ability(slot);
+            return own == slot || (ability != pets::Ability::NONE && EquipData::get(item_id).get_pet_ability() == ability);
+        }
     }
 
     UIItemInventory::UIItemInventory(const Inventory& invent, const CharLook* char_look, const CharStats* char_stats)
@@ -128,6 +144,10 @@ namespace jrc
         buttons[BT_CLOSE_ITEM] = std::move(close_item);
         buttons[BT_DROP] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Drop", PanelButton::SECONDARY);
         buttons[BT_ACTION] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Use");
+        buttons[BT_PET_NEXT] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Next", PanelButton::SECONDARY);
+        buttons[BT_PET_IGNORE] = std::make_unique<PanelButton>(PanelButton::BUTTON, "Ignore");
+        for (auto& line : pet_lines)
+            line = Text(Text::A12M, Text::LEFT, Text::WHITE);
         for (uint16_t i = 0; i < TAB_COUNT; ++i)
         {
             // Tabs are glyphs; the button keeps the hit area and underline.
@@ -179,6 +199,12 @@ namespace jrc
         const int by_grid = (grid.width() - (GRID_COLUMNS - 1) * min_gap) / GRID_COLUMNS;
         cell = static_cast<int16_t>(std::max<int>(MIN_CELL, std::min({by_height, by_width, by_grid})));
         equips.layout(block, cell, static_cast<int16_t>(equip_gap));
+        // The Pet layer's Next and Ignore buttons stack at the bottom of the preview column.
+        const auto& preview = equips.slots().get_preview();
+        const int row = px(touch ? TARGET : CONTROL);
+        place_button(BT_PET_NEXT, make_rect(preview.l(), preview.r(), preview.b() - 2 * row - equip_gap,
+            preview.b() - row - equip_gap));
+        place_button(BT_PET_IGNORE, make_rect(preview.l(), preview.r(), preview.b() - row, preview.b()));
 
         // The grid's gaps widen so its five columns still span the pane.
         cols = GRID_COLUMNS;
@@ -281,7 +307,9 @@ namespace jrc
 
         // Left: the switch, then level and name above the character on its backdrop, between the equipped slots.
         layer.draw();
-        if (const auto stage = figure_area(); !stage.empty())
+        if (layer.selected() == EquipInventoryLayout::PET)
+            draw_pet();
+        else if (const auto stage = figure_area(); !stage.empty())
         {
             const auto& preview = equips.slots().get_preview();
             const int line = px(LINE), inset = px(GAP), text_l = preview.l() + inset, text_r = preview.r() - inset;
@@ -377,6 +405,7 @@ namespace jrc
             set_text(name, stats->get_name());
             set_text(level, "Lv. " + std::to_string(stats->get_stat(Maplestat::LEVEL)));
         }
+        sync_pet();
 
         // The popup follows its slot: it closes when the item leaves and reloads when it changes.
         if (popup_open())
@@ -387,6 +416,47 @@ namespace jrc
             else if (id != shown_id || count_of(selected) != shown_count)
                 refresh_popup();
         }
+    }
+
+    void UIItemInventory::sync_pet()
+    {
+        const auto& ids = pets::summoned();
+        const auto record = inventory.get_pet(inventory.find_pet(ids[pet]));
+        const std::string pet_name = !record ? "No pet is out." : !record->name.empty() ? record->name :
+            ItemData::get(record->item_id).get_name();
+        set_text(pet_lines[0], pet_name);
+        set_text(pet_lines[1], record ? "Lv. " + std::to_string(record->level) : "");
+        set_text(pet_lines[2], record ? "Closeness " + std::to_string(record->closeness) : "");
+        set_text(pet_lines[3], record ? "Fullness " + std::to_string(record->fullness) : "");
+        const bool shown = layer.selected() == EquipInventoryLayout::PET && !popup_open();
+        const auto out = std::count_if(ids.begin(), ids.end(), [](int32_t id) { return id != 0; });
+        buttons.at(BT_PET_NEXT)->set_active(shown && out > 1);
+        buttons.at(BT_PET_IGNORE)->set_active(shown && record &&
+            pets::equipped(inventory, pet, pets::Ability::IGNORE_PICKUP));
+    }
+
+    void UIItemInventory::draw_pet() const
+    {
+        const auto& preview = equips.slots().get_preview();
+        const int line = px(LINE), inset = px(GAP);
+        for (size_t i = 0; i < pet_lines.size(); ++i)
+        {
+            const int top = preview.t() + static_cast<int>(i) * line;
+            draw_text_in(pet_lines[i], make_rect(preview.l() + inset, preview.r() - inset, top, top + line), Text::LEFT,
+                i == 0 ? UIStyle::TEXT : i == 1 ? UIStyle::ORANGE : UIStyle::TEXT_MUTED);
+        }
+    }
+
+    void UIItemInventory::next_pet()
+    {
+        const auto& ids = pets::summoned();
+        for (size_t step = 1; step < ids.size(); ++step)
+            if (const size_t next = (pet + step) % ids.size(); ids[next])
+            {
+                pet = next;
+                equips.set_layer(EquipInventoryLayout::PET, pet);
+                return;
+            }
     }
 
     void UIItemInventory::update_counts()
@@ -451,6 +521,12 @@ namespace jrc
         }
         switch (buttonid)
         {
+        case BT_PET_NEXT:
+            next_pet();
+            break;
+        case BT_PET_IGNORE:
+            open_pet_ignore(pets::summoned()[pet]);
+            break;
         case BT_GATHER:
             inventory_commands::gather(current_tab());
             break;
@@ -500,10 +576,12 @@ namespace jrc
             compare.set_item(compare_id, 1, "Equipped");
 
         action = action_for(selected);
+        const auto pet_record = inventory.get_pet(selected.slot);
+        const bool out = selected.tab == InventoryType::CASH && pet_record && summoned(pet_record->pet_id);
         auto& button = static_cast<PanelButton&>(*buttons.at(BT_ACTION));
         button.set_label(action == Action::EQUIP ? "Equip" : action == Action::USE ? "Use" : action == Action::SIT ? "Sit" :
             action == Action::SET_UP_SHOP ? "Set up" : action == Action::PLAY ? "Play" :
-            action == Action::SCROLL ? "Scroll" : "Unequip");
+            action == Action::SCROLL ? "Scroll" : action == Action::SUMMON ? (out ? "Dismiss" : "Summon") : "Unequip");
         button.set_enabled(action != Action::UNEQUIP || inventory.find_free_slot(InventoryType::EQUIP) > 0);
         layout_popup();
         sync_buttons();
@@ -533,6 +611,7 @@ namespace jrc
         buttons.at(BT_CLOSE_ITEM)->set_active(open);
         buttons.at(BT_DROP)->set_active(open);
         buttons.at(BT_ACTION)->set_active(open && action != Action::NONE);
+        sync_pet();
     }
 
     UIItemInventory::Action UIItemInventory::action_for(const Selection& slot) const
@@ -553,7 +632,12 @@ namespace jrc
         case InventoryType::SETUP:
             return seating::usable_chair(inventory.get_item_id(slot.tab, slot.slot)) ? Action::SIT : Action::NONE;
         case InventoryType::CASH:
-            return player_shop::permit(inventory.get_item_id(slot.tab, slot.slot)) ? Action::SET_UP_SHOP : Action::NONE;
+        {
+            const int32_t item_id = inventory.get_item_id(slot.tab, slot.slot);
+            if (pets::is_pet(item_id))
+                return Action::SUMMON;
+            return player_shop::permit(item_id) ? Action::SET_UP_SHOP : Action::NONE;
+        }
         case InventoryType::ETC:
             return mini_game::playable(inventory.get_item_id(slot.tab, slot.slot)) ? Action::PLAY : Action::NONE;
         default:
@@ -582,6 +666,9 @@ namespace jrc
             break;
         case Action::PLAY:
             mini_game::play(item_id);
+            break;
+        case Action::SUMMON:
+            pets::toggle(slot.slot, item_id);
             break;
         case Action::SCROLL:
             show_tab(0);
@@ -746,7 +833,8 @@ namespace jrc
     {
         if (index == layer.selected()) return;
         layer.select(index);
-        equips.toggle_cash();
+        equips.set_layer(static_cast<EquipInventoryLayout::Layer>(index), pet);
+        sync_pet();
     }
 
     void UIItemInventory::send_key(int32_t keycode, bool pressed, bool escape)
@@ -876,7 +964,7 @@ namespace jrc
         switch (sourcetab)
         {
         case InventoryType::EQUIP:
-            if (eqsource == eqslot)
+            if (fits(item_id, eqsource, eqslot))
             {
                 Stage::get().get_player().equip_item(source, eqslot);
             }

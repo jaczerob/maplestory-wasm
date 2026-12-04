@@ -21,9 +21,11 @@
 #include "../Components/PanelControls.h"
 #include "../Components/UIStyle.h"
 
+#include "../../Data/EquipData.h"
 #include "../../Data/ItemData.h"
 #include "../../Gameplay/Stage.h"
 #include "../../Net/InventoryCommands.h"
+#include "../../Net/PetRules.h"
 
 namespace jrc
 {
@@ -40,7 +42,7 @@ namespace jrc
         area = bounds;
         cell = cell_size;
         gap = spacing;
-        grid = EquipInventoryLayout(area, cell, gap, cash);
+        grid = EquipInventoryLayout(area, cell, gap, layer, pet);
     }
 
     void UIEquipInventory::update()
@@ -81,9 +83,10 @@ namespace jrc
             stale = true;
     }
 
-    void UIEquipInventory::toggle_cash()
+    void UIEquipInventory::set_layer(EquipInventoryLayout::Layer shown, size_t ordinal)
     {
-        cash = !cash;
+        layer = shown;
+        pet = ordinal;
         layout(area, cell, gap);
         stale = true;
     }
@@ -106,9 +109,13 @@ namespace jrc
             return;
         if (equip)
         {
-            if (eqslot == source % 100)
+            // A pet's ability slot takes any item with that ability, not only the lead pet's.
+            const auto worn = static_cast<Equipslot::Id>(source % 100);
+            const auto ability = pets::slot_ability(worn);
+            if (eqslot == worn || (ability != pets::Ability::NONE &&
+                EquipData::get(inventory.get_item_id(InventoryType::EQUIP, slot)).get_pet_ability() == ability))
             {
-                Stage::get().get_player().equip_item(slot, eqslot);
+                Stage::get().get_player().equip_item(slot, worn);
             }
         }
         else

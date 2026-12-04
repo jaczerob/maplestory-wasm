@@ -34,6 +34,8 @@ namespace jrc
         Rectangle<int16_t> bounds() const;
         // Visible and resting on the ground, neither falling nor already picked up.
         bool lootable() const;
+        // The dropped item, zero for mesos.
+        virtual int32_t get_itemid() const { return 0; }
 
     protected:
         Drop(int32_t oid, int32_t owner, Point<int16_t> start,

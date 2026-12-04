@@ -110,14 +110,10 @@ namespace jrc
         );
     }
 
-    void Inventory::add_pet(InventoryType::Id invtype, int16_t slot, int32_t item_id, bool cash,
-        int64_t expire, const std::string& name, int8_t level, int16_t closeness, int8_t fullness) {
-
-        pets.emplace(
-            std::piecewise_construct,
-            std::forward_as_tuple(add_slot(invtype, slot, item_id, 1, cash)),
-            std::forward_as_tuple(item_id, expire, name, level, closeness, fullness)
-        );
+    void Inventory::add_pet(InventoryType::Id invtype, int16_t slot, bool cash, Pet pet)
+    {
+        const int32_t unique_id = add_slot(invtype, slot, pet.item_id, 1, cash);
+        pets[unique_id] = std::move(pet);
     }
 
     void Inventory::add_equip(InventoryType::Id invtype, int16_t slot, int32_t item_id, bool cash,
@@ -371,6 +367,25 @@ namespace jrc
         return equip_iter->second;
     }
 
+
+    Optional<const Pet> Inventory::get_pet(int16_t slot) const
+    {
+        const auto slot_iter = inventories[InventoryType::CASH].find(slot);
+        if (slot_iter == inventories[InventoryType::CASH].end())
+            return {};
+        const auto pet_iter = pets.find(slot_iter->second.unique_id);
+        if (pet_iter == pets.end())
+            return {};
+        return pet_iter->second;
+    }
+
+    int16_t Inventory::find_pet(int32_t pet_id) const
+    {
+        for (const auto& [slot, entry] : inventories[InventoryType::CASH])
+            if (const auto pet = pets.find(entry.unique_id); pet_id && pet != pets.end() && pet->second.pet_id == pet_id)
+                return slot;
+        return 0;
+    }
 
     Inventory::Movement Inventory::movementbyvalue(int8_t value)
     {
